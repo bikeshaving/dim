@@ -389,6 +389,7 @@ export class Editor {
 	private groupVersions = new WeakMap<Edit, {before: number; after: number}>();
 	private version = 0;
 	private versionCounter = 0;
+	private revisionCounter = 0;
 	private savedVersion = 0;
 	private changeOpen = false;
 	private eol = true;
@@ -430,8 +431,8 @@ export class Editor {
 		return this.version !== this.savedVersion;
 	}
 
-	get textVersion(): number {
-		return this.version;
+	get revision(): number {
+		return this.revisionCounter;
 	}
 
 	get treeFocused(): boolean {
@@ -670,6 +671,7 @@ export class Editor {
 		}
 		this.lines = content.split("\n");
 		this.version = ++this.versionCounter;
+		this.revisionCounter++;
 	}
 
 	feedKeys(text: string): void {
@@ -787,6 +789,39 @@ export class Editor {
 	private editAsKeys(from: Pos, to: Pos, text: string): string[] | undefined {
 		const at = (a: Pos, b: Pos) => a.line === b.line && a.col === b.col;
 		const cursor = this.cursor;
+		if (from.line === to.line && from.line === cursor.line && !text.includes("\n")) {
+			const line = this.lines[cursor.line];
+			const result = line.slice(0, from.col) + text + line.slice(to.col);
+			let deleted = line.slice(from.col, to.col);
+			let same = 0;
+			while (same < deleted.length && same < text.length && deleted[same] === text[same]) {
+				same++;
+			}
+			from = {line: from.line, col: from.col + same};
+			deleted = deleted.slice(same);
+			text = text.slice(same);
+			same = 0;
+			while (
+				same < deleted.length &&
+				same < text.length &&
+				deleted[deleted.length - 1 - same] === text[text.length - 1 - same]
+			) {
+				same++;
+			}
+			to = {line: to.line, col: to.col - same};
+			text = text.slice(0, text.length - same);
+			const width = to.col - from.col;
+			const candidates: Array<[number, number]> = text
+				? [[cursor.col, cursor.col]]
+				: [[cursor.col - width, cursor.col], [cursor.col, cursor.col + width]];
+			for (const [start, end] of candidates) {
+				if (start >= 0 && end <= line.length && line.slice(0, start) + text + line.slice(end) === result) {
+					from = {line: cursor.line, col: start};
+					to = {line: cursor.line, col: end};
+					break;
+				}
+			}
+		}
 		if (at(from, to) && at(from, cursor) && [...text].length === 1) {
 			return [text === "\n" ? "<CR>" : text];
 		}
@@ -956,6 +991,7 @@ export class Editor {
 	}
 
 	private change(): void {
+		this.revisionCounter++;
 		if (!this.stepBase) {
 			this.stepBase = this.lines.slice();
 			this.stepCursor = {...this.cursor};
@@ -1028,6 +1064,7 @@ export class Editor {
 	}
 
 	private applyEdit(edit: Edit): void {
+		this.revisionCounter++;
 		this.lines = edit.apply(this.lines.join("\n")).split("\n");
 		this.editLog.push({time: Date.now(), edit});
 		const first = edit.operations().find((operation) => operation.type !== "retain");

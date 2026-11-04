@@ -491,7 +491,7 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 
 		if (editor.syntax && editor.filetype) {
 			syntax.setFiletype(editor.filetype);
-			syntax.update(editor.lines, editor.textVersion);
+			syntax.update(editor.lines, editor.revision);
 			for (const piece of syntax.spans(top, bottom)) {
 				mark(piece.group === "special" ? "special-syntax" : piece.group, piece.line, piece.from, piece.to);
 			}

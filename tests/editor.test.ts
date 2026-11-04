@@ -363,3 +363,21 @@ test("a short file never scrolls above the first line", () => {
 	editor.feedKeys("ox<Esc>");
 	assert.equal(editor.top, 0);
 });
+
+test("an ambiguous text edit next to the cursor happens at the cursor", () => {
+	const editor = edit("x /", "A");
+	editor.applyTextEdit({line: 0, col: 2}, {line: 0, col: 2}, "/");
+	editor.applyTextEdit({line: 0, col: 4}, {line: 0, col: 4}, " ");
+	assert.deepEqual(editor.lines, ["x // "]);
+	assert.deepEqual(editor.cursor, {line: 0, col: 5});
+	const deleting = edit("aaa", "A");
+	deleting.applyTextEdit({line: 0, col: 0}, {line: 0, col: 1}, "");
+	assert.deepEqual(deleting.lines, ["aa"]);
+	assert.deepEqual(deleting.cursor, {line: 0, col: 2});
+	const wide = edit("x /", "A");
+	wide.applyTextEdit({line: 0, col: 0}, {line: 0, col: 2}, "x /");
+	assert.deepEqual(wide.lines, ["x //"]);
+	assert.deepEqual(wide.cursor, {line: 0, col: 4});
+	deleting.feedKeys("<Esc>u");
+	assert.deepEqual(deleting.lines, ["aaa"]);
+});
