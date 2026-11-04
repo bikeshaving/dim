@@ -1,0 +1,94 @@
+# Dim
+
+A vim clone written with [TermDOM](https://termdom.org).
+
+```sh
+npm install
+node src/main.ts [file]
+npm test
+npm run typecheck
+```
+
+Dim uses the TermDOM checkout next to it (`../termdom`). Escape arrives as its
+own key there; in the published 0.2.5 it can merge with the key after it.
+
+## Layout
+
+- `src/editor.ts`: the editor. It knows nothing about terminals. Keys go in
+  as vim names (`x`, `<Esc>`, `<C-r>`) through `feed()`, and files go
+  through a `Host`, so tests drive it directly.
+- `src/view.ts`: draws the editor into a TermDOM document and turns key
+  events into vim names. The terminal's own cursor marks the cursor, as a
+  block, bar, or underscore by mode.
+- `src/tree.ts`: the file tree, also without a terminal.
+- `src/syntax.ts`: syntax highlighting with [Lezer](https://lezer.codemirror.net),
+  CodeMirror's parser. It reparses only what changed.
+- `src/main.ts`: reads the file, opens the alternate screen, and quits.
+
+The view draws each row as one text node. Syntax colors, search matches,
+the visual selection, and the tree's colors are all ranges in the CSS Custom
+Highlight API, styled with `::highlight()`. Each row stays with its line, so
+scrolling moves rows instead of rebuilding them. `<C-l>` rebuilds them all.
+
+Undo uses Revise's `Edit` and `EditHistory`. Each key that changes the text
+records an `Edit` in `editor.editLog`, and the edits of one vim change (a
+command, or a whole insert) compose into one undo step.
+`replay(editor.initialText, editor.editLog)` rebuilds the text from the log.
+
+## `--revise`
+
+`dim --revise file` draws the buffer in a `<content-area>` from
+[Revise](https://github.com/bikeshaving/revise) (`../revise`). In insert mode,
+TermDOM types, deletes, and splits lines in the DOM itself, and Revise reports
+each change as an `Edit`, which Dim applies as the matching keys. Without the
+flag, Dim cancels every key and draws the text itself.
+
+What differs: tabs are always 8 wide (TermDOM has no `tab-size`), control
+characters show raw, the intro screen is skipped, and a selection doesn't
+show past the end of a line.
+
+## What works
+
+- Normal, insert, replace, visual, and visual line modes, with counts.
+- Motions: `h j k l w b e ge W B E gE 0 ^ $ g_ | f F t T ; , gg G H M L { } %
+  n N * #`, and jumps to marks with `'` and `` ` ``.
+- Operators `d c y > < g~ gu gU` with any motion or text object
+  (`iw aw iW aW i" a" i' a' i( a( i{ a{ i[ a[ i< a< ip ap`).
+- `x X D C s S Y p P J gJ r ~ u <C-r> . <C-a> <C-x> & o O i a I A gI R`.
+- Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`, and
+  `"+` copying to the system clipboard), marks, and macros (`q`, `@`, `@@`).
+- Search with `/` and `?`, using vim's pattern syntax, highlighted.
+- `:w :q :wq :x :e :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
+  (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`), and command history.
+- Scrolling (`<C-d> <C-u> <C-f> <C-b> <C-e> <C-y> zz zt zb`), mouse clicks,
+  the wheel, and paste.
+- Syntax highlighting for JavaScript, TypeScript, JSX, CSS, HTML, JSON,
+  Markdown, and Python, found by file extension or `#!` line. `:syntax off`
+  turns it off and `:set ft=python` picks a language.
+
+## File tree
+
+Works like NERDTree. `<C-n>` shows and hides it. `dim somedir`, `:e somedir`,
+or `:NERDTree` opens it.
+`:NERDTreeToggle`, `:NERDTreeFocus`, `:NERDTreeClose`, `:NERDTreeFind`, and
+`:NERDTreeCWD` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
+and the file.
+
+In the tree: `o` or Enter opens a file or folder, `go` opens a file but stays
+in the tree, `O` opens a folder and every folder in it, `x` closes the parent
+folder, `X` closes every folder below. `p` goes to the parent, `P` to the
+root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
+`u` moves the root up (`U` keeps the old root open), `r` and `R` refresh.
+`I` shows dotfiles, `F` hides files, `A` widens the tree, `?` shows help, and
+`q` or `<C-n>` closes it. Double-click opens; a click on a folder's arrow toggles it.
+
+## Not yet
+
+- Long lines don't wrap; the view scrolls sideways instead.
+- Blockwise visual mode (`<C-v>`), windows, buffers, and tabs.
+- `d/pattern` and other searches after an operator.
+- The tree's file menu (`m`: add, move, delete) and `cd`.
+- Code inside HTML `<script>` and `<style>` isn't highlighted.
+- Folding, completion, and a config file.
+- Marks don't move when lines are added or removed above them.
+- Cursor motion steps over UTF-16 units, so an emoji takes two `l`s.

@@ -1,0 +1,519 @@
+import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
+
+export interface Entry {
+	name: string;
+	directory: boolean;
+}
+
+export interface TreeNode {
+	path: string;
+	name: string;
+	directory: boolean;
+	depth: number;
+}
+
+export type TreeRow =
+	| {kind: "help"; text: string}
+	| {kind: "blank"}
+	| {kind: "up"}
+	| {kind: "root"}
+	| {kind: "node"; node: TreeNode};
+
+export type TreeAction =
+	| {type: "open"; path: string; stay: boolean}
+	| {type: "close"}
+	| {type: "cmdline"}
+	| {type: "editor"};
+
+const HELP = [
+	'" Dim file tree (? hides this)',
+	'" o, Enter: open file or folder',
+	'" go: open file, stay here',
+	'" O: open folder and all below',
+	'" x: close parent folder',
+	'" X: close all folders below',
+	'" p: parent    P: root',
+	'" K: first     J: last child',
+	'" C: make this the root',
+	'" u: root up   U: up, keep open',
+	'" r: refresh   R: refresh all',
+	'" I: hidden files  F: files',
+	'" A: zoom      q, Ctrl-n: close',
+	'" Ctrl-w w: other window',
+];
+
+const MAX_RECURSIVE_OPEN = 500;
+
+export class FileTree {
+	root: string;
+	expanded = new Set<string>();
+	showHidden = false;
+	showFiles = true;
+	help = false;
+	zoomed = false;
+	cursor = 0;
+	top = 0;
+	height = 20;
+	scrolloff = 5;
+	pending: string[] = [];
+	rows: TreeRow[] = [];
+	error: string | undefined;
+
+	private list: (path: string) => Entry[];
+	private cache = new Map<string, Entry[]>();
+
+	constructor(root: string, list: (path: string) => Entry[]) {
+		this.root = root;
+		this.list = list;
+		this.rebuild();
+		this.cursor = Math.min(this.rows.length - 1, this.rootIndex() + 1);
+	}
+
+	rootIndex(): number {
+		return this.rows.findIndex((row) => row.kind === "root");
+	}
+
+	selected(): TreeNode | undefined {
+		const row = this.rows[this.cursor];
+		return row?.kind === "node" ? row.node : undefined;
+	}
+
+	key(key: string): TreeAction | undefined {
+		if (key === "<Esc>" || key === "<C-c>") {
+			this.pending = [];
+			return undefined;
+		}
+		this.pending.push(key);
+		const keys = this.pending;
+		let i = 0;
+		let digits = "";
+		while (i < keys.length && /^[0-9]$/.test(keys[i]) && !(digits === "" && keys[i] === "0")) {
+			digits += keys[i++];
+		}
+		if (i >= keys.length) {
+			return undefined;
+		}
+		const first = keys[i];
+		const prefix = first === "g" || first === "<C-w>";
+		if (prefix && i + 1 >= keys.length) {
+			return undefined;
+		}
+		const command = prefix ? first + keys[i + 1] : first;
+		this.pending = [];
+		const action = this.run(command, digits ? Number(digits) : undefined);
+		this.fixView();
+		return action;
+	}
+
+	click(row: number, column: number, detail: number): TreeAction | undefined {
+		const index = this.top + row;
+		if (index >= this.rows.length) {
+			return undefined;
+		}
+		this.cursor = index;
+		const selected = this.rows[index];
+		let action: TreeAction | undefined;
+		if (detail >= 2) {
+			action = this.activate(false);
+		} else if (
+			selected.kind === "node" &&
+			selected.node.directory &&
+			column >= selected.node.depth * 2 &&
+			column < selected.node.depth * 2 + 2
+		) {
+			this.toggle(selected.node);
+		}
+		this.fixView();
+		return action;
+	}
+
+	scroll(lines: number): void {
+		const maxTop = Math.max(0, this.rows.length - this.height);
+		this.top = Math.max(0, Math.min(maxTop, this.top + lines));
+		const scrolloff = this.currentScrolloff();
+		const min = this.top === 0 ? 0 : this.top + scrolloff;
+		const max = this.top + this.height >= this.rows.length
+			? this.rows.length - 1
+			: this.top + this.height - 1 - scrolloff;
+		this.cursor = Math.max(min, Math.min(max, this.cursor));
+	}
+
+	fixView(): void {
+		this.cursor = Math.max(0, Math.min(this.rows.length - 1, this.cursor));
+		const scrolloff = this.currentScrolloff();
+		if (this.cursor < this.top + scrolloff) {
+			this.top = Math.max(0, this.cursor - scrolloff);
+		}
+		if (this.cursor > this.top + this.height - 1 - scrolloff) {
+			this.top = Math.max(
+				this.cursor - this.height + 1,
+				Math.min(this.cursor - this.height + 1 + scrolloff, this.rows.length - this.height),
+			);
+		}
+		this.top = Math.max(0, this.top);
+	}
+
+	setRoot(path: string): void {
+		this.root = path;
+		this.rebuild();
+	}
+
+	reveal(path: string): boolean {
+		let rel = relative(this.root, path);
+		if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+			this.root = dirname(path);
+			rel = basename(path);
+		}
+		const parts = rel.split(sep);
+		let dir = this.root;
+		for (const part of parts.slice(0, -1)) {
+			dir = join(dir, part);
+			this.expanded.add(dir);
+		}
+		if (parts.some((part) => part.startsWith("."))) {
+			this.showHidden = true;
+		}
+		this.rebuild();
+		const index = this.indexOf(path);
+		if (index < 0) {
+			return false;
+		}
+		this.cursor = index;
+		this.fixView();
+		return true;
+	}
+
+	refreshAll(): void {
+		this.cache.clear();
+		this.rebuild();
+	}
+
+	rebuild(): void {
+		const previous = this.rows[this.cursor];
+		const selectedPath = previous?.kind === "node" ? previous.node.path : undefined;
+		const rows: TreeRow[] = this.help
+			? HELP.map((text) => ({kind: "help", text}))
+			: [{kind: "help", text: '" Press ? for help'}];
+		rows.push({kind: "blank"}, {kind: "up"}, {kind: "root"});
+		this.walk(this.root, 0, rows);
+		this.rows = rows;
+		if (selectedPath !== undefined) {
+			const index = this.indexOf(selectedPath);
+			this.cursor = index >= 0 ? index : this.rootIndex();
+		} else if (previous && previous.kind !== "help") {
+			this.cursor = rows.findIndex((row) => row.kind === previous.kind);
+		}
+		this.fixView();
+	}
+
+	private currentScrolloff(): number {
+		return Math.min(this.scrolloff, Math.floor((this.height - 1) / 2));
+	}
+
+	private indexOf(path: string): number {
+		return this.rows.findIndex((row) => row.kind === "node" && row.node.path === path);
+	}
+
+	private children(dir: string): Entry[] {
+		let entries = this.cache.get(dir);
+		if (!entries) {
+			try {
+				entries = this.list(dir).slice();
+			} catch (error) {
+				this.error = `Can't read ${dir}: ${(error as Error).message}`;
+				entries = [];
+			}
+			entries.sort((a, b) => {
+				if (a.directory !== b.directory) {
+					return a.directory ? -1 : 1;
+				}
+				const x = a.name.toLowerCase();
+				const y = b.name.toLowerCase();
+				return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : 1;
+			});
+			this.cache.set(dir, entries);
+		}
+		return entries.filter(
+			(entry) =>
+				(this.showHidden || !entry.name.startsWith(".")) &&
+				(this.showFiles || entry.directory),
+		);
+	}
+
+	private walk(dir: string, depth: number, rows: TreeRow[]): void {
+		if (depth > 64) {
+			return;
+		}
+		for (const entry of this.children(dir)) {
+			const node: TreeNode = {
+				path: join(dir, entry.name),
+				name: entry.name,
+				directory: entry.directory,
+				depth,
+			};
+			rows.push({kind: "node", node});
+			if (node.directory && this.expanded.has(node.path)) {
+				this.walk(node.path, depth + 1, rows);
+			}
+		}
+	}
+
+	private run(command: string, count: number | undefined): TreeAction | undefined {
+		const n = count ?? 1;
+		const node = this.selected();
+		const half = Math.max(1, Math.floor(this.height / 2));
+		const page = Math.max(1, this.height - 2);
+		switch (command) {
+			case "j":
+			case "<Down>":
+			case "<C-j>":
+				if (command === "<C-j>") {
+					this.sibling(n);
+				} else {
+					this.cursor += n;
+				}
+				return undefined;
+			case "k":
+			case "<Up>":
+			case "<C-p>":
+			case "<C-k>":
+				if (command === "<C-k>") {
+					this.sibling(-n);
+				} else {
+					this.cursor -= n;
+				}
+				return undefined;
+			case "gg":
+				this.cursor = count === undefined ? 0 : count - 1;
+				return undefined;
+			case "G":
+				this.cursor = count === undefined ? this.rows.length - 1 : count - 1;
+				return undefined;
+			case "<C-d>":
+			case "<C-u>": {
+				const amount = (command === "<C-d>" ? 1 : -1) * (count ?? half);
+				this.top = Math.max(0, Math.min(Math.max(0, this.rows.length - this.height), this.top + amount));
+				this.cursor += amount;
+				return undefined;
+			}
+			case "<C-f>":
+			case "<PageDown>":
+				this.scroll(page * n);
+				return undefined;
+			case "<C-b>":
+			case "<PageUp>":
+				this.scroll(-page * n);
+				return undefined;
+			case "<C-e>":
+				this.scroll(n);
+				return undefined;
+			case "<C-y>":
+				this.scroll(-n);
+				return undefined;
+			case "o":
+			case "<CR>":
+				return this.activate(false);
+			case "go":
+				return this.activate(true);
+			case "O":
+				if (node?.directory) {
+					this.openRecursive(node.path);
+				}
+				return undefined;
+			case "x":
+				if (node) {
+					const parent = this.parentIndex(this.cursor);
+					const row = this.rows[parent];
+					if (row.kind === "node") {
+						this.expanded.delete(row.node.path);
+						this.cursor = parent;
+						this.rebuild();
+					} else {
+						this.cursor = parent;
+					}
+				}
+				return undefined;
+			case "X": {
+				const dir = node ? (node.directory ? node.path : dirname(node.path)) : this.root;
+				for (const path of [...this.expanded]) {
+					if (path === dir || path.startsWith(dir + sep)) {
+						this.expanded.delete(path);
+					}
+				}
+				this.rebuild();
+				return undefined;
+			}
+			case "p":
+				if (node) {
+					this.cursor = this.parentIndex(this.cursor);
+				}
+				return undefined;
+			case "P":
+				this.cursor = this.rootIndex();
+				return undefined;
+			case "K":
+			case "J":
+				if (node) {
+					const siblings = this.siblings(this.cursor);
+					this.cursor = command === "K" ? siblings[0] : siblings[siblings.length - 1];
+				}
+				return undefined;
+			case "C":
+				if (this.rows[this.cursor]?.kind === "up") {
+					this.up(false);
+				} else if (node) {
+					this.setRoot(node.directory ? node.path : dirname(node.path));
+					this.cursor = this.rootIndex();
+				}
+				return undefined;
+			case "u":
+			case "U":
+				this.up(command === "U");
+				return undefined;
+			case "r": {
+				const dir = node ? (node.directory ? node.path : dirname(node.path)) : this.root;
+				for (const path of [...this.cache.keys()]) {
+					if (path === dir || path.startsWith(dir + sep)) {
+						this.cache.delete(path);
+					}
+				}
+				this.rebuild();
+				return undefined;
+			}
+			case "R":
+				this.refreshAll();
+				return undefined;
+			case "I":
+				this.showHidden = !this.showHidden;
+				this.rebuild();
+				return undefined;
+			case "F":
+				this.showFiles = !this.showFiles;
+				this.rebuild();
+				return undefined;
+			case "A":
+				this.zoomed = !this.zoomed;
+				return undefined;
+			case "?":
+				this.help = !this.help;
+				this.rebuild();
+				return undefined;
+			case "q":
+			case "<C-n>":
+			case "<C-w>q":
+			case "<C-w>c":
+			case "<C-w><C-q>":
+			case "<C-w><C-c>":
+				return {type: "close"};
+			case ":":
+				return {type: "cmdline"};
+			case "<C-w>w":
+			case "<C-w><C-w>":
+			case "<C-w>W":
+			case "<C-w>l":
+			case "<C-w><C-l>":
+			case "<C-w><Right>":
+			case "<C-w>p":
+			case "<C-w><C-p>":
+				return {type: "editor"};
+		}
+		return undefined;
+	}
+
+	private activate(stay: boolean): TreeAction | undefined {
+		const row = this.rows[this.cursor];
+		if (row?.kind === "up") {
+			this.up(false);
+			return undefined;
+		}
+		if (row?.kind !== "node") {
+			return undefined;
+		}
+		if (row.node.directory) {
+			this.toggle(row.node);
+			return undefined;
+		}
+		return {type: "open", path: row.node.path, stay};
+	}
+
+	private toggle(node: TreeNode): void {
+		if (this.expanded.has(node.path)) {
+			this.expanded.delete(node.path);
+		} else {
+			this.expanded.add(node.path);
+		}
+		this.rebuild();
+	}
+
+	private openRecursive(dir: string): void {
+		const queue = [dir];
+		let opened = 0;
+		while (queue.length && opened < MAX_RECURSIVE_OPEN) {
+			const path = queue.shift()!;
+			this.expanded.add(path);
+			opened++;
+			for (const entry of this.children(path)) {
+				if (entry.directory) {
+					queue.push(join(path, entry.name));
+				}
+			}
+		}
+		this.rebuild();
+	}
+
+	private up(keepOpen: boolean): void {
+		const old = this.root;
+		const parent = dirname(old);
+		if (parent === old) {
+			return;
+		}
+		if (keepOpen) {
+			this.expanded.add(old);
+		} else {
+			this.expanded.delete(old);
+		}
+		this.root = parent;
+		this.rebuild();
+		const index = this.indexOf(old);
+		this.cursor = index >= 0 ? index : this.rootIndex();
+	}
+
+	private parentIndex(index: number): number {
+		const row = this.rows[index];
+		if (row?.kind !== "node" || row.node.depth === 0) {
+			return this.rootIndex();
+		}
+		for (let i = index - 1; i >= 0; i--) {
+			const other = this.rows[i];
+			if (other.kind === "node" && other.node.depth === row.node.depth - 1) {
+				return i;
+			}
+		}
+		return this.rootIndex();
+	}
+
+	private siblings(index: number): number[] {
+		const row = this.rows[index];
+		if (row?.kind !== "node") {
+			return [index];
+		}
+		const depth = row.node.depth;
+		const result: number[] = [];
+		for (let i = this.parentIndex(index) + 1; i < this.rows.length; i++) {
+			const other = this.rows[i];
+			if (other.kind !== "node" || other.node.depth < depth) {
+				break;
+			}
+			if (other.node.depth === depth) {
+				result.push(i);
+			}
+		}
+		return result;
+	}
+
+	private sibling(delta: number): void {
+		const siblings = this.siblings(this.cursor);
+		const at = siblings.indexOf(this.cursor);
+		this.cursor = siblings[Math.max(0, Math.min(siblings.length - 1, at + delta))];
+	}
+}

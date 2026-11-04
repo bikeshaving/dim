@@ -1,0 +1,3781 @@
+import {isAbsolute, relative, resolve} from "node:path";
+
+import {Edit} from "@b9g/revise/edit.js";
+import {EditHistory} from "@b9g/revise/history.js";
+
+import {detectFiletype, FILETYPES} from "./syntax.ts";
+import {type Entry, FileTree, type TreeAction} from "./tree.ts";
+
+export interface Pos {
+	line: number;
+	col: number;
+}
+
+export type Mode =
+	| "normal"
+	| "insert"
+	| "replace"
+	| "visual"
+	| "visual-line"
+	| "cmdline";
+
+export interface Host {
+	read(path: string): string | undefined;
+	write(path: string, text: string): void;
+	exists(path: string): boolean;
+	quit(): void;
+	copy?(text: string): void;
+	list?(path: string): Entry[];
+	isDirectory?(path: string): boolean;
+	cwd?(): string;
+}
+
+export type Focus = "editor" | "tree";
+
+export interface Options {
+	number: boolean;
+	relativenumber: boolean;
+	tabstop: number;
+	shiftwidth: number;
+	expandtab: boolean;
+	autoindent: boolean;
+	ignorecase: boolean;
+	smartcase: boolean;
+	hlsearch: boolean;
+	scrolloff: number;
+}
+
+const OPTION_NAMES: Record<string, keyof Options> = {
+	number: "number",
+	nu: "number",
+	relativenumber: "relativenumber",
+	rnu: "relativenumber",
+	tabstop: "tabstop",
+	ts: "tabstop",
+	shiftwidth: "shiftwidth",
+	sw: "shiftwidth",
+	expandtab: "expandtab",
+	et: "expandtab",
+	autoindent: "autoindent",
+	ai: "autoindent",
+	ignorecase: "ignorecase",
+	ic: "ignorecase",
+	smartcase: "smartcase",
+	scs: "smartcase",
+	hlsearch: "hlsearch",
+	hls: "hlsearch",
+	scrolloff: "scrolloff",
+	so: "scrolloff",
+};
+
+const COMMANDS: Array<[string, number]> = [
+	["write", 1],
+	["quit", 1],
+	["wq", 2],
+	["xit", 1],
+	["exit", 3],
+	["edit", 1],
+	["set", 2],
+	["nohlsearch", 3],
+	["substitute", 1],
+	["delete", 1],
+	["yank", 1],
+	["join", 1],
+	["put", 2],
+	["undo", 1],
+	["redo", 3],
+	["qall", 2],
+	["quitall", 5],
+	["wqall", 3],
+	["xall", 2],
+	["update", 2],
+];
+
+export interface Register {
+	text: string;
+	linewise: boolean;
+}
+
+export type Range =
+	| {linewise: false; start: Pos; end: Pos}
+	| {linewise: true; from: number; to: number};
+
+type MotionKind = "exclusive" | "inclusive" | "linewise";
+
+interface Motion {
+	kind: MotionKind;
+	jump?: boolean;
+	vertical?: boolean;
+	toEnd?: boolean;
+	move(from: Pos, count: number | undefined, operator: boolean): Pos | null;
+}
+
+interface Parsed {
+	run(): void;
+	repeatable?: boolean;
+}
+
+export interface LoggedEdit {
+	time: number;
+	edit: Edit;
+}
+
+export function replay(initial: string, edits: Iterable<LoggedEdit>): string {
+	let text = initial;
+	for (const {edit} of edits) {
+		text = edit.apply(text);
+	}
+	return text;
+}
+
+function offsetOf(lines: string[], pos: Pos): number {
+	let offset = 0;
+	for (let i = 0; i < pos.line && i < lines.length; i++) {
+		offset += lines[i].length + 1;
+	}
+	return offset + Math.min(pos.col, lines[pos.line]?.length ?? 0);
+}
+
+export function lineEdit(before: string[], after: string[], hint?: Pos): Edit | undefined {
+	let prefix = 0;
+	while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) {
+		prefix++;
+	}
+	if (prefix === before.length && prefix === after.length) {
+		return undefined;
+	}
+	let suffix = 0;
+	while (
+		suffix < Math.min(before.length, after.length) - prefix &&
+		before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+	) {
+		suffix++;
+	}
+	const low = Math.max(0, prefix - 1);
+	const beforeWindow = before.slice(low, Math.min(before.length, before.length - suffix + 1)).join("\n");
+	const afterWindow = after.slice(low, Math.min(after.length, after.length - suffix + 1)).join("\n");
+	if (beforeWindow === afterWindow) {
+		return undefined;
+	}
+	let start = 0;
+	for (let i = 0; i < low; i++) {
+		start += before[i].length + 1;
+	}
+	let length = before.length - 1;
+	for (const line of before) {
+		length += line.length;
+	}
+	const startHint = hint === undefined
+		? undefined
+		: Math.max(0, Math.min(beforeWindow.length, offsetOf(before, hint) - start));
+	const parts = Edit.diff(beforeWindow, afterWindow, startHint).parts;
+	const shifted = parts.slice(0, -1).map((part, i) => (i % 3 === 0 ? (part as number) + start : part));
+	shifted.push(length);
+	return new Edit(shifted);
+}
+
+export interface Message {
+	text: string;
+	error: boolean;
+}
+
+export interface Cmdline {
+	type: ":" | "/" | "?";
+	text: string;
+	cursor: number;
+}
+
+const INCOMPLETE = Symbol("incomplete");
+
+class KeyReader {
+	keys: string[];
+	i = 0;
+	constructor(keys: string[]) {
+		this.keys = keys;
+	}
+
+	next(): string {
+		if (this.i >= this.keys.length) {
+			throw INCOMPLETE;
+		}
+		return this.keys[this.i++];
+	}
+}
+
+export function parseKeys(text: string): string[] {
+	return (text.match(/<[A-Za-z0-9-]+>|[\s\S]/gu) ?? []).map((key) =>
+		key.toLowerCase() === "<lt>" ? "<" : key,
+	);
+}
+
+export function keysToText(keys: string[]): string {
+	return keys.map((key) => (key === "<" ? "<lt>" : key)).join("");
+}
+
+function isChar(key: string): boolean {
+	return [...key].length === 1;
+}
+
+function charClass(ch: string | undefined, big: boolean): number {
+	if (ch === undefined || /\s/.test(ch)) {
+		return 0;
+	}
+	if (big) {
+		return 1;
+	}
+	return /[\p{L}\p{N}_]/u.test(ch) ? 2 : 1;
+}
+
+function leading(text: string): string {
+	return /^\s*/.exec(text)![0];
+}
+
+function firstNonBlank(text: string): number {
+	const match = /\S/.exec(text);
+	return match ? match.index : Math.max(0, text.length - 1);
+}
+
+function before(a: Pos, b: Pos): boolean {
+	return a.line < b.line || (a.line === b.line && a.col < b.col);
+}
+
+function toggleCase(text: string): string {
+	return [...text]
+		.map((ch) => {
+			const upper = ch.toUpperCase();
+			return ch === upper ? ch.toLowerCase() : upper;
+		})
+		.join("");
+}
+
+function isWide(code: number): boolean {
+	return (
+		(code >= 0x1100 && code <= 0x115f) ||
+		(code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
+		(code >= 0xac00 && code <= 0xd7a3) ||
+		(code >= 0xf900 && code <= 0xfaff) ||
+		(code >= 0xfe30 && code <= 0xfe4f) ||
+		(code >= 0xff00 && code <= 0xff60) ||
+		(code >= 0xffe0 && code <= 0xffe6)
+	);
+}
+
+export function charWidth(
+	text: string,
+	i: number,
+	column: number,
+	tabstop: number,
+): number {
+	const code = text.charCodeAt(i);
+	if (code === 9) {
+		return tabstop - (column % tabstop);
+	}
+	if (code < 0x20 || code === 0x7f) {
+		return 2;
+	}
+	if (code >= 0xdc00 && code <= 0xdfff) {
+		return 0;
+	}
+	if (code >= 0xd800 && code <= 0xdbff) {
+		return 2;
+	}
+	if ((code >= 0x300 && code <= 0x36f) || code === 0x200d || code === 0xfe0f) {
+		return 0;
+	}
+	return isWide(code) ? 2 : 1;
+}
+
+export function displayCol(text: string, col: number, tabstop: number): number {
+	let column = 0;
+	for (let i = 0; i < col && i < text.length; i++) {
+		column += charWidth(text, i, column, tabstop);
+	}
+	return column;
+}
+
+function colFromDisplay(text: string, target: number, tabstop: number): number {
+	let column = 0;
+	for (let i = 0; i < text.length; i++) {
+		const width = charWidth(text, i, column, tabstop);
+		if (width > 0 && column + width > target) {
+			return i;
+		}
+		column += width;
+	}
+	return text.length;
+}
+
+export function vimToRegExp(
+	pattern: string,
+	options: {ignorecase: boolean; smartcase: boolean},
+	global = true,
+): RegExp {
+	let source = "";
+	let ignore = options.ignorecase &&
+		!(options.smartcase && /[A-Z]/.test(pattern));
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i];
+		if (ch === "\\" && i + 1 < pattern.length) {
+			const next = pattern[++i];
+			if ("()|+?{}".includes(next)) {
+				source += next;
+			} else if (next === "=") {
+				source += "?";
+			} else if (next === "<" || next === ">") {
+				source += "\\b";
+			} else if (next === "c") {
+				ignore = true;
+			} else if (next === "C") {
+				ignore = false;
+			} else {
+				source += "\\" + next;
+			}
+		} else if ("()|+?{}".includes(ch)) {
+			source += "\\" + ch;
+		} else {
+			source += ch;
+		}
+	}
+	return new RegExp(source, (global ? "g" : "") + (ignore ? "i" : ""));
+}
+
+function escapeVim(text: string): string {
+	return text.replace(/[\\^$.*[\]~/]/g, "\\$&");
+}
+
+export class Editor {
+	host: Host;
+	lines: string[] = [""];
+	cursor: Pos = {line: 0, col: 0};
+	mode: Mode = "normal";
+	options: Options = {
+		number: false,
+		relativenumber: false,
+		tabstop: 8,
+		shiftwidth: 2,
+		expandtab: true,
+		autoindent: true,
+		ignorecase: false,
+		smartcase: false,
+		hlsearch: true,
+		scrolloff: 5,
+	};
+
+	filename: string | undefined;
+	message: Message | undefined;
+	cmdline: Cmdline = {type: ":", text: "", cursor: 0};
+	anchor: Pos = {line: 0, col: 0};
+	top = 0;
+	left = 0;
+	width = 80;
+	height = 23;
+	registers = new Map<string, Register>();
+	marks = new Map<string, Pos>();
+	lastSearch: {pattern: string; forward: boolean} | undefined;
+	highlight = true;
+	recording: {register: string; keys: string[]} | undefined;
+	pending: string[] = [];
+
+	private want = 0;
+	private keepWant = false;
+	private scrolled = false;
+	undoHistory = new EditHistory();
+	editLog: LoggedEdit[] = [];
+	initialText = "";
+	private stepBase: string[] | undefined;
+	private stepCursor: Pos = {line: 0, col: 0};
+	private group: Edit | undefined;
+	private groupBefore = 0;
+	private groupVersions = new WeakMap<Edit, {before: number; after: number}>();
+	private version = 0;
+	private versionCounter = 0;
+	private savedVersion = 0;
+	private changeOpen = false;
+	private eol = true;
+	private dos = false;
+	private lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
+	private lastSub: {pattern: string; replacement: string} | undefined;
+	private lastParse: {register?: string; count?: number; bodyStart: number} = {
+		bodyStart: 0,
+	};
+
+	private dot: {register?: string; count?: number; body: string[]} | undefined;
+	private dotRecording: string[] | undefined;
+	private dotReplaying = 0;
+	private replaying = 0;
+	private insertKeys: string[] = [];
+	private insertCount = 1;
+	private insertPrelude: (() => void) | undefined;
+	private repeatingInsert = false;
+	private replaced: Array<string | undefined> = [];
+	private insertRegister = false;
+	private cmdlineRegister = false;
+	private cmdlineCount: number | undefined;
+	private history: Record<string, string[]> = {":": [], "/": []};
+	private historyIndex = 0;
+	private lastMacro: string | undefined;
+	private lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
+
+	tree: FileTree | undefined;
+	treeOpen = false;
+	focus: Focus = "editor";
+	filetype = "";
+	syntax = true;
+
+	constructor(host: Host) {
+		this.host = host;
+	}
+
+	get modified(): boolean {
+		return this.version !== this.savedVersion;
+	}
+
+	get textVersion(): number {
+		return this.version;
+	}
+
+	get treeFocused(): boolean {
+		return this.treeOpen && this.focus === "tree" && this.tree !== undefined;
+	}
+
+	cwd(): string {
+		return this.host.cwd?.() ?? "/";
+	}
+
+	openTree(dir?: string, fresh = false): void {
+		const list = this.host.list?.bind(this.host);
+		if (!list) {
+			this.error("The file tree needs a host that can list folders");
+			return;
+		}
+		const root = dir ? resolve(this.cwd(), dir) : (this.tree?.root ?? this.cwd());
+		if (!this.tree || fresh) {
+			this.tree = new FileTree(root, list);
+		} else if (dir) {
+			this.tree.setRoot(root);
+			this.tree.cursor = this.tree.rootIndex();
+		}
+		this.tree.scrolloff = this.options.scrolloff;
+		this.treeOpen = true;
+		this.focus = "tree";
+		this.takeTreeError();
+	}
+
+	closeTree(): void {
+		this.treeOpen = false;
+		this.focus = "editor";
+		if (this.tree) {
+			this.tree.zoomed = false;
+		}
+	}
+
+	setTreeHeight(height: number): void {
+		if (this.tree) {
+			this.tree.height = Math.max(1, height);
+			this.tree.fixView();
+		}
+	}
+
+	clickTree(row: number, column: number, detail: number): void {
+		if (!this.tree || this.mode === "cmdline") {
+			return;
+		}
+		if (this.mode === "visual" || this.mode === "visual-line") {
+			this.exitVisual();
+		}
+		this.pending = [];
+		this.focus = "tree";
+		this.treeAction(this.tree.click(row, column, detail));
+	}
+
+	scrollTree(lines: number): void {
+		this.tree?.scroll(lines);
+	}
+
+	displayPath(path: string): string {
+		const rel = relative(this.cwd(), path);
+		return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
+	}
+
+	private takeTreeError(): void {
+		if (this.tree?.error) {
+			this.error(this.tree.error);
+			this.tree.error = undefined;
+		}
+	}
+
+	private treeKey(key: string): void {
+		const tree = this.tree!;
+		this.treeAction(tree.key(key));
+	}
+
+	private treeAction(action: TreeAction | undefined): void {
+		this.takeTreeError();
+		if (!action) {
+			return;
+		}
+		switch (action.type) {
+			case "open":
+				if (this.openPath(action.path) && !action.stay) {
+					this.focus = "editor";
+					if (this.tree) {
+						this.tree.zoomed = false;
+					}
+				}
+				return;
+			case "close":
+				this.closeTree();
+				return;
+			case "cmdline":
+				this.startCmdline(":");
+				return;
+			case "editor":
+				this.focus = "editor";
+				if (this.tree) {
+					this.tree.zoomed = false;
+				}
+				return;
+		}
+	}
+
+	private openPath(path: string): boolean {
+		if (this.filename && resolve(this.cwd(), this.filename) === path) {
+			return true;
+		}
+		if (this.modified) {
+			this.error("E37: No write since last change (add ! to override)");
+			return false;
+		}
+		this.open(this.displayPath(path));
+		return true;
+	}
+
+	private windowCommand(key: string): void {
+		switch (key) {
+			case "w":
+			case "<C-w>":
+			case "W":
+			case "p":
+			case "<C-p>":
+			case "h":
+			case "<C-h>":
+			case "<Left>":
+				if (this.treeOpen) {
+					this.focus = "tree";
+				}
+				return;
+			case "o":
+			case "<C-o>":
+				this.closeTree();
+				return;
+			case "q":
+			case "<C-q>":
+				this.ex("q");
+				return;
+			case "c":
+			case "<C-c>":
+				this.error("E444: Cannot close last window");
+				return;
+		}
+	}
+
+	get untouched(): boolean {
+		return (
+			this.filename === undefined &&
+			this.version === 0 &&
+			this.lines.length === 1 &&
+			this.lines[0] === ""
+		);
+	}
+
+	get last(): number {
+		return this.lines.length - 1;
+	}
+
+	gutterWidth(): number {
+		if (!this.options.number && !this.options.relativenumber) {
+			return 0;
+		}
+		return Math.max(3, String(this.lines.length).length) + 1;
+	}
+
+	textWidth(): number {
+		return Math.max(1, this.width - this.gutterWidth());
+	}
+
+	setSize(width: number, height: number): void {
+		this.width = Math.max(1, width);
+		this.height = Math.max(1, height);
+		this.fixView();
+	}
+
+	setText(text: string): void {
+		this.load(text);
+		this.cursor = {line: 0, col: 0};
+		this.resetHistory();
+		this.savedVersion = this.version;
+	}
+
+	private resetHistory(): void {
+		this.undoHistory = new EditHistory();
+		this.editLog = [];
+		this.initialText = this.lines.join("\n");
+		this.stepBase = undefined;
+		this.group = undefined;
+		this.changeOpen = false;
+	}
+
+	text(): string {
+		if (this.lines.length === 1 && this.lines[0] === "") {
+			return "";
+		}
+		const newline = this.dos ? "\r\n" : "\n";
+		return this.lines.join(newline) + (this.eol ? newline : "");
+	}
+
+	open(path: string): void {
+		let content: string | undefined;
+		try {
+			content = this.host.read(path);
+		} catch (error) {
+			this.error(`"${path}" ${(error as Error).message}`);
+			return;
+		}
+		this.filename = path;
+		this.top = 0;
+		this.left = 0;
+		this.cursor = {line: 0, col: 0};
+		this.marks.clear();
+		if (content === undefined) {
+			this.load("");
+			this.eol = true;
+			this.info(`"${path}" [New]`);
+		} else {
+			this.load(content);
+			this.info(`"${path}" ${this.lines.length}L, ${byteLength(content)}B`);
+		}
+		this.resetHistory();
+		this.savedVersion = this.version;
+		this.filetype = detectFiletype(path, this.lines[0]);
+	}
+
+	private load(content: string): void {
+		this.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
+		if (this.dos) {
+			content = content.replaceAll("\r\n", "\n");
+		}
+		this.eol = content.endsWith("\n");
+		if (this.eol) {
+			content = content.slice(0, -1);
+		}
+		this.lines = content.split("\n");
+		this.version = ++this.versionCounter;
+	}
+
+	feedKeys(text: string): void {
+		for (const key of parseKeys(text)) {
+			this.feed(key);
+		}
+	}
+
+	feed(key: string): void {
+		if (this.recording && !this.replaying) {
+			this.recording.keys.push(key);
+		}
+		this.scrolled = false;
+		if (this.mode === "normal" && this.treeFocused) {
+			this.treeKey(key);
+			this.clampCursor();
+			return;
+		}
+		switch (this.mode) {
+			case "normal":
+				this.normalKey(key);
+				break;
+			case "insert":
+			case "replace":
+				this.insertKey(key);
+				break;
+			case "visual":
+			case "visual-line":
+				this.visualKey(key);
+				break;
+			case "cmdline":
+				this.cmdlineKey(key);
+				break;
+		}
+		if (this.mode !== "insert" && this.mode !== "replace") {
+			this.closeChange();
+		} else {
+			this.commitStep();
+		}
+		this.clampCursor();
+		this.fixView();
+	}
+
+	paste(text: string): void {
+		text = text.replace(/\r\n?/g, "\n");
+		if (this.mode === "cmdline") {
+			const line = text.split("\n")[0];
+			const {text: current, cursor} = this.cmdline;
+			this.cmdline.text = current.slice(0, cursor) + line + current.slice(cursor);
+			this.cmdline.cursor += line.length;
+			return;
+		}
+		if (this.mode === "visual" || this.mode === "visual-line") {
+			this.exitVisual();
+		}
+		const end = this.insertText(this.cursor, text);
+		if (this.mode === "insert" || this.mode === "replace") {
+			this.cursor = end;
+		} else {
+			this.cursor = {line: end.line, col: Math.max(0, end.col - 1)};
+		}
+		if (this.mode === "insert" || this.mode === "replace") {
+			this.commitStep();
+		} else {
+			this.closeChange();
+		}
+		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.clampCursor();
+		this.fixView();
+	}
+
+	click(line: number, column: number): void {
+		if (this.mode === "cmdline") {
+			return;
+		}
+		if (this.mode === "visual" || this.mode === "visual-line") {
+			this.exitVisual();
+		}
+		this.pending = [];
+		this.focus = "editor";
+		line = Math.max(0, Math.min(this.last, line));
+		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
+		this.cursor = {line, col};
+		this.clampCursor();
+		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.fixView();
+	}
+
+	scrollLines(count: number): void {
+		this.top = Math.max(0, Math.min(this.last, this.top + count));
+		this.scrolled = true;
+		this.fixView();
+	}
+
+	applyTextEdit(from: Pos, to: Pos, text: string): void {
+		if (this.mode !== "insert") {
+			return;
+		}
+		const keys = this.editAsKeys(from, to, text);
+		if (keys) {
+			for (const key of keys) {
+				this.feed(key);
+			}
+			return;
+		}
+		this.cursor = this.replaceText(from, to, text);
+		this.commitStep();
+		this.dotRecording = undefined;
+		this.dot = undefined;
+		this.insertCount = 1;
+		this.clampCursor();
+		this.fixView();
+	}
+
+	private editAsKeys(from: Pos, to: Pos, text: string): string[] | undefined {
+		const at = (a: Pos, b: Pos) => a.line === b.line && a.col === b.col;
+		const cursor = this.cursor;
+		if (at(from, to) && at(from, cursor) && [...text].length === 1) {
+			return [text === "\n" ? "<CR>" : text];
+		}
+		if (text !== "") {
+			return undefined;
+		}
+		if (at(to, cursor)) {
+			if (from.line === to.line) {
+				return Array(to.col - from.col).fill("<BS>");
+			}
+			if (from.line === to.line - 1 && to.col === 0 && from.col === this.lines[from.line].length) {
+				return ["<BS>"];
+			}
+		}
+		if (at(from, cursor)) {
+			if (from.line === to.line) {
+				return Array(to.col - from.col).fill("<Del>");
+			}
+			if (to.line === from.line + 1 && to.col === 0 && from.col === this.lines[from.line].length) {
+				return ["<Del>"];
+			}
+		}
+		return undefined;
+	}
+
+	private replaceText(from: Pos, to: Pos, text: string): Pos {
+		this.change();
+		const head = this.lines[from.line].slice(0, from.col);
+		const tail = this.lines[to.line].slice(to.col);
+		this.lines.splice(from.line, to.line - from.line + 1, head + tail);
+		return this.insertText(from, text);
+	}
+
+	ruler(): {position: string; percent: string} {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		let column: string;
+		if (text.length === 0) {
+			column = "0-1";
+		} else {
+			const display = this.cursorColumn();
+			column = display === col ? `${col + 1}` : `${col + 1}-${display + 1}`;
+		}
+		let percent: string;
+		if (this.lines.length <= this.height) {
+			percent = "All";
+		} else if (this.top === 0) {
+			percent = "Top";
+		} else if (this.top + this.height >= this.lines.length) {
+			percent = "Bot";
+		} else {
+			percent = `${Math.floor((this.top * 100) / (this.lines.length - this.height))}%`;
+		}
+		return {position: `${line + 1},${column}`, percent};
+	}
+
+	cursorColumn(): number {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		const {tabstop} = this.options;
+		const column = displayCol(text, col, tabstop);
+		const insert = this.mode === "insert" || this.mode === "replace";
+		if (!insert && text[col] === "\t") {
+			return column + charWidth(text, col, column, tabstop) - 1;
+		}
+		return column;
+	}
+
+	visualRange(): Range {
+		const [start, end] = before(this.cursor, this.anchor)
+			? [this.cursor, this.anchor]
+			: [this.anchor, this.cursor];
+		if (this.mode === "visual-line") {
+			return {linewise: true, from: start.line, to: end.line};
+		}
+		const length = this.lines[end.line].length;
+		if (end.col >= length && end.line < this.last) {
+			return {linewise: false, start: {...start}, end: {line: end.line + 1, col: 0}};
+		}
+		return {
+			linewise: false,
+			start: {...start},
+			end: {line: end.line, col: Math.min(length, end.col + 1)},
+		};
+	}
+
+	searchRegExp(): RegExp | undefined {
+		if (!this.lastSearch) {
+			return undefined;
+		}
+		try {
+			return vimToRegExp(this.lastSearch.pattern, this.options);
+		} catch {
+			return undefined;
+		}
+	}
+
+	private info(text: string): void {
+		this.message = {text, error: false};
+	}
+
+	private error(text: string): void {
+		this.message = {text, error: true};
+	}
+
+	private clampCursor(): void {
+		const line = Math.max(0, Math.min(this.last, this.cursor.line));
+		const length = this.lines[line].length;
+		const insert = this.mode === "insert" || this.mode === "replace";
+		const max = insert ? length : Math.max(0, length - 1);
+		this.cursor = {line, col: Math.max(0, Math.min(max, this.cursor.col))};
+	}
+
+	private fixView(): void {
+		const height = Math.max(1, this.height);
+		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
+		const last = this.last;
+		this.top = Math.max(0, Math.min(last, this.top));
+		if (this.scrolled) {
+			const min = this.top === 0 ? 0 : this.top + scrolloff;
+			const max = this.top + height - 1 >= last
+				? last
+				: this.top + height - 1 - scrolloff;
+			if (this.cursor.line < min) {
+				this.cursor = {line: Math.min(min, last), col: this.cursor.col};
+			} else if (this.cursor.line > max) {
+				this.cursor = {line: max, col: this.cursor.col};
+			}
+			this.cursor.col = this.wantCol(this.cursor.line);
+			this.keepWant = true;
+			this.clampCursor();
+		} else {
+			if (this.cursor.line < this.top + scrolloff) {
+				this.top = Math.max(0, this.cursor.line - scrolloff);
+			}
+			if (this.cursor.line > this.top + height - 1 - scrolloff) {
+				this.top = Math.max(
+					this.cursor.line - height + 1,
+					Math.min(this.cursor.line - height + 1 + scrolloff, last - height + 1),
+					0,
+				);
+			}
+		}
+		const width = this.textWidth();
+		const column = this.cursorColumn();
+		if (column < this.left) {
+			this.left = column;
+		} else if (column >= this.left + width) {
+			this.left = column - width + 1;
+		}
+	}
+
+	private wantCol(line: number): number {
+		const text = this.lines[line];
+		const insert = this.mode === "insert" || this.mode === "replace";
+		const max = insert ? text.length : Math.max(0, text.length - 1);
+		return Math.min(max, colFromDisplay(text, this.want, this.options.tabstop));
+	}
+
+	private afterCommand(): void {
+		if (this.keepWant) {
+			this.keepWant = false;
+		} else {
+			this.clampCursor();
+			this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		}
+	}
+
+	private change(): void {
+		if (!this.stepBase) {
+			this.stepBase = this.lines.slice();
+			this.stepCursor = {...this.cursor};
+		}
+		if (this.changeOpen) {
+			return;
+		}
+		this.changeOpen = true;
+		this.groupBefore = this.version;
+		this.version = ++this.versionCounter;
+		this.marks.set(".", {...this.cursor});
+	}
+
+	private commitStep(): void {
+		const base = this.stepBase;
+		if (!base) {
+			return;
+		}
+		this.stepBase = undefined;
+		const edit = lineEdit(base, this.lines, this.stepCursor);
+		if (!edit) {
+			return;
+		}
+		this.editLog.push({time: Date.now(), edit});
+		this.group = this.group ? this.group.compose(edit) : edit;
+	}
+
+	private closeChange(): void {
+		this.commitStep();
+		if (!this.changeOpen) {
+			return;
+		}
+		this.changeOpen = false;
+		const group = this.group;
+		this.group = undefined;
+		if (!group || group.operations().every((operation) => operation.type === "retain")) {
+			this.version = this.groupBefore;
+			return;
+		}
+		this.undoHistory.append(group);
+		this.undoHistory.checkpoint();
+		this.groupVersions.set(group, {before: this.groupBefore, after: this.version});
+	}
+
+	private undo(count: number): void {
+		this.closeChange();
+		for (let i = 0; i < count; i++) {
+			const inverse = this.undoHistory.undo();
+			if (!inverse) {
+				this.info("Already at oldest change");
+				return;
+			}
+			const original = this.undoHistory.redoStack[this.undoHistory.redoStack.length - 1];
+			this.applyEdit(inverse);
+			this.version = this.groupVersions.get(original)?.before ?? ++this.versionCounter;
+		}
+	}
+
+	private redo(count: number): void {
+		this.closeChange();
+		for (let i = 0; i < count; i++) {
+			const edit = this.undoHistory.redo();
+			if (!edit) {
+				this.info("Already at newest change");
+				return;
+			}
+			this.applyEdit(edit);
+			this.version = this.groupVersions.get(edit)?.after ?? ++this.versionCounter;
+		}
+	}
+
+	private applyEdit(edit: Edit): void {
+		this.lines = edit.apply(this.lines.join("\n")).split("\n");
+		this.editLog.push({time: Date.now(), edit});
+		const first = edit.operations().find((operation) => operation.type !== "retain");
+		if (first) {
+			let offset = first.start;
+			let line = 0;
+			while (line < this.lines.length - 1 && offset > this.lines[line].length) {
+				offset -= this.lines[line].length + 1;
+				line++;
+			}
+			this.cursor = {line, col: offset};
+		}
+	}
+
+	private insertText(pos: Pos, text: string): Pos {
+		this.change();
+		const parts = text.split("\n");
+		const line = this.lines[pos.line];
+		const head = line.slice(0, pos.col);
+		const tail = line.slice(pos.col);
+		if (parts.length === 1) {
+			this.lines[pos.line] = head + text + tail;
+			return {line: pos.line, col: pos.col + text.length};
+		}
+		const last = parts[parts.length - 1];
+		this.lines.splice(
+			pos.line,
+			1,
+			head + parts[0],
+			...parts.slice(1, -1),
+			last + tail,
+		);
+		return {line: pos.line + parts.length - 1, col: last.length};
+	}
+
+	private rangeText(range: Range): string {
+		if (range.linewise) {
+			return this.lines.slice(range.from, range.to + 1).join("\n");
+		}
+		const {start, end} = range;
+		if (start.line === end.line) {
+			return this.lines[start.line].slice(start.col, end.col);
+		}
+		return [
+			this.lines[start.line].slice(start.col),
+			...this.lines.slice(start.line + 1, end.line),
+			this.lines[end.line].slice(0, end.col),
+		].join("\n");
+	}
+
+	private deleteRange(range: Range): void {
+		this.change();
+		if (range.linewise) {
+			this.lines.splice(range.from, range.to - range.from + 1);
+			if (this.lines.length === 0) {
+				this.lines.push("");
+			}
+			return;
+		}
+		const {start, end} = range;
+		const head = this.lines[start.line].slice(0, start.col);
+		const tail = this.lines[end.line].slice(end.col);
+		this.lines.splice(start.line, end.line - start.line + 1, head + tail);
+	}
+
+	private setRegister(
+		name: string | undefined,
+		text: string,
+		linewise: boolean,
+		kind: "yank" | "delete",
+	): void {
+		if (name === "_") {
+			return;
+		}
+		let register: Register = {text, linewise};
+		if (name && /^[A-Z]$/.test(name)) {
+			name = name.toLowerCase();
+			const old = this.registers.get(name);
+			if (old) {
+				register = {
+					text: old.linewise || linewise ? `${old.text}\n${text}` : old.text + text,
+					linewise: old.linewise || linewise,
+				};
+			}
+		}
+		if (name && name !== '"') {
+			this.registers.set(name, register);
+			if (name === "+" || name === "*") {
+				this.host.copy?.(register.text + (register.linewise ? "\n" : ""));
+			}
+		}
+		this.registers.set('"', register);
+		if (!name || name === '"') {
+			if (kind === "yank") {
+				this.registers.set("0", register);
+			} else if (linewise || text.includes("\n")) {
+				for (let i = 9; i > 1; i--) {
+					const previous = this.registers.get(String(i - 1));
+					if (previous) {
+						this.registers.set(String(i), previous);
+					}
+				}
+				this.registers.set("1", register);
+			} else {
+				this.registers.set("-", register);
+			}
+		}
+	}
+
+	private getRegister(name: string): Register | undefined {
+		if (name === "*") {
+			name = "+";
+		}
+		return this.registers.get(name.toLowerCase());
+	}
+
+	private getMark(name: string): Pos | undefined {
+		const mark = this.marks.get(name === "`" ? "'" : name);
+		if (!mark) {
+			return undefined;
+		}
+		const line = Math.min(this.last, mark.line);
+		return {line, col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1))};
+	}
+
+	private setJump(): void {
+		this.marks.set("'", {...this.cursor});
+	}
+
+	private normalKey(key: string): void {
+		if (key === "<Esc>" || key === "<C-c>") {
+			if (this.pending.length === 0 && key === "<C-c>") {
+				this.info("Type  :qa!  and press <Enter> to abandon all changes and exit Dim");
+			}
+			this.pending = [];
+			return;
+		}
+		this.pending.push(key);
+		let parsed: Parsed | null;
+		try {
+			parsed = this.parseNormal(new KeyReader(this.pending));
+		} catch (error) {
+			if (error === INCOMPLETE) {
+				return;
+			}
+			this.pending = [];
+			throw error;
+		}
+		const keys = this.pending;
+		this.pending = [];
+		if (!parsed) {
+			return;
+		}
+		parsed.run();
+		this.afterCommand();
+		if (parsed.repeatable && !this.dotReplaying) {
+			const {register, count, bodyStart} = this.lastParse;
+			this.dot = {register, count, body: keys.slice(bodyStart)};
+			if (this.mode === "insert" || this.mode === "replace") {
+				this.dotRecording = this.dot.body;
+			}
+		}
+	}
+
+	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
+		let digits = "";
+		while (/^[1-9]$/.test(key) || (digits !== "" && key === "0")) {
+			digits += key;
+			key = k.next();
+		}
+		return {key, count: digits ? Number(digits) : undefined};
+	}
+
+	private parseNormal(k: KeyReader): Parsed | null {
+		let key = k.next();
+		let register: string | undefined;
+		if (key === '"') {
+			register = k.next();
+			if (!/^[a-zA-Z0-9"_+*-]$/.test(register)) {
+				return null;
+			}
+			key = k.next();
+		}
+		const parsedCount = this.parseCount(k, key);
+		key = parsedCount.key;
+		const count = parsedCount.count;
+		this.lastParse = {register, count, bodyStart: k.i - 1};
+		const n = count ?? 1;
+		if (key === "g" || key === "z" || key === "Z") {
+			key += k.next();
+		}
+
+		if (["d", "c", "y", ">", "<", "g~", "gu", "gU"].includes(key)) {
+			return this.parseOperator(key, k, register, count);
+		}
+
+		if (key === "<C-n>") {
+			return {run: () => this.ex("NERDTreeToggle")};
+		}
+
+		const motion = this.parseMotion(key, k);
+		if (motion === null) {
+			return null;
+		}
+		if (motion) {
+			return {run: () => this.moveBy(motion, count)};
+		}
+
+		const op = (operator: string, range: () => Range | null): Parsed => ({
+			repeatable: operator !== "y",
+			run: () => {
+				const r = range();
+				if (r) {
+					this.applyOperator(operator, r, register);
+				}
+			},
+		});
+		const lineRange = (): Range => ({
+			linewise: true,
+			from: this.cursor.line,
+			to: Math.min(this.last, this.cursor.line + n - 1),
+		});
+		const toEnd = (): Range | null => this.motionRange(this.simpleMotion("$"), count);
+
+		switch (key) {
+			case "x":
+			case "<Del>":
+				return op("d", () => {
+					const {line, col} = this.cursor;
+					const length = this.lines[line].length;
+					if (length === 0) {
+						return null;
+					}
+					return {
+						linewise: false,
+						start: {line, col},
+						end: {line, col: Math.min(length, col + n)},
+					};
+				});
+			case "X":
+				return op("d", () => {
+					const {line, col} = this.cursor;
+					if (col === 0) {
+						return null;
+					}
+					return {
+						linewise: false,
+						start: {line, col: Math.max(0, col - n)},
+						end: {line, col},
+					};
+				});
+			case "D":
+				return op("d", toEnd);
+			case "C":
+				return op("c", toEnd);
+			case "s":
+				return op("c", () => {
+					const {line, col} = this.cursor;
+					const length = this.lines[line].length;
+					return {
+						linewise: false,
+						start: {line, col},
+						end: {line, col: Math.min(length, col + n)},
+					};
+				});
+			case "S":
+				return op("c", lineRange);
+			case "Y":
+				return op("y", lineRange);
+			case "p":
+			case "P":
+				return {repeatable: true, run: () => this.put(register, key === "P", n)};
+			case "J":
+			case "gJ":
+				return {
+					repeatable: true,
+					run: () => {
+						this.join(this.cursor.line, n, key === "J");
+					},
+				};
+			case "r": {
+				let ch = k.next();
+				if (ch === "<Tab>") {
+					ch = "\t";
+				}
+				if (ch !== "<CR>" && !isChar(ch)) {
+					return null;
+				}
+				return {repeatable: true, run: () => this.replaceChars(ch, n)};
+			}
+			case "~":
+				return {
+					repeatable: true,
+					run: () => {
+						const {line, col} = this.cursor;
+						const text = this.lines[line];
+						if (!text.length) {
+							return;
+						}
+						const end = Math.min(text.length, col + n);
+						this.change();
+						this.lines[line] =
+							text.slice(0, col) + toggleCase(text.slice(col, end)) + text.slice(end);
+						this.cursor = {line, col: end};
+					},
+				};
+			case "u":
+				return {run: () => this.undo(n)};
+			case "<C-r>":
+				return {run: () => this.redo(n)};
+			case ".":
+				return {run: () => this.repeatDot(count)};
+			case "i":
+			case "<Insert>":
+				return {repeatable: true, run: () => this.startInsert(n)};
+			case "a":
+				return {
+					repeatable: true,
+					run: () => {
+						if (this.lines[this.cursor.line].length > 0) {
+							this.cursor.col++;
+						}
+						this.startInsert(n);
+					},
+				};
+			case "I":
+				return {
+					repeatable: true,
+					run: () => {
+						this.cursor.col = leading(this.lines[this.cursor.line]).length;
+						this.startInsert(n);
+					},
+				};
+			case "gI":
+				return {
+					repeatable: true,
+					run: () => {
+						this.cursor.col = 0;
+						this.startInsert(n);
+					},
+				};
+			case "A":
+				return {
+					repeatable: true,
+					run: () => {
+						this.cursor.col = this.lines[this.cursor.line].length;
+						this.startInsert(n);
+					},
+				};
+			case "o":
+			case "O":
+				return {
+					repeatable: true,
+					run: () => {
+						const below = key === "o";
+						this.openLine(below);
+						this.startInsert(n, () => this.openLine(below));
+					},
+				};
+			case "R":
+				return {
+					repeatable: true,
+					run: () => {
+						this.startInsert(n);
+						this.mode = "replace";
+						this.replaced = [];
+					},
+				};
+			case "v":
+				return {run: () => this.startVisual("visual")};
+			case "V":
+				return {run: () => this.startVisual("visual-line")};
+			case "gv":
+				return {
+					run: () => {
+						const last = this.lastVisual;
+						if (!last) {
+							return;
+						}
+						this.mode = last.mode;
+						this.anchor = {...last.anchor};
+						this.cursor = {...last.cursor};
+						this.message = undefined;
+					},
+				};
+			case "<C-v>":
+				return {run: () => this.error("Blockwise visual mode isn't supported yet")};
+			case ":":
+				return {
+					run: () =>
+						this.startCmdline(":", count ? (count === 1 ? "." : `.,.+${count - 1}`) : ""),
+				};
+			case "/":
+			case "?":
+				return {
+					run: () => {
+						this.startCmdline(key);
+						this.cmdlineCount = count;
+					},
+				};
+			case "m": {
+				const name = k.next();
+				if (!/^[a-zA-Z]$/.test(name)) {
+					return null;
+				}
+				return {run: () => this.marks.set(name, {...this.cursor})};
+			}
+			case "q":
+				if (this.recording) {
+					return {run: () => this.stopRecording()};
+				} else {
+					const name = k.next();
+					if (!/^[a-zA-Z0-9"]$/.test(name)) {
+						return null;
+					}
+					return {run: () => (this.recording = {register: name, keys: []})};
+				}
+			case "@": {
+				const name = k.next();
+				return {run: () => this.playMacro(name === "@" ? this.lastMacro : name, n)};
+			}
+			case "<C-d>":
+			case "<C-u>":
+				return {
+					run: () => {
+						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
+						const sign = key === "<C-d>" ? 1 : -1;
+						if (sign > 0 ? this.cursor.line >= this.last : this.cursor.line <= 0) {
+							return;
+						}
+						const maxTop = Math.max(0, this.lines.length - this.height);
+						this.top = Math.max(0, Math.min(maxTop, this.top + sign * amount));
+						const line = Math.max(0, Math.min(this.last, this.cursor.line + sign * amount));
+						this.cursor = {line, col: firstNonBlank(this.lines[line])};
+						this.scrolled = true;
+					},
+				};
+			case "<C-f>":
+			case "<PageDown>":
+			case "<C-b>":
+			case "<PageUp>":
+				return {
+					run: () => {
+						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
+						const maxTop = Math.max(0, this.lines.length - this.height);
+						const page = Math.max(1, this.height - 2) * n;
+						this.top = Math.max(0, Math.min(maxTop, this.top + sign * page));
+						this.scrolled = true;
+						this.keepWant = false;
+					},
+				};
+			case "<C-e>":
+				return {
+					run: () => {
+						this.top = Math.min(this.last, this.top + n);
+						this.scrolled = true;
+					},
+				};
+			case "<C-y>":
+				return {
+					run: () => {
+						this.top = Math.max(0, this.top - n);
+						this.scrolled = true;
+					},
+				};
+			case "zz":
+			case "z.":
+			case "zt":
+			case "z<CR>":
+			case "zb":
+			case "z-":
+				return {
+					run: () => {
+						const line = this.cursor.line;
+						const scrolloff = Math.min(
+							this.options.scrolloff,
+							Math.floor((this.height - 1) / 2),
+						);
+						if (key === "zz" || key === "z.") {
+							this.top = Math.max(0, line - Math.floor((this.height - 1) / 2));
+						} else if (key === "zt" || key === "z<CR>") {
+							this.top = Math.max(0, line - scrolloff);
+						} else {
+							this.top = Math.max(0, line - this.height + 1 + scrolloff);
+						}
+						if (key.length > 2 || key === "z." || key === "z-") {
+							this.cursor.col = firstNonBlank(this.lines[line]);
+						}
+						this.scrolled = true;
+						this.keepWant = false;
+					},
+				};
+			case "<C-w>": {
+				const next = k.next();
+				return {run: () => this.windowCommand(next)};
+			}
+			case "ZZ":
+				return {run: () => this.ex("x")};
+			case "ZQ":
+				return {run: () => this.ex("q!")};
+			case "<C-g>":
+				return {
+					run: () => {
+						const name = this.filename ?? "[No Name]";
+						const percent = Math.floor(((this.cursor.line + 1) * 100) / this.lines.length);
+						this.info(
+							`"${name}"${this.modified ? " [Modified]" : ""} ${this.lines.length} line${
+								this.lines.length === 1 ? "" : "s"
+							} --${percent}%--`,
+						);
+					},
+				};
+			case "<C-a>":
+			case "<C-x>":
+				return {
+					repeatable: true,
+					run: () => this.increment(key === "<C-a>" ? n : -n),
+				};
+			case "&":
+				return {
+					repeatable: true,
+					run: () => {
+						if (!this.lastSub) {
+							this.error("E35: No previous regular expression");
+							return;
+						}
+						this.substitute(
+							this.cursor.line,
+							this.cursor.line,
+							this.lastSub.pattern,
+							this.lastSub.replacement,
+							"",
+						);
+					},
+				};
+		}
+		return null;
+	}
+
+	private simpleMotion(key: string): Motion {
+		return this.parseMotion(key, new KeyReader([]))!;
+	}
+
+	private parseOperator(
+		operator: string,
+		k: KeyReader,
+		register: string | undefined,
+		count: number | undefined,
+	): Parsed | null {
+		const parsedCount = this.parseCount(k, k.next());
+		let key = parsedCount.key;
+		const total = count === undefined && parsedCount.count === undefined
+			? undefined
+			: (count ?? 1) * (parsedCount.count ?? 1);
+		const n = total ?? 1;
+		if (key === "g") {
+			key += k.next();
+		}
+		const repeatable = operator !== "y";
+		const apply = (range: Range | null): void => {
+			if (range) {
+				this.applyOperator(operator, range, register);
+			}
+		};
+
+		if (key === operator || key === operator.slice(-1)) {
+			return {
+				repeatable,
+				run: () => {
+					const from = this.cursor.line;
+					apply({linewise: true, from, to: Math.min(this.last, from + n - 1)});
+				},
+			};
+		}
+		if (key === "i" || key === "a") {
+			const object = k.next();
+			return {repeatable, run: () => apply(this.textObject(key, object, n))};
+		}
+		if (operator === "c" && (key === "w" || key === "W")) {
+			const big = key === "W";
+			return {repeatable, run: () => apply(this.changeWordRange(big, n))};
+		}
+		const motion = this.parseMotion(key, k);
+		if (!motion) {
+			return null;
+		}
+		return {repeatable, run: () => apply(this.motionRange(motion, total))};
+	}
+
+	private changeWordRange(big: boolean, count: number): Range | null {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		if (col >= text.length || /\s/.test(text[col])) {
+			return this.motionRange(this.simpleMotion(big ? "W" : "w"), count);
+		}
+		const cls = charClass(text[col], big);
+		let end = col;
+		while (end + 1 < text.length && charClass(text[end + 1], big) === cls) {
+			end++;
+		}
+		let pos: Pos = {line, col: end};
+		for (let i = 1; i < count; i++) {
+			pos = this.wordEnd(pos, big) ?? pos;
+		}
+		return {linewise: false, start: {line, col}, end: {line: pos.line, col: pos.col + 1}};
+	}
+
+	private motionRange(motion: Motion, count: number | undefined): Range | null {
+		const from = {...this.cursor};
+		const to = motion.move(from, count, true);
+		if (!to) {
+			return null;
+		}
+		if (motion.jump) {
+			this.setJump();
+		}
+		if (motion.kind === "linewise") {
+			return {
+				linewise: true,
+				from: Math.min(from.line, to.line),
+				to: Math.max(from.line, to.line),
+			};
+		}
+		let [start, end] = before(to, from) ? [to, from] : [from, to];
+		if (motion.kind === "inclusive") {
+			end = {line: end.line, col: end.col + 1};
+		} else if (end.line > start.line && end.col === 0) {
+			const atIndent = start.col <= leading(this.lines[start.line]).length;
+			end = {line: end.line - 1, col: this.lines[end.line - 1].length};
+			if (atIndent && end.line >= start.line) {
+				return {linewise: true, from: start.line, to: end.line};
+			}
+		}
+		end = {line: end.line, col: Math.min(end.col, this.lines[end.line].length)};
+		return {linewise: false, start, end};
+	}
+
+	private applyOperator(operator: string, range: Range, register?: string): void {
+		const empty = !range.linewise &&
+			range.start.line === range.end.line &&
+			range.start.col === range.end.col;
+		switch (operator) {
+			case "y": {
+				if (empty) {
+					return;
+				}
+				this.setRegister(register, this.rangeText(range), range.linewise, "yank");
+				this.cursor = range.linewise
+					? {line: range.from, col: this.cursor.col}
+					: {...range.start};
+				return;
+			}
+			case "d": {
+				if (empty) {
+					return;
+				}
+				this.setRegister(register, this.rangeText(range), range.linewise, "delete");
+				this.deleteRange(range);
+				if (range.linewise) {
+					const line = Math.min(range.from, this.last);
+					this.cursor = {line, col: firstNonBlank(this.lines[line])};
+				} else {
+					this.cursor = {...range.start};
+				}
+				return;
+			}
+			case "c": {
+				if (!empty) {
+					this.setRegister(register, this.rangeText(range), range.linewise, "delete");
+				}
+				this.change();
+				if (range.linewise) {
+					const indent = this.options.autoindent ? leading(this.lines[range.from]) : "";
+					this.lines.splice(range.from, range.to - range.from + 1, indent);
+					this.cursor = {line: range.from, col: indent.length};
+				} else {
+					this.deleteRange(range);
+					this.cursor = {...range.start};
+				}
+				this.startInsert(1);
+				return;
+			}
+			case ">":
+			case "<": {
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.line];
+				this.shiftLines(from, to, operator === ">" ? 1 : -1);
+				this.cursor = {line: from, col: firstNonBlank(this.lines[from])};
+				return;
+			}
+			case "g~":
+			case "gu":
+			case "gU": {
+				const map = operator === "g~"
+					? toggleCase
+					: operator === "gu"
+						? (text: string) => text.toLowerCase()
+						: (text: string) => text.toUpperCase();
+				this.mapRange(range, map);
+				this.cursor = range.linewise
+					? {line: range.from, col: this.cursor.col}
+					: {...range.start};
+				return;
+			}
+		}
+	}
+
+	private mapRange(range: Range, map: (text: string) => string): void {
+		this.change();
+		if (range.linewise) {
+			for (let i = range.from; i <= range.to; i++) {
+				this.lines[i] = map(this.lines[i]);
+			}
+			return;
+		}
+		const {start, end} = range;
+		for (let i = start.line; i <= end.line; i++) {
+			const text = this.lines[i];
+			const s = i === start.line ? start.col : 0;
+			const e = i === end.line ? end.col : text.length;
+			this.lines[i] = text.slice(0, s) + map(text.slice(s, e)) + text.slice(e);
+		}
+	}
+
+	private indentWidth(whitespace: string): number {
+		return displayCol(whitespace, whitespace.length, this.options.tabstop);
+	}
+
+	private makeIndent(width: number): string {
+		if (this.options.expandtab) {
+			return " ".repeat(width);
+		}
+		const tabstop = this.options.tabstop;
+		return "\t".repeat(Math.floor(width / tabstop)) + " ".repeat(width % tabstop);
+	}
+
+	private shiftLines(from: number, to: number, amount: number): void {
+		this.change();
+		const shiftwidth = this.options.shiftwidth || this.options.tabstop;
+		for (let i = from; i <= to; i++) {
+			const text = this.lines[i];
+			if (text === "") {
+				continue;
+			}
+			const indent = leading(text);
+			const width = Math.max(0, this.indentWidth(indent) + amount * shiftwidth);
+			this.lines[i] = this.makeIndent(width) + text.slice(indent.length);
+		}
+	}
+
+	private put(register: string | undefined, before: boolean, count: number): void {
+		const name = register ?? '"';
+		if (name === "_") {
+			return;
+		}
+		const reg = this.getRegister(name);
+		if (!reg) {
+			this.error(`E353: Nothing in register ${name}`);
+			return;
+		}
+		this.change();
+		const {line, col} = this.cursor;
+		if (reg.linewise) {
+			const block = reg.text.split("\n");
+			const all: string[] = [];
+			for (let i = 0; i < count; i++) {
+				all.push(...block);
+			}
+			const at = before ? line : line + 1;
+			this.lines.splice(at, 0, ...all);
+			this.cursor = {line: at, col: firstNonBlank(this.lines[at])};
+			return;
+		}
+		const text = reg.text.repeat(count);
+		const length = this.lines[line].length;
+		const at = before || length === 0 ? col : Math.min(length, col + 1);
+		this.insertText({line, col: at}, text);
+		this.cursor = text.includes("\n")
+			? {line, col: at}
+			: {line, col: at + text.length - 1};
+	}
+
+	private join(line: number, count: number, spaces: boolean): boolean {
+		const last = Math.min(this.last, line + Math.max(1, count - 1));
+		if (last === line) {
+			return false;
+		}
+		this.change();
+		let text = this.lines[line];
+		let col = 0;
+		for (let i = line + 1; i <= last; i++) {
+			let next = this.lines[i];
+			col = text.length;
+			if (spaces) {
+				next = next.replace(/^\s+/, "");
+				if (next !== "" && text !== "" && !/\s$/.test(text) && !next.startsWith(")")) {
+					text += " ";
+				} else if (next !== "") {
+					col = Math.max(0, text.length - 1);
+				}
+			}
+			text += next;
+		}
+		this.lines.splice(line, last - line + 1, text);
+		this.cursor = {line, col};
+		return true;
+	}
+
+	private replaceChars(ch: string, count: number): void {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		if (col + count > text.length) {
+			return;
+		}
+		this.change();
+		if (ch === "<CR>") {
+			this.lines.splice(line, 1, text.slice(0, col), text.slice(col + count));
+			this.cursor = {line: line + 1, col: 0};
+			return;
+		}
+		this.lines[line] = text.slice(0, col) + ch.repeat(count) + text.slice(col + count);
+		this.cursor = {line, col: col + count - 1};
+	}
+
+	private increment(amount: number): void {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		for (const match of text.matchAll(/-?\d+/g)) {
+			const start = match.index;
+			const end = start + match[0].length;
+			if (end <= col) {
+				continue;
+			}
+			let digits = match[0];
+			let offset = start;
+			if (digits.startsWith("-") && start > 0 && /\w/.test(text[start - 1])) {
+				digits = digits.slice(1);
+				offset++;
+			}
+			const value = String(Number(digits) + amount);
+			this.change();
+			this.lines[line] = text.slice(0, offset) + value + text.slice(end);
+			this.cursor = {line, col: offset + value.length - 1};
+			return;
+		}
+	}
+
+	private openLine(below: boolean): void {
+		this.change();
+		const {line} = this.cursor;
+		const indent = this.options.autoindent ? leading(this.lines[line]) : "";
+		const at = below ? line + 1 : line;
+		this.lines.splice(at, 0, indent);
+		this.cursor = {line: at, col: indent.length};
+	}
+
+	private startInsert(count: number, prelude?: () => void): void {
+		this.mode = "insert";
+		this.insertKeys = [];
+		this.insertCount = count;
+		this.insertPrelude = prelude;
+		this.message = undefined;
+	}
+
+	private repeatDot(count: number | undefined): void {
+		if (!this.dot) {
+			return;
+		}
+		if (count !== undefined) {
+			this.dot.count = count;
+		}
+		const {register, body} = this.dot;
+		const repeat = this.dot.count;
+		const keys = [
+			...(register ? ['"', register] : []),
+			...(repeat !== undefined ? [...String(repeat)] : []),
+			...body,
+		];
+		this.dotReplaying++;
+		this.replaying++;
+		try {
+			for (const key of keys) {
+				this.feed(key);
+			}
+		} finally {
+			this.dotReplaying--;
+			this.replaying--;
+		}
+	}
+
+	private stopRecording(): void {
+		const recording = this.recording!;
+		this.recording = undefined;
+		recording.keys.pop();
+		const text = keysToText(recording.keys);
+		let name = recording.register;
+		if (/^[A-Z]$/.test(name)) {
+			name = name.toLowerCase();
+			const old = this.registers.get(name);
+			this.registers.set(name, {text: (old?.text ?? "") + text, linewise: false});
+		} else {
+			this.registers.set(name, {text, linewise: false});
+		}
+	}
+
+	private playMacro(name: string | undefined, count: number): void {
+		if (!name || this.replaying > 100) {
+			return;
+		}
+		const register = this.getRegister(name);
+		if (!register) {
+			return;
+		}
+		this.lastMacro = name;
+		const keys = parseKeys(register.text);
+		this.replaying++;
+		try {
+			for (let i = 0; i < count; i++) {
+				for (const key of keys) {
+					this.feed(key);
+				}
+			}
+		} finally {
+			this.replaying--;
+		}
+	}
+
+	private parseMotion(key: string, k: KeyReader): Motion | null | undefined {
+		const length = (line: number) => this.lines[line].length;
+		const vertical = (sign: number): Motion => ({
+			kind: "linewise",
+			vertical: true,
+			move: (p, c) => {
+				const line = p.line + sign * (c ?? 1);
+				if (sign > 0 ? p.line >= this.last : p.line <= 0) {
+					return null;
+				}
+				return {line: Math.max(0, Math.min(this.last, line)), col: p.col};
+			},
+		});
+		const lineStart = (sign: number): Motion => ({
+			kind: "linewise",
+			move: (p, c) => {
+				if (sign > 0 ? p.line >= this.last : p.line <= 0) {
+					return null;
+				}
+				const line = Math.max(0, Math.min(this.last, p.line + sign * (c ?? 1)));
+				return {line, col: firstNonBlank(this.lines[line])};
+			},
+		});
+		const repeat = (
+			step: (p: Pos) => Pos | null,
+		): ((p: Pos, c: number | undefined) => Pos | null) => (p, c) => {
+			let pos: Pos | null = p;
+			for (let i = 0; i < (c ?? 1) && pos; i++) {
+				pos = step(pos);
+			}
+			return pos;
+		};
+
+		switch (key) {
+			case "h":
+			case "<Left>":
+			case "<BS>":
+			case "<C-h>":
+				return {
+					kind: "exclusive",
+					move: (p, c) => (p.col === 0 ? null : {line: p.line, col: Math.max(0, p.col - (c ?? 1))}),
+				};
+			case "l":
+			case "<Right>":
+			case " ":
+				return {
+					kind: "exclusive",
+					move: (p, c, op) => {
+						const max = op ? length(p.line) : Math.max(0, length(p.line) - 1);
+						if (p.col >= max) {
+							return null;
+						}
+						return {line: p.line, col: Math.min(max, p.col + (c ?? 1))};
+					},
+				};
+			case "j":
+			case "<Down>":
+			case "<C-n>":
+			case "<C-j>":
+				return vertical(1);
+			case "k":
+			case "<Up>":
+			case "<C-p>":
+				return vertical(-1);
+			case "+":
+			case "<CR>":
+			case "<C-m>":
+				return lineStart(1);
+			case "-":
+				return lineStart(-1);
+			case "_":
+				return {
+					kind: "linewise",
+					move: (p, c) => {
+						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
+						return {line, col: firstNonBlank(this.lines[line])};
+					},
+				};
+			case "0":
+			case "<Home>":
+				return {kind: "exclusive", move: (p) => ({line: p.line, col: 0})};
+			case "^":
+				return {
+					kind: "exclusive",
+					move: (p) => ({line: p.line, col: firstNonBlank(this.lines[p.line])}),
+				};
+			case "$":
+			case "<End>":
+				return {
+					kind: "inclusive",
+					toEnd: true,
+					move: (p, c) => {
+						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
+						return {line, col: Math.max(0, length(line) - 1)};
+					},
+				};
+			case "g_":
+				return {
+					kind: "inclusive",
+					move: (p, c) => {
+						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
+						return {line, col: Math.max(0, this.lines[line].trimEnd().length - 1)};
+					},
+				};
+			case "|":
+				return {
+					kind: "exclusive",
+					move: (p, c) => ({
+						line: p.line,
+						col: Math.min((c ?? 1) - 1, Math.max(0, length(p.line) - 1)),
+					}),
+				};
+			case "w":
+			case "W": {
+				const big = key === "W";
+				return {
+					kind: "exclusive",
+					move: (p, c, op) => {
+						let pos = p;
+						for (let i = 0; i < (c ?? 1); i++) {
+							const next = this.nextWordStart(pos, big);
+							if (op && i === (c ?? 1) - 1 && next.line > pos.line) {
+								return {line: pos.line, col: length(pos.line)};
+							}
+							pos = next;
+						}
+						return pos;
+					},
+				};
+			}
+			case "b":
+			case "B":
+				return {kind: "exclusive", move: repeat((p) => this.prevWordStart(p, key === "B"))};
+			case "e":
+			case "E":
+				return {kind: "inclusive", move: repeat((p) => this.wordEnd(p, key === "E"))};
+			case "ge":
+			case "gE":
+				return {kind: "inclusive", move: repeat((p) => this.prevWordEnd(p, key === "gE"))};
+			case "f":
+			case "F":
+			case "t":
+			case "T": {
+				let ch = k.next();
+				if (ch === "<Tab>") {
+					ch = "\t";
+				}
+				if (!isChar(ch)) {
+					return null;
+				}
+				const find = {ch, forward: key === "f" || key === "t", till: key === "t" || key === "T"};
+				return {
+					kind: find.forward ? "inclusive" : "exclusive",
+					move: (p, c) => {
+						this.lastFind = find;
+						return this.findChar(p, find, c ?? 1, false);
+					},
+				};
+			}
+			case ";":
+			case ",": {
+				const last = this.lastFind;
+				if (!last) {
+					return null;
+				}
+				const find = {...last, forward: key === ";" ? last.forward : !last.forward};
+				return {
+					kind: find.forward ? "inclusive" : "exclusive",
+					move: (p, c) => this.findChar(p, find, c ?? 1, true),
+				};
+			}
+			case "G":
+				return {
+					kind: "linewise",
+					jump: true,
+					move: (_p, c) => {
+						const line = c === undefined ? this.last : Math.min(this.last, c - 1);
+						return {line, col: firstNonBlank(this.lines[line])};
+					},
+				};
+			case "gg":
+				return {
+					kind: "linewise",
+					jump: true,
+					move: (_p, c) => {
+						const line = c === undefined ? 0 : Math.min(this.last, c - 1);
+						return {line, col: firstNonBlank(this.lines[line])};
+					},
+				};
+			case "H":
+			case "L":
+			case "M":
+				return {
+					kind: "linewise",
+					jump: true,
+					move: (_p, c) => {
+						const scrolloff = Math.min(this.options.scrolloff, Math.floor((this.height - 1) / 2));
+						const bottom = Math.min(this.last, this.top + this.height - 1);
+						let line: number;
+						if (key === "H") {
+							line = this.top + Math.max((c ?? 1) - 1, this.top === 0 ? 0 : scrolloff);
+						} else if (key === "L") {
+							line = bottom - Math.max((c ?? 1) - 1, bottom === this.last ? 0 : scrolloff);
+						} else {
+							line = this.top + Math.floor((bottom - this.top) / 2);
+						}
+						line = Math.max(this.top, Math.min(bottom, line));
+						return {line, col: firstNonBlank(this.lines[line])};
+					},
+				};
+			case "}":
+			case "{": {
+				const forward = key === "}";
+				return {
+					kind: "exclusive",
+					jump: true,
+					move: (p, c, op) => {
+						let line = p.line;
+						for (let i = 0; i < (c ?? 1); i++) {
+							if (forward) {
+								while (line < this.last && this.lines[line] === "") line++;
+								while (line < this.last && this.lines[line] !== "") line++;
+							} else {
+								while (line > 0 && this.lines[line] === "") line--;
+								while (line > 0 && this.lines[line] !== "") line--;
+							}
+						}
+						if (forward && line === this.last && this.lines[line] !== "") {
+							return {line, col: op ? length(line) : Math.max(0, length(line) - 1)};
+						}
+						return {line, col: 0};
+					},
+				};
+			}
+			case "%":
+				return {kind: "inclusive", jump: true, move: (p) => this.matchBracket(p)};
+			case "n":
+			case "N":
+				return {
+					kind: "exclusive",
+					jump: true,
+					move: (p, c) => {
+						if (!this.lastSearch) {
+							this.error("E35: No previous regular expression");
+							return null;
+						}
+						const forward = key === "n" ? this.lastSearch.forward : !this.lastSearch.forward;
+						this.highlight = true;
+						return this.findPattern(p, this.lastSearch.pattern, forward, c ?? 1);
+					},
+				};
+			case "*":
+			case "#":
+				return {
+					kind: "exclusive",
+					jump: true,
+					move: (p, c) => {
+						const word = this.wordUnderCursor(p);
+						if (!word) {
+							this.error("E348: No string under cursor");
+							return null;
+						}
+						const pattern = /^\w/.test(word.text)
+							? `\\<${escapeVim(word.text)}\\>`
+							: escapeVim(word.text);
+						this.lastSearch = {pattern, forward: key === "*"};
+						this.history["/"].push(pattern);
+						this.highlight = true;
+						return this.findPattern(
+							{line: p.line, col: word.start},
+							pattern,
+							key === "*",
+							c ?? 1,
+						);
+					},
+				};
+			case "'":
+			case "`": {
+				const name = k.next();
+				const linewise = key === "'";
+				return {
+					kind: linewise ? "linewise" : "exclusive",
+					jump: true,
+					move: () => {
+						const mark = this.getMark(name);
+						if (!mark) {
+							this.error("E20: Mark not set");
+							return null;
+						}
+						return linewise
+							? {line: mark.line, col: firstNonBlank(this.lines[mark.line])}
+							: mark;
+					},
+				};
+			}
+		}
+		return undefined;
+	}
+
+	private moveBy(motion: Motion, count: number | undefined): void {
+		const from = {...this.cursor};
+		const to = motion.move(from, count, false);
+		if (!to) {
+			return;
+		}
+		if (motion.jump) {
+			this.marks.set("'", from);
+		}
+		this.cursor = motion.vertical ? {line: to.line, col: this.wantCol(to.line)} : to;
+		if (motion.vertical) {
+			this.keepWant = true;
+		} else if (motion.toEnd) {
+			this.want = Infinity;
+			this.keepWant = true;
+		}
+	}
+
+	private nextWordStart(p: Pos, big: boolean): Pos {
+		let {line, col} = p;
+		const text = this.lines[line];
+		if (col < text.length) {
+			const cls = charClass(text[col], big);
+			if (cls !== 0) {
+				while (col < text.length && charClass(text[col], big) === cls) {
+					col++;
+				}
+			}
+		}
+		while (true) {
+			if (col >= this.lines[line].length) {
+				if (line === this.last) {
+					return {line, col: this.lines[line].length};
+				}
+				line++;
+				col = 0;
+				if (this.lines[line].length === 0) {
+					return {line, col: 0};
+				}
+				continue;
+			}
+			if (charClass(this.lines[line][col], big) !== 0) {
+				return {line, col};
+			}
+			col++;
+		}
+	}
+
+	private stepBack(p: Pos): Pos | null {
+		if (p.col > 0) {
+			return {line: p.line, col: Math.min(p.col, this.lines[p.line].length) - 1};
+		}
+		if (p.line === 0) {
+			return null;
+		}
+		return {line: p.line - 1, col: this.lines[p.line - 1].length};
+	}
+
+	private stepForward(p: Pos): Pos | null {
+		if (p.col < this.lines[p.line].length) {
+			return {line: p.line, col: p.col + 1};
+		}
+		if (p.line === this.last) {
+			return null;
+		}
+		return {line: p.line + 1, col: 0};
+	}
+
+	private prevWordStart(p: Pos, big: boolean): Pos | null {
+		let pos = this.stepBack(p);
+		if (!pos) {
+			return null;
+		}
+		while (true) {
+			const text = this.lines[pos.line];
+			if (text.length === 0) {
+				return pos;
+			}
+			if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
+				break;
+			}
+			const back = this.stepBack(pos);
+			if (!back) {
+				return {line: 0, col: 0};
+			}
+			pos = back;
+		}
+		const text = this.lines[pos.line];
+		const cls = charClass(text[pos.col], big);
+		let col = pos.col;
+		while (col > 0 && charClass(text[col - 1], big) === cls) {
+			col--;
+		}
+		return {line: pos.line, col};
+	}
+
+	private wordEnd(p: Pos, big: boolean): Pos | null {
+		let pos = this.stepForward(p);
+		if (!pos) {
+			return null;
+		}
+		while (
+			pos.col >= this.lines[pos.line].length ||
+			charClass(this.lines[pos.line][pos.col], big) === 0
+		) {
+			const next = this.stepForward(pos);
+			if (!next) {
+				return {line: pos.line, col: Math.max(0, this.lines[pos.line].length - 1)};
+			}
+			pos = next;
+		}
+		const text = this.lines[pos.line];
+		const cls = charClass(text[pos.col], big);
+		let col = pos.col;
+		while (col + 1 < text.length && charClass(text[col + 1], big) === cls) {
+			col++;
+		}
+		return {line: pos.line, col};
+	}
+
+	private prevWordEnd(p: Pos, big: boolean): Pos | null {
+		const text = this.lines[p.line];
+		let col = p.col;
+		const cls = charClass(text[col], big);
+		if (cls !== 0) {
+			while (col > 0 && charClass(text[col - 1], big) === cls) {
+				col--;
+			}
+		}
+		let pos = this.stepBack({line: p.line, col});
+		while (pos) {
+			const line = this.lines[pos.line];
+			if (line.length === 0) {
+				return pos;
+			}
+			if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
+				return pos;
+			}
+			pos = this.stepBack(pos);
+		}
+		return {line: 0, col: 0};
+	}
+
+	private findChar(
+		p: Pos,
+		find: {ch: string; forward: boolean; till: boolean},
+		count: number,
+		repeat: boolean,
+	): Pos | null {
+		const text = this.lines[p.line];
+		let col = p.col;
+		const skip = repeat && find.till ? 1 : 0;
+		if (find.forward) {
+			col += skip;
+			for (let i = 0; i < count; i++) {
+				col = text.indexOf(find.ch, col + 1);
+				if (col < 0) {
+					return null;
+				}
+			}
+			return {line: p.line, col: find.till ? col - 1 : col};
+		}
+		col -= skip;
+		for (let i = 0; i < count; i++) {
+			col = col <= 0 ? -1 : text.lastIndexOf(find.ch, col - 1);
+			if (col < 0) {
+				return null;
+			}
+		}
+		return {line: p.line, col: find.till ? col + 1 : col};
+	}
+
+	private scanBracket(from: Pos, open: string, close: string, forward: boolean): Pos | null {
+		const step = (p: Pos): Pos | null => {
+			if (forward) {
+				if (p.col + 1 < this.lines[p.line].length) {
+					return {line: p.line, col: p.col + 1};
+				}
+				for (let line = p.line + 1; line <= this.last; line++) {
+					if (this.lines[line].length) {
+						return {line, col: 0};
+					}
+				}
+				return null;
+			}
+			if (p.col - 1 >= 0 && p.col - 1 < this.lines[p.line].length) {
+				return {line: p.line, col: p.col - 1};
+			}
+			for (let line = p.line - 1; line >= 0; line--) {
+				if (this.lines[line].length) {
+					return {line, col: this.lines[line].length - 1};
+				}
+			}
+			return null;
+		};
+		let depth = 0;
+		let pos = step(from);
+		while (pos) {
+			const ch = this.lines[pos.line][pos.col];
+			if (ch === (forward ? open : close)) {
+				depth++;
+			} else if (ch === (forward ? close : open)) {
+				if (depth === 0) {
+					return pos;
+				}
+				depth--;
+			}
+			pos = step(pos);
+		}
+		return null;
+	}
+
+	private matchBracket(p: Pos): Pos | null {
+		const text = this.lines[p.line];
+		const pairs: Record<string, [string, string, boolean]> = {
+			"(": ["(", ")", true],
+			")": ["(", ")", false],
+			"[": ["[", "]", true],
+			"]": ["[", "]", false],
+			"{": ["{", "}", true],
+			"}": ["{", "}", false],
+		};
+		for (let col = p.col; col < text.length; col++) {
+			const pair = pairs[text[col]];
+			if (pair) {
+				return this.scanBracket({line: p.line, col}, pair[0], pair[1], pair[2]);
+			}
+		}
+		return null;
+	}
+
+	private wordUnderCursor(p: Pos): {text: string; start: number} | undefined {
+		const text = this.lines[p.line];
+		let col = p.col;
+		while (col < text.length && charClass(text[col], false) !== 2) {
+			col++;
+		}
+		if (col >= text.length) {
+			col = p.col;
+			while (col < text.length && /\s/.test(text[col])) {
+				col++;
+			}
+			if (col >= text.length) {
+				return undefined;
+			}
+		}
+		const cls = charClass(text[col], false);
+		let start = col;
+		let end = col;
+		while (start > 0 && charClass(text[start - 1], false) === cls) start--;
+		while (end < text.length && charClass(text[end], false) === cls) end++;
+		return {text: text.slice(start, end), start};
+	}
+
+	private textObject(kind: string, object: string, count: number): Range | null {
+		const inner = kind === "i";
+		switch (object) {
+			case "w":
+			case "W":
+				return this.wordObject(inner, object === "W", count);
+			case '"':
+			case "'":
+			case "`":
+				return this.quoteObject(inner, object);
+			case "(":
+			case ")":
+			case "b":
+				return this.bracketObject(inner, "(", ")", count);
+			case "{":
+			case "}":
+			case "B":
+				return this.bracketObject(inner, "{", "}", count);
+			case "[":
+			case "]":
+				return this.bracketObject(inner, "[", "]", count);
+			case "<":
+			case ">":
+				return this.bracketObject(inner, "<", ">", count);
+			case "p":
+				return this.paragraphObject(inner, count);
+		}
+		return null;
+	}
+
+	private wordObject(inner: boolean, big: boolean, count: number): Range | null {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		if (!text.length) {
+			return null;
+		}
+		const cls = (i: number) => charClass(text[i], big);
+		const runEnd = (i: number) => {
+			const c = cls(i);
+			while (i < text.length && cls(i) === c) i++;
+			return i;
+		};
+		let start = col;
+		while (start > 0 && cls(start - 1) === cls(col)) start--;
+		let end = runEnd(col);
+		if (inner) {
+			for (let i = 1; i < count && end < text.length; i++) {
+				end = runEnd(end);
+			}
+		} else {
+			if (cls(col) === 0) {
+				if (end < text.length) end = runEnd(end);
+			} else if (end < text.length && cls(end) === 0) {
+				end = runEnd(end);
+			} else {
+				while (start > 0 && cls(start - 1) === 0) start--;
+			}
+			for (let i = 1; i < count && end < text.length; i++) {
+				end = runEnd(end);
+				if (end < text.length && cls(end) === 0) end = runEnd(end);
+			}
+		}
+		return {linewise: false, start: {line, col: start}, end: {line, col: end}};
+	}
+
+	private quoteObject(inner: boolean, quote: string): Range | null {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		const quotes: number[] = [];
+		for (let i = 0; i < text.length; i++) {
+			if (text[i] === quote && text[i - 1] !== "\\") {
+				quotes.push(i);
+			}
+		}
+		let open = -1;
+		let close = -1;
+		for (let i = 0; i + 1 < quotes.length; i += 2) {
+			if (quotes[i] <= col && col <= quotes[i + 1]) {
+				open = quotes[i];
+				close = quotes[i + 1];
+				break;
+			}
+		}
+		if (open < 0) {
+			const i = quotes.findIndex((q) => q > col);
+			if (i < 0 || i + 1 >= quotes.length) {
+				return null;
+			}
+			open = quotes[i];
+			close = quotes[i + 1];
+		}
+		if (inner) {
+			return {linewise: false, start: {line, col: open + 1}, end: {line, col: close}};
+		}
+		let start = open;
+		let end = close + 1;
+		if (end < text.length && /\s/.test(text[end])) {
+			while (end < text.length && /\s/.test(text[end])) end++;
+		} else {
+			while (start > 0 && /\s/.test(text[start - 1])) start--;
+		}
+		return {linewise: false, start: {line, col: start}, end: {line, col: end}};
+	}
+
+	private bracketObject(inner: boolean, open: string, close: string, count: number): Range | null {
+		const here = this.lines[this.cursor.line][this.cursor.col];
+		let start: Pos | null;
+		if (here === open) {
+			start = {...this.cursor};
+		} else if (here === close) {
+			start = this.scanBracket(this.cursor, open, close, false);
+		} else {
+			start = this.scanBracket(this.cursor, open, close, false);
+		}
+		for (let i = 1; i < count && start; i++) {
+			start = this.scanBracket(start, open, close, false);
+		}
+		if (!start) {
+			return null;
+		}
+		const end = this.scanBracket(start, open, close, true);
+		if (!end) {
+			return null;
+		}
+		if (!inner) {
+			return {linewise: false, start, end: {line: end.line, col: end.col + 1}};
+		}
+		let innerStart: Pos = {line: start.line, col: start.col + 1};
+		if (innerStart.col >= this.lines[start.line].length && start.line < end.line) {
+			if (this.lines[end.line].slice(0, end.col).trim() === "") {
+				if (end.line - start.line < 2) {
+					return {linewise: false, start: innerStart, end: innerStart};
+				}
+				return {linewise: true, from: start.line + 1, to: end.line - 1};
+			}
+			innerStart = {line: start.line + 1, col: 0};
+		}
+		return {linewise: false, start: innerStart, end};
+	}
+
+	private paragraphObject(inner: boolean, count: number): Range {
+		const blank = (line: number) => this.lines[line].trim() === "";
+		let from = this.cursor.line;
+		let to = from;
+		const kind = blank(from);
+		while (from > 0 && blank(from - 1) === kind) from--;
+		while (to < this.last && blank(to + 1) === kind) to++;
+		const extend = () => {
+			const next = blank(to + 1);
+			to++;
+			while (to < this.last && blank(to + 1) === next) to++;
+		};
+		for (let i = 1; i < count && to < this.last; i++) {
+			extend();
+		}
+		if (!inner) {
+			if (to < this.last) {
+				extend();
+			} else {
+				while (from > 0 && blank(from - 1)) from--;
+			}
+		}
+		return {linewise: true, from, to};
+	}
+
+	private findPattern(from: Pos, pattern: string, forward: boolean, count: number): Pos | null {
+		let regexp: RegExp;
+		try {
+			regexp = vimToRegExp(pattern, this.options);
+		} catch {
+			this.error(`E383: Invalid search string: ${pattern}`);
+			return null;
+		}
+		let pos = from;
+		let wrapped = false;
+		for (let i = 0; i < count; i++) {
+			const next = this.findNext(pos, regexp, forward);
+			if (!next) {
+				this.error(`E486: Pattern not found: ${pattern}`);
+				return null;
+			}
+			wrapped ||= next.wrapped;
+			pos = {line: next.line, col: next.col};
+		}
+		if (wrapped) {
+			this.error(forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM");
+		} else {
+			this.info((forward ? "/" : "?") + pattern);
+		}
+		return pos;
+	}
+
+	private findNext(
+		from: Pos,
+		regexp: RegExp,
+		forward: boolean,
+	): (Pos & {wrapped: boolean}) | null {
+		const total = this.lines.length;
+		for (let i = 0; i <= total; i++) {
+			const line = forward
+				? (from.line + i) % total
+				: (from.line - i + total * 2) % total;
+			const wrapped = forward ? from.line + i >= total : from.line - i < 0;
+			const starts = [...this.lines[line].matchAll(regexp)].map((m) => m.index);
+			const ok = (col: number) => {
+				if (i === 0) {
+					return forward ? col > from.col : col < from.col;
+				}
+				if (i === total) {
+					return forward ? col <= from.col : col >= from.col;
+				}
+				return true;
+			};
+			const candidates = starts.filter(ok);
+			if (candidates.length) {
+				const col = forward ? candidates[0] : candidates[candidates.length - 1];
+				return {line, col, wrapped};
+			}
+		}
+		return null;
+	}
+
+	private insertKey(key: string): void {
+		if (this.dotRecording && !this.dotReplaying) {
+			this.dotRecording.push(key);
+		}
+		if (key === "<Esc>" || key === "<C-c>") {
+			this.finishInsert(key === "<Esc>");
+			return;
+		}
+		if (!this.repeatingInsert) {
+			this.insertKeys.push(key);
+		}
+		this.insertEdit(key);
+		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+	}
+
+	private finishInsert(repeat: boolean): void {
+		this.dotRecording = undefined;
+		const times = this.insertCount - 1;
+		this.insertCount = 1;
+		if (repeat && times > 0) {
+			this.repeatingInsert = true;
+			try {
+				for (let i = 0; i < times; i++) {
+					this.insertPrelude?.();
+					for (const key of this.insertKeys) {
+						this.insertEdit(key);
+					}
+				}
+			} finally {
+				this.repeatingInsert = false;
+			}
+		}
+		this.mode = "normal";
+		this.marks.set("^", {...this.cursor});
+		if (this.cursor.col > 0) {
+			this.cursor.col--;
+		}
+		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+	}
+
+	private insertEdit(key: string): void {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		if (this.insertRegister) {
+			this.insertRegister = false;
+			const register = this.getRegister(key);
+			if (register) {
+				this.cursor = this.insertText(this.cursor, register.text + (register.linewise ? "\n" : ""));
+			}
+			return;
+		}
+		switch (key) {
+			case "<CR>":
+			case "<C-m>":
+			case "<C-j>": {
+				this.change();
+				const head = text.slice(0, col);
+				const tail = text.slice(col);
+				const indent = this.options.autoindent ? leading(head) : "";
+				this.lines.splice(line, 1, head.trim() === "" ? "" : head, indent + tail);
+				this.cursor = {line: line + 1, col: indent.length};
+				return;
+			}
+			case "<BS>":
+			case "<C-h>":
+				if (this.mode === "replace") {
+					if (col === 0) {
+						return;
+					}
+					const original = this.replaced.pop();
+					this.change();
+					this.lines[line] = original === undefined
+						? text.slice(0, col - 1) + text.slice(col)
+						: text.slice(0, col - 1) + original + text.slice(col);
+					this.cursor.col--;
+					return;
+				}
+				if (col > 0) {
+					this.change();
+					this.lines[line] = text.slice(0, col - 1) + text.slice(col);
+					this.cursor.col--;
+				} else if (line > 0) {
+					this.change();
+					const previous = this.lines[line - 1];
+					this.lines.splice(line - 1, 2, previous + text);
+					this.cursor = {line: line - 1, col: previous.length};
+				}
+				return;
+			case "<Del>":
+				if (col < text.length) {
+					this.change();
+					this.lines[line] = text.slice(0, col) + text.slice(col + 1);
+				} else if (line < this.last) {
+					this.change();
+					this.lines.splice(line, 2, text + this.lines[line + 1]);
+				}
+				return;
+			case "<Tab>": {
+				if (this.options.expandtab) {
+					const shiftwidth = this.options.shiftwidth || this.options.tabstop;
+					const column = displayCol(text, col, this.options.tabstop);
+					this.typeText(" ".repeat(shiftwidth - (column % shiftwidth)));
+				} else {
+					this.typeText("\t");
+				}
+				return;
+			}
+			case "<C-w>": {
+				if (col === 0) {
+					this.insertEdit("<BS>");
+					return;
+				}
+				let start = col;
+				while (start > 0 && /\s/.test(text[start - 1])) start--;
+				const cls = charClass(text[start - 1], false);
+				while (start > 0 && cls !== 0 && charClass(text[start - 1], false) === cls) start--;
+				this.change();
+				this.lines[line] = text.slice(0, start) + text.slice(col);
+				this.cursor.col = start;
+				return;
+			}
+			case "<C-u>": {
+				if (col === 0) {
+					this.insertEdit("<BS>");
+					return;
+				}
+				const indent = leading(text).length;
+				const start = col > indent ? indent : 0;
+				this.change();
+				this.lines[line] = text.slice(0, start) + text.slice(col);
+				this.cursor.col = start;
+				return;
+			}
+			case "<C-t>":
+			case "<C-d>": {
+				const before = text.length;
+				this.shiftLines(line, line, key === "<C-t>" ? 1 : -1);
+				this.cursor.col = Math.max(0, col + this.lines[line].length - before);
+				return;
+			}
+			case "<C-r>":
+				this.insertRegister = true;
+				return;
+			case "<Left>":
+				this.cursor.col = Math.max(0, col - 1);
+				return;
+			case "<Right>":
+				this.cursor.col = Math.min(text.length, col + 1);
+				return;
+			case "<Up>":
+			case "<Down>": {
+				const target = line + (key === "<Up>" ? -1 : 1);
+				if (target >= 0 && target <= this.last) {
+					this.cursor = {line: target, col: colFromDisplay(this.lines[target], this.want, this.options.tabstop)};
+				}
+				return;
+			}
+			case "<Home>":
+				this.cursor.col = 0;
+				return;
+			case "<End>":
+				this.cursor.col = text.length;
+				return;
+		}
+		if (isChar(key)) {
+			this.typeText(key);
+		}
+	}
+
+	private typeText(chars: string): void {
+		const {line, col} = this.cursor;
+		const text = this.lines[line];
+		this.change();
+		if (this.mode === "replace") {
+			for (let i = 0; i < chars.length; i++) {
+				this.replaced.push(col + i < text.length ? text[col + i] : undefined);
+			}
+			this.lines[line] = text.slice(0, col) + chars + text.slice(col + chars.length);
+		} else {
+			this.lines[line] = text.slice(0, col) + chars + text.slice(col);
+		}
+		this.cursor.col = col + chars.length;
+	}
+
+	private startVisual(mode: "visual" | "visual-line"): void {
+		this.mode = mode;
+		this.anchor = {...this.cursor};
+		this.message = undefined;
+	}
+
+	private exitVisual(): void {
+		const range = this.visualRange();
+		this.lastVisual = {mode: this.mode, anchor: {...this.anchor}, cursor: {...this.cursor}};
+		if (range.linewise) {
+			this.marks.set("<", {line: range.from, col: 0});
+			this.marks.set(">", {line: range.to, col: Math.max(0, this.lines[range.to].length - 1)});
+		} else {
+			this.marks.set("<", {...range.start});
+			this.marks.set(">", {line: range.end.line, col: Math.max(0, range.end.col - 1)});
+		}
+		this.mode = "normal";
+	}
+
+	private visualKey(key: string): void {
+		if ((key === "<Esc>" || key === "<C-c>") && this.pending.length === 0) {
+			this.exitVisual();
+			return;
+		}
+		this.pending.push(key);
+		let parsed: Parsed | null;
+		try {
+			parsed = this.parseVisual(new KeyReader(this.pending));
+		} catch (error) {
+			if (error === INCOMPLETE) {
+				return;
+			}
+			this.pending = [];
+			throw error;
+		}
+		this.pending = [];
+		if (parsed) {
+			parsed.run();
+			this.afterCommand();
+		}
+	}
+
+	private parseVisual(k: KeyReader): Parsed | null {
+		let key = k.next();
+		let register: string | undefined;
+		if (key === '"') {
+			register = k.next();
+			key = k.next();
+		}
+		const parsedCount = this.parseCount(k, key);
+		key = parsedCount.key;
+		const count = parsedCount.count;
+		const n = count ?? 1;
+		if (key === "g") {
+			key += k.next();
+		}
+		const operate = (operator: string, linewise = false): Parsed => ({
+			run: () => {
+				let range = this.visualRange();
+				this.exitVisual();
+				if (linewise && !range.linewise) {
+					range = {linewise: true, from: range.start.line, to: range.end.line};
+				}
+				this.applyOperator(operator, range, register);
+			},
+		});
+		switch (key) {
+			case "<Esc>":
+			case "<C-c>":
+				return {run: () => this.exitVisual()};
+			case "v":
+			case "V": {
+				const mode = key === "v" ? "visual" : "visual-line";
+				return {
+					run: () => {
+						if (this.mode === mode) {
+							this.exitVisual();
+						} else {
+							this.mode = mode;
+						}
+					},
+				};
+			}
+			case "o":
+			case "O":
+				return {
+					run: () => {
+						[this.anchor, this.cursor] = [this.cursor, this.anchor];
+					},
+				};
+			case "i":
+			case "a": {
+				const object = k.next();
+				return {
+					run: () => {
+						const range = this.textObject(key, object, n);
+						if (!range) {
+							return;
+						}
+						if (range.linewise) {
+							this.mode = "visual-line";
+							this.anchor = {line: range.from, col: 0};
+							this.cursor = {line: range.to, col: 0};
+						} else {
+							this.anchor = {...range.start};
+							this.cursor = range.end.col > 0
+								? {line: range.end.line, col: range.end.col - 1}
+								: {...range.end};
+						}
+					},
+				};
+			}
+			case "d":
+			case "x":
+			case "<Del>":
+				return operate("d");
+			case "X":
+			case "D":
+				return operate("d", true);
+			case "y":
+				return operate("y");
+			case "Y":
+				return operate("y", true);
+			case "c":
+			case "s":
+				return operate("c");
+			case "C":
+			case "S":
+			case "R":
+				return operate("c", true);
+			case "~":
+				return operate("g~");
+			case "u":
+				return operate("gu");
+			case "U":
+				return operate("gU");
+			case ">":
+			case "<":
+				return {
+					run: () => {
+						const range = this.visualRange();
+						this.exitVisual();
+						const [from, to] = range.linewise
+							? [range.from, range.to]
+							: [range.start.line, range.end.line];
+						for (let i = 0; i < n; i++) {
+							this.shiftLines(from, to, key === ">" ? 1 : -1);
+						}
+						this.cursor = {line: from, col: firstNonBlank(this.lines[from])};
+					},
+				};
+			case "J":
+			case "gJ":
+				return {
+					run: () => {
+						const range = this.visualRange();
+						this.exitVisual();
+						const [from, to] = range.linewise
+							? [range.from, range.to]
+							: [range.start.line, range.end.line];
+						this.join(from, Math.max(2, to - from + 1), key === "J");
+					},
+				};
+			case "r": {
+				let ch = k.next();
+				if (ch === "<Tab>") {
+					ch = "\t";
+				}
+				if (!isChar(ch)) {
+					return null;
+				}
+				return {
+					run: () => {
+						const range = this.visualRange();
+						this.exitVisual();
+						this.mapRange(range, (text) => text.replace(/[^\n]/g, ch));
+						this.cursor = range.linewise ? {line: range.from, col: 0} : {...range.start};
+					},
+				};
+			}
+			case "p":
+			case "P":
+				return {
+					run: () => {
+						const name = register ?? '"';
+						const reg = this.getRegister(name);
+						if (!reg) {
+							this.error(`E353: Nothing in register ${name}`);
+							return;
+						}
+						const range = this.visualRange();
+						this.exitVisual();
+						const replacedText = this.rangeText(range);
+						this.deleteRange(range);
+						if (range.linewise) {
+							const text = reg.text;
+							this.insertLines(range.from, text.split("\n"));
+							this.cursor = {line: range.from, col: firstNonBlank(this.lines[range.from])};
+						} else {
+							const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
+							this.insertText(range.start, text);
+							this.cursor = reg.linewise
+								? {line: range.start.line + 1, col: 0}
+								: {line: range.start.line, col: range.start.col + Math.max(0, text.length - 1)};
+						}
+						if (key === "p") {
+							this.setRegister(undefined, replacedText, range.linewise, "delete");
+						}
+					},
+				};
+			case ":":
+				return {
+					run: () => {
+						this.exitVisual();
+						this.startCmdline(":", "'<,'>");
+					},
+				};
+		}
+		const motion = this.parseMotion(key, k);
+		if (!motion) {
+			return null;
+		}
+		return {run: () => this.moveBy(motion, count)};
+	}
+
+	private insertLines(at: number, lines: string[]): void {
+		this.change();
+		if (this.lines.length === 1 && this.lines[0] === "" && at === 0) {
+			this.lines.splice(0, 1, ...lines);
+			return;
+		}
+		this.lines.splice(at, 0, ...lines);
+	}
+
+	private startCmdline(type: ":" | "/" | "?", initial = ""): void {
+		this.mode = "cmdline";
+		this.cmdline = {type, text: initial, cursor: initial.length};
+		this.cmdlineCount = undefined;
+		this.historyIndex = this.history[type === ":" ? ":" : "/"].length;
+		this.message = undefined;
+	}
+
+	private cmdlineKey(key: string): void {
+		const cmd = this.cmdline;
+		const history = this.history[cmd.type === ":" ? ":" : "/"];
+		if (this.cmdlineRegister) {
+			this.cmdlineRegister = false;
+			const register = this.getRegister(key);
+			if (register) {
+				const text = register.text.split("\n")[0];
+				cmd.text = cmd.text.slice(0, cmd.cursor) + text + cmd.text.slice(cmd.cursor);
+				cmd.cursor += text.length;
+			}
+			return;
+		}
+		switch (key) {
+			case "<Esc>":
+			case "<C-c>":
+				this.mode = "normal";
+				return;
+			case "<CR>":
+			case "<C-m>":
+			case "<C-j>": {
+				this.mode = "normal";
+				const text = cmd.text;
+				if (text && history[history.length - 1] !== text) {
+					history.push(text);
+				}
+				if (cmd.type === ":") {
+					this.ex(text);
+				} else {
+					this.search(text, cmd.type === "/", this.cmdlineCount ?? 1);
+				}
+				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+				return;
+			}
+			case "<BS>":
+			case "<C-h>":
+				if (cmd.text === "") {
+					this.mode = "normal";
+					return;
+				}
+				if (cmd.cursor > 0) {
+					cmd.text = cmd.text.slice(0, cmd.cursor - 1) + cmd.text.slice(cmd.cursor);
+					cmd.cursor--;
+				}
+				return;
+			case "<Del>":
+				cmd.text = cmd.text.slice(0, cmd.cursor) + cmd.text.slice(cmd.cursor + 1);
+				return;
+			case "<Left>":
+				cmd.cursor = Math.max(0, cmd.cursor - 1);
+				return;
+			case "<Right>":
+				cmd.cursor = Math.min(cmd.text.length, cmd.cursor + 1);
+				return;
+			case "<Home>":
+			case "<C-b>":
+				cmd.cursor = 0;
+				return;
+			case "<End>":
+			case "<C-e>":
+				cmd.cursor = cmd.text.length;
+				return;
+			case "<C-u>":
+				cmd.text = cmd.text.slice(cmd.cursor);
+				cmd.cursor = 0;
+				return;
+			case "<C-w>": {
+				let start = cmd.cursor;
+				while (start > 0 && /\s/.test(cmd.text[start - 1])) start--;
+				const cls = charClass(cmd.text[start - 1], false);
+				while (start > 0 && charClass(cmd.text[start - 1], false) === cls && cls !== 0) start--;
+				cmd.text = cmd.text.slice(0, start) + cmd.text.slice(cmd.cursor);
+				cmd.cursor = start;
+				return;
+			}
+			case "<C-r>":
+				this.cmdlineRegister = true;
+				return;
+			case "<Up>":
+			case "<Down>": {
+				const index = this.historyIndex + (key === "<Up>" ? -1 : 1);
+				if (index < 0 || index > history.length) {
+					return;
+				}
+				this.historyIndex = index;
+				cmd.text = history[index] ?? "";
+				cmd.cursor = cmd.text.length;
+				return;
+			}
+			case "<Tab>":
+				return;
+		}
+		if (isChar(key)) {
+			cmd.text = cmd.text.slice(0, cmd.cursor) + key + cmd.text.slice(cmd.cursor);
+			cmd.cursor += key.length;
+		}
+	}
+
+	private search(pattern: string, forward: boolean, count: number): void {
+		if (pattern === "") {
+			if (!this.lastSearch) {
+				this.error("E35: No previous regular expression");
+				return;
+			}
+			pattern = this.lastSearch.pattern;
+		}
+		this.lastSearch = {pattern, forward};
+		this.highlight = true;
+		const to = this.findPattern(this.cursor, pattern, forward, count);
+		if (to) {
+			this.setJump();
+			this.cursor = to;
+		}
+	}
+
+	ex(input: string): void {
+		const s = input.replace(/^[\s:]+/, "");
+		if (!s) {
+			return;
+		}
+		let i = 0;
+		let invalid = false;
+		const address = (): number | undefined => {
+			let base: number | undefined;
+			const ch = s[i];
+			if (ch !== undefined && /\d/.test(ch)) {
+				const digits = /^\d+/.exec(s.slice(i))![0];
+				base = Number(digits) - 1;
+				i += digits.length;
+			} else if (ch === ".") {
+				base = this.cursor.line;
+				i++;
+			} else if (ch === "$") {
+				base = this.last;
+				i++;
+			} else if (ch === "'") {
+				const mark = this.getMark(s[i + 1] ?? "");
+				i += 2;
+				if (!mark) {
+					this.error("E20: Mark not set");
+					invalid = true;
+					return undefined;
+				}
+				base = mark.line;
+			}
+			while (s[i] === "+" || s[i] === "-") {
+				const sign = s[i] === "+" ? 1 : -1;
+				i++;
+				const digits = /^\d+/.exec(s.slice(i))?.[0];
+				if (digits) {
+					i += digits.length;
+				}
+				base = (base ?? this.cursor.line) + sign * (digits ? Number(digits) : 1);
+			}
+			return base;
+		};
+
+		let range: [number, number] | undefined;
+		if (s[0] === "%") {
+			range = [0, this.last];
+			i = 1;
+		} else {
+			const first = address();
+			if (invalid) {
+				return;
+			}
+			if (s[i] === "," || s[i] === ";") {
+				i++;
+				const second = address();
+				if (invalid) {
+					return;
+				}
+				range = [first ?? this.cursor.line, second ?? this.cursor.line];
+			} else if (first !== undefined) {
+				range = [first, first];
+			}
+		}
+		if (range) {
+			if (range[0] > range[1]) {
+				range = [range[1], range[0]];
+			}
+			if (range[0] < -1 || range[1] > this.last) {
+				this.error("E16: Invalid range");
+				return;
+			}
+			range = [Math.max(0, range[0]), Math.max(0, range[1])];
+		}
+
+		const rest = s.slice(i);
+		const nameMatch = /^(?:[a-zA-Z]+|[<>]+|&)/.exec(rest);
+		const name = nameMatch?.[0] ?? "";
+		let after = rest.slice(name.length);
+		const bang = after.startsWith("!");
+		if (bang) {
+			after = after.slice(1);
+		}
+		const arg = after.trim();
+
+		if (!name) {
+			if (arg) {
+				this.error(`E492: Not an editor command: ${s}`);
+				return;
+			}
+			if (range) {
+				this.setJump();
+				this.cursor = {line: range[1], col: firstNonBlank(this.lines[range[1]])};
+			}
+			return;
+		}
+
+		const [from, to] = range ?? [this.cursor.line, this.cursor.line];
+		if (/^[<>]+$/.test(name)) {
+			this.shiftLines(from, to, (name[0] === ">" ? 1 : -1) * name.length);
+			this.cursor = {line: to, col: firstNonBlank(this.lines[to])};
+			return;
+		}
+		if (name === "&") {
+			if (!this.lastSub) {
+				this.error("E35: No previous regular expression");
+				return;
+			}
+			this.substitute(from, to, this.lastSub.pattern, this.lastSub.replacement, arg);
+			return;
+		}
+
+		if (name.startsWith("NERDTree")) {
+			this.treeCommand(name, arg);
+			return;
+		}
+		if ("syntax".startsWith(name) && name.length >= 2) {
+			if (arg === "off") {
+				this.syntax = false;
+			} else if (arg === "on" || arg === "enable" || arg === "") {
+				this.syntax = true;
+			} else {
+				this.error(`E28: No such highlight group name: ${arg}`);
+			}
+			return;
+		}
+		if (this.treeFocused && /^(q|qu|qui|quit|clo|clos|close)$/.test(name)) {
+			this.closeTree();
+			return;
+		}
+
+		const command = COMMANDS.find(
+			([full, min]) => name.length >= min && full.startsWith(name),
+		)?.[0];
+		switch (command) {
+			case "write":
+				this.write(arg, bang);
+				return;
+			case "update":
+				if (this.modified) {
+					this.write(arg, bang);
+				}
+				return;
+			case "quit":
+			case "qall":
+			case "quitall":
+				if (this.modified && !bang) {
+					this.error("E37: No write since last change (add ! to override)");
+					return;
+				}
+				this.host.quit();
+				return;
+			case "wq":
+			case "wqall":
+				if (this.write(arg, bang)) {
+					this.host.quit();
+				}
+				return;
+			case "xit":
+			case "exit":
+			case "xall":
+				if (!this.modified || this.write(arg, bang)) {
+					this.host.quit();
+				}
+				return;
+			case "edit":
+				this.edit(arg, bang);
+				return;
+			case "set":
+				this.set(arg);
+				return;
+			case "nohlsearch":
+				this.highlight = false;
+				return;
+			case "substitute":
+				this.parseSubstitute(from, to, rest.slice(name.length));
+				return;
+			case "delete":
+			case "yank": {
+				const parts = /^([a-zA-Z"_+*-])?\s*(\d+)?$/.exec(arg);
+				if (!parts) {
+					this.error(`E488: Trailing characters: ${arg}`);
+					return;
+				}
+				const register = parts[1];
+				const lines = parts[2] ? Number(parts[2]) : undefined;
+				const start = lines ? to : from;
+				const end = lines ? Math.min(this.last, to + lines - 1) : to;
+				const r: Range = {linewise: true, from: start, to: end};
+				if (command === "delete") {
+					this.setRegister(register, this.rangeText(r), true, "delete");
+					this.deleteRange(r);
+					const line = Math.min(start, this.last);
+					this.cursor = {line, col: firstNonBlank(this.lines[line])};
+				} else {
+					this.setRegister(register, this.rangeText(r), true, "yank");
+				}
+				return;
+			}
+			case "join":
+				this.join(from, Math.max(2, to - from + 1), !bang);
+				return;
+			case "put": {
+				const register = this.getRegister(arg || '"');
+				if (!register) {
+					this.error(`E353: Nothing in register ${arg || '"'}`);
+					return;
+				}
+				this.insertLines(to + 1, register.text.split("\n"));
+				const line = to + register.text.split("\n").length;
+				this.cursor = {line, col: firstNonBlank(this.lines[line])};
+				return;
+			}
+			case "undo":
+				this.undo(1);
+				return;
+			case "redo":
+				this.redo(1);
+				return;
+		}
+		this.error(`E492: Not an editor command: ${s}`);
+	}
+
+	private write(arg: string, bang: boolean): boolean {
+		const path = arg || this.filename;
+		if (!path) {
+			this.error("E32: No file name");
+			return false;
+		}
+		const isNew = !this.host.exists(path);
+		if (arg && arg !== this.filename && !bang && !isNew) {
+			this.error("E13: File exists (add ! to override)");
+			return false;
+		}
+		const text = this.text();
+		try {
+			this.host.write(path, text);
+		} catch (error) {
+			this.error(`"${path}" E212: Can't open file for writing: ${(error as Error).message}`);
+			return false;
+		}
+		if (!this.filename) {
+			this.filename = path;
+		}
+		if (path === this.filename) {
+			this.savedVersion = this.version;
+		}
+		this.info(`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`);
+		return true;
+	}
+
+	private edit(arg: string, bang: boolean): void {
+		const path = arg || this.filename;
+		if (!path) {
+			this.error("E32: No file name");
+			return;
+		}
+		if (this.host.isDirectory?.(path)) {
+			this.openTree(path, true);
+			return;
+		}
+		if (this.modified && !bang) {
+			this.error("E37: No write since last change (add ! to override)");
+			return;
+		}
+		this.open(path);
+	}
+
+	private treeCommand(name: string, arg: string): void {
+		switch (name) {
+			case "NERDTree":
+				this.openTree(arg || this.cwd(), true);
+				return;
+			case "NERDTreeToggle":
+				if (this.treeOpen) {
+					this.closeTree();
+				} else {
+					this.openTree(arg || undefined);
+				}
+				return;
+			case "NERDTreeFocus":
+				if (this.treeOpen) {
+					this.focus = "tree";
+				} else {
+					this.openTree();
+				}
+				return;
+			case "NERDTreeClose":
+				this.closeTree();
+				return;
+			case "NERDTreeCWD":
+				this.openTree(this.cwd());
+				return;
+			case "NERDTreeRefreshRoot":
+				this.tree?.refreshAll();
+				this.takeTreeError();
+				return;
+			case "NERDTreeFind": {
+				if (!this.filename) {
+					this.error("NERDTree: no file for the current buffer");
+					return;
+				}
+				const path = resolve(this.cwd(), this.filename);
+				this.openTree();
+				if (this.tree && !this.tree.reveal(path)) {
+					this.error(`NERDTree: ${this.filename} isn't in the tree`);
+				}
+				return;
+			}
+		}
+		this.error(`E492: Not an editor command: ${name}`);
+	}
+
+	private set(arg: string): void {
+		const filetype = /^(?:filetype|ft)=(.*)$/.exec(arg);
+		if (filetype) {
+			if (filetype[1] && !FILETYPES.includes(filetype[1])) {
+				this.error(`Dim has no syntax for "${filetype[1]}" (it knows ${FILETYPES.join(", ")})`);
+				return;
+			}
+			this.filetype = filetype[1];
+			return;
+		}
+		if (arg === "ft?" || arg === "filetype?" || arg === "ft" || arg === "filetype") {
+			this.info(`  filetype=${this.filetype}`);
+			return;
+		}
+		if (!arg) {
+			const changed = Object.entries(this.options)
+				.map(([key, value]) => (typeof value === "boolean" ? (value ? key : `no${key}`) : `${key}=${value}`))
+				.join("  ");
+			this.info(changed);
+			return;
+		}
+		const shown: string[] = [];
+		for (const item of arg.split(/\s+/)) {
+			const match = /^(no|inv)?([a-z]+)(!|\?|&|[=:](.*))?$/.exec(item);
+			const key = match && OPTION_NAMES[match[2]];
+			if (!match || !key) {
+				this.error(`E518: Unknown option: ${item}`);
+				return;
+			}
+			const [, prefix, , suffix, value] = match;
+			const current = this.options[key];
+			if (typeof current === "boolean") {
+				if (value !== undefined) {
+					this.error(`E474: Invalid argument: ${item}`);
+					return;
+				}
+				if (suffix === "?") {
+					shown.push(current ? key : `no${key}`);
+				} else if (prefix === "inv" || suffix === "!") {
+					(this.options[key] as boolean) = !current;
+				} else {
+					(this.options[key] as boolean) = prefix !== "no";
+				}
+			} else {
+				if (prefix) {
+					this.error(`E474: Invalid argument: ${item}`);
+					return;
+				}
+				if (value === undefined) {
+					shown.push(`${key}=${current}`);
+					continue;
+				}
+				const number = Number(value);
+				if (value === "" || !Number.isInteger(number) || number < 0 || (key === "tabstop" && number === 0)) {
+					this.error(`E521: Number required after =: ${item}`);
+					return;
+				}
+				(this.options[key] as number) = number;
+			}
+		}
+		if (shown.length) {
+			this.info(shown.join("  "));
+		}
+	}
+
+	private parseSubstitute(from: number, to: number, text: string): void {
+		text = text.trimStart();
+		if (text === "" || /^[&cegiInp#lr]*$/.test(text)) {
+			if (!this.lastSub) {
+				this.error("E35: No previous regular expression");
+				return;
+			}
+			this.substitute(from, to, this.lastSub.pattern, this.lastSub.replacement, text.replace(/^&/, ""));
+			return;
+		}
+		const delimiter = text[0];
+		if (/[\w\s\\"|]/.test(delimiter)) {
+			this.error("E146: Regular expressions can't be delimited by letters");
+			return;
+		}
+		const parts: string[] = [];
+		let current = "";
+		let flags = "";
+		let i = 1;
+		for (; i < text.length; i++) {
+			const ch = text[i];
+			if (ch === "\\" && text[i + 1] === delimiter) {
+				current += delimiter;
+				i++;
+			} else if (ch === "\\" && i + 1 < text.length) {
+				current += ch + text[i + 1];
+				i++;
+			} else if (ch === delimiter) {
+				parts.push(current);
+				current = "";
+				if (parts.length === 2) {
+					flags = text.slice(i + 1).trim();
+					break;
+				}
+			} else {
+				current += ch;
+			}
+		}
+		if (parts.length < 2) {
+			parts.push(current);
+		}
+		let pattern = parts[0];
+		if (pattern === "") {
+			if (!this.lastSearch) {
+				this.error("E35: No previous regular expression");
+				return;
+			}
+			pattern = this.lastSearch.pattern;
+		}
+		this.substitute(from, to, pattern, parts[1] ?? "", flags);
+	}
+
+	private substitute(from: number, to: number, pattern: string, replacement: string, flags: string): void {
+		const global = flags.includes("g");
+		let source = pattern;
+		if (flags.includes("i")) {
+			source += "\\c";
+		} else if (flags.includes("I")) {
+			source += "\\C";
+		}
+		let regexp: RegExp;
+		try {
+			regexp = vimToRegExp(source, this.options, global);
+		} catch {
+			this.error(`E383: Invalid search string: ${pattern}`);
+			return;
+		}
+		this.lastSearch = {pattern, forward: true};
+		this.lastSub = {pattern, replacement};
+		this.highlight = true;
+		const expand = (match: string, groups: Array<string | undefined>): string => {
+			let out = "";
+			for (let i = 0; i < replacement.length; i++) {
+				const ch = replacement[i];
+				if (ch === "\\" && i + 1 < replacement.length) {
+					const next = replacement[++i];
+					if (/\d/.test(next)) {
+						out += next === "0" ? match : (groups[Number(next) - 1] ?? "");
+					} else if (next === "r" || next === "n") {
+						out += "\n";
+					} else if (next === "t") {
+						out += "\t";
+					} else {
+						out += next;
+					}
+				} else if (ch === "&") {
+					out += match;
+				} else {
+					out += ch;
+				}
+			}
+			return out;
+		};
+		let total = 0;
+		let changedLines = 0;
+		let lastChanged = -1;
+		const result: string[] = [];
+		for (let line = from; line <= to; line++) {
+			let count = 0;
+			const replaced = this.lines[line].replace(regexp, (match: string, ...args: unknown[]) => {
+				count++;
+				const offset = args.findIndex((arg) => typeof arg === "number");
+				return expand(match, args.slice(0, offset) as Array<string | undefined>);
+			});
+			if (count) {
+				total += count;
+				changedLines++;
+			}
+			const split = replaced.split("\n");
+			result.push(...split);
+			if (count) {
+				lastChanged = result.length - split.length;
+			}
+		}
+		if (!total) {
+			this.error(`E486: Pattern not found: ${pattern}`);
+			return;
+		}
+		this.change();
+		this.lines.splice(from, to - from + 1, ...result);
+		const line = from + lastChanged;
+		this.cursor = {line, col: firstNonBlank(this.lines[line])};
+		if (total > 2) {
+			this.info(`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`);
+		}
+	}
+}
+
+function byteLength(text: string): number {
+	return new TextEncoder().encode(text).length;
+}
