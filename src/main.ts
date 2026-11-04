@@ -2,24 +2,18 @@
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {installGlobals, TermDOM} from "@b9g/termdom";
+import {TermDOM} from "@b9g/termdom";
 
 import {Editor} from "./editor.ts";
 import {mountView} from "./view.ts";
 
-const revise = process.argv.includes("--revise");
-const args = process.argv.slice(2).filter((arg) => arg !== "--revise");
+const args = process.argv.slice(2);
 if (args[0] === "-h" || args[0] === "--help") {
-	console.log("usage: dim [--revise] [file]");
+	console.log("usage: dim [file]");
 	process.exit(0);
 }
 
 const term = new TermDOM();
-if (revise) {
-	installGlobals(term);
-	const {ContentAreaElement} = await import("@b9g/revise/contentarea.js");
-	customElements.define("content-area", ContentAreaElement);
-}
 let quitting = false;
 let render = (): void => {};
 
@@ -79,4 +73,4 @@ term.window.addEventListener("beforeunload", (event) => {
 
 await term.attach();
 await term.document.documentElement.requestFullscreen();
-render = mountView(term, editor, {revise});
+render = mountView(term, editor);

@@ -20,11 +20,6 @@ const STYLE = `
 	.pane.tree { border-right: 1px solid #585858; }
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
-	.rows.revise { display: flex; flex-direction: row; }
-	.rows.revise .gutter { white-space: pre; }
-	.rows.revise .text { flex: 1; overflow: hidden; }
-	content-area { display: block; white-space: pre; outline: none; width: max-content; min-width: 100%; }
-	content-area > div { height: 1lh; }
 	.eob { color: #5f87ff; }
 	.nr { color: #808080; }
 	.nr.current { color: #d7af00; }
@@ -142,29 +137,11 @@ const INTRO = [
 ];
 
 interface RowText {
-	text: Text | undefined;
-	offsets: number[] | undefined;
-	host: Node;
+	text: Text;
+	offsets: number[];
 }
 
-interface ContentArea extends HTMLElement {
-	value: string;
-	source(name: string | null): boolean;
-}
-
-interface ContentChange extends Event {
-	detail: {
-		edit: {operations(): Array<{type: string; start: number; end?: number; value?: string}>};
-		source: string | null;
-	};
-}
-
-export interface ViewOptions {
-	revise?: boolean;
-}
-
-export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = {}): () => void {
-	const revise = options.revise === true;
+export function mountView(term: TermDOM, editor: Editor): () => void {
 	const {document, window} = term;
 	const {CSS, Highlight, StaticRange} = window;
 
@@ -226,19 +203,7 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 	const cmd = element("div", "cmd", left, showcmd, element("span", "ruler", position, percent));
 	const root = element("div", "dim", main, cmd);
 	root.spellcheck = false;
-	const area = revise ? (document.createElement("content-area") as ContentArea) : undefined;
-	const gutterColumn = element("div", "gutter");
-	const eobColumn = element("div", "");
-	if (area) {
-		area.contentEditable = "true";
-		area.spellcheck = false;
-		editRows.classList.add("revise");
-		editRows.append(gutterColumn, element("div", "text", area, eobColumn));
-		treeRows.contentEditable = "true";
-		left.contentEditable = "true";
-	} else {
-		root.contentEditable = "true";
-	}
+	root.contentEditable = "true";
 	document.body.replaceChildren(root);
 
 	const syntax = new Syntax();
@@ -248,8 +213,6 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 	let windowTop = 0;
 	let rowsTop = 0;
 	let rowState = new WeakMap<HTMLElement, {key: string; row: RowText | undefined}>();
-	let areaTop = 0;
-	let windowLines: string[] = [];
 	let layoutWidth = 0;
 
 	function rowsOf(container: HTMLElement, rows: HTMLElement[], count: number): HTMLElement[] {
@@ -281,7 +244,7 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 		layoutWidth = split ? treeWidth + 1 : 0;
 		editor.setSize(Math.max(1, width - layoutWidth), paneHeight);
 		editor.setTreeHeight(paneHeight);
-		editRowElements = rowsOf(editRows, editRowElements, revise ? 0 : paneHeight);
+		editRowElements = rowsOf(editRows, editRowElements, paneHeight);
 		treeRowElements = rowsOf(treeRows, treeRowElements, split ? paneHeight : 0);
 		return {paneHeight};
 	}
@@ -369,120 +332,46 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 		}
 		const text = document.createTextNode(out);
 		nodes.push(text);
-		return {nodes, row: {text, offsets, host: text}};
-	}
-
-	function reviseRows(top: number, bottom: number, paneHeight: number): Map<number, RowText> {
-		const rows = new Map<number, RowText>();
-		const gutter = editor.gutterWidth();
-		const numbers: Node[] = [];
-		const divs = area!.children;
-		const shown = divs.length;
-		if (bottom < areaTop || top > areaTop + shown - 1) {
-			area!.replaceChildren();
-		} else {
-			for (let line = areaTop; line < top; line++) {
-				divs[0].remove();
-			}
-			while (Math.max(areaTop, top) + divs.length - 1 > bottom) {
-				divs[divs.length - 1].remove();
-			}
-			const above: HTMLElement[] = [];
-			for (let line = top; line < areaTop; line++) {
-				above.push(document.createElement("div"));
-			}
-			area!.prepend(...above);
-		}
-		areaTop = top;
-		while (divs.length < bottom - top + 1) {
-			area!.append(document.createElement("div"));
-		}
-		for (let line = top; line <= bottom; line++) {
-			const source = editor.lines[line];
-			const div = divs[line - top] as HTMLElement;
-			const first = div.firstChild;
-			let text: Text | undefined;
-			if (source) {
-				if (first instanceof window.Text && div.childNodes.length === 1) {
-					text = first;
-					if (text.data !== source) {
-						text.data = source;
-					}
-				} else {
-					text = document.createTextNode(source);
-					div.replaceChildren(text);
-				}
-			} else if (!(first instanceof window.HTMLBRElement) || div.childNodes.length !== 1) {
-				div.replaceChildren(document.createElement("br"));
-			}
-			rows.set(line, {text, offsets: undefined, host: div});
-			if (gutter) {
-				const current = line === editor.cursor.line;
-				const label = String(line + 1).padStart(gutter - 1) + " ";
-				numbers.push(element("div", "row", span(label, current ? "nr current" : "nr")));
-			}
-		}
-		const margin = `-${editor.left}ch`;
-		if (area!.style.marginLeft !== margin) {
-			area!.style.marginLeft = margin;
-		}
-		area!.source("render");
-		gutterColumn.replaceChildren(...numbers);
-		const eob: Node[] = [];
-		for (let i = bottom - top + 1; i < paneHeight; i++) {
-			eob.push(element("div", "row", span("~", "eob")));
-		}
-		eobColumn.replaceChildren(...eob);
-		windowTop = top;
-		windowLines = editor.lines.slice(top, bottom + 1);
-		return rows;
+		return {nodes, row: {text, offsets}};
 	}
 
 	function renderBuffer(paneHeight: number): void {
 		const gutter = editor.gutterWidth();
 		const top = editor.top;
 		const bottom = Math.min(editor.last, top + paneHeight - 1);
-		let rows = new Map<number, RowText>();
-		if (revise) {
-			rows = reviseRows(top, bottom, paneHeight);
-		} else {
-			shiftRows(top);
-			const width = editor.textWidth();
-			const {tabstop} = editor.options;
-			editRowElements.forEach((rowElement, index) => {
-				const line = top + index;
-				if (line > editor.last) {
-					if (rowState.get(rowElement)?.key !== "~") {
-						rowElement.replaceChildren(span("~", "eob"));
-						rowState.set(rowElement, {key: "~", row: undefined});
-					}
-					return;
+		const rows = new Map<number, RowText>();
+		shiftRows(top);
+		const width = editor.textWidth();
+		const {tabstop} = editor.options;
+		editRowElements.forEach((rowElement, index) => {
+			const line = top + index;
+			if (line > editor.last) {
+				if (rowState.get(rowElement)?.key !== "~") {
+					rowElement.replaceChildren(span("~", "eob"));
+					rowState.set(rowElement, {key: "~", row: undefined});
 				}
-				const label = gutterLabel(line, gutter);
-				const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.lines[line]}`;
-				const state = rowState.get(rowElement);
-				if (state?.key === key && state.row) {
-					rows.set(line, state.row);
-					return;
-				}
-				const {nodes, row} = bufferRow(line, gutter);
-				rowElement.replaceChildren(...nodes);
-				rowState.set(rowElement, {key, row});
-				rows.set(line, row);
-			});
-		}
+				return;
+			}
+			const label = gutterLabel(line, gutter);
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.lines[line]}`;
+			const state = rowState.get(rowElement);
+			if (state?.key === key && state.row) {
+				rows.set(line, state.row);
+				return;
+			}
+			const {nodes, row} = bufferRow(line, gutter);
+			rowElement.replaceChildren(...nodes);
+			rowState.set(rowElement, {key, row});
+			rows.set(line, row);
+		});
 
 		const offsetOf = (row: RowText, col: number): number => {
-			const length = row.text?.data.length ?? 0;
-			if (!row.offsets) {
-				return Math.min(col, length);
-			}
-			return col >= row.offsets.length ? length : row.offsets[col];
+			return col >= row.offsets.length ? row.text.data.length : row.offsets[col];
 		};
 
 		const mark = (name: string, line: number, from: number, to: number) => {
 			const row = rows.get(line);
-			if (!row?.text) {
+			if (!row) {
 				return;
 			}
 			const length = row.text.data.length;
@@ -536,15 +425,13 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 
 		if (editor.focus === "editor" && editor.mode !== "cmdline") {
 			const row = rows.get(editor.cursor.line);
-			if (row && !row.text) {
-				caret = {node: row.host, offset: 0};
-			} else if (row?.text) {
+			if (row) {
 				const {col} = editor.cursor;
 				const source = editor.lines[editor.cursor.line];
 				const length = row.text.data.length;
 				let offset = offsetOf(row, col);
 				const insert = editor.mode === "insert" || editor.mode === "replace";
-				if (!insert && source[col] === "\t" && row.offsets) {
+				if (!insert && source[col] === "\t") {
 					offset = Math.min(length - 1, (row.offsets[col + 1] ?? offset + 1) - 1);
 				}
 				caret = {node: row.text, offset: Math.min(offset, length)};
@@ -697,38 +584,13 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 		}
 	}
 
-	let rendering = false;
-	let flushing = false;
-
-	function flushNative(): void {
-		if (!area || flushing || rendering) {
-			return;
-		}
-		flushing = true;
-		try {
-			area.source(null);
-		} finally {
-			flushing = false;
-		}
-	}
-
 	function render(): void {
-		flushNative();
-		rendering = true;
-		try {
-			draw();
-		} finally {
-			rendering = false;
-		}
-	}
-
-	function draw(): void {
 		const {paneHeight} = layout();
 		for (const value of highlights.values()) {
 			value.clear();
 		}
 		caret = undefined;
-		if (editor.untouched && editor.mode === "normal" && !editor.treeOpen && !revise) {
+		if (editor.untouched && editor.mode === "normal" && !editor.treeOpen) {
 			renderIntro();
 		} else {
 			renderBuffer(paneHeight);
@@ -763,81 +625,23 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 		if (key === undefined) {
 			return;
 		}
-		if (nativeInsert(event)) {
-			return;
-		}
 		event.preventDefault();
-		flushNative();
 		editor.feed(key);
 		render();
 	});
 
-	function typingNatively(): boolean {
-		return revise && editor.mode === "insert" && editor.focus === "editor";
-	}
-
-	function nativeInsert(event: KeyboardEvent): boolean {
-		if (!typingNatively() || event.ctrlKey || event.altKey || event.metaKey) {
-			return false;
-		}
-		return [...event.key].length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key);
-	}
-
 	root.addEventListener("beforeinput", (event) => {
-		if (typingNatively() && area?.contains(event.target as Node)) {
-			return;
-		}
 		event.preventDefault();
-	});
-
-	function positionAt(index: number): {line: number; col: number} {
-		let line = 0;
-		while (line < windowLines.length - 1 && index > windowLines[line].length) {
-			index -= windowLines[line].length + 1;
-			line++;
-		}
-		return {line: windowTop + line, col: Math.min(index, windowLines[line]?.length ?? 0)};
-	}
-
-	area?.addEventListener("contentchange", (event) => {
-		const {edit, source} = (event as ContentChange).detail;
-		if (source === "render") {
-			return;
-		}
-		event.preventDefault();
-		const changes = edit.operations().filter((operation) => operation.type !== "retain");
-		if (!changes.length) {
-			return;
-		}
-		const start = Math.min(...changes.map((operation) => operation.start));
-		let end = start;
-		let inserted = "";
-		for (const operation of changes) {
-			if (operation.type === "delete") {
-				end = Math.max(end, operation.end ?? operation.start);
-			} else if (operation.type === "insert") {
-				inserted += operation.value ?? "";
-			}
-		}
-		editor.applyTextEdit(positionAt(start), positionAt(end), inserted);
-		if (!flushing && !rendering) {
-			render();
-		}
 	});
 
 	document.addEventListener("paste", (event) => {
-		if (typingNatively()) {
-			return;
-		}
 		event.preventDefault();
-		flushNative();
 		editor.paste(event.clipboardData?.getData("text/plain") ?? "");
 		render();
 	});
 
 	main.addEventListener("mousedown", (event) => {
 		event.preventDefault();
-		flushNative();
 		const row = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
 		if (row >= editRowElements.length) {
@@ -867,7 +671,7 @@ export function mountView(term: TermDOM, editor: Editor, options: ViewOptions = 
 		render();
 	});
 
-	(area ?? root).focus();
+	root.focus();
 	render();
 	return render;
 }

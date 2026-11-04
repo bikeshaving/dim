@@ -333,28 +333,6 @@ test("j and k keep the display column across tabs", () => {
 	assert.deepEqual(edit("function f\n\treturn x", "wj").cursor, {line: 1, col: 2});
 });
 
-test("text edits from the DOM become insert-mode keys", () => {
-	const editor = edit("  foo", "A");
-	editor.applyTextEdit({line: 0, col: 5}, {line: 0, col: 5}, "x");
-	editor.applyTextEdit({line: 0, col: 6}, {line: 0, col: 6}, "\n");
-	editor.applyTextEdit({line: 1, col: 2}, {line: 1, col: 2}, "y");
-	editor.applyTextEdit({line: 1, col: 2}, {line: 1, col: 3}, "");
-	editor.applyTextEdit({line: 1, col: 2}, {line: 1, col: 2}, "z");
-	editor.feedKeys("<Esc>");
-	assert.deepEqual(editor.lines, ["  foox", "  z"]);
-	editor.feedKeys("j.");
-	assert.deepEqual(editor.lines, ["  foox", "  zx", "  z"]);
-	editor.feedKeys("uu");
-	assert.deepEqual(editor.lines, ["  foo"]);
-});
-
-test("other text edits are applied as they are", () => {
-	const editor = edit("ab", "a");
-	editor.applyTextEdit({line: 0, col: 1}, {line: 0, col: 1}, "1\n2");
-	assert.deepEqual(editor.lines, ["a1", "2b"]);
-	assert.deepEqual(editor.cursor, {line: 1, col: 1});
-});
-
 test("a short file never scrolls above the first line", () => {
 	const editor = edit("a\nb\nc\nd\ne", "");
 	editor.setSize(80, 7);
@@ -362,22 +340,4 @@ test("a short file never scrolls above the first line", () => {
 	assert.equal(editor.top, 0);
 	editor.feedKeys("ox<Esc>");
 	assert.equal(editor.top, 0);
-});
-
-test("an ambiguous text edit next to the cursor happens at the cursor", () => {
-	const editor = edit("x /", "A");
-	editor.applyTextEdit({line: 0, col: 2}, {line: 0, col: 2}, "/");
-	editor.applyTextEdit({line: 0, col: 4}, {line: 0, col: 4}, " ");
-	assert.deepEqual(editor.lines, ["x // "]);
-	assert.deepEqual(editor.cursor, {line: 0, col: 5});
-	const deleting = edit("aaa", "A");
-	deleting.applyTextEdit({line: 0, col: 0}, {line: 0, col: 1}, "");
-	assert.deepEqual(deleting.lines, ["aa"]);
-	assert.deepEqual(deleting.cursor, {line: 0, col: 2});
-	const wide = edit("x /", "A");
-	wide.applyTextEdit({line: 0, col: 0}, {line: 0, col: 2}, "x /");
-	assert.deepEqual(wide.lines, ["x //"]);
-	assert.deepEqual(wide.cursor, {line: 0, col: 4});
-	deleting.feedKeys("<Esc>u");
-	assert.deepEqual(deleting.lines, ["aaa"]);
 });

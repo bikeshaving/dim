@@ -35,18 +35,6 @@ records an `Edit` in `editor.editLog`, and the edits of one vim change (a
 command, or a whole insert) compose into one undo step.
 `replay(editor.initialText, editor.editLog)` rebuilds the text from the log.
 
-## `--revise`
-
-`dim --revise file` draws the buffer in a `<content-area>` from
-[Revise](https://github.com/bikeshaving/revise) (`../revise`). In insert mode,
-TermDOM types, deletes, and splits lines in the DOM itself, and Revise reports
-each change as an `Edit`, which Dim applies as the matching keys. Without the
-flag, Dim cancels every key and draws the text itself.
-
-What differs: tabs are always 8 wide (TermDOM has no `tab-size`), control
-characters show raw, the intro screen is skipped, and a selection doesn't
-show past the end of a line.
-
 ## What works
 
 - Normal, insert, replace, visual, and visual line modes, with counts.
