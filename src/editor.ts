@@ -829,6 +829,43 @@ export class Editor {
 		this.fixView();
 	}
 
+	drag(line: number, column: number): void {
+		if (this.mode !== "normal" && this.mode !== "visual" && this.mode !== "visual-line") {
+			return;
+		}
+		line = Math.max(0, Math.min(this.last, line));
+		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
+		if (this.mode === "normal") {
+			if (line === this.cursor.line && col === this.cursor.col) {
+				return;
+			}
+			this.startVisual("visual");
+		}
+		this.cursor = {line, col};
+		this.clampCursor();
+		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.fixView();
+	}
+
+	selectAt(line: number, column: number, clicks: number): void {
+		this.click(line, column);
+		if (this.mode !== "normal") {
+			return;
+		}
+		if (clicks >= 3) {
+			this.startVisual("visual-line");
+			return;
+		}
+		const range = this.wordObject(true, false, 1);
+		if (!range || range.linewise) {
+			return;
+		}
+		this.startVisual("visual");
+		this.anchor = {...range.start};
+		this.cursor = {line: range.end.line, col: Math.max(range.start.col, range.end.col - 1)};
+		this.fixView();
+	}
+
 	scrollLines(count: number): void {
 		this.top = Math.max(0, Math.min(this.last, this.top + count));
 		this.scrolled = true;

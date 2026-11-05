@@ -379,3 +379,23 @@ test("scrolling back to a tab shows the whole tab", () => {
 	editor.feedKeys("$0");
 	assert.equal(editor.left, 0);
 });
+
+test("dragging the mouse selects text", () => {
+	const editor = edit("one two three\nfour five", "");
+	editor.click(0, 4);
+	editor.drag(1, 3);
+	assert.equal(editor.mode, "visual");
+	editor.feed("d");
+	assert.deepEqual(editor.lines, ["one  five"]);
+});
+
+test("double-click selects a word and triple-click a line", () => {
+	const editor = edit("one two three\nfour", "");
+	editor.selectAt(0, 5, 2);
+	editor.feed("d");
+	assert.deepEqual(editor.lines, ["one  three", "four"]);
+	editor.selectAt(1, 0, 3);
+	assert.equal(editor.mode, "visual-line");
+	editor.feed("d");
+	assert.deepEqual(editor.lines, ["one  three"]);
+});

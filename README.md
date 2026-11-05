@@ -52,8 +52,10 @@ command, or a whole insert) compose into one undo step.
   spaces), and Backspace removes a whole indent step of spaces. `:retab`
   converts between tabs and spaces, and `:set list` shows tabs and trailing
   spaces.
-- Scrolling (`<C-d> <C-u> <C-f> <C-b> <C-e> <C-y> zz zt zb`), mouse clicks,
-  the wheel, and paste.
+- Scrolling (`<C-d> <C-u> <C-f> <C-b> <C-e> <C-y> zz zt zb`), the wheel, and
+  paste.
+- The mouse works like vim's `mouse=a`: click to move, drag to select, and
+  double-click or triple-click to select a word or a line.
 - Syntax highlighting for JavaScript, TypeScript, JSX, CSS, HTML, JSON,
   Markdown, and Python, found by file extension or `#!` line. `:syntax off`
   turns it off and `:set ft=python` picks a language.

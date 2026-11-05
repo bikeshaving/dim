@@ -724,6 +724,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		render();
 	});
 
+	let dragging = false;
 	main.addEventListener("mousedown", (event) => {
 		event.preventDefault();
 		const row = Math.floor(event.clientY);
@@ -735,9 +736,29 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			editor.clickTree(row, x, event.detail);
 		} else {
 			const column = x - layoutWidth - editor.gutterWidth() + editor.left;
-			editor.click(editor.top + row, Math.max(0, column));
+			if (event.detail >= 2) {
+				editor.selectAt(editor.top + row, Math.max(0, column), event.detail);
+			} else {
+				editor.click(editor.top + row, Math.max(0, column));
+			}
+			dragging = event.button === 0;
 		}
 		render();
+	});
+
+	document.addEventListener("mousemove", (event) => {
+		if (!dragging || !(event.buttons & 1)) {
+			dragging = false;
+			return;
+		}
+		const row = Math.max(0, Math.min(editRowElements.length - 1, Math.floor(event.clientY)));
+		const column = Math.floor(event.clientX) - layoutWidth - editor.gutterWidth() + editor.left;
+		editor.drag(editor.top + row, Math.max(0, column));
+		render();
+	});
+
+	document.addEventListener("mouseup", () => {
+		dragging = false;
 	});
 
 	document.addEventListener("wheel", (event) => {
