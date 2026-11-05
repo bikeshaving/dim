@@ -41,6 +41,7 @@ const STYLE = `
 	::highlight(dim-visual) { background-color: Highlight; color: HighlightText; }
 	::highlight(dim-search) { background-color: #d7af00; color: black; }
 	::highlight(dim-special) { color: #5f87ff; }
+	::highlight(dim-whitespace) { color: #5f87ff; }
 	::highlight(dim-cursorline) { text-decoration-line: underline; }
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
@@ -164,6 +165,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		highlight(group === "special" ? "special-syntax" : group, 0);
 	}
 	highlight("special", 1);
+	highlight("whitespace", 1);
 	highlight("directory", 1);
 	highlight("treeroot", 1);
 	highlight("cursorline", 2);
@@ -285,7 +287,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			nodes.push(span(label.text, label.current ? "nr current" : "nr"));
 		}
 		const source = editor.lines[line];
-		const {tabstop} = editor.options;
+		const {tabstop, list} = editor.options;
+		const trailing = list ? source.replace(/ +$/, "").length : source.length;
 		const start = editor.left;
 		const end = start + editor.textWidth();
 		const offsets: number[] = [];
@@ -308,11 +311,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			if (code === 9) {
 				for (let c = 0; c < width; c++) {
 					if (column + c >= start && column + c < end) {
-						out += " ";
+						out += list && c === 0 ? ">" : " ";
 					}
 				}
 			} else if (column >= start && column + width <= end) {
-				if (code < 0x20 || code === 0x7f) {
+				if (list && ((code === 32 && i >= trailing) || code === 0xa0)) {
+					out += code === 32 ? "-" : "+";
+				} else if (code < 0x20 || code === 0x7f) {
 					out += `^${String.fromCharCode(code ^ 0x40)}`;
 				} else if (code >= 0xd800 && code <= 0xdbff) {
 					out += source.slice(i, i + 2);
@@ -353,7 +358,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			const label = gutterLabel(line, gutter);
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.lines[line]}`;
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.lines[line]}`;
 			const state = rowState.get(rowElement);
 			if (state?.key === key && state.row) {
 				rows.set(line, state.row);
@@ -388,10 +393,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 		for (const line of rows.keys()) {
 			const source = editor.lines[line];
+			const {list} = editor.options;
+			const trailing = source.replace(/ +$/, "").length;
 			for (let i = 0; i < source.length; i++) {
 				const code = source.charCodeAt(i);
 				if ((code < 0x20 && code !== 9) || code === 0x7f) {
 					mark("special", line, i, i + 1);
+				} else if (list && (code === 9 || code === 0xa0 || (code === 32 && i >= trailing))) {
+					mark("whitespace", line, i, i + 1);
 				}
 			}
 		}

@@ -38,6 +38,8 @@ export interface Options {
 	tabstop: number;
 	shiftwidth: number;
 	expandtab: boolean;
+	softtabstop: number;
+	list: boolean;
 	autoindent: boolean;
 	ignorecase: boolean;
 	smartcase: boolean;
@@ -56,6 +58,9 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 	sw: "shiftwidth",
 	expandtab: "expandtab",
 	et: "expandtab",
+	softtabstop: "softtabstop",
+	sts: "softtabstop",
+	list: "list",
 	autoindent: "autoindent",
 	ai: "autoindent",
 	ignorecase: "ignorecase",
@@ -89,6 +94,7 @@ const COMMANDS: Array<[string, number]> = [
 	["wqall", 3],
 	["xall", 2],
 	["update", 2],
+	["retab", 3],
 ];
 
 export interface Register {
@@ -230,6 +236,62 @@ function leading(text: string): string {
 	return /^\s*/.exec(text)![0];
 }
 
+export function detectIndent(lines: string[]): {expandtab: boolean; shiftwidth: number} | undefined {
+	let tabs = 0;
+	let spaces = 0;
+	let previous: number | undefined = 0;
+	const steps = new Map<number, number>();
+	for (const line of lines.slice(0, 2000)) {
+		if (line.trim() === "") {
+			continue;
+		}
+		const indent = leading(line);
+		if (indent.startsWith("\t")) {
+			tabs++;
+			previous = undefined;
+			continue;
+		}
+		if (indent.includes("\t") || line[indent.length] === "*") {
+			previous = undefined;
+			continue;
+		}
+		if (indent.length > 1) {
+			spaces++;
+		}
+		if (previous !== undefined) {
+			const step = Math.abs(indent.length - previous);
+			if (step >= 2 && step <= 8) {
+				steps.set(step, (steps.get(step) ?? 0) + 1);
+			}
+		}
+		previous = indent.length;
+	}
+	if (tabs > spaces) {
+		return {expandtab: false, shiftwidth: 0};
+	}
+	let best: number | undefined;
+	for (const [step, count] of steps) {
+		const most = best === undefined ? 0 : steps.get(best)!;
+		if (count > most || (count === most && step < best!)) {
+			best = step;
+		}
+	}
+	return spaces && best ? {expandtab: true, shiftwidth: best} : undefined;
+}
+
+function spanWhitespace(from: number, to: number, tabstop: number, expandtab: boolean): string {
+	if (expandtab) {
+		return " ".repeat(to - from);
+	}
+	let out = "";
+	let column = from;
+	while (column + tabstop - (column % tabstop) <= to) {
+		out += "\t";
+		column += tabstop - (column % tabstop);
+	}
+	return out + " ".repeat(to - column);
+}
+
 function firstNonBlank(text: string): number {
 	const match = /\S/.exec(text);
 	return match ? match.index : Math.max(0, text.length - 1);
@@ -351,9 +413,11 @@ export class Editor {
 	options: Options = {
 		number: false,
 		relativenumber: false,
-		tabstop: 8,
+		tabstop: 4,
 		shiftwidth: 2,
 		expandtab: true,
+		softtabstop: -1,
+		list: false,
 		autoindent: true,
 		ignorecase: false,
 		smartcase: false,
@@ -657,6 +721,11 @@ export class Editor {
 		}
 		this.resetHistory();
 		this.savedVersion = this.version;
+		const indent = detectIndent(this.lines);
+		if (indent) {
+			this.options.expandtab = indent.expandtab;
+			this.options.shiftwidth = indent.shiftwidth;
+		}
 		this.filetype = detectFiletype(path, this.lines[0]);
 	}
 
@@ -878,8 +947,9 @@ export class Editor {
 		}
 		const width = this.textWidth();
 		const column = this.cursorColumn();
-		if (column < this.left) {
-			this.left = column;
+		const start = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		if (start < this.left) {
+			this.left = column - start < width ? start : column;
 		} else if (column >= this.left + width) {
 			this.left = column - width + 1;
 		}
@@ -1705,12 +1775,51 @@ export class Editor {
 		return displayCol(whitespace, whitespace.length, this.options.tabstop);
 	}
 
+	private softTab(): number {
+		const {softtabstop, shiftwidth, tabstop} = this.options;
+		return softtabstop < 0 ? shiftwidth || tabstop : softtabstop;
+	}
+
+	private retab(from: number, to: number, arg: string, bang: boolean): void {
+		if (arg && !/^\d+$/.test(arg)) {
+			this.error(`E475: Invalid argument: ${arg}`);
+			return;
+		}
+		const old = this.options.tabstop;
+		const tabstop = arg ? Number(arg) : old;
+		if (tabstop === 0) {
+			this.error(`E487: Argument must be positive: ${arg}`);
+			return;
+		}
+		const {expandtab} = this.options;
+		let changed = false;
+		for (let i = from; i <= to; i++) {
+			const text = this.lines[i];
+			const result = text.replace(/[ \t]+/g, (run, index: number) => {
+				if (!run.includes("\t") && (!bang || run.length < 2)) {
+					return run;
+				}
+				const start = displayCol(text, index, old);
+				const end = displayCol(text, index + run.length, old);
+				return spanWhitespace(start, end, tabstop, expandtab);
+			});
+			if (result !== text) {
+				if (!changed) {
+					this.change();
+					changed = true;
+				}
+				this.lines[i] = result;
+			}
+		}
+		this.options.tabstop = tabstop;
+		this.clampCursor();
+	}
+
 	private makeIndent(width: number): string {
 		if (this.options.expandtab) {
 			return " ".repeat(width);
 		}
-		const tabstop = this.options.tabstop;
-		return "\t".repeat(Math.floor(width / tabstop)) + " ".repeat(width % tabstop);
+		return spanWhitespace(0, width, this.options.tabstop, false);
 	}
 
 	private shiftLines(from: number, to: number, amount: number): void {
@@ -2757,9 +2866,20 @@ export class Editor {
 					return;
 				}
 				if (col > 0) {
+					const step = this.softTab();
+					let start = col - 1;
+					if (step && text[col - 1] === " ") {
+						const {tabstop} = this.options;
+						const column = displayCol(text, col, tabstop);
+						const target = column - (column % step || step);
+						start = col;
+						while (start > 0 && text[start - 1] === " " && displayCol(text, start - 1, tabstop) >= target) {
+							start--;
+						}
+					}
 					this.change();
-					this.lines[line] = text.slice(0, col - 1) + text.slice(col);
-					this.cursor.col--;
+					this.lines[line] = text.slice(0, start) + text.slice(col);
+					this.cursor.col = start;
 				} else if (line > 0) {
 					this.change();
 					const previous = this.lines[line - 1];
@@ -2778,9 +2898,9 @@ export class Editor {
 				return;
 			case "<Tab>": {
 				if (this.options.expandtab) {
-					const shiftwidth = this.options.shiftwidth || this.options.tabstop;
+					const step = this.softTab() || this.options.tabstop;
 					const column = displayCol(text, col, this.options.tabstop);
-					this.typeText(" ".repeat(shiftwidth - (column % shiftwidth)));
+					this.typeText(" ".repeat(step - (column % step)));
 				} else {
 					this.typeText("\t");
 				}
@@ -3431,6 +3551,11 @@ export class Editor {
 				this.cursor = {line, col: firstNonBlank(this.lines[line])};
 				return;
 			}
+			case "retab": {
+				const [start, end] = range ?? [0, this.last];
+				this.retab(start, end, arg, bang);
+				return;
+			}
 			case "undo":
 				this.undo(1);
 				return;
@@ -3584,7 +3709,7 @@ export class Editor {
 					continue;
 				}
 				const number = Number(value);
-				if (value === "" || !Number.isInteger(number) || number < 0 || (key === "tabstop" && number === 0)) {
+				if (value === "" || !Number.isInteger(number) || number < (key === "softtabstop" ? -1 : 0) || (key === "tabstop" && number === 0)) {
 					this.error(`E521: Number required after =: ${item}`);
 					return;
 				}

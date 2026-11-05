@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
-import {Editor, type Host} from "../src/editor.ts";
+import {detectIndent, Editor, type Host} from "../src/editor.ts";
 
 interface FakeHost extends Host {
 	files: Map<string, string>;
@@ -321,7 +321,7 @@ test("scrolling keeps the cursor in view", () => {
 });
 
 test("ruler", () => {
-	const editor = edit("\tab\n\n", "");
+	const editor = edit("\tab\n\n", ":set ts=8<CR>");
 	assert.equal(editor.ruler().position, "1,1-8");
 	editor.feedKeys("l");
 	assert.equal(editor.ruler().position, "1,2-9");
@@ -330,7 +330,7 @@ test("ruler", () => {
 });
 
 test("j and k keep the display column across tabs", () => {
-	assert.deepEqual(edit("function f\n\treturn x", "wj").cursor, {line: 1, col: 2});
+	assert.deepEqual(edit("function f\n\treturn x", ":set ts=8<CR>wj").cursor, {line: 1, col: 2});
 });
 
 test("a short file never scrolls above the first line", () => {
@@ -340,4 +340,42 @@ test("a short file never scrolls above the first line", () => {
 	assert.equal(editor.top, 0);
 	editor.feedKeys("ox<Esc>");
 	assert.equal(editor.top, 0);
+});
+
+function openFile(text: string, keys: string): Editor {
+	const editor = new Editor(fakeHost({"file.ts": text}));
+	editor.open("file.ts");
+	editor.feedKeys(keys);
+	return editor;
+}
+
+test("indentation follows the file", () => {
+	assert.deepEqual(detectIndent(["f() {", "\tif (x) {", "\t\ty();", "\t}", "}"]), {expandtab: false, shiftwidth: 0});
+	assert.deepEqual(detectIndent(["f() {", "    if (x) {", "        y();", "    }", "}"]), {expandtab: true, shiftwidth: 4});
+	assert.deepEqual(detectIndent(["/**", " * doc", " */", "a", "  b"]), {expandtab: true, shiftwidth: 2});
+	assert.equal(detectIndent(["a", "b"]), undefined);
+	assert.deepEqual(openFile("f() {\n\treturn 1;\n}", "j>>o2<Esc>").lines, ["f() {", "\t\treturn 1;", "\t\t2", "}"]);
+	assert.deepEqual(openFile("f() {\n    return 1;\n}", "j>>A<Tab>x<Esc>").lines, ["f() {", "        return 1;   x", "}"]);
+});
+
+test("backspace deletes spaces back to the last indent stop", () => {
+	assert.deepEqual(openFile("a\n    b\n        c", "jjI<BS><Esc>").lines, ["a", "    b", "    c"]);
+	assert.deepEqual(openFile("a\n    b\n      c", "jjI<BS><Esc>").lines, ["a", "    b", "    c"]);
+	assert.deepEqual(openFile("a\n    b", ":set sts=0<CR>jI<BS><Esc>").lines, ["a", "   b"]);
+	assert.deepEqual(openFile("a\n    b", "jA <BS><BS>c<Esc>").lines, ["a", "    c"]);
+});
+
+test(":retab converts tabs and spaces", () => {
+	check("\ta\n  \tb", ":set ts=8 et<CR>:retab<CR>", "        a\n        b");
+	check("        a\n    b", ":set ts=8 noet<CR>:retab!<CR>", "\ta\n    b");
+	check("\ta\n\t\tb", ":set ts=8 noet<CR>:retab 4<CR>", "\t\ta\n\t\t\t\tb");
+	check("\ta\n\tb", ":set ts=8 et<CR>:2retab<CR>", "\ta\n        b");
+	check("\ta", ":set ts=8 et<CR>:retab<CR>u", "\ta");
+});
+
+test("scrolling back to a tab shows the whole tab", () => {
+	const editor = edit(`\t${"x".repeat(100)}`, "");
+	editor.setSize(40, 10);
+	editor.feedKeys("$0");
+	assert.equal(editor.left, 0);
 });
