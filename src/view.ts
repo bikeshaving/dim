@@ -181,7 +181,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		return node;
 	};
 	const setText = (node: HTMLElement, value: string): void => {
-		if (node.textContent !== value) {
+		const text = node.firstChild;
+		if (text instanceof window.Text && text === node.lastChild) {
+			if (text.data !== value) {
+				text.data = value;
+			}
+		} else if (node.textContent !== value) {
 			node.textContent = value;
 		}
 	};
