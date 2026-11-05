@@ -322,12 +322,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		return {text: padded + " ", current};
 	}
 
-	function bufferRow(line: number, gutter: number): {nodes: Node[]; row: RowText} {
-		const nodes: Node[] = [];
-		const label = gutterLabel(line, gutter);
-		if (label) {
-			nodes.push(span(label.text, label.current ? "nr current" : "nr"));
-		}
+	function bufferRow(line: number): {out: string; offsets: number[]} {
 		const source = editor.lines[line];
 		const {tabstop, list} = editor.options;
 		const trailing = list ? source.replace(/ +$/, "").length : source.length;
@@ -377,9 +372,33 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (column >= start && column < end) {
 			out += " ";
 		}
+		return {out, offsets};
+	}
+
+	function fillRow(rowElement: HTMLElement, line: number, gutter: number, old: RowText | undefined): RowText {
+		const label = gutterLabel(line, gutter);
+		const {out, offsets} = bufferRow(line);
+		const first = rowElement.firstChild;
+		const reusable = old && old.text === rowElement.lastChild && old.text.parentNode === rowElement
+			&& (label ? rowElement.childNodes.length === 2 && first instanceof window.HTMLElement : rowElement.childNodes.length === 1);
+		if (reusable) {
+			if (label) {
+				const nr = first as HTMLElement;
+				setClass(nr, label.current ? "nr current" : "nr");
+				setText(nr, label.text);
+			}
+			if (old.text.data !== out) {
+				old.text.data = out;
+			}
+			return {text: old.text, offsets};
+		}
 		const text = document.createTextNode(out);
-		nodes.push(text);
-		return {nodes, row: {text, offsets}};
+		if (label) {
+			rowElement.replaceChildren(span(label.text, label.current ? "nr current" : "nr"), text);
+		} else {
+			rowElement.replaceChildren(text);
+		}
+		return {text, offsets};
 	}
 
 	function renderBuffer(paneHeight: number): void {
@@ -408,8 +427,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				rows.set(line, state.row);
 				return;
 			}
-			const {nodes, row} = bufferRow(line, gutter);
-			rowElement.replaceChildren(...nodes);
+			const row = fillRow(rowElement, line, gutter, state?.row);
 			rowState.set(rowElement, {key, row});
 			rows.set(line, row);
 		});
