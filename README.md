@@ -92,8 +92,8 @@ opens, so `zc` works right away, even on the line that starts a function. Files
 Dim can't parse fold by indent, and `:set fdm=indent` asks for that everywhere. `zc zo za` close, open, and toggle one level;
 `zC zO zA` do every level; `zM` and `zR` close and open all; `zm` and `zr` go
 one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
-off and on. `zj zk [z ]z` move between folds. A closed fold is one row: `j` and
-`k` step over it, and `dd` and `yy` take the whole fold.
+off and on. `zj zk [z ]z` move between folds. A closed fold is one row, showing its first
+line as usual and how many more it hides: `j` and `k` step over it, and `dd` and `yy` take the whole fold.
 
 `zf{motion}`, `zF`, visual `zf`, and `:{range}fold` make a fold by hand, and
 `zd zD zE` remove them. Using any of these switches the file to

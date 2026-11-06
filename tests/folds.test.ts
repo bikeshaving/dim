@@ -58,8 +58,8 @@ test("zc closes the fold and moves the cursor to its first line", () => {
 	const editor = edit(CODE, "jjzc");
 	assert.equal(editor.cursor.line, 1);
 	assert.deepEqual(rows(editor, 99), [0, 1, 4, 5, 6, 7, 8, 9, 10, 11]);
-	assert.equal(editor.foldText(1).startsWith("+--  3 lines: one---"), true);
-	assert.equal(editor.foldText(1).length, editor.textWidth());
+	assert.equal(editor.foldText(1), "··· 2 lines");
+	assert.equal(editor.foldText(0), "");
 });
 
 test("zc on a line in no fold is an error", () => {
@@ -295,7 +295,7 @@ test("syntax folds close from the line that opens a block and leave its closer",
 	assert.equal(editor.folds.closedAt(0)?.from, 0);
 	assert.equal(editor.folds.closedAt(3)?.to, 3);
 	assert.deepEqual(rows(editor, 99).slice(0, 3), [0, 4, 5]);
-	assert.ok(editor.foldText(0).includes("4 lines: function a() {"));
+	assert.equal(editor.foldText(0), "··· 3 lines");
 });
 
 test("syntax folds nest, and a fold is kept when a line above changes", () => {

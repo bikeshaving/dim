@@ -4426,22 +4426,8 @@ export class Editor {
 		if (!fold) {
 			return "";
 		}
-		const {tabstop} = this.options;
-		const count = fold.to - fold.from + 1;
-		const source = this.lines[fold.from].trim().replace(/[\x00-\x1f\x7f]/g, " ");
-		const text = `+-${"-".repeat(fold.depth)}${String(count).padStart(3)} lines: ${source}`;
-		const width = this.textWidth();
-		let column = 0;
-		let end = 0;
-		while (end < text.length) {
-			const size = charWidth(text, end, column, tabstop);
-			if (column + size > width) {
-				break;
-			}
-			column += size;
-			end++;
-		}
-		return text.slice(0, end) + "-".repeat(width - column);
+		const count = fold.to - fold.from;
+		return `··· ${count} line${count === 1 ? "" : "s"}`;
 	}
 
 	private dropFolds(): void {
