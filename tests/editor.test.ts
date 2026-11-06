@@ -449,3 +449,82 @@ test("patterns match an emoji as one character", () => {
 	check("😀b", ":s/.//<CR>", "b");
 	check("a😀b", "/.b<CR>x", "ab");
 });
+
+function lspEditor(files: Record<string, string>, definition: Host["definition"]): {editor: Editor; redraws: () => number} {
+	const host = fakeHost(files);
+	let redraws = 0;
+	host.definition = definition;
+	host.redraw = () => {
+		redraws++;
+	};
+	const editor = new Editor(host);
+	editor.open(Object.keys(files)[0]);
+	return {editor, redraws: () => redraws};
+}
+
+test("gd goes to the definition in the same file and <C-o> comes back", async () => {
+	const {editor, redraws} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => [{path: "a.ts", line: 2, col: 1}]);
+	editor.feedKeys("jgd");
+	assert.equal(editor.message?.text, "Looking for the definition...");
+	await new Promise((done) => setImmediate(done));
+	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+	assert.equal(editor.message, undefined);
+	assert.equal(redraws(), 1);
+	editor.feedKeys("<C-o>");
+	assert.deepEqual(editor.cursor, {line: 1, col: 0});
+	editor.feedKeys("<C-i>");
+	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+});
+
+test("gd opens another file and <C-o> returns to the first", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\n", "b.ts": "x\ny\nz\n"}, async () => [{path: "b.ts", line: 1, col: 0}]);
+	editor.feedKeys("j<C-]>");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.filename, "b.ts");
+	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.filename, "a.ts");
+	assert.equal(editor.cursor.line, 1);
+});
+
+test("gd will not leave a file with unsaved changes", async () => {
+	const {editor} = lspEditor({"a.ts": "one\n", "b.ts": "x\n"}, async () => [{path: "b.ts", line: 0, col: 0}]);
+	editor.feedKeys("x");
+	editor.feedKeys("gd");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.filename, "a.ts");
+	assert.equal(editor.message?.error, true);
+	assert.equal(editor.message?.text.startsWith("E37"), true);
+});
+
+test("gd ignores an answer after the cursor has moved", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => [{path: "a.ts", line: 2, col: 0}]);
+	editor.feedKeys("gdj");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.message, undefined);
+});
+
+test("gd reports no definition, a failure, and a missing host", async () => {
+	const none = lspEditor({"a.ts": "one\n"}, async () => []).editor;
+	none.feedKeys("gd");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(none.message?.text, "No definition found");
+	const failed = lspEditor({"a.ts": "one\n"}, async () => {
+		throw new Error("Language server not found");
+	}).editor;
+	failed.feedKeys("gd");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(failed.message?.text, "Language server not found");
+	assert.equal(edit("one", "gd").message?.error, true);
+});
+
+test("gd opens a closed fold it lands in", async () => {
+	const {editor} = lspEditor({"a.ts": "a\n  b\n  c\nd\n"}, async () => [{path: "a.ts", line: 2, col: 2}]);
+	editor.feedKeys("jzcgg");
+	assert.equal(editor.folds.hasClosed, true);
+	editor.feedKeys("gd");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.folds.hasClosed, false);
+});

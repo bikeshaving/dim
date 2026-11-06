@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {isAbsolute, join, relative, resolve} from "node:path";
 
 import {TermDOM} from "@b9g/termdom";
 
 import {Editor} from "./editor.ts";
+import {Lsp} from "./lsp.ts";
 import {mountView} from "./view.ts";
 
 const args = process.argv.slice(2);
@@ -16,6 +17,7 @@ if (args[0] === "-h" || args[0] === "--help") {
 const term = new TermDOM();
 let quitting = false;
 let render = (): void => {};
+const lsp = new Lsp();
 
 const editor = new Editor({
 	read(path) {
@@ -42,10 +44,24 @@ const editor = new Editor({
 	cwd: () => process.cwd(),
 	quit() {
 		quitting = true;
+		lsp.stop();
 		term.window.close();
 	},
 	copy(text) {
 		term.window.navigator.clipboard.writeText(text).catch(() => {});
+	},
+	async definition(path, text, line, col) {
+		const locations = await lsp.definition(path, text, line, col);
+		return locations.map((location) => {
+			const near = relative(process.cwd(), location.path);
+			const shown = resolve(path) === location.path
+				? path
+				: near.startsWith("..") || isAbsolute(near) ? location.path : near;
+			return {...location, path: shown};
+		});
+	},
+	redraw() {
+		render();
 	},
 });
 
@@ -62,6 +78,8 @@ function isDirectory(path: string): boolean {
 		return false;
 	}
 }
+
+process.on("exit", () => lsp.stop());
 
 term.window.addEventListener("beforeunload", (event) => {
 	if (!quitting) {

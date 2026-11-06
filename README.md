@@ -74,6 +74,21 @@ off and on. `zj zk [z ]z` move between folds. A closed fold is one row: `j` and
 `:set foldmethod=manual`. `:set fdm=indent` goes back. `:set foldlevel=N`,
 `:foldopen`, and `:foldclose` work too.
 
+## Jump to definition
+
+`gd` or `<C-]>` asks a language server where the word under the cursor is
+defined and goes there. `<C-o>` and `<C-i>` go back and forward through your
+jumps, across files. Dim starts the server the first time you ask, using the
+first of these it finds in `node_modules/.bin` or on your `PATH`:
+
+- JavaScript and TypeScript: `typescript-language-server`
+- Python: `pyright-langserver`, `basedpyright-langserver`, or `pylsp`
+- Rust: `rust-analyzer`
+- Go: `gopls`
+- C and C++: `clangd`
+
+Dim holds one file at a time, so save before jumping to another file.
+
 ## File tree
 
 Works like NERDTree. `<C-n>` shows and hides it. `dim somedir`, `:e somedir`,

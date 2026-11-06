@@ -4,6 +4,7 @@ import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
+import type {Location} from "./lsp.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
 
@@ -29,6 +30,8 @@ export interface Host {
 	list?(path: string): Entry[];
 	isDirectory?(path: string): boolean;
 	cwd?(): string;
+	definition?(path: string, text: string, line: number, col: number): Promise<Location[]>;
+	redraw?(): void;
 }
 
 export type Focus = "editor" | "tree";
@@ -226,7 +229,7 @@ class KeyReader {
 }
 
 export function parseKeys(text: string): string[] {
-	return (text.match(/<[A-Za-z0-9-]+>|[\s\S]/gu) ?? []).map((key) =>
+	return (text.match(/<[A-Za-z0-9-]+>|<C-\]>|[\s\S]/gu) ?? []).map((key) =>
 		key.toLowerCase() === "<lt>" ? "<" : key,
 	);
 }
@@ -492,6 +495,8 @@ export class Editor {
 	recording: {register: string; keys: string[]} | undefined;
 	pending: string[] = [];
 
+	private jumps: Array<{path: string | undefined; line: number; col: number}> = [];
+	private jumpIndex = 0;
 	private lastFoldLevel = OPEN_ALL_LEVEL;
 	private foldLines: string[] | undefined;
 	private foldsRevision = 0;
@@ -1273,7 +1278,99 @@ export class Editor {
 	}
 
 	private setJump(): void {
-		this.marks.set("'", {...this.cursor});
+		const {line, col} = this.cursor;
+		const path = this.filename;
+		this.marks.set("'", {line, col});
+		this.jumps = this.jumps.filter((jump) => jump.path !== path || jump.line !== line);
+		this.jumps.push({path, line, col});
+		if (this.jumps.length > 100) {
+			this.jumps.shift();
+		}
+		this.jumpIndex = this.jumps.length;
+	}
+
+	private stepJumps(step: number): void {
+		const atEnd = this.jumpIndex >= this.jumps.length;
+		if (step < 0 && atEnd && this.jumps.length) {
+			this.setJump();
+			this.jumpIndex = this.jumps.length - 1;
+		}
+		const index = this.jumpIndex + step;
+		const jump = this.jumps[index];
+		if (!jump) {
+			if (step < 0 && atEnd) {
+				this.jumpIndex = this.jumps.length;
+			}
+			return;
+		}
+		if (this.goTo(jump.path, jump.line, jump.col)) {
+			this.jumpIndex = index;
+		} else if (atEnd) {
+			this.jumpIndex = this.jumps.length;
+		}
+	}
+
+	private goTo(path: string | undefined, line: number, col: number): boolean {
+		if (path !== undefined && path !== this.filename) {
+			if (this.modified) {
+				this.error(`E37: No write since last change (save to go to ${path})`);
+				return false;
+			}
+			this.open(path);
+		}
+		this.cursor = {line: Math.max(0, Math.min(this.last, line)), col};
+		this.openFoldAtCursor = true;
+		return true;
+	}
+
+	private goToDefinition(): void {
+		const {host, filename, revision} = this;
+		if (!host.definition) {
+			this.error("This Dim has no language servers");
+			return;
+		}
+		if (filename === undefined) {
+			this.error("E32: No file name");
+			return;
+		}
+		const {line, col} = this.cursor;
+		const waiting = {text: "Looking for the definition...", error: false};
+		this.message = waiting;
+		const stillHere = (): boolean =>
+			this.filename === filename && this.revision === revision && this.mode === "normal" &&
+			this.cursor.line === line && this.cursor.col === col;
+		const finish = (done: () => void): void => {
+			if (this.message === waiting) {
+				this.message = undefined;
+			}
+			if (stillHere()) {
+				done();
+				this.settleFolds();
+				this.clampCursor();
+				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+				this.fixView();
+			}
+			host.redraw?.();
+		};
+		host.definition(filename, this.lines.join("\n"), line, col).then(
+			(locations) => finish(() => {
+				const target = locations[0];
+				if (!target) {
+					this.error("No definition found");
+					return;
+				}
+				const from = {...this.cursor};
+				this.setJump();
+				if (!this.goTo(target.path, target.line, target.col)) {
+					this.cursor = from;
+					return;
+				}
+				if (locations.length > 1) {
+					this.info(`Definition 1 of ${locations.length}`);
+				}
+			}),
+			(error: Error) => finish(() => this.error(error.message)),
+		);
 	}
 
 	private normalKey(key: string): void {
@@ -1672,6 +1769,14 @@ export class Editor {
 			case "zD":
 			case "zE":
 				return {run: () => this.foldCommand(key, n)};
+			case "gd":
+			case "<C-]>":
+				return {run: () => this.goToDefinition()};
+			case "<C-o>":
+				return {run: () => this.stepJumps(-n)};
+			case "<C-i>":
+			case "<Tab>":
+				return {run: () => this.stepJumps(n)};
 			case "zF":
 				return {
 					run: () => {
@@ -2530,7 +2635,7 @@ export class Editor {
 			return;
 		}
 		if (motion.jump) {
-			this.marks.set("'", from);
+			this.setJump();
 		}
 		this.cursor = motion.vertical ? {line: to.line, col: this.wantCol(to.line)} : to;
 		if (motion.vertical) {
