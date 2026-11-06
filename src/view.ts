@@ -46,7 +46,7 @@ const STYLE = `
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
 
-	::highlight(dim-comment) { color: #5fd7ff; }
+	::highlight(dim-comment) { color: #808080; }
 	::highlight(dim-constant) { color: #ff87af; }
 	::highlight(dim-special-syntax) { color: #ffaf5f; }
 	::highlight(dim-identifier) { color: #5fffff; }
@@ -58,7 +58,7 @@ const STYLE = `
 	::highlight(dim-error) { background-color: #d70000; color: white; }
 
 	@media (prefers-color-scheme: light) {
-		::highlight(dim-comment) { color: #005fd7; }
+		::highlight(dim-comment) { color: #6c6c6c; }
 		::highlight(dim-constant) { color: #d70000; }
 		::highlight(dim-special-syntax) { color: #af5f00; }
 		::highlight(dim-identifier) { color: #008787; }
@@ -70,6 +70,7 @@ const STYLE = `
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
 		::highlight(dim-special) { color: #005fd7; }
+		::highlight(dim-whitespace) { color: #005fd7; }
 		.eob { color: #005fd7; }
 		.nr.current { color: #875f00; }
 	}
