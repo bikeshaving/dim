@@ -45,6 +45,7 @@ const STYLE = `
 	::highlight(dim-cursorline) { text-decoration-line: underline; }
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
+	::highlight(dim-fold) { background-color: #303030; color: #87afd7; }
 
 	::highlight(dim-comment) { color: #808080; }
 	::highlight(dim-constant) { color: #ff87af; }
@@ -69,6 +70,7 @@ const STYLE = `
 		::highlight(dim-underlined) { color: #5f00d7; }
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
+		::highlight(dim-fold) { background-color: #e4e4e4; color: #005f87; }
 		::highlight(dim-special) { color: #005fd7; }
 		::highlight(dim-whitespace) { color: #005fd7; }
 		.eob { color: #005fd7; }
@@ -171,6 +173,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("whitespace", 1);
 	highlight("directory", 1);
 	highlight("treeroot", 1);
+	highlight("fold", 1);
 	highlight("cursorline", 2);
 	highlight("search", 3);
 	highlight("visual", 4);
@@ -237,6 +240,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let caret: {node: Node; offset: number} | undefined;
 	let windowTop = 0;
 	let rowsTop = 0;
+	const rowLines: number[] = [];
 	let rowState = new WeakMap<HTMLElement, {key: string; row: RowText | undefined}>();
 	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
 	const rowMarks = new Map<HTMLElement, {node: Text; key: string; ranges: Array<[Highlight, StaticRange]>}>();
@@ -311,7 +315,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const current = line === editor.cursor.line;
 		let label: string;
 		if (relativenumber && !current) {
-			label = String(Math.abs(line - editor.cursor.line));
+			label = String(Math.abs(editor.rowCount(line, editor.cursor.line)));
 		} else if (relativenumber && !number) {
 			label = "0";
 		} else {
@@ -376,9 +380,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		return {out, offsets};
 	}
 
-	function fillRow(rowElement: HTMLElement, line: number, gutter: number, old: RowText | undefined): RowText {
-		const label = gutterLabel(line, gutter);
-		const {out, offsets} = bufferRow(line);
+	function fillRow(
+		rowElement: HTMLElement,
+		label: {text: string; current: boolean} | undefined,
+		out: string,
+		offsets: number[],
+		old: RowText | undefined,
+	): RowText {
 		const first = rowElement.firstChild;
 		const reusable = old && old.text === rowElement.lastChild && old.text.parentNode === rowElement
 			&& (label ? rowElement.childNodes.length === 2 && first instanceof window.HTMLElement : rowElement.childNodes.length === 1);
@@ -405,14 +413,20 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	function renderBuffer(paneHeight: number): void {
 		const gutter = editor.gutterWidth();
 		const top = editor.top;
-		const bottom = Math.min(editor.last, top + paneHeight - 1);
+		rowLines.length = 0;
+		for (let index = 0, line = top; index < paneHeight; index++) {
+			rowLines.push(line);
+			line = line > editor.last ? line + 1 : editor.nextRow(line);
+		}
+		const bottom = Math.min(editor.last, rowLines[paneHeight - 1]);
 		const rows = new Map<number, RowText>();
+		const foldRows = new Map<number, RowText>();
 		const marks = new Map<number, Mark[]>();
 		shiftRows(top);
 		const width = editor.textWidth();
 		const {tabstop} = editor.options;
 		editRowElements.forEach((rowElement, index) => {
-			const line = top + index;
+			const line = rowLines[index];
 			if (line > editor.last) {
 				setMarks(rowElement, undefined, []);
 				if (rowState.get(rowElement)?.key !== "~") {
@@ -422,13 +436,25 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			const label = gutterLabel(line, gutter);
+			if (editor.folds.closedAt(line)) {
+				const text = editor.foldText(line);
+				const key = `fold\u0000${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${text}`;
+				const state = rowState.get(rowElement);
+				const row = state?.key === key && state.row
+					? state.row
+					: fillRow(rowElement, label, text, [], state?.row);
+				rowState.set(rowElement, {key, row});
+				foldRows.set(line, row);
+				return;
+			}
 			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.lines[line]}`;
 			const state = rowState.get(rowElement);
 			if (state?.key === key && state.row) {
 				rows.set(line, state.row);
 				return;
 			}
-			const row = fillRow(rowElement, line, gutter, state?.row);
+			const {out, offsets} = bufferRow(line);
+			const row = fillRow(rowElement, label, out, offsets, state?.row);
 			rowState.set(rowElement, {key, row});
 			rows.set(line, row);
 		});
@@ -500,15 +526,33 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 		}
 
+		const inVisual = (line: number): boolean => {
+			if (editor.mode !== "visual" && editor.mode !== "visual-line") {
+				return false;
+			}
+			const range = editor.visualRange();
+			const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
+			return line <= to && editor.foldEnd(line) >= from;
+		};
 		editRowElements.forEach((rowElement, index) => {
-			const line = top + index;
+			const line = rowLines[index];
 			const row = rows.get(line);
 			if (row) {
 				setMarks(rowElement, row.text, marks.get(line) ?? []);
+				return;
+			}
+			const foldRow = foldRows.get(line);
+			if (foldRow) {
+				const length = foldRow.text.data.length;
+				setMarks(rowElement, foldRow.text, [[inVisual(line) ? "visual" : "fold", 0, length]]);
 			}
 		});
 
 		if (editor.focus === "editor" && editor.mode !== "cmdline") {
+			const foldRow = foldRows.get(editor.cursor.line);
+			if (foldRow) {
+				caret = {node: foldRow.text, offset: 0};
+			}
 			const row = rows.get(editor.cursor.line);
 			if (row) {
 				const {col} = editor.cursor;
@@ -525,7 +569,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function shiftRows(top: number): void {
-		const delta = top - rowsTop;
+		const delta = editor.rowCount(rowsTop, top);
 		const count = editRowElements.length;
 		if (delta > 0 && delta < count) {
 			const moved = editRowElements.splice(0, delta);
@@ -761,9 +805,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		} else {
 			const column = x - layoutWidth - editor.gutterWidth() + editor.left;
 			if (event.detail >= 2) {
-				editor.selectAt(editor.top + row, Math.max(0, column), event.detail);
+				editor.selectAt(rowLines[row] ?? editor.last, Math.max(0, column), event.detail);
 			} else {
-				editor.click(editor.top + row, Math.max(0, column));
+				editor.click(rowLines[row] ?? editor.last, Math.max(0, column));
 			}
 			dragging = event.button === 0;
 		}
@@ -777,7 +821,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const row = Math.max(0, Math.min(editRowElements.length - 1, Math.floor(event.clientY)));
 		const column = Math.floor(event.clientX) - layoutWidth - editor.gutterWidth() + editor.left;
-		editor.drag(editor.top + row, Math.max(0, column));
+		editor.drag(rowLines[row] ?? editor.last, Math.max(0, column));
 		render();
 	});
 

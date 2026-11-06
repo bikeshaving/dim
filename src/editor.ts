@@ -3,6 +3,7 @@ import {isAbsolute, relative, resolve} from "node:path";
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
+import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
 
@@ -45,7 +46,16 @@ export interface Options {
 	smartcase: boolean;
 	hlsearch: boolean;
 	scrolloff: number;
+	foldenable: boolean;
+	foldlevel: number;
 }
+
+const OPEN_ALL_LEVEL = 99;
+
+const FOLD_OPENING_MOTIONS = new Set([
+	"h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", " ", "0", "^", "$", "|", "w", "W", "b", "B", "e", "E", "ge", "gE",
+	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}",
+]);
 
 const OPTION_NAMES: Record<string, keyof Options> = {
 	number: "number",
@@ -71,6 +81,10 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 	hls: "hlsearch",
 	scrolloff: "scrolloff",
 	so: "scrolloff",
+	foldenable: "foldenable",
+	fen: "foldenable",
+	foldlevel: "foldlevel",
+	fdl: "foldlevel",
 };
 
 const COMMANDS: Array<[string, number]> = [
@@ -95,6 +109,9 @@ const COMMANDS: Array<[string, number]> = [
 	["xall", 2],
 	["update", 2],
 	["retab", 3],
+	["fold", 2],
+	["foldopen", 5],
+	["foldclose", 5],
 ];
 
 export interface Register {
@@ -454,7 +471,11 @@ export class Editor {
 		smartcase: false,
 		hlsearch: true,
 		scrolloff: 5,
+		foldenable: true,
+		foldlevel: OPEN_ALL_LEVEL,
 	};
+	foldmethod: "indent" | "manual" = "indent";
+	folds = new Folds();
 
 	filename: string | undefined;
 	message: Message | undefined;
@@ -471,6 +492,10 @@ export class Editor {
 	recording: {register: string; keys: string[]} | undefined;
 	pending: string[] = [];
 
+	private lastFoldLevel = OPEN_ALL_LEVEL;
+	private foldLines: string[] | undefined;
+	private foldsRevision = 0;
+	private openFoldAtCursor = false;
 	private want = 0;
 	private keepWant = false;
 	private scrolled = false;
@@ -772,6 +797,9 @@ export class Editor {
 		this.lines = content.split("\n");
 		this.version = ++this.versionCounter;
 		this.revisionCounter++;
+		this.options.foldlevel = OPEN_ALL_LEVEL;
+		this.lastFoldLevel = OPEN_ALL_LEVEL;
+		this.dropFolds();
 	}
 
 	feedKeys(text: string): void {
@@ -787,6 +815,7 @@ export class Editor {
 		this.scrolled = false;
 		if (this.mode === "normal" && this.treeFocused) {
 			this.treeKey(key);
+			this.settleFolds();
 			this.clampCursor();
 			return;
 		}
@@ -811,6 +840,7 @@ export class Editor {
 		} else {
 			this.commitStep();
 		}
+		this.settleFolds();
 		this.clampCursor();
 		this.fixView();
 	}
@@ -839,6 +869,7 @@ export class Editor {
 			this.closeChange();
 		}
 		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.settleFolds();
 		this.clampCursor();
 		this.fixView();
 	}
@@ -852,7 +883,7 @@ export class Editor {
 		}
 		this.pending = [];
 		this.focus = "editor";
-		line = Math.max(0, Math.min(this.last, line));
+		line = this.foldStart(Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
 		this.clampCursor();
@@ -864,7 +895,7 @@ export class Editor {
 		if (this.mode !== "normal" && this.mode !== "visual" && this.mode !== "visual-line") {
 			return;
 		}
-		line = Math.max(0, Math.min(this.last, line));
+		line = this.foldStart(Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		if (this.mode === "normal") {
 			if (line === this.cursor.line && col === this.cursor.col) {
@@ -898,7 +929,7 @@ export class Editor {
 	}
 
 	scrollLines(count: number): void {
-		this.top = Math.max(0, Math.min(this.last, this.top + count));
+		this.top = this.moveRows(this.top, count);
 		this.scrolled = true;
 		this.fixView();
 	}
@@ -914,14 +945,16 @@ export class Editor {
 			column = display === col ? `${col + 1}` : `${col + 1}-${display + 1}`;
 		}
 		let percent: string;
-		if (this.lines.length <= this.height) {
+		const rows = this.lines.length - this.folds.hiddenLines;
+		const topRow = this.rowCount(0, this.top);
+		if (rows <= this.height) {
 			percent = "All";
 		} else if (this.top === 0) {
 			percent = "Top";
-		} else if (this.top + this.height >= this.lines.length) {
+		} else if (topRow + this.height >= rows) {
 			percent = "Bot";
 		} else {
-			percent = `${Math.floor((this.top * 100) / (this.lines.length - this.height))}%`;
+			percent = `${Math.floor((topRow * 100) / (rows - this.height))}%`;
 		}
 		return {position: `${line + 1},${column}`, percent};
 	}
@@ -943,7 +976,7 @@ export class Editor {
 			? [this.cursor, this.anchor]
 			: [this.anchor, this.cursor];
 		if (this.mode === "visual-line") {
-			return {linewise: true, from: start.line, to: end.line};
+			return {linewise: true, from: this.foldStart(start.line), to: this.foldEnd(end.line)};
 		}
 		const endText = this.lines[end.line];
 		if (end.col >= endText.length && end.line < this.last) {
@@ -988,14 +1021,14 @@ export class Editor {
 		const height = Math.max(1, this.height);
 		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
 		const last = this.last;
-		this.top = Math.max(0, Math.min(last, this.top));
+		this.top = this.foldStart(Math.max(0, Math.min(last, this.top)));
 		if (this.scrolled) {
-			const min = this.top === 0 ? 0 : this.top + scrolloff;
-			const max = this.top + height - 1 >= last
-				? last
-				: this.top + height - 1 - scrolloff;
+			const min = this.top === 0 ? 0 : this.moveRows(this.top, scrolloff);
+			const max = this.foldEnd(this.moveRows(this.top, height - 1)) >= last
+				? this.foldStart(last)
+				: this.moveRows(this.top, height - 1 - scrolloff);
 			if (this.cursor.line < min) {
-				this.cursor = {line: Math.min(min, last), col: this.cursor.col};
+				this.cursor = {line: min, col: this.cursor.col};
 			} else if (this.cursor.line > max) {
 				this.cursor = {line: max, col: this.cursor.col};
 			}
@@ -1003,14 +1036,13 @@ export class Editor {
 			this.keepWant = true;
 			this.clampCursor();
 		} else {
-			if (this.cursor.line < this.top + scrolloff) {
-				this.top = Math.max(0, this.cursor.line - scrolloff);
+			if (this.cursor.line < this.moveRows(this.top, scrolloff)) {
+				this.top = this.moveRows(this.cursor.line, -scrolloff);
 			}
-			if (this.cursor.line > this.top + height - 1 - scrolloff) {
+			if (this.cursor.line > this.moveRows(this.top, height - 1 - scrolloff)) {
 				this.top = Math.max(
-					this.cursor.line - height + 1,
-					Math.min(this.cursor.line - height + 1 + scrolloff, last - height + 1),
-					0,
+					this.moveRows(this.cursor.line, 1 - height),
+					Math.min(this.moveRows(this.cursor.line, 1 - height + scrolloff), this.moveRows(last, 1 - height)),
 				);
 			}
 		}
@@ -1303,11 +1335,11 @@ export class Editor {
 		const count = parsedCount.count;
 		this.lastParse = {register, count, bodyStart: k.i - 1};
 		const n = count ?? 1;
-		if (key === "g" || key === "z" || key === "Z") {
+		if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
 		}
 
-		if (["d", "c", "y", ">", "<", "g~", "gu", "gU"].includes(key)) {
+		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf"].includes(key)) {
 			return this.parseOperator(key, k, register, count);
 		}
 
@@ -1320,7 +1352,12 @@ export class Editor {
 			return null;
 		}
 		if (motion) {
-			return {run: () => this.moveBy(motion, count)};
+			return {
+				run: () => {
+					this.moveBy(motion, count);
+					this.openFoldAtCursor ||= FOLD_OPENING_MOTIONS.has(key);
+				},
+			};
 		}
 
 		const op = (operator: string, range: () => Range | null): Parsed => ({
@@ -1335,7 +1372,7 @@ export class Editor {
 		const lineRange = (): Range => ({
 			linewise: true,
 			from: this.cursor.line,
-			to: Math.min(this.last, this.cursor.line + n - 1),
+			to: this.moveRows(this.cursor.line, n - 1),
 		});
 		const toEnd = (): Range | null => this.motionRange(this.simpleMotion("$"), count);
 
@@ -1421,9 +1458,19 @@ export class Editor {
 					},
 				};
 			case "u":
-				return {run: () => this.undo(n)};
+				return {
+					run: () => {
+						this.undo(n);
+						this.openFoldAtCursor = true;
+					},
+				};
 			case "<C-r>":
-				return {run: () => this.redo(n)};
+				return {
+					run: () => {
+						this.redo(n);
+						this.openFoldAtCursor = true;
+					},
+				};
 			case ".":
 				return {run: () => this.repeatDot(count)};
 			case "i":
@@ -1540,12 +1587,12 @@ export class Editor {
 					run: () => {
 						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
 						const sign = key === "<C-d>" ? 1 : -1;
-						if (sign > 0 ? this.cursor.line >= this.last : this.cursor.line <= 0) {
+						if (sign > 0 ? this.foldEnd(this.cursor.line) >= this.last : this.foldStart(this.cursor.line) <= 0) {
 							return;
 						}
-						const maxTop = Math.max(0, this.lines.length - this.height);
-						this.top = Math.max(0, Math.min(maxTop, this.top + sign * amount));
-						const line = Math.max(0, Math.min(this.last, this.cursor.line + sign * amount));
+						const maxTop = this.moveRows(this.last, 1 - this.height);
+						this.top = Math.min(maxTop, this.moveRows(this.top, sign * amount));
+						const line = this.moveRows(this.cursor.line, sign * amount);
 						this.cursor = {line, col: firstNonBlank(this.lines[line])};
 						this.scrolled = true;
 					},
@@ -1557,9 +1604,9 @@ export class Editor {
 				return {
 					run: () => {
 						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
-						const maxTop = Math.max(0, this.lines.length - this.height);
+						const maxTop = this.moveRows(this.last, 1 - this.height);
 						const page = Math.max(1, this.height - 2) * n;
-						this.top = Math.max(0, Math.min(maxTop, this.top + sign * page));
+						this.top = Math.min(maxTop, this.moveRows(this.top, sign * page));
 						this.scrolled = true;
 						this.keepWant = false;
 					},
@@ -1567,14 +1614,14 @@ export class Editor {
 			case "<C-e>":
 				return {
 					run: () => {
-						this.top = Math.min(this.last, this.top + n);
+						this.top = this.moveRows(this.top, n);
 						this.scrolled = true;
 					},
 				};
 			case "<C-y>":
 				return {
 					run: () => {
-						this.top = Math.max(0, this.top - n);
+						this.top = this.moveRows(this.top, -n);
 						this.scrolled = true;
 					},
 				};
@@ -1592,17 +1639,44 @@ export class Editor {
 							Math.floor((this.height - 1) / 2),
 						);
 						if (key === "zz" || key === "z.") {
-							this.top = Math.max(0, line - Math.floor((this.height - 1) / 2));
+							this.top = this.moveRows(line, -Math.floor((this.height - 1) / 2));
 						} else if (key === "zt" || key === "z<CR>") {
-							this.top = Math.max(0, line - scrolloff);
+							this.top = this.moveRows(line, -scrolloff);
 						} else {
-							this.top = Math.max(0, line - this.height + 1 + scrolloff);
+							this.top = this.moveRows(line, 1 - this.height + scrolloff);
 						}
 						if (key.length > 2 || key === "z." || key === "z-") {
 							this.cursor.col = firstNonBlank(this.lines[line]);
 						}
 						this.scrolled = true;
 						this.keepWant = false;
+					},
+				};
+			case "zo":
+			case "zO":
+			case "zc":
+			case "zC":
+			case "za":
+			case "zA":
+			case "zv":
+			case "zx":
+			case "zX":
+			case "zm":
+			case "zM":
+			case "zr":
+			case "zR":
+			case "zn":
+			case "zN":
+			case "zi":
+			case "zd":
+			case "zD":
+			case "zE":
+				return {run: () => this.foldCommand(key, n)};
+			case "zF":
+				return {
+					run: () => {
+						const from = this.cursor.line;
+						this.createFold(from, this.foldEnd(this.moveRows(from, n - 1)));
 					},
 				};
 			case "<C-w>": {
@@ -1668,22 +1742,22 @@ export class Editor {
 			? undefined
 			: (count ?? 1) * (parsedCount.count ?? 1);
 		const n = total ?? 1;
-		if (key === "g") {
+		if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		const repeatable = operator !== "y";
+		const repeatable = operator !== "y" && operator !== "zf";
 		const apply = (range: Range | null): void => {
 			if (range) {
 				this.applyOperator(operator, range, register);
 			}
 		};
 
-		if (key === operator || key === operator.slice(-1)) {
+		if (operator !== "zf" && (key === operator || key === operator.slice(-1))) {
 			return {
 				repeatable,
 				run: () => {
 					const from = this.cursor.line;
-					apply({linewise: true, from, to: Math.min(this.last, from + n - 1)});
+					apply({linewise: true, from, to: this.moveRows(from, n - 1)});
 				},
 			};
 		}
@@ -1762,12 +1836,37 @@ export class Editor {
 		};
 	}
 
+	private wholeFolds(range: Range): Range {
+		if (!this.folds.hasClosed) {
+			return range;
+		}
+		let from: number;
+		let to: number;
+		if (range.linewise) {
+			({from, to} = range);
+		} else {
+			from = range.start.line;
+			to = range.end.col === 0 && range.end.line > from ? range.end.line - 1 : range.end.line;
+		}
+		if (!this.folds.closedAt(from) && !this.folds.closedAt(to)) {
+			return range;
+		}
+		return {linewise: true, from: this.foldStart(from), to: this.foldEnd(to)};
+	}
+
 	private applyOperator(operator: string, whole: Range, register?: string): void {
-		const range = this.wholeChars(whole);
+		const range = this.wholeFolds(this.wholeChars(whole));
 		const empty = !range.linewise &&
 			range.start.line === range.end.line &&
 			range.start.col === range.end.col;
 		switch (operator) {
+			case "zf": {
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+				this.createFold(from, to);
+				return;
+			}
 			case "y": {
 				if (empty) {
 					return;
@@ -1934,7 +2033,7 @@ export class Editor {
 			for (let i = 0; i < count; i++) {
 				all.push(...block);
 			}
-			const at = before ? line : line + 1;
+			const at = before ? line : this.foldEnd(line) + 1;
 			this.lines.splice(at, 0, ...all);
 			this.cursor = {line: at, col: firstNonBlank(this.lines[at])};
 			return;
@@ -2017,7 +2116,7 @@ export class Editor {
 		this.change();
 		const {line} = this.cursor;
 		const indent = this.options.autoindent ? leading(this.lines[line]) : "";
-		const at = below ? line + 1 : line;
+		const at = below ? this.foldEnd(line) + 1 : line;
 		this.lines.splice(at, 0, indent);
 		this.cursor = {line: at, col: indent.length};
 	}
@@ -2099,20 +2198,19 @@ export class Editor {
 			kind: "linewise",
 			vertical: true,
 			move: (p, c) => {
-				const line = p.line + sign * (c ?? 1);
-				if (sign > 0 ? p.line >= this.last : p.line <= 0) {
+				if (sign > 0 ? this.foldEnd(p.line) >= this.last : this.foldStart(p.line) <= 0) {
 					return null;
 				}
-				return {line: Math.max(0, Math.min(this.last, line)), col: p.col};
+				return {line: this.moveRows(p.line, sign * (c ?? 1)), col: p.col};
 			},
 		});
 		const lineStart = (sign: number): Motion => ({
 			kind: "linewise",
 			move: (p, c) => {
-				if (sign > 0 ? p.line >= this.last : p.line <= 0) {
+				if (sign > 0 ? this.foldEnd(p.line) >= this.last : this.foldStart(p.line) <= 0) {
 					return null;
 				}
-				const line = Math.max(0, Math.min(this.last, p.line + sign * (c ?? 1)));
+				const line = this.moveRows(p.line, sign * (c ?? 1));
 				return {line, col: firstNonBlank(this.lines[line])};
 			},
 		});
@@ -2291,17 +2389,49 @@ export class Editor {
 					jump: true,
 					move: (_p, c) => {
 						const scrolloff = Math.min(this.options.scrolloff, Math.floor((this.height - 1) / 2));
-						const bottom = Math.min(this.last, this.top + this.height - 1);
+						const bottom = this.moveRows(this.top, this.height - 1);
 						let line: number;
 						if (key === "H") {
-							line = this.top + Math.max((c ?? 1) - 1, this.top === 0 ? 0 : scrolloff);
+							line = this.moveRows(this.top, Math.max((c ?? 1) - 1, this.top === 0 ? 0 : scrolloff));
 						} else if (key === "L") {
-							line = bottom - Math.max((c ?? 1) - 1, bottom === this.last ? 0 : scrolloff);
+							line = this.moveRows(bottom, -Math.max((c ?? 1) - 1, this.foldEnd(bottom) >= this.last ? 0 : scrolloff));
 						} else {
-							line = this.top + Math.floor((bottom - this.top) / 2);
+							line = this.moveRows(this.top, Math.floor(this.rowCount(this.top, bottom) / 2));
 						}
 						line = Math.max(this.top, Math.min(bottom, line));
 						return {line, col: firstNonBlank(this.lines[line])};
+					},
+				};
+			case "zj":
+				return {
+					kind: "linewise",
+					move: (p) => {
+						this.ensureFolds();
+						const end = this.foldEnd(p.line);
+						const fold = this.folds.list.find((candidate) => candidate.from > end);
+						return fold ? {line: fold.from, col: p.col} : null;
+					},
+				};
+			case "zk":
+				return {
+					kind: "linewise",
+					move: (p) => {
+						this.ensureFolds();
+						const start = this.foldStart(p.line);
+						const ends = this.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
+						return ends.length ? {line: Math.max(...ends), col: p.col} : null;
+					},
+				};
+			case "[z":
+			case "]z":
+				return {
+					kind: "linewise",
+					jump: true,
+					move: (p) => {
+						this.ensureFolds();
+						const chain = this.folds.chain(p.line).reverse();
+						const fold = chain.find((candidate) => (key === "[z" ? candidate.from < p.line : candidate.to > p.line));
+						return fold ? {line: key === "[z" ? fold.from : fold.to, col: p.col} : null;
 					},
 				};
 			case "}":
@@ -3117,7 +3247,7 @@ export class Editor {
 		key = parsedCount.key;
 		const count = parsedCount.count;
 		const n = count ?? 1;
-		if (key === "g") {
+		if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
 		const operate = (operator: string, linewise = false): Parsed => ({
@@ -3134,6 +3264,24 @@ export class Editor {
 			case "<Esc>":
 			case "<C-c>":
 				return {run: () => this.exitVisual()};
+			case "zf":
+				return operate("zf", true);
+			case "zo":
+			case "zO":
+			case "zc":
+			case "zC":
+			case "zd":
+			case "zD":
+				return {
+					run: () => {
+						const range = this.visualRange();
+						this.exitVisual();
+						const [from, to] = range.linewise
+							? [range.from, range.to]
+							: [range.start.line, range.end.line];
+						this.foldRange(key, from, to);
+					},
+				};
 			case "v":
 			case "V": {
 				const mode = key === "v" ? "visual" : "visual-line";
@@ -3418,6 +3566,7 @@ export class Editor {
 		if (to) {
 			this.setJump();
 			this.cursor = to;
+			this.openFoldAtCursor = true;
 		}
 	}
 
@@ -3643,6 +3792,15 @@ export class Editor {
 			case "redo":
 				this.redo(1);
 				return;
+			case "fold":
+				this.createFold(from, to);
+				return;
+			case "foldopen":
+				this.foldRange(bang ? "zO" : "zo", from, to);
+				return;
+			case "foldclose":
+				this.foldRange(bang ? "zC" : "zc", from, to);
+				return;
 		}
 		this.error(`E492: Not an editor command: ${s}`);
 	}
@@ -3738,6 +3896,17 @@ export class Editor {
 	}
 
 	private set(arg: string): void {
+		const foldmethod = /^(?:foldmethod|fdm)(\?|=(.*))?$/.exec(arg);
+		if (foldmethod) {
+			if (foldmethod[1] === undefined || foldmethod[1] === "?") {
+				this.info(`  foldmethod=${this.foldmethod}`);
+			} else if (foldmethod[2] === "manual" || foldmethod[2] === "indent") {
+				this.setFoldmethod(foldmethod[2]);
+			} else {
+				this.error(`E474: Invalid argument: ${arg} (Dim folds by manual or indent)`);
+			}
+			return;
+		}
 		const filetype = /^(?:filetype|ft)=(.*)$/.exec(arg);
 		if (filetype) {
 			if (filetype[1] && !FILETYPES.includes(filetype[1])) {
@@ -3797,8 +3966,340 @@ export class Editor {
 				(this.options[key] as number) = number;
 			}
 		}
+		this.foldOptionsChanged();
 		if (shown.length) {
 			this.info(shown.join("  "));
+		}
+	}
+
+	foldStart(line: number): number {
+		return this.folds.closedAt(line)?.from ?? line;
+	}
+
+	foldEnd(line: number): number {
+		return this.folds.closedAt(line)?.to ?? line;
+	}
+
+	nextRow(line: number): number {
+		return this.foldEnd(line) + 1;
+	}
+
+	moveRows(line: number, count: number): number {
+		if (!this.folds.hasClosed) {
+			return Math.max(0, Math.min(this.last, line + count));
+		}
+		let at = this.foldStart(Math.max(0, Math.min(this.last, line)));
+		for (let i = 0; i < count && this.foldEnd(at) < this.last; i++) {
+			at = this.nextRow(at);
+		}
+		for (let i = 0; i < -count && at > 0; i++) {
+			at = this.foldStart(at - 1);
+		}
+		return at;
+	}
+
+	rowCount(from: number, to: number): number {
+		if (!this.folds.hasClosed) {
+			return to - from;
+		}
+		return from <= to
+			? to - from - this.folds.hiddenBetween(from, to)
+			: -(from - to - this.folds.hiddenBetween(to, from));
+	}
+
+	foldText(line: number): string {
+		const fold = this.folds.closedAt(line);
+		if (!fold) {
+			return "";
+		}
+		const {tabstop} = this.options;
+		const count = fold.to - fold.from + 1;
+		const source = this.lines[fold.from].trim().replace(/[\x00-\x1f\x7f]/g, " ");
+		const text = `+-${"-".repeat(fold.depth)}${String(count).padStart(3)} lines: ${source}`;
+		const width = this.textWidth();
+		let column = 0;
+		let end = 0;
+		while (end < text.length) {
+			const size = charWidth(text, end, column, tabstop);
+			if (column + size > width) {
+				break;
+			}
+			column += size;
+			end++;
+		}
+		return text.slice(0, end) + "-".repeat(width - column);
+	}
+
+	private dropFolds(): void {
+		this.folds.set([]);
+		this.foldLines = undefined;
+	}
+
+	private ensureFolds(): void {
+		if (this.foldLines) {
+			this.syncFolds();
+			return;
+		}
+		this.foldLines = this.lines.slice();
+		this.foldsRevision = this.revisionCounter;
+		if (this.foldmethod === "indent") {
+			this.computeIndentFolds();
+		}
+	}
+
+	private computeIndentFolds(): void {
+		const known = new Map(this.folds.list.map((fold) => [`${fold.from}:${fold.depth}`, fold.closed]));
+		const folds = indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
+		for (const fold of folds) {
+			fold.closed = known.get(`${fold.from}:${fold.depth}`) ?? fold.depth > this.options.foldlevel;
+		}
+		this.folds.set(folds);
+	}
+
+	private syncFolds(): void {
+		if (!this.foldLines || this.foldsRevision === this.revisionCounter) {
+			return;
+		}
+		this.foldsRevision = this.revisionCounter;
+		const change = patchLines(this.foldLines, this.lines);
+		if (!change) {
+			return;
+		}
+		this.folds.shift(change);
+		if (this.foldmethod === "indent") {
+			this.computeIndentFolds();
+		}
+	}
+
+	private settleFolds(): void {
+		this.syncFolds();
+		const insert = this.mode === "insert" || this.mode === "replace";
+		if (insert || this.openFoldAtCursor) {
+			if (this.folds.closedAt(this.cursor.line)) {
+				this.openChain(this.cursor.line);
+			}
+		} else {
+			const line = this.foldStart(Math.max(0, Math.min(this.last, this.cursor.line)));
+			if (line !== this.cursor.line) {
+				this.cursor = {line, col: this.cursor.col};
+			}
+		}
+		this.openFoldAtCursor = false;
+		if (
+			this.foldLines &&
+			this.foldmethod === "indent" &&
+			this.options.foldlevel >= OPEN_ALL_LEVEL &&
+			!this.folds.list.some((fold) => fold.closed)
+		) {
+			this.dropFolds();
+		}
+	}
+
+	private openChain(line: number): void {
+		for (const fold of this.folds.chain(line)) {
+			fold.closed = false;
+		}
+		this.folds.rebuild();
+	}
+
+	private setFoldmethod(method: "indent" | "manual"): void {
+		if (method === this.foldmethod) {
+			return;
+		}
+		this.foldmethod = method;
+		if (method === "indent") {
+			this.dropFolds();
+			this.foldOptionsChanged();
+		}
+	}
+
+	private foldOptionsChanged(): void {
+		const {foldenable, foldlevel} = this.options;
+		const levelChanged = foldlevel !== this.lastFoldLevel;
+		this.lastFoldLevel = foldlevel;
+		if (this.folds.enabled !== foldenable) {
+			this.folds.enabled = foldenable;
+			this.folds.rebuild();
+		}
+		if (this.foldmethod === "indent" && !this.foldLines && foldlevel < OPEN_ALL_LEVEL) {
+			this.ensureFolds();
+		} else if (this.foldmethod === "indent" && this.foldLines) {
+			this.computeIndentFolds();
+		}
+		if (levelChanged && this.foldLines) {
+			this.folds.applyLevel(foldlevel);
+		}
+	}
+
+	private createFold(from: number, to: number): void {
+		this.ensureFolds();
+		this.foldmethod = "manual";
+		if (to > from) {
+			this.folds.add(from, to);
+			this.setFoldEnable(true);
+		}
+	}
+
+	private setFoldEnable(enabled: boolean): void {
+		this.options.foldenable = enabled;
+		if (this.folds.enabled !== enabled) {
+			this.folds.enabled = enabled;
+			this.folds.rebuild();
+		}
+	}
+
+	private foldRange(key: string, from: number, to: number): void {
+		this.ensureFolds();
+		const {folds} = this;
+		const targets = new Set<Fold>();
+		const each = (visit: (line: number) => void): void => {
+			for (let line = from; line <= to; line = this.nextRow(line)) {
+				visit(line);
+			}
+		};
+		switch (key) {
+			case "zo":
+				each((line) => {
+					const closed = folds.closedAt(line);
+					if (closed) {
+						targets.add(closed);
+					}
+				});
+				if (!targets.size && !folds.overlapping(from, to).length) {
+					this.error("E490: No fold found");
+				}
+				for (const fold of targets) {
+					fold.closed = false;
+				}
+				break;
+			case "zO":
+				if (!folds.overlapping(from, to).length) {
+					this.error("E490: No fold found");
+				}
+				for (const fold of folds.overlapping(from, to)) {
+					fold.closed = false;
+				}
+				break;
+			case "zc":
+				each((line) => {
+					const chain = folds.chain(line);
+					const closed = folds.closedAt(line);
+					const target = closed ? chain[chain.indexOf(closed) - 1] : chain[chain.length - 1];
+					if (target) {
+						targets.add(target);
+					}
+				});
+				if (!targets.size && !folds.closedAt(from)) {
+					this.error("E490: No fold found");
+				}
+				for (const fold of targets) {
+					fold.closed = true;
+				}
+				this.setFoldEnable(true);
+				break;
+			case "zC":
+				if (!folds.overlapping(from, to).length) {
+					this.error("E490: No fold found");
+				}
+				for (const fold of folds.overlapping(from, to)) {
+					fold.closed = true;
+				}
+				this.setFoldEnable(true);
+				break;
+			case "zd":
+			case "zD":
+				each((line) => {
+					const chain = folds.chain(line);
+					const closed = folds.closedAt(line);
+					const target = key === "zD" ? chain[0] : closed ?? chain[chain.length - 1];
+					if (target) {
+						targets.add(target);
+					}
+				});
+				if (!targets.size) {
+					this.error("E490: No fold found");
+					return;
+				}
+				this.foldmethod = "manual";
+				folds.list = folds.list.filter((fold) => {
+					if (targets.has(fold)) {
+						return false;
+					}
+					return key === "zd" || ![...targets].some((target) => target.from <= fold.from && fold.to <= target.to);
+				});
+				break;
+		}
+		folds.rebuild();
+	}
+
+	private foldCommand(key: string, count: number): void {
+		this.ensureFolds();
+		const {folds, options} = this;
+		const line = this.cursor.line;
+		const setLevel = (level: number): void => {
+			options.foldlevel = Math.max(0, level);
+			this.lastFoldLevel = options.foldlevel;
+			folds.applyLevel(options.foldlevel);
+			this.setFoldEnable(true);
+		};
+		switch (key) {
+			case "zo":
+				for (let i = 0; i < count; i++) {
+					this.foldRange("zo", this.cursor.line, this.cursor.line);
+				}
+				return;
+			case "zc":
+				for (let i = 0; i < count; i++) {
+					this.foldRange("zc", this.foldStart(this.cursor.line), this.foldStart(this.cursor.line));
+				}
+				return;
+			case "zO":
+			case "zC":
+			case "zd":
+			case "zD":
+				this.foldRange(key, line, line);
+				return;
+			case "za":
+				this.foldRange(folds.closedAt(line) ? "zo" : "zc", line, line);
+				return;
+			case "zA":
+				this.foldRange(folds.closedAt(line) ? "zO" : "zC", line, line);
+				return;
+			case "zv":
+				this.openChain(line);
+				return;
+			case "zx":
+				folds.applyLevel(options.foldlevel);
+				this.openChain(line);
+				return;
+			case "zX":
+				folds.applyLevel(options.foldlevel);
+				return;
+			case "zm":
+				setLevel(Math.min(options.foldlevel, folds.deepest) - count);
+				return;
+			case "zM":
+				setLevel(0);
+				return;
+			case "zr":
+				setLevel(Math.min(folds.deepest, options.foldlevel + count));
+				return;
+			case "zR":
+				setLevel(OPEN_ALL_LEVEL);
+				return;
+			case "zn":
+				this.setFoldEnable(false);
+				return;
+			case "zN":
+				this.setFoldEnable(true);
+				return;
+			case "zi":
+				this.setFoldEnable(!options.foldenable);
+				return;
+			case "zE":
+				this.foldmethod = "manual";
+				folds.set([]);
+				return;
 		}
 	}
 

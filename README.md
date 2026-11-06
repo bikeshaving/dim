@@ -60,6 +60,20 @@ command, or a whole insert) compose into one undo step.
   Markdown, and Python, found by file extension or `#!` line. `:syntax off`
   turns it off and `:set ft=python` picks a language.
 
+## Folds
+
+Folds work like vim's. Dim folds by indent, with every fold open when a file
+opens, so `zc` works right away. `zc zo za` close, open, and toggle one level;
+`zC zO zA` do every level; `zM` and `zR` close and open all; `zm` and `zr` go
+one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
+off and on. `zj zk [z ]z` move between folds. A closed fold is one row: `j` and
+`k` step over it, and `dd` and `yy` take the whole fold.
+
+`zf{motion}`, `zF`, visual `zf`, and `:{range}fold` make a fold by hand, and
+`zd zD zE` remove them. Using any of these switches the file to
+`:set foldmethod=manual`. `:set fdm=indent` goes back. `:set foldlevel=N`,
+`:foldopen`, and `:foldclose` work too.
+
 ## File tree
 
 Works like NERDTree. `<C-n>` shows and hides it. `dim somedir`, `:e somedir`,
@@ -83,6 +97,5 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 - `d/pattern` and other searches after an operator.
 - The tree's file menu (`m`: add, move, delete) and `cd`.
 - Code inside HTML `<script>` and `<style>` isn't highlighted.
-- Folding, completion, and a config file.
+- Completion and a config file.
 - Marks don't move when lines are added or removed above them.
-- Cursor motion steps over UTF-16 units, so an emoji takes two `l`s.
