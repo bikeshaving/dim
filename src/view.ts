@@ -308,7 +308,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	root.contentEditable = "true";
 	document.body.replaceChildren(root);
 
-	const syntax = new Syntax();
+	const syntax = editor.parsed;
 	let editRowElements: HTMLElement[] = [];
 	let treeRowElements: HTMLElement[] = [];
 	let caret: {node: Node; offset: number} | undefined;

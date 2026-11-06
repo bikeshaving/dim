@@ -212,7 +212,7 @@ test(":set foldmethod and foldlevel apply at once", () => {
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
 	const manual = edit(CODE, ":set fdm=manual<CR>jzc");
 	assert.equal(manual.message?.text, "E490: No fold found");
-	assert.equal(edit(CODE, ":set fdm=syntax<CR>").message?.error, true);
+	assert.equal(edit(CODE, ":set fdm=marker<CR>").message?.error, true);
 });
 
 test("the view scrolls by rows", () => {
@@ -284,4 +284,59 @@ test("patchLines keeps a copy equal to the lines", () => {
 	assert.deepEqual(patchLines(saved, ["a", "d"]), {first: 1, oldLast: 3, nextLast: 0});
 	assert.deepEqual(saved, ["a", "d"]);
 	assert.equal(patchLines(saved, ["a", "d"]), undefined);
+});
+
+function typed(text: string, keys: string, filetype = "typescript"): Editor {
+	return edit(text, `:set ft=${filetype}<CR>${keys}`);
+}
+
+test("syntax folds close from the line that opens a block and leave its closer", () => {
+	const editor = typed(CODE, "zc");
+	assert.equal(editor.folds.closedAt(0)?.from, 0);
+	assert.equal(editor.folds.closedAt(3)?.to, 3);
+	assert.deepEqual(rows(editor, 99).slice(0, 3), [0, 4, 5]);
+	assert.ok(editor.foldText(0).includes("4 lines: function a() {"));
+});
+
+test("syntax folds nest, and a fold is kept when a line above changes", () => {
+	const text = "class A {\n  m() {\n    x();\n    y();\n  }\n}\n";
+	const editor = typed(text, "2Gzc");
+	assert.equal(editor.folds.closedAt(2)?.from, 1);
+	editor.feedKeys("ggOnew<Esc>");
+	assert.equal(editor.folds.closedAt(3)?.from, 2);
+});
+
+test("syntax folds cover objects, arrays and comments, and python bodies", () => {
+	assert.equal(typed("const a = [\n  1,\n  2,\n];", "zc").folds.closedAt(1)?.to, 2);
+	assert.equal(typed("/* one\n two\n three */\nx", "zc").folds.closedAt(2)?.to, 2);
+	assert.equal(typed("def f():\n  a = 1\n  b = 2\nx = 1", "zc", "python").folds.closedAt(2)?.to, 2);
+});
+
+test("a file with no syntax folds falls back to indent", () => {
+	assert.equal(typed("# a\n\ntext", "", "markdown").foldmethod, "syntax");
+	assert.equal(edit(CODE, "jzc").folds.closedAt(2)?.from, 1);
+});
+
+test(":set fdm=indent leaves the opening line out again", () => {
+	assert.equal(typed(CODE, ":set fdm=indent<CR>zc").message?.text, "E490: No fold found");
+});
+
+test("random edits keep syntax folds in bounds", () => {
+	let seed = 11;
+	const random = (n: number): number => {
+		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+		return seed % n;
+	};
+	const keys = ["j", "k", "G", "gg", "zc", "zo", "za", "zM", "zR", "zm", "zr", "dd", "ofoo() {<Esc>", "O}<Esc>", ">>", "u", "<C-r>", "x", "p"];
+	for (let round = 0; round < 8; round++) {
+		const editor = typed(`${CODE}\n${CODE}`, "");
+		for (let step = 0; step < 200; step++) {
+			const key = keys[random(keys.length)];
+			editor.feedKeys(`${key}<Esc>`);
+			for (const fold of editor.folds.list) {
+				assert.ok(fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last, `${key}: fold ${fold.from}-${fold.to} of ${editor.last}`);
+			}
+			assert.equal(editor.foldStart(editor.cursor.line), editor.cursor.line, key);
+		}
+	}
 });

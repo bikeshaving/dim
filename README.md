@@ -67,6 +67,13 @@ git's list when there is one, with a preview beside the results. Type to narrow
 the list. `<C-n>` and `<C-p>` or the arrows move, Enter opens, and Esc closes.
 Capital letters in what you type match exactly.
 
+## Selecting by syntax
+
+`<M-o>` (Alt-o) selects the smallest piece of code around the cursor, and
+pressing it again grows the selection to the next piece around that: a word, a
+call, a block, a function. `<M-i>` steps back. Any visual mode command works on
+the result, so `<M-o><M-o>d` deletes it.
+
 ## Key hints
 
 Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<Space>`,
@@ -80,8 +87,9 @@ line on one row and scrolls sideways instead.
 
 ## Folds
 
-Folds work like vim's. Dim folds by indent, with every fold open when a file
-opens, so `zc` works right away. `zc zo za` close, open, and toggle one level;
+Folds work like vim's. Dim folds by syntax, with every fold open when a file
+opens, so `zc` works right away, even on the line that starts a function. Files
+Dim can't parse fold by indent, and `:set fdm=indent` asks for that everywhere. `zc zo za` close, open, and toggle one level;
 `zC zO zA` do every level; `zM` and `zR` close and open all; `zm` and `zr` go
 one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
 off and on. `zj zk [z ]z` move between folds. A closed fold is one row: `j` and
@@ -89,7 +97,7 @@ off and on. `zj zk [z ]z` move between folds. A closed fold is one row: `j` and
 
 `zf{motion}`, `zF`, visual `zf`, and `:{range}fold` make a fold by hand, and
 `zd zD zE` remove them. Using any of these switches the file to
-`:set foldmethod=manual`. `:set fdm=indent` goes back. `:set foldlevel=N`,
+`:set foldmethod=manual`. `:set fdm=syntax` goes back. `:set foldlevel=N`,
 `:foldopen`, and `:foldclose` work too.
 
 ## Jump to definition

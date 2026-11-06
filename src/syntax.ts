@@ -1,4 +1,4 @@
-import {type ChangedRange, type Input, type Parser, type Tree, TreeFragment} from "@lezer/common";
+import {type ChangedRange, type Input, type Parser, type SyntaxNode, type Tree, TreeFragment} from "@lezer/common";
 import {highlightTree, tagHighlighter, tags} from "@lezer/highlight";
 import {parser as css} from "@lezer/css";
 import {parser as html} from "@lezer/html";
@@ -246,6 +246,84 @@ export class Syntax {
 		const newLength = input.length;
 		const shared = Math.min(suffix + tail, oldLength - start, newLength - start);
 		return {fromA: start, toA: oldLength - shared, fromB: start, toB: newLength - shared};
+	}
+
+	private position(offset: number): {line: number; col: number} {
+		const {starts} = this.input;
+		let low = 0;
+		let high = starts.length - 1;
+		while (low < high) {
+			const middle = (low + high + 1) >> 1;
+			if (starts[middle] <= offset) {
+				low = middle;
+			} else {
+				high = middle - 1;
+			}
+		}
+		return {line: low, col: offset - starts[low]};
+	}
+
+	enclosing(
+		start: {line: number; col: number},
+		end: {line: number; col: number},
+	): {start: {line: number; col: number}; end: {line: number; col: number}} | undefined {
+		if (!this.tree) {
+			return undefined;
+		}
+		const {starts} = this.input;
+		const from = starts[start.line] + start.col;
+		const to = starts[end.line] + end.col;
+		let node: SyntaxNode | null = this.tree.resolveInner(from, 1);
+		while (node && (node.from > from || node.to < to || (node.from === from && node.to === to))) {
+			node = node.parent;
+		}
+		return node ? {start: this.position(node.from), end: this.position(node.to)} : undefined;
+	}
+
+	foldRanges(): Array<{from: number; to: number}> {
+		if (!this.tree) {
+			return [];
+		}
+		const widest = new Map<number, number>();
+		const {input} = this;
+		const charAt = (offset: number): string => input.lines[this.position(offset).line][this.position(offset).col] ?? "";
+		this.tree.iterate({
+			enter: (node) => {
+				if (node.type.isTop || node.to <= node.from) {
+					return;
+				}
+				const first = charAt(node.from);
+				const comment = node.name.includes("Comment") && first === "/";
+				if (!comment && !"{[(<:".includes(first)) {
+					return;
+				}
+				const from = this.position(node.from).line;
+				const end = this.position(node.to);
+				let to = end.col === 0 ? end.line - 1 : end.line;
+				if (!comment && first !== ":") {
+					if (!"}])>".includes(charAt(node.to - 1))) {
+						return;
+					}
+					to--;
+				}
+				if (to > from && to > (widest.get(from) ?? -1)) {
+					widest.set(from, to);
+				}
+			},
+		});
+		const ranges = [...widest].map(([from, to]) => ({from, to})).sort((a, b) => a.from - b.from);
+		const open: Array<{from: number; to: number}> = [];
+		const nested = ranges.filter((range) => {
+			while (open.length && open[open.length - 1].to < range.from) {
+				open.pop();
+			}
+			if (open.length && range.to > open[open.length - 1].to) {
+				return false;
+			}
+			open.push(range);
+			return true;
+		});
+		return nested;
 	}
 
 	spans(fromLine: number, toLine: number): Span[] {

@@ -609,3 +609,29 @@ test("<Space>d lists errors from every file", () => {
 	editor.feedKeys(" d");
 	assert.deepEqual(editor.picker?.items.map((item) => item.label), ["error a.ts:1  first", "warning b.ts:5  second"]);
 });
+
+test("<M-o> grows a selection by syntax and <M-i> steps back", () => {
+	const dim = edit("const a = foo(1 + 2);", ":set ft=typescript<CR>");
+	dim.feedKeys("fb".replace("b", "1"));
+	dim.feedKeys("<M-o>");
+	assert.equal(dim.mode, "visual");
+	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 14]);
+	dim.feedKeys("<M-o>");
+	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 18]);
+	dim.feedKeys("<M-o>");
+	assert.deepEqual([dim.anchor.col, dim.cursor.col], [13, 19]);
+	dim.feedKeys("<M-i>");
+	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 18]);
+	dim.feedKeys("d");
+	assert.equal(dim.lines[0], "const a = foo();");
+});
+
+test("<M-i> back past the first step returns to normal mode", () => {
+	const dim = edit("foo(1);", ":set ft=typescript<CR>f1<M-o><M-i>");
+	assert.equal(dim.mode, "normal");
+	assert.equal(dim.cursor.col, 4);
+});
+
+test("<M-o> says when a file has no tree", () => {
+	assert.equal(edit("a", "<M-o>").message?.error, true);
+});

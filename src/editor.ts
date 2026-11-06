@@ -6,7 +6,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {Diagnostic, Location, SymbolEntry} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
-import {detectFiletype, FILETYPES} from "./syntax.ts";
+import {detectFiletype, FILETYPES, Syntax} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
 
 export interface Pos {
@@ -492,7 +492,8 @@ export class Editor {
 	diagnostics = new Map<string, Diagnostic[]>();
 	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
 	linesOnScreen: number | undefined;
-	foldmethod: "indent" | "manual" = "indent";
+	foldmethod: "syntax" | "indent" | "manual" = "syntax";
+	parsed = new Syntax();
 	folds = new Folds();
 
 	filename: string | undefined;
@@ -510,6 +511,10 @@ export class Editor {
 	recording: {register: string; keys: string[]} | undefined;
 	pending: string[] = [];
 
+	private expanded: Array<{
+		from: {mode: Mode; anchor: Pos; cursor: Pos};
+		to: {anchor: Pos; cursor: Pos};
+	}> = [];
 	private jumps: Array<{path: string | undefined; line: number; col: number}> = [];
 	private jumpIndex = 0;
 	private lastFoldLevel = OPEN_ALL_LEVEL;
@@ -1399,6 +1404,55 @@ export class Editor {
 		this.openPicker("Files", this.host.listFiles().map((path) => ({label: path, path})));
 	}
 
+	private expandSelection(): void {
+		if (!this.syntax || !this.filetype) {
+			this.error("No syntax tree for this file");
+			return;
+		}
+		this.parsed.setFiletype(this.filetype);
+		this.parsed.update(this.lines, this.revisionCounter);
+		const visual = this.mode === "visual" || this.mode === "visual-line";
+		const [low, high] = visual && before(this.cursor, this.anchor) ? [this.cursor, this.anchor] : [this.anchor, this.cursor];
+		const start = visual ? low : this.cursor;
+		const end = visual ? {line: high.line, col: charEnd(this.lines[high.line], high.col)} : this.cursor;
+		const found = this.parsed.enclosing(start, end);
+		if (!found) {
+			return;
+		}
+		const now = {mode: this.mode, anchor: {...this.anchor}, cursor: {...this.cursor}};
+		const last = this.expanded[this.expanded.length - 1];
+		if (!visual || !last || !samePlace(last.to, this.anchor, this.cursor)) {
+			this.expanded = [];
+		}
+		const to = found.end.col > 0
+			? {line: found.end.line, col: found.end.col - 1}
+			: {line: found.end.line - 1, col: Math.max(0, this.lines[found.end.line - 1].length - 1)};
+		if (!visual) {
+			this.startVisual("visual");
+		}
+		this.mode = "visual";
+		this.anchor = {...found.start};
+		this.cursor = {...to};
+		this.expanded.push({from: now, to: {anchor: {...this.anchor}, cursor: {...this.cursor}}});
+	}
+
+	private shrinkSelection(): void {
+		const last = this.expanded.pop();
+		if (!last || !samePlace(last.to, this.anchor, this.cursor)) {
+			this.expanded = [];
+			return;
+		}
+		if (last.from.mode === "visual" || last.from.mode === "visual-line") {
+			this.mode = last.from.mode;
+			this.anchor = last.from.anchor;
+			this.cursor = last.from.cursor;
+		} else {
+			this.cursor = last.from.cursor;
+			this.exitVisual();
+			this.cursor = last.from.cursor;
+		}
+	}
+
 	private askServer<T>(
 		text: string,
 		send: ((filename: string) => Promise<T>) | undefined,
@@ -1989,6 +2043,8 @@ export class Editor {
 			case "zD":
 			case "zE":
 				return {run: () => this.foldCommand(key, n)};
+			case "<M-o>":
+				return {run: () => this.expandSelection()};
 			case "<Space>f":
 				return {run: () => this.openFilePicker()};
 			case "<Space>s":
@@ -3616,6 +3672,10 @@ export class Editor {
 				return {run: () => this.exitVisual()};
 			case "zf":
 				return operate("zf", true);
+			case "<M-o>":
+				return {run: () => this.expandSelection()};
+			case "<M-i>":
+				return {run: () => this.shrinkSelection()};
 			case "zo":
 			case "zO":
 			case "zc":
@@ -4254,10 +4314,10 @@ export class Editor {
 		if (foldmethod) {
 			if (foldmethod[1] === undefined || foldmethod[1] === "?") {
 				this.info(`  foldmethod=${this.foldmethod}`);
-			} else if (foldmethod[2] === "manual" || foldmethod[2] === "indent") {
+			} else if (foldmethod[2] === "manual" || foldmethod[2] === "indent" || foldmethod[2] === "syntax") {
 				this.setFoldmethod(foldmethod[2]);
 			} else {
-				this.error(`E474: Invalid argument: ${arg} (Dim folds by manual or indent)`);
+				this.error(`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`);
 			}
 			return;
 		}
@@ -4396,14 +4456,27 @@ export class Editor {
 		}
 		this.foldLines = this.lines.slice();
 		this.foldsRevision = this.revisionCounter;
-		if (this.foldmethod === "indent") {
-			this.computeIndentFolds();
+		if (this.foldmethod !== "manual") {
+			this.computeFolds();
 		}
 	}
 
-	private computeIndentFolds(): void {
+	private syntaxFolds(): Fold[] {
+		if (this.foldmethod !== "syntax" || !this.syntax || !this.filetype) {
+			return [];
+		}
+		this.parsed.setFiletype(this.filetype);
+		this.parsed.update(this.lines, this.revisionCounter);
+		const folds: Fold[] = this.parsed.foldRanges().map(({from, to}) => ({from, to, depth: 0, closed: false}));
+		const scratch = new Folds();
+		scratch.set(folds);
+		return scratch.list;
+	}
+
+	private computeFolds(): void {
 		const known = new Map(this.folds.list.map((fold) => [`${fold.from}:${fold.depth}`, fold.closed]));
-		const folds = indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
+		const syntax = this.syntaxFolds();
+		const folds = syntax.length ? syntax : indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
 		for (const fold of folds) {
 			fold.closed = known.get(`${fold.from}:${fold.depth}`) ?? fold.depth > this.options.foldlevel;
 		}
@@ -4420,8 +4493,8 @@ export class Editor {
 			return;
 		}
 		this.folds.shift(change);
-		if (this.foldmethod === "indent") {
-			this.computeIndentFolds();
+		if (this.foldmethod !== "manual") {
+			this.computeFolds();
 		}
 	}
 
@@ -4441,7 +4514,7 @@ export class Editor {
 		this.openFoldAtCursor = false;
 		if (
 			this.foldLines &&
-			this.foldmethod === "indent" &&
+			this.foldmethod !== "manual" &&
 			this.options.foldlevel >= OPEN_ALL_LEVEL &&
 			!this.folds.list.some((fold) => fold.closed)
 		) {
@@ -4456,12 +4529,12 @@ export class Editor {
 		this.folds.rebuild();
 	}
 
-	private setFoldmethod(method: "indent" | "manual"): void {
+	private setFoldmethod(method: "syntax" | "indent" | "manual"): void {
 		if (method === this.foldmethod) {
 			return;
 		}
 		this.foldmethod = method;
-		if (method === "indent") {
+		if (method !== "manual") {
 			this.dropFolds();
 			this.foldOptionsChanged();
 		}
@@ -4475,10 +4548,10 @@ export class Editor {
 			this.folds.enabled = foldenable;
 			this.folds.rebuild();
 		}
-		if (this.foldmethod === "indent" && !this.foldLines && foldlevel < OPEN_ALL_LEVEL) {
+		if (this.foldmethod !== "manual" && !this.foldLines && foldlevel < OPEN_ALL_LEVEL) {
 			this.ensureFolds();
-		} else if (this.foldmethod === "indent" && this.foldLines) {
-			this.computeIndentFolds();
+		} else if (this.foldmethod !== "manual" && this.foldLines) {
+			this.computeFolds();
 		}
 		if (levelChanged && this.foldLines) {
 			this.folds.applyLevel(foldlevel);
@@ -4783,6 +4856,11 @@ export class Editor {
 			this.info(`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`);
 		}
 	}
+}
+
+function samePlace(place: {anchor: Pos; cursor: Pos}, anchor: Pos, cursor: Pos): boolean {
+	return place.anchor.line === anchor.line && place.anchor.col === anchor.col &&
+		place.cursor.line === cursor.line && place.cursor.col === cursor.col;
 }
 
 function byteLength(text: string): number {
