@@ -60,6 +60,12 @@ command, or a whole insert) compose into one undo step.
   Markdown, and Python, found by file extension or `#!` line. `:syntax off`
   turns it off and `:set ft=python` picks a language.
 
+## Wrapping
+
+Long lines wrap at word boundaries, and a word wider than the window breaks
+wherever it has to. `gj` and `gk` move by screen row. `:set nowrap` keeps each
+line on one row and scrolls sideways instead.
+
 ## Folds
 
 Folds work like vim's. Dim folds by indent, with every fold open when a file
@@ -107,7 +113,6 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 
 ## Not yet
 
-- Long lines don't wrap; the view scrolls sideways instead.
 - Blockwise visual mode (`<C-v>`), windows, buffers, and tabs.
 - `d/pattern` and other searches after an operator.
 - The tree's file menu (`m`: add, move, delete) and `cd`.

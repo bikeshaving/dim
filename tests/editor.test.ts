@@ -528,3 +528,18 @@ test("gd opens a closed fold it lands in", async () => {
 	assert.equal(editor.cursor.line, 2);
 	assert.equal(editor.folds.hasClosed, false);
 });
+
+test("wrap keeps the view at the left edge and nowrap scrolls sideways", () => {
+	const long = "x".repeat(200);
+	const wrapped = edit(long, "$");
+	assert.equal(wrapped.left, 0);
+	const sideways = edit(long, ":set nowrap<CR>$");
+	assert.ok(sideways.left > 0);
+	sideways.feedKeys(":set wrap<CR>");
+	assert.equal(sideways.left, 0);
+});
+
+test("gj and gk move by line when there is no screen to ask", () => {
+	assert.equal(edit("a\nb\nc", "gjgj").cursor.line, 2);
+	assert.equal(edit("a\nb\nc", "Ggk").cursor.line, 1);
+});

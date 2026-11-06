@@ -1,6 +1,6 @@
 import type {TermDOM} from "@b9g/termdom";
 
-import {charWidth, type Editor} from "./editor.ts";
+import {charWidth, displayCol, type Editor, type Pos} from "./editor.ts";
 import {GROUPS, Syntax} from "./syntax.ts";
 import type {TreeRow} from "./tree.ts";
 
@@ -21,6 +21,11 @@ const STYLE = `
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.eob { color: #5f87ff; }
+	.rows.wrap .row {
+		display: flex; height: auto; min-height: 1lh;
+		white-space: break-spaces; overflow-wrap: anywhere;
+	}
+	.rows.wrap .nr { flex: none; }
 	.nr { color: #808080; }
 	.nr.current { color: #d7af00; }
 	.status {
@@ -145,6 +150,7 @@ type Mark = [name: string, start: number, end: number];
 interface RowText {
 	text: Text;
 	offsets: number[];
+	columns: number;
 }
 
 export function mountView(term: TermDOM, editor: Editor): () => void {
@@ -240,6 +246,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let caret: {node: Node; offset: number} | undefined;
 	let windowTop = 0;
 	let rowsTop = 0;
+	let screenGoal: {line: number; col: number; x: number} | undefined;
 	const rowLines: number[] = [];
 	let rowState = new WeakMap<HTMLElement, {key: string; row: RowText | undefined}>();
 	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
@@ -274,6 +281,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(treePane, "width", `${treeWidth}ch`);
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
 		setStyle(editStatus, "display", split ? "flex" : "none");
+		setClass(editRows, editor.options.wrap ? "rows wrap" : "rows");
 		layoutWidth = split ? treeWidth + 1 : 0;
 		editor.setSize(Math.max(1, width - layoutWidth), paneHeight);
 		editor.setTreeHeight(paneHeight);
@@ -327,12 +335,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		return {text: padded + " ", current};
 	}
 
-	function bufferRow(line: number): {out: string; offsets: number[]} {
+	function bufferRow(line: number): {out: string; offsets: number[]; columns: number} {
 		const source = editor.lines[line];
-		const {tabstop, list} = editor.options;
+		const {tabstop, list, wrap} = editor.options;
 		const trailing = list ? source.replace(/ +$/, "").length : source.length;
 		const start = editor.left;
-		const end = start + editor.textWidth();
+		const end = wrap ? Infinity : start + editor.textWidth();
 		const offsets: number[] = [];
 		let out = "";
 		let column = 0;
@@ -377,7 +385,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (column >= start && column < end) {
 			out += " ";
 		}
-		return {out, offsets};
+		return {out, offsets, columns: column + 1};
 	}
 
 	function fillRow(
@@ -385,6 +393,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		label: {text: string; current: boolean} | undefined,
 		out: string,
 		offsets: number[],
+		columns: number,
 		old: RowText | undefined,
 	): RowText {
 		const first = rowElement.firstChild;
@@ -399,7 +408,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			if (old.text.data !== out) {
 				old.text.data = out;
 			}
-			return {text: old.text, offsets};
+			return {text: old.text, offsets, columns};
 		}
 		const text = document.createTextNode(out);
 		if (label) {
@@ -407,7 +416,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		} else {
 			rowElement.replaceChildren(text);
 		}
-		return {text, offsets};
+		return {text, offsets, columns};
 	}
 
 	function renderBuffer(paneHeight: number): void {
@@ -442,19 +451,19 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				const state = rowState.get(rowElement);
 				const row = state?.key === key && state.row
 					? state.row
-					: fillRow(rowElement, label, text, [], state?.row);
+					: fillRow(rowElement, label, text, [], 0, state?.row);
 				rowState.set(rowElement, {key, row});
 				foldRows.set(line, row);
 				return;
 			}
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.lines[line]}`;
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
 			const state = rowState.get(rowElement);
 			if (state?.key === key && state.row) {
 				rows.set(line, state.row);
 				return;
 			}
-			const {out, offsets} = bufferRow(line);
-			const row = fillRow(rowElement, label, out, offsets, state?.row);
+			const {out, offsets, columns} = bufferRow(line);
+			const row = fillRow(rowElement, label, out, offsets, columns, state?.row);
 			rowState.set(rowElement, {key, row});
 			rows.set(line, row);
 		});
@@ -565,6 +574,128 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				}
 				caret = {node: row.text, offset: Math.min(offset, length)};
 			}
+		}
+	}
+
+	function fitWrappedRows(paneHeight: number): void {
+		editor.linesOnScreen = undefined;
+		if (!editor.options.wrap) {
+			return;
+		}
+		const width = editor.textWidth();
+		for (let tries = 0; tries < 8; tries++) {
+			const wrapped = editRowElements.some((rowElement) => (rowState.get(rowElement)?.row?.columns ?? 0) >= width);
+			if (!wrapped) {
+				return;
+			}
+			const paneBottom = editRows.getBoundingClientRect().bottom;
+			const scrolled = editRows.scrollTop;
+			const bottoms = editRowElements.map((rowElement) => rowElement.getBoundingClientRect().bottom + scrolled);
+			const fits = bottoms.filter((bottom) => bottom <= paneBottom).length;
+			editor.linesOnScreen = Math.max(1, fits);
+			const {line} = editor.cursor;
+			const scrolloff = Math.min(editor.options.scrolloff, Math.floor((paneHeight - 1) / 2));
+			const wanted = rowLines.indexOf(Math.min(editor.moveRows(line, scrolloff), rowLines[rowLines.length - 1]));
+			const at = wanted >= 0 ? wanted : rowLines.indexOf(line);
+			if (at < 0 || bottoms[at] <= paneBottom || editor.top === line) {
+				return;
+			}
+			if (editor.scrolledLast) {
+				const last = rowLines[Math.max(0, fits - 1)];
+				editor.placeCursor(Math.max(editor.top, editor.moveRows(last, -scrolloff)));
+			} else {
+				const overflow = bottoms[at] - paneBottom;
+				const top = editRows.getBoundingClientRect().top;
+				const drop = bottoms.findIndex((bottom) => bottom - top >= overflow);
+				const next = rowLines[Math.max(0, drop) + 1] ?? line;
+				editor.setTop(Math.min(next, line));
+			}
+			renderBuffer(paneHeight);
+		}
+	}
+
+	function positionOf(node: Node | null, offset: number): Pos | null {
+		const element = node instanceof window.Element ? node : node?.parentElement;
+		const rowElement = element?.closest(".row") as HTMLElement | null | undefined;
+		const index = rowElement ? editRowElements.indexOf(rowElement) : -1;
+		if (index < 0) {
+			return null;
+		}
+		const line = rowLines[index];
+		if (line > editor.last) {
+			return {line: editor.last, col: Math.max(0, editor.lines[editor.last].length - 1)};
+		}
+		const row = rowState.get(rowElement!)?.row;
+		if (!row || row.text !== node || !row.offsets.length) {
+			return {line, col: 0};
+		}
+		let col = 0;
+		while (col + 1 < row.offsets.length && row.offsets[col + 1] <= offset) {
+			col++;
+		}
+		return {line, col};
+	}
+
+	function pointer(event: MouseEvent): {line: number; column: number} | undefined {
+		const y = Math.floor(event.clientY);
+		const x = Math.floor(event.clientX);
+		if (editor.options.wrap) {
+			const found = document.caretPositionFromPoint(x, y);
+			const at = found && positionOf(found.offsetNode, found.offset);
+			return at
+				? {line: at.line, column: displayCol(editor.lines[at.line], at.col, editor.options.tabstop)}
+				: undefined;
+		}
+		const row = Math.max(0, Math.min(editRowElements.length - 1, y));
+		const column = x - layoutWidth - editor.gutterWidth() + editor.left;
+		return {line: rowLines[row] ?? editor.last, column: Math.max(0, column)};
+	}
+
+	editor.screenMove = (sign, count) => {
+		render();
+		const selection = document.getSelection();
+		if (!selection?.rangeCount) {
+			return null;
+		}
+		const caretRect = (): DOMRect => selection.getRangeAt(0).getBoundingClientRect();
+		const {line, col} = editor.cursor;
+		if (screenGoal?.line !== line || screenGoal.col !== col) {
+			screenGoal = {line, col, x: caretRect().left};
+		}
+		const {x} = screenGoal;
+		for (let i = 0; i < count; i++) {
+			selection.modify("move", sign > 0 ? "forward" : "backward", "line");
+		}
+		let at = positionOf(selection.focusNode, selection.focusOffset);
+		if (!at) {
+			return null;
+		}
+		const found = document.caretPositionFromPoint(x, caretRect().top);
+		const exact = found && positionOf(found.offsetNode, found.offset);
+		if (exact?.line === at.line) {
+			at = exact;
+		}
+		at.col = Math.min(at.col, Math.max(0, editor.lines[at.line].length - 1));
+		screenGoal = {...at, x};
+		return at;
+	};
+
+	function revealCaret(): void {
+		let offset = 0;
+		const row = rowState.get(editRowElements[0])?.row;
+		if (
+			editor.options.wrap && caret && row && caret.node === row.text &&
+			editor.top === editor.cursor.line && row.columns >= editor.textWidth()
+		) {
+			const range = document.createRange();
+			range.setStart(caret.node, caret.offset);
+			range.collapse(true);
+			const pane = editRows.getBoundingClientRect();
+			const below = range.getBoundingClientRect().bottom + editRows.scrollTop - pane.bottom;
+			offset = Math.max(0, Math.ceil(below));
+		}
+		if (editRows.scrollTop !== offset) {
+			editRows.scrollTop = offset;
 		}
 	}
 
@@ -743,6 +874,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			renderIntro();
 		} else {
 			renderBuffer(paneHeight);
+			fitWrappedRows(paneHeight);
+			revealCaret();
 		}
 		renderTree();
 		renderStatus();
@@ -803,11 +936,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (editor.treeOpen && x < layoutWidth) {
 			editor.clickTree(row, x, event.detail);
 		} else {
-			const column = x - layoutWidth - editor.gutterWidth() + editor.left;
-			if (event.detail >= 2) {
-				editor.selectAt(rowLines[row] ?? editor.last, Math.max(0, column), event.detail);
-			} else {
-				editor.click(rowLines[row] ?? editor.last, Math.max(0, column));
+			const at = pointer(event);
+			if (at && event.detail >= 2) {
+				editor.selectAt(at.line, at.column, event.detail);
+			} else if (at) {
+				editor.click(at.line, at.column);
 			}
 			dragging = event.button === 0;
 		}
@@ -819,10 +952,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			dragging = false;
 			return;
 		}
-		const row = Math.max(0, Math.min(editRowElements.length - 1, Math.floor(event.clientY)));
-		const column = Math.floor(event.clientX) - layoutWidth - editor.gutterWidth() + editor.left;
-		editor.drag(rowLines[row] ?? editor.last, Math.max(0, column));
-		render();
+		const at = pointer(event);
+		if (at) {
+			editor.drag(at.line, at.column);
+			render();
+		}
 	});
 
 	document.addEventListener("mouseup", () => {

@@ -51,6 +51,7 @@ export interface Options {
 	scrolloff: number;
 	foldenable: boolean;
 	foldlevel: number;
+	wrap: boolean;
 }
 
 const OPEN_ALL_LEVEL = 99;
@@ -88,6 +89,7 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 	fen: "foldenable",
 	foldlevel: "foldlevel",
 	fdl: "foldlevel",
+	wrap: "wrap",
 };
 
 const COMMANDS: Array<[string, number]> = [
@@ -476,7 +478,10 @@ export class Editor {
 		scrolloff: 5,
 		foldenable: true,
 		foldlevel: OPEN_ALL_LEVEL,
+		wrap: true,
 	};
+	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
+	linesOnScreen: number | undefined;
 	foldmethod: "indent" | "manual" = "indent";
 	folds = new Folds();
 
@@ -1051,6 +1056,10 @@ export class Editor {
 				);
 			}
 		}
+		if (this.options.wrap) {
+			this.left = 0;
+			return;
+		}
 		const width = this.textWidth();
 		const column = this.cursorColumn();
 		const start = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
@@ -1059,6 +1068,18 @@ export class Editor {
 		} else if (column >= this.left + width) {
 			this.left = column - width + 1;
 		}
+	}
+
+	get scrolledLast(): boolean {
+		return this.scrolled;
+	}
+
+	setTop(line: number): void {
+		this.top = line;
+	}
+
+	placeCursor(line: number): void {
+		this.cursor = {line, col: this.wantCol(line)};
 	}
 
 	private wantCol(line: number): number {
@@ -2361,6 +2382,14 @@ export class Editor {
 			case "<Up>":
 			case "<C-p>":
 				return vertical(-1);
+			case "gj":
+			case "gk": {
+				const sign = key === "gj" ? 1 : -1;
+				return {
+					kind: "exclusive",
+					move: (p, c, op) => (this.screenMove ? this.screenMove(sign, c ?? 1) : vertical(sign).move(p, c, op)),
+				};
+			}
 			case "+":
 			case "<CR>":
 			case "<C-m>":
@@ -2494,7 +2523,7 @@ export class Editor {
 					jump: true,
 					move: (_p, c) => {
 						const scrolloff = Math.min(this.options.scrolloff, Math.floor((this.height - 1) / 2));
-						const bottom = this.moveRows(this.top, this.height - 1);
+						const bottom = this.moveRows(this.top, (this.linesOnScreen ?? this.height) - 1);
 						let line: number;
 						if (key === "H") {
 							line = this.moveRows(this.top, Math.max((c ?? 1) - 1, this.top === 0 ? 0 : scrolloff));
