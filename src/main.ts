@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {isAbsolute, join, relative, resolve} from "node:path";
 
@@ -8,6 +9,7 @@ import {Editor} from "./editor.ts";
 import {Lsp} from "./lsp.ts";
 import {mountView} from "./view.ts";
 
+const MAX_FILES = 50000;
 const args = process.argv.slice(2);
 if (args[0] === "-h" || args[0] === "--help") {
 	console.log("usage: dim [file]");
@@ -63,12 +65,45 @@ const editor = new Editor({
 	redraw() {
 		render();
 	},
+	listFiles,
 });
 
 if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else if (args[0]) {
 	editor.open(args[0]);
+}
+
+function listFiles(): string[] {
+	try {
+		const output = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"], {
+			encoding: "utf8",
+			maxBuffer: 1 << 28,
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		return output.split("\n").filter((path) => path && existsSync(path) && !isDirectory(path));
+	} catch {
+		const files: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir || ".", {withFileTypes: true})) {
+				if (files.length >= MAX_FILES || entry.name.startsWith(".") || entry.name === "node_modules") {
+					continue;
+				}
+				const path = dir ? join(dir, entry.name) : entry.name;
+				if (entry.isDirectory()) {
+					walk(path);
+				} else if (entry.isFile()) {
+					files.push(path);
+				}
+			}
+		};
+		try {
+			walk("");
+		} catch {
+			return files;
+		}
+		return files;
+	}
 }
 
 function isDirectory(path: string): boolean {

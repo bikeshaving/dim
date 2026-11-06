@@ -60,6 +60,13 @@ command, or a whole insert) compose into one undo step.
   Markdown, and Python, found by file extension or `#!` line. `:syntax off`
   turns it off and `:set ft=python` picks a language.
 
+## Finding files
+
+`<Space>f` or `:Files` opens a fuzzy finder over your project's files, using
+git's list when there is one, with a preview beside the results. Type to narrow
+the list. `<C-n>` and `<C-p>` or the arrows move, Enter opens, and Esc closes.
+Capital letters in what you type match exactly.
+
 ## Wrapping
 
 Long lines wrap at word boundaries, and a word wider than the window breaks

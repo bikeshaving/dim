@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+
+import {Editor, type Host} from "../src/editor.ts";
+import {fuzzyMatch, Picker} from "../src/picker.ts";
+
+const items = ["src/editor.ts", "src/view.ts", "tests/editor.test.ts", "README.md"].map((path) => ({label: path, path}));
+
+test("fuzzyMatch finds letters in order and rejects the rest", () => {
+	assert.ok(fuzzyMatch("edt", "src/editor.ts"));
+	assert.equal(fuzzyMatch("xyz", "src/editor.ts"), undefined);
+	assert.equal(fuzzyMatch("tde", "editor"), undefined);
+	assert.deepEqual(fuzzyMatch("", "a"), {score: 0, positions: []});
+});
+
+test("capital letters match exactly", () => {
+	assert.ok(fuzzyMatch("rm", "README.md"));
+	assert.equal(fuzzyMatch("Rm", "readme.md"), undefined);
+});
+
+test("a match at a word start or file name ranks first", () => {
+	const picker = new Picker("Files", items);
+	picker.insert("view");
+	assert.equal(picker.current?.path, "src/view.ts");
+	const names = new Picker("Files", ["a/view/other.ts", "b/view.ts"].map((label) => ({label})));
+	names.insert("view");
+	assert.equal(names.current?.label, "b/view.ts");
+});
+
+test("keys edit the query and move the selection", () => {
+	const picker = new Picker("Files", items);
+	assert.equal(picker.matches.length, 4);
+	picker.key("<C-n>");
+	assert.equal(picker.selected, 1);
+	picker.key("<C-p>");
+	picker.key("<C-p>");
+	assert.equal(picker.selected, 3);
+	picker.key("e");
+	picker.key("d");
+	assert.equal(picker.query, "ed");
+	assert.equal(picker.selected, 0);
+	picker.key("<BS>");
+	assert.equal(picker.query, "e");
+	picker.key("<C-u>");
+	assert.equal(picker.query, "");
+	assert.equal(picker.key("<Esc>"), "close");
+	assert.equal(picker.key("<CR>"), "pick");
+	picker.insert("zzzz");
+	assert.equal(picker.key("<CR>"), undefined);
+});
+
+function editor(): Editor {
+	const files = new Map([["a.ts", "one\ntwo\n"], ["b.ts", "x\ny\n"]]);
+	const host: Host = {
+		read: (path) => files.get(path),
+		write: (path, text) => void files.set(path, text),
+		exists: (path) => files.has(path),
+		quit: () => {},
+		listFiles: () => [...files.keys()],
+	};
+	const result = new Editor(host);
+	result.open("a.ts");
+	return result;
+}
+
+test("<Space>f opens the finder and Enter opens the file", () => {
+	const dim = editor();
+	dim.feedKeys(" f");
+	assert.equal(dim.picker?.title, "Files");
+	dim.feedKeys("b<CR>");
+	assert.equal(dim.picker, undefined);
+	assert.equal(dim.filename, "b.ts");
+	dim.feedKeys("<C-o>");
+	assert.equal(dim.filename, "a.ts");
+});
+
+test("Esc closes the finder without moving, and keys don't reach the buffer", () => {
+	const dim = editor();
+	dim.feedKeys(":Files<CR>dd<Esc>");
+	assert.equal(dim.picker, undefined);
+	assert.equal(dim.filename, "a.ts");
+	assert.equal(dim.lines.length, 2);
+});
+
+test("the finder keeps unsaved changes safe", () => {
+	const dim = editor();
+	dim.feedKeys("x f");
+	dim.feedKeys("b<CR>");
+	assert.equal(dim.filename, "a.ts");
+	assert.equal(dim.message?.text.startsWith("E37"), true);
+});
+
+test("space still moves after an operator", () => {
+	const dim = editor();
+	dim.feedKeys("d ");
+	assert.equal(dim.lines[0], "ne");
+});

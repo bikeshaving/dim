@@ -1,7 +1,8 @@
 import type {TermDOM} from "@b9g/termdom";
 
 import {charWidth, displayCol, type Editor, type Pos} from "./editor.ts";
-import {GROUPS, Syntax} from "./syntax.ts";
+import type {Picker, PickerItem} from "./picker.ts";
+import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import type {TreeRow} from "./tree.ts";
 
 const TREE_WIDTH = 31;
@@ -42,6 +43,19 @@ const STYLE = `
 	.ruler .position { flex: 1; }
 	.mode { font-weight: bold; }
 	.error { background-color: #d70000; color: white; }
+	.picker {
+		position: absolute; top: 1lh; bottom: 2lh; left: 2ch; right: 2ch; z-index: 2;
+		display: flex; flex-direction: column;
+		border: 1px solid #585858; background-color: Canvas;
+	}
+	.picker .prompt { flex: none; height: 1lh; white-space: pre; overflow: hidden; display: flex; }
+	.picker .query { flex: 1; overflow: hidden; }
+	.picker .count { flex: none; color: #808080; }
+	.picker .body { flex: 1; min-height: 0; display: flex; overflow: hidden; border-top: 1px solid #585858; }
+	.picker .list { flex: 1; min-width: 0; overflow: hidden; }
+	.picker .preview { flex: 1; min-width: 0; overflow: hidden; border-left: 1px solid #585858; }
+	.picker .item { white-space: pre; height: 1lh; overflow: hidden; }
+	.picker .item.selected { background-color: Highlight; color: HighlightText; }
 
 	::highlight(dim-visual) { background-color: Highlight; color: HighlightText; }
 	::highlight(dim-search) { background-color: #d7af00; color: black; }
@@ -51,6 +65,8 @@ const STYLE = `
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
 	::highlight(dim-fold) { background-color: #303030; color: #87afd7; }
+	::highlight(dim-match) { color: #d7af00; font-weight: bold; }
+	::highlight(dim-target) { background-color: #303030; }
 
 	::highlight(dim-comment) { color: #808080; }
 	::highlight(dim-constant) { color: #ff87af; }
@@ -76,6 +92,8 @@ const STYLE = `
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
 		::highlight(dim-fold) { background-color: #e4e4e4; color: #005f87; }
+		::highlight(dim-match) { color: #875f00; }
+		::highlight(dim-target) { background-color: #e4e4e4; }
 		::highlight(dim-special) { color: #005fd7; }
 		::highlight(dim-whitespace) { color: #005fd7; }
 		.eob { color: #005fd7; }
@@ -183,6 +201,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("cursorline", 2);
 	highlight("search", 3);
 	highlight("visual", 4);
+	highlight("target", 0);
+	highlight("match", 5);
 
 	const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
 		const node = document.createElement(tag);
@@ -236,6 +256,19 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const percent = element("span", "");
 	const cmd = element("div", "cmd", left, showcmd, element("span", "ruler", position, percent));
 	const root = element("div", "dim", main, cmd);
+	root.style.setProperty("position", "relative");
+	const pickerQuery = element("span", "query");
+	const pickerCount = element("span", "count");
+	const pickerList = element("div", "list");
+	const pickerPreview = element("div", "preview");
+	const pickerBox = element(
+		"div",
+		"picker",
+		element("div", "prompt", pickerQuery, pickerCount),
+		element("div", "body", pickerList, pickerPreview),
+	);
+	setStyle(pickerBox, "display", "none");
+	root.append(pickerBox);
 	root.spellcheck = false;
 	root.contentEditable = "true";
 	document.body.replaceChildren(root);
@@ -867,6 +900,119 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 	}
 
+	let previewPath: string | undefined;
+	let previewLines: string[] = [];
+	let previewVersion = 0;
+	const previewSyntax = new Syntax();
+
+	function rowsIn(container: HTMLElement, count: number): HTMLElement[] {
+		const rows = [...container.children] as HTMLElement[];
+		while (rows.length < count) {
+			const row = element("div", "item");
+			container.append(row);
+			rows.push(row);
+		}
+		for (const row of rows.splice(count)) {
+			setMarks(row, undefined, []);
+			row.remove();
+		}
+		return rows;
+	}
+
+	function fillItem(row: HTMLElement, value: string, marks: Mark[]): void {
+		let text = row.firstChild;
+		if (!(text instanceof window.Text) || text !== row.lastChild) {
+			text = document.createTextNode(value);
+			row.replaceChildren(text);
+		} else if ((text as Text).data !== value) {
+			(text as Text).data = value;
+		}
+		setMarks(row, text as Text, marks);
+	}
+
+	function renderPreview(item: PickerItem | undefined, height: number): void {
+		const path = item?.path;
+		if (path !== previewPath) {
+			previewPath = path;
+			previewVersion++;
+			let content: string | undefined;
+			try {
+				content = path === undefined ? undefined : editor.host.read(path);
+			} catch {
+				content = undefined;
+			}
+			previewLines = content === undefined || content.includes("\u0000") ? [] : content.split("\n");
+			if (editor.syntax) {
+				previewSyntax.setFiletype(detectFiletype(path, previewLines[0] ?? ""));
+				previewSyntax.update(previewLines, previewVersion);
+			}
+		}
+		const target = item?.line ?? 0;
+		const first = Math.max(0, target - Math.floor(height / 3));
+		const rows = rowsIn(pickerPreview, height);
+		const {tabstop} = editor.options;
+		const expanded: Array<{out: string; offsets: number[]}> = [];
+		const marks: Mark[][] = [];
+		for (let index = 0; index < height; index++) {
+			const source = previewLines[first + index] ?? "";
+			const offsets: number[] = [];
+			let out = "";
+			for (let i = 0; i < source.length; i++) {
+				offsets.push(out.length);
+				out += source[i] === "\t" ? " ".repeat(tabstop - (out.length % tabstop)) : source[i];
+			}
+			offsets.push(out.length);
+			expanded.push({out: out || " ", offsets});
+			marks.push(item?.line === first + index ? [["target", 0, out.length || 1]] : []);
+		}
+		if (editor.syntax && previewLines.length) {
+			for (const piece of previewSyntax.spans(first, first + height - 1)) {
+				const {offsets} = expanded[piece.line - first];
+				marks[piece.line - first].push([
+					piece.group === "special" ? "special-syntax" : piece.group,
+					offsets[piece.from] ?? 0,
+					offsets[piece.to] ?? 0,
+				]);
+			}
+		}
+		rows.forEach((row, index) => fillItem(row, expanded[index].out, marks[index]));
+	}
+
+	function renderPicker(picker: Picker | undefined): void {
+		setStyle(pickerBox, "display", picker ? "flex" : "none");
+		if (!picker) {
+			if (previewPath !== undefined) {
+				previewPath = undefined;
+				rowsIn(pickerPreview, 0);
+				rowsIn(pickerList, 0);
+			}
+			return;
+		}
+		const height = Math.max(1, Math.floor(pickerList.getBoundingClientRect().height));
+		const prompt = `${picker.title}> ${picker.query} `;
+		setText(pickerQuery, prompt);
+		setText(pickerCount, ` ${picker.matches.length}/${picker.items.length} `);
+		const first = Math.max(0, Math.min(picker.selected - Math.floor(height / 2), picker.matches.length - height));
+		rowsIn(pickerList, height).forEach((row, index) => {
+			const match = picker.matches[first + index];
+			if (!match) {
+				setClass(row, "item");
+				fillItem(row, " ", []);
+				return;
+			}
+			setClass(row, first + index === picker.selected ? "item selected" : "item");
+			const {label, detail} = match.item;
+			fillItem(
+				row,
+				`${label}${detail ? `  ${detail}` : ""} `,
+				match.positions.map((position): Mark => ["match", position, position + 1]),
+			);
+		});
+		renderPreview(picker.current, height);
+		const text = pickerQuery.firstChild as Text;
+		caret = {node: text, offset: picker.title.length + 2 + picker.cursor};
+	}
+
 	function render(): void {
 		const {paneHeight} = layout();
 		caret = undefined;
@@ -880,7 +1026,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		renderTree();
 		renderStatus();
 		renderCmd();
-		setClass(root, `dim ${editor.mode}`);
+		renderPicker(editor.picker);
+		setClass(root, editor.picker ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (target) {
 			const host = (target.node instanceof window.Element ? target.node : target.node.parentElement)
@@ -928,6 +1075,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let dragging = false;
 	main.addEventListener("mousedown", (event) => {
 		event.preventDefault();
+		if (editor.picker) {
+			return;
+		}
 		const row = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
 		if (row >= editRowElements.length) {
@@ -965,6 +1115,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	document.addEventListener("wheel", (event) => {
 		event.preventDefault();
+		if (editor.picker) {
+			return;
+		}
 		const lines = Math.sign(event.deltaY) * 3;
 		if (editor.treeOpen && Math.floor(event.clientX) < layoutWidth) {
 			editor.scrollTree(lines);

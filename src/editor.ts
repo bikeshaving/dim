@@ -5,6 +5,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {Location} from "./lsp.ts";
+import {Picker, type PickerItem} from "./picker.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
 
@@ -32,6 +33,7 @@ export interface Host {
 	cwd?(): string;
 	definition?(path: string, text: string, line: number, col: number): Promise<Location[]>;
 	redraw?(): void;
+	listFiles?(): string[];
 }
 
 export type Focus = "editor" | "tree";
@@ -480,6 +482,7 @@ export class Editor {
 		foldlevel: OPEN_ALL_LEVEL,
 		wrap: true,
 	};
+	picker: Picker | undefined;
 	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
 	linesOnScreen: number | undefined;
 	foldmethod: "indent" | "manual" = "indent";
@@ -823,6 +826,13 @@ export class Editor {
 			this.recording.keys.push(key);
 		}
 		this.scrolled = false;
+		if (this.picker) {
+			this.pickerKey(key);
+			this.settleFolds();
+			this.clampCursor();
+			this.fixView();
+			return;
+		}
 		if (this.mode === "normal" && this.treeFocused) {
 			this.treeKey(key);
 			this.settleFolds();
@@ -857,6 +867,10 @@ export class Editor {
 
 	paste(text: string): void {
 		text = text.replace(/\r\n?/g, "\n");
+		if (this.picker) {
+			this.picker.insert(text.split("\n")[0]);
+			return;
+		}
 		if (this.mode === "cmdline") {
 			const line = text.split("\n")[0];
 			const {text: current, cursor} = this.cmdline;
@@ -1344,6 +1358,35 @@ export class Editor {
 		return true;
 	}
 
+	openPicker(title: string, items: PickerItem[]): void {
+		this.pending = [];
+		this.picker = new Picker(title, items);
+	}
+
+	private pickerKey(key: string): void {
+		const picker = this.picker!;
+		const action = picker.key(key);
+		if (action === "close") {
+			this.picker = undefined;
+		} else if (action === "pick") {
+			const item = picker.current!;
+			this.picker = undefined;
+			this.focus = "editor";
+			this.setJump();
+			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
+				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+			}
+		}
+	}
+
+	private openFilePicker(): void {
+		if (!this.host.listFiles) {
+			this.error("This Dim can't list files");
+			return;
+		}
+		this.openPicker("Files", this.host.listFiles().map((path) => ({label: path, path})));
+	}
+
 	private goToDefinition(): void {
 		const {host, filename, revision} = this;
 		if (!host.definition) {
@@ -1455,6 +1498,8 @@ export class Editor {
 		const n = count ?? 1;
 		if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
+		} else if (key === " ") {
+			key = `<Space>${k.next()}`;
 		}
 
 		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf"].includes(key)) {
@@ -1790,6 +1835,8 @@ export class Editor {
 			case "zD":
 			case "zE":
 				return {run: () => this.foldCommand(key, n)};
+			case "<Space>f":
+				return {run: () => this.openFilePicker()};
 			case "gd":
 			case "<C-]>":
 				return {run: () => this.goToDefinition()};
@@ -3814,6 +3861,10 @@ export class Editor {
 			return;
 		}
 
+		if (name === "Files") {
+			this.openFilePicker();
+			return;
+		}
 		if (name.startsWith("NERDTree")) {
 			this.treeCommand(name, arg);
 			return;
