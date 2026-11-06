@@ -462,7 +462,7 @@ export class Editor {
 	cursor: Pos = {line: 0, col: 0};
 	mode: Mode = "normal";
 	options: Options = {
-		number: false,
+		number: true,
 		relativenumber: false,
 		tabstop: 4,
 		shiftwidth: 2,
