@@ -48,7 +48,7 @@ command, or a whole insert) compose into one undo step.
 - Search with `/` and `?`, using vim's pattern syntax, highlighted.
 - `:w :q :wq :x :e :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
   (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`), and command history.
-- Tabs: tabs show 4 columns wide (`:set ts=8` for vim's width). Dim matches each file's indentation when it opens (tabs, or 2 or 4
+- Tabs: tabs show 2 columns wide (`:set ts=8` for vim's width). Dim matches each file's indentation when it opens (tabs, or 2 or 4
   spaces), and Backspace removes a whole indent step of spaces. `:retab`
   converts between tabs and spaces, and `:set list` shows tabs and trailing
   spaces.

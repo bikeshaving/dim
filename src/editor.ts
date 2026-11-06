@@ -466,7 +466,7 @@ export class Editor {
 	options: Options = {
 		number: true,
 		relativenumber: false,
-		tabstop: 4,
+		tabstop: 2,
 		shiftwidth: 2,
 		expandtab: true,
 		softtabstop: -1,
