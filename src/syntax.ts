@@ -1,4 +1,4 @@
-import {type Parser, type Tree, TreeFragment} from "@lezer/common";
+import {type ChangedRange, type Input, type Parser, type Tree, TreeFragment} from "@lezer/common";
 import {highlightTree, tagHighlighter, tags} from "@lezer/highlight";
 import {parser as css} from "@lezer/css";
 import {parser as html} from "@lezer/html";
@@ -98,14 +98,73 @@ export function detectFiletype(filename: string | undefined, firstLine: string):
 	return "";
 }
 
+class LinesInput implements Input {
+	readonly lineChunks = true;
+	readonly lines: string[] = [""];
+	readonly starts: number[] = [0];
+	length = 0;
+	private lastLine = 0;
+
+	update(from: number): void {
+		const {lines, starts} = this;
+		starts.length = lines.length;
+		for (let i = Math.max(1, from); i < lines.length; i++) {
+			starts[i] = starts[i - 1] + lines[i - 1].length + 1;
+		}
+		this.length = starts[lines.length - 1] + lines[lines.length - 1].length;
+		this.lastLine = 0;
+	}
+
+	private lineAt(pos: number): number {
+		const {starts} = this;
+		let line = this.lastLine;
+		if (line < starts.length && starts[line] <= pos && (line + 1 === starts.length || starts[line + 1] > pos)) {
+			return line;
+		}
+		if (line + 1 < starts.length && starts[line + 1] <= pos && (line + 2 === starts.length || starts[line + 2] > pos)) {
+			return (this.lastLine = line + 1);
+		}
+		let low = 0;
+		let high = starts.length - 1;
+		while (low < high) {
+			line = (low + high + 1) >> 1;
+			if (starts[line] <= pos) {
+				low = line;
+			} else {
+				high = line - 1;
+			}
+		}
+		return (this.lastLine = low);
+	}
+
+	chunk(from: number): string {
+		if (from >= this.length) {
+			return "";
+		}
+		const line = this.lineAt(from);
+		const text = this.lines[line];
+		const at = from - this.starts[line];
+		return at < text.length ? (at ? text.slice(at) : text) : "\n";
+	}
+
+	read(from: number, to: number): string {
+		let out = "";
+		while (from < to) {
+			const piece = this.chunk(from);
+			out += piece.length > to - from ? piece.slice(0, to - from) : piece;
+			from += piece.length;
+		}
+		return out;
+	}
+}
+
 export class Syntax {
 	filetype = "";
 	private parser: Parser | undefined;
 	private tree: Tree | undefined;
 	private fragments: readonly TreeFragment[] = [];
-	private text = "";
+	private input = new LinesInput();
 	private version = -1;
-	private lineStarts: number[] = [0];
 
 	setFiletype(filetype: string): void {
 		if (filetype === this.filetype) {
@@ -116,55 +175,88 @@ export class Syntax {
 		this.tree = undefined;
 		this.fragments = [];
 		this.version = -1;
+		this.input = new LinesInput();
 	}
 
 	update(lines: string[], version: number): void {
 		if (version === this.version) {
 			return;
 		}
-		const text = lines.join("\n");
-		if (this.parser) {
-			if (this.tree) {
-				const old = this.text;
-				const max = Math.min(old.length, text.length);
-				let start = 0;
-				while (start < max && old.charCodeAt(start) === text.charCodeAt(start)) {
-					start++;
-				}
-				let oldEnd = old.length;
-				let newEnd = text.length;
-				while (
-					oldEnd > start &&
-					newEnd > start &&
-					old.charCodeAt(oldEnd - 1) === text.charCodeAt(newEnd - 1)
-				) {
-					oldEnd--;
-					newEnd--;
-				}
-				this.fragments = TreeFragment.applyChanges(
-					TreeFragment.addTree(this.tree, this.fragments),
-					[{fromA: start, toA: oldEnd, fromB: start, toB: newEnd}],
-				);
-			}
-			this.tree = this.parser.parse(text, this.fragments);
-		}
-		this.text = text;
 		this.version = version;
-		this.lineStarts = [0];
-		for (let i = 0; i < lines.length - 1; i++) {
-			this.lineStarts.push(this.lineStarts[i] + lines[i].length + 1);
+		const change = this.copyLines(lines);
+		if (!this.parser || (!change && this.tree)) {
+			return;
 		}
+		if (this.tree && change) {
+			this.fragments = TreeFragment.applyChanges(TreeFragment.addTree(this.tree, this.fragments), [change]);
+		}
+		this.tree = this.parser.parse(this.input, this.fragments);
+	}
+
+	private copyLines(next: string[]): ChangedRange | undefined {
+		const {input} = this;
+		const old = input.lines;
+		const shortest = Math.min(old.length, next.length);
+		let first = 0;
+		while (first < shortest && old[first] === next[first]) {
+			first++;
+		}
+		let back = 0;
+		while (first + back < shortest && old[old.length - 1 - back] === next[next.length - 1 - back]) {
+			back++;
+		}
+		if (first === old.length && first === next.length) {
+			return undefined;
+		}
+		const oldLength = input.length;
+		const oldLast = old.length - back - 1;
+		const nextLast = next.length - back - 1;
+		let start = first < shortest ? input.starts[first] : input.starts[first - 1] + old[first - 1].length;
+		let prefix = 0;
+		let suffix = 0;
+		if (first <= oldLast && first <= nextLast) {
+			const a = old[first];
+			const b = next[first];
+			const max = Math.min(a.length, b.length);
+			while (prefix < max && a.charCodeAt(prefix) === b.charCodeAt(prefix)) {
+				prefix++;
+			}
+			const c = old[oldLast];
+			const d = next[nextLast];
+			const room = Math.min(c.length - (oldLast === first ? prefix : 0), d.length - (nextLast === first ? prefix : 0));
+			while (suffix < room && c.charCodeAt(c.length - 1 - suffix) === d.charCodeAt(d.length - 1 - suffix)) {
+				suffix++;
+			}
+		}
+		start += prefix;
+		const tail = back ? oldLength - input.starts[old.length - back] + (oldLast >= 0 && nextLast >= 0 ? 1 : 0) : 0;
+		const oldCount = old.length;
+		const grown = nextLast - oldLast;
+		if (grown > 0) {
+			old.length += grown;
+		}
+		old.copyWithin(nextLast + 1, oldLast + 1, oldCount);
+		if (grown < 0) {
+			old.length += grown;
+		}
+		for (let i = first; i <= nextLast; i++) {
+			old[i] = next[i];
+		}
+		input.update(first);
+		const newLength = input.length;
+		const shared = Math.min(suffix + tail, oldLength - start, newLength - start);
+		return {fromA: start, toA: oldLength - shared, fromB: start, toB: newLength - shared};
 	}
 
 	spans(fromLine: number, toLine: number): Span[] {
 		const spans: Span[] = [];
-		if (!this.tree || fromLine >= this.lineStarts.length) {
+		const {starts, length} = this.input;
+		if (!this.tree || fromLine >= starts.length) {
 			return spans;
 		}
-		const starts = this.lineStarts;
 		toLine = Math.min(toLine, starts.length - 1);
 		const from = starts[fromLine];
-		const to = toLine + 1 < starts.length ? starts[toLine + 1] - 1 : this.text.length;
+		const to = toLine + 1 < starts.length ? starts[toLine + 1] - 1 : length;
 		let line = fromLine;
 		highlightTree(
 			this.tree,
@@ -174,7 +266,7 @@ export class Syntax {
 				while (line > fromLine && starts[line] > start) line--;
 				while (line + 1 < starts.length && starts[line + 1] <= start) line++;
 				for (let l = line; l <= toLine && starts[l] < end; l++) {
-					const lineEnd = l + 1 < starts.length ? starts[l + 1] - 1 : this.text.length;
+					const lineEnd = l + 1 < starts.length ? starts[l + 1] - 1 : length;
 					const a = Math.max(start, starts[l]);
 					const b = Math.min(end, lineEnd);
 					if (b > a) {
