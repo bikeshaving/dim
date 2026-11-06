@@ -9,15 +9,43 @@ export interface Location {
 	col: number;
 }
 
+export interface Diagnostic {
+	line: number;
+	col: number;
+	endLine: number;
+	endCol: number;
+	severity: "error" | "warning" | "info";
+	message: string;
+}
+
+export interface SymbolEntry {
+	name: string;
+	kind: string;
+	detail?: string;
+	line: number;
+	col: number;
+}
+
+const SYMBOL_KINDS: Record<number, string> = {
+	1: "file", 2: "module", 3: "namespace", 4: "package", 5: "class", 6: "method", 7: "property", 8: "field",
+	9: "constructor", 10: "enum", 11: "interface", 12: "function", 13: "variable", 14: "constant", 15: "string",
+	16: "number", 17: "boolean", 18: "array", 19: "object", 20: "key", 21: "null", 22: "enum member", 23: "struct",
+	24: "event", 25: "operator", 26: "type",
+};
+
 interface Server {
 	commands: string[][];
 	markers: string[];
 	languageId: (extension: string) => string;
+	options?: () => object;
 }
 
 const TYPESCRIPT: Server = {
 	commands: [["typescript-language-server", "--stdio"]],
 	markers: ["tsconfig.json", "jsconfig.json", "package.json"],
+	options: () => ({
+		tsserver: {fallbackPath: fileURLToPath(new URL("../node_modules/typescript/lib", import.meta.url))},
+	}),
 	languageId(extension) {
 		const react = extension.endsWith("x");
 		return /^\.[cm]?js/.test(extension)
@@ -71,6 +99,7 @@ const SERVERS: Record<string, Server> = {
 const TIMEOUT = 30000;
 const FIRST_OPEN_WAIT = 500;
 const LOADING_LIMIT = 20000;
+const UPDATE_DELAY = 300;
 
 function findRoot(path: string, markers: string[]): string {
 	const start = dirname(path);
@@ -110,6 +139,62 @@ function toLocations(result: unknown): Location[] {
 	return locations;
 }
 
+function toSymbols(result: unknown): SymbolEntry[] {
+	const symbols: SymbolEntry[] = [];
+	const visit = (item: {
+		name: string;
+		kind: number;
+		detail?: string;
+		containerName?: string;
+		selectionRange?: {start: {line: number; character: number}};
+		location?: {range: {start: {line: number; character: number}}};
+		children?: unknown[];
+	}, parent: string): void => {
+		const start = item.selectionRange?.start ?? item.location?.range.start;
+		if (start) {
+			symbols.push({
+				name: parent ? `${parent}.${item.name}` : item.name,
+				kind: SYMBOL_KINDS[item.kind] ?? "symbol",
+				detail: item.detail || undefined,
+				line: start.line,
+				col: start.character,
+			});
+		}
+		for (const child of item.children ?? []) {
+			visit(child as typeof item, parent ? `${parent}.${item.name}` : item.name);
+		}
+	};
+	for (const item of Array.isArray(result) ? result : []) {
+		visit(item, "");
+	}
+	return symbols;
+}
+
+function toHover(result: unknown): string | undefined {
+	const contents = (result as {contents?: unknown} | null)?.contents;
+	const part = (value: unknown): string => {
+		if (typeof value === "string") {
+			return value;
+		}
+		const {language, value: text} = (value ?? {}) as {language?: string; value?: string};
+		return language ? `\`\`\`${language}\n${text ?? ""}\n\`\`\`` : (text ?? "");
+	};
+	const text = (Array.isArray(contents) ? contents.map(part).join("\n\n") : part(contents)).trim();
+	return text || undefined;
+}
+
+function toDiagnostics(items: unknown): Diagnostic[] {
+	const severities: Record<number, Diagnostic["severity"]> = {1: "error", 2: "warning"};
+	return (Array.isArray(items) ? items : []).map((item) => ({
+		line: item.range.start.line,
+		col: item.range.start.character,
+		endLine: item.range.end.line,
+		endCol: item.range.end.character,
+		severity: severities[item.severity] ?? "info",
+		message: item.message,
+	}));
+}
+
 class Client {
 	readonly root: string;
 	readonly command: string;
@@ -124,8 +209,9 @@ class Client {
 	private loaded: Array<() => void> = [];
 	private gone: string | undefined;
 	onExit: () => void = () => {};
+	onDiagnostics: (uri: string, items: Diagnostic[]) => void = () => {};
 
-	constructor(command: string, args: string[], root: string) {
+	constructor(command: string, args: string[], root: string, options?: object) {
 		this.command = command;
 		this.root = root;
 		this.child = spawn(command, args, {cwd: root, stdio: ["pipe", "pipe", "ignore"]});
@@ -137,17 +223,22 @@ class Client {
 			processId: process.pid,
 			rootUri: pathToFileURL(root).href,
 			workspaceFolders: [{uri: pathToFileURL(root).href, name: root}],
+			initializationOptions: options,
 			capabilities: {
 				window: {workDoneProgress: true},
 				textDocument: {
 					synchronization: {didSave: false},
 					definition: {linkSupport: true},
+					references: {},
+					hover: {contentFormat: ["markdown", "plaintext"]},
+					documentSymbol: {hierarchicalDocumentSymbolSupport: true},
+					publishDiagnostics: {},
 				},
 			},
 		}).then(() => this.notify("initialized", {}));
 	}
 
-	async definition(path: string, languageId: string, text: string, line: number, col: number): Promise<Location[]> {
+	async ask(path: string, languageId: string, text: string, method: string, params: object): Promise<unknown> {
 		await this.ready;
 		const uri = pathToFileURL(path).href;
 		this.sync(uri, languageId, text);
@@ -156,11 +247,11 @@ class Client {
 			await new Promise((done) => setTimeout(done, FIRST_OPEN_WAIT));
 		}
 		await this.doneLoading();
-		const result = await this.request("textDocument/definition", {
-			textDocument: {uri},
-			position: {line, character: col},
-		});
-		return toLocations(result);
+		return this.request(method, {textDocument: {uri}, ...params});
+	}
+
+	update(path: string, languageId: string, text: string): void {
+		this.ready.then(() => this.sync(pathToFileURL(path).href, languageId, text), () => {});
 	}
 
 	stop(): void {
@@ -258,12 +349,22 @@ class Client {
 	private handle(message: {
 		id?: number;
 		method?: string;
-		params?: {items?: unknown[]; token?: string | number; value?: {kind?: string}};
+		params?: {
+			items?: unknown[];
+			token?: string | number;
+			value?: {kind?: string};
+			uri?: string;
+			diagnostics?: unknown;
+		};
 		result?: unknown;
 		error?: {message: string};
 	}): void {
 		if (message.method === "$/progress") {
 			this.progress(message.params?.token, message.params?.value?.kind);
+			return;
+		}
+		if (message.method === "textDocument/publishDiagnostics") {
+			this.onDiagnostics(message.params?.uri ?? "", toDiagnostics(message.params?.diagnostics));
 			return;
 		}
 		if (message.method !== undefined) {
@@ -324,6 +425,8 @@ export class Lsp {
 	private clients: Client[] = [];
 	private servers: Record<string, Server>;
 	private serverFor: (path: string) => Server | undefined;
+	private updateTimer: ReturnType<typeof setTimeout> | undefined;
+	onDiagnostics: (path: string, items: Diagnostic[]) => void = () => {};
 
 	constructor(servers: Record<string, Server> = SERVERS) {
 		this.servers = servers;
@@ -331,13 +434,59 @@ export class Lsp {
 	}
 
 	async definition(file: string, text: string, line: number, col: number): Promise<Location[]> {
+		return toLocations(await this.ask(file, text, "textDocument/definition", {position: {line, character: col}}));
+	}
+
+	async references(file: string, text: string, line: number, col: number): Promise<Location[]> {
+		return toLocations(await this.ask(file, text, "textDocument/references", {
+			position: {line, character: col},
+			context: {includeDeclaration: true},
+		}));
+	}
+
+	async hover(file: string, text: string, line: number, col: number): Promise<string | undefined> {
+		return toHover(await this.ask(file, text, "textDocument/hover", {position: {line, character: col}}));
+	}
+
+	async symbols(file: string, text: string): Promise<SymbolEntry[]> {
+		return toSymbols(await this.ask(file, text, "textDocument/documentSymbol", {}));
+	}
+
+	start(file: string, text: string): void {
+		const path = resolve(file);
+		const server = this.serverFor(path);
+		if (server) {
+			this.clientFor(path, server).update(path, server.languageId(extname(path).toLowerCase()), text);
+		}
+	}
+
+	update(file: string, text: () => string): void {
+		clearTimeout(this.updateTimer);
+		if (!this.clients.length) {
+			return;
+		}
+		this.updateTimer = setTimeout(() => {
+			const path = resolve(file);
+			const server = this.serverFor(path);
+			if (server) {
+				this.clientFor(path, server).update(path, server.languageId(extname(path).toLowerCase()), text());
+			}
+		}, UPDATE_DELAY);
+		this.updateTimer.unref();
+	}
+
+	private ask(file: string, text: string, method: string, params: object): Promise<unknown> {
 		const path = resolve(file);
 		const server = this.serverFor(path);
 		if (!server) {
-			throw new Error(`Dim has no language server for ${extname(path) || "this file"}`);
+			return Promise.reject(new Error(`Dim has no language server for ${extname(path) || "this file"}`));
 		}
-		const client = this.clientFor(path, server);
-		return client.definition(path, server.languageId(extname(path).toLowerCase()), text, line, col);
+		try {
+			const client = this.clientFor(path, server);
+			return client.ask(path, server.languageId(extname(path).toLowerCase()), text, method, params);
+		} catch (error) {
+			return Promise.reject(error);
+		}
 	}
 
 	stop(): void {
@@ -358,7 +507,12 @@ export class Lsp {
 		for (const [name, ...args] of server.commands) {
 			const command = name.includes(sep) ? name : findCommand(name, root);
 			if (command) {
-				const client = new Client(command, args, root);
+				const client = new Client(command, args, root, server.options?.());
+				client.onDiagnostics = (uri, items) => {
+					if (uri.startsWith("file:")) {
+						this.onDiagnostics(fileURLToPath(uri), items);
+					}
+				};
 				client.onExit = () => {
 					this.clients = this.clients.filter((other) => other !== client);
 				};

@@ -1,11 +1,13 @@
 import type {TermDOM} from "@b9g/termdom";
 
 import {charWidth, displayCol, type Editor, type Pos} from "./editor.ts";
+import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import type {TreeRow} from "./tree.ts";
 
 const TREE_WIDTH = 31;
+const HINT_DELAY = 400;
 
 const STYLE = `
 	html, body { margin: 0; padding: 0; }
@@ -43,6 +45,19 @@ const STYLE = `
 	.ruler .position { flex: 1; }
 	.mode { font-weight: bold; }
 	.error { background-color: #d70000; color: white; }
+	.note-error { color: #ff5f5f; }
+	.note-warning { color: #d7af00; }
+	.hints {
+		position: absolute; bottom: 1lh; right: 1ch; z-index: 1;
+		border: 1px solid #585858; background-color: Canvas; white-space: pre; padding: 0 1ch;
+	}
+	.hints .key { color: #d7af00; font-weight: bold; }
+	.popup {
+		position: absolute; z-index: 1; max-width: 72ch; max-height: 60vh; overflow: hidden;
+		border: 1px solid #585858; background-color: Canvas; padding: 0 1ch;
+	}
+	.popup .block { white-space: break-spaces; overflow-wrap: anywhere; min-height: 1lh; }
+	.popup .heading { font-weight: bold; }
 	.picker {
 		position: absolute; top: 1lh; bottom: 2lh; left: 2ch; right: 2ch; z-index: 2;
 		display: flex; flex-direction: column;
@@ -66,6 +81,11 @@ const STYLE = `
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
 	::highlight(dim-fold) { background-color: #303030; color: #87afd7; }
 	::highlight(dim-match) { color: #d7af00; font-weight: bold; }
+	::highlight(dim-note-error) { color: #ff5f5f; text-decoration-line: underline; text-decoration-style: wavy; }
+	::highlight(dim-note-warning) { color: #d7af00; text-decoration-line: underline; text-decoration-style: wavy; }
+	::highlight(dim-note-info) { text-decoration-line: underline; text-decoration-style: dotted; }
+	::highlight(dim-bold) { font-weight: bold; }
+	::highlight(dim-code) { color: #87afd7; }
 	::highlight(dim-target) { background-color: #303030; }
 
 	::highlight(dim-comment) { color: #808080; }
@@ -93,6 +113,12 @@ const STYLE = `
 		::highlight(dim-treeroot) { color: #875f00; }
 		::highlight(dim-fold) { background-color: #e4e4e4; color: #005f87; }
 		::highlight(dim-match) { color: #875f00; }
+		::highlight(dim-note-error) { color: #d70000; }
+		::highlight(dim-note-warning) { color: #875f00; }
+		::highlight(dim-code) { color: #005f87; }
+		.note-error { color: #d70000; }
+		.note-warning { color: #875f00; }
+		.hints .key { color: #875f00; }
 		::highlight(dim-target) { background-color: #e4e4e4; }
 		::highlight(dim-special) { color: #005fd7; }
 		::highlight(dim-whitespace) { color: #005fd7; }
@@ -203,6 +229,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("visual", 4);
 	highlight("target", 0);
 	highlight("match", 5);
+	highlight("note-info", 2);
+	highlight("note-warning", 2);
+	highlight("note-error", 2);
+	highlight("bold", 1);
+	highlight("code", 0);
 
 	const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
 		const node = document.createElement(tag);
@@ -268,7 +299,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		element("div", "body", pickerList, pickerPreview),
 	);
 	setStyle(pickerBox, "display", "none");
-	root.append(pickerBox);
+	const hintBox = element("div", "hints");
+	const popupBox = element("div", "popup");
+	setStyle(hintBox, "display", "none");
+	setStyle(popupBox, "display", "none");
+	root.append(hintBox, popupBox, pickerBox);
 	root.spellcheck = false;
 	root.contentEditable = "true";
 	document.body.replaceChildren(root);
@@ -348,7 +383,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		rowMarks.set(row, {node, key, ranges});
 	}
 
-	function gutterLabel(line: number, gutter: number): {text: string; current: boolean} | undefined {
+	function gutterLabel(line: number, gutter: number): {text: string; className: string} | undefined {
 		if (!gutter) {
 			return undefined;
 		}
@@ -365,7 +400,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const padded = relativenumber && number && current
 			? label.padEnd(gutter - 1)
 			: label.padStart(gutter - 1);
-		return {text: padded + " ", current};
+		const notes = editor.fileDiagnostics.length ? editor.lineDiagnostics(line) : [];
+		const severity = notes.some((note) => note.severity === "error")
+			? " note-error"
+			: notes.some((note) => note.severity === "warning") ? " note-warning" : "";
+		return {text: padded + " ", className: `nr${current ? " current" : ""}${severity}`};
 	}
 
 	function bufferRow(line: number): {out: string; offsets: number[]; columns: number} {
@@ -423,7 +462,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	function fillRow(
 		rowElement: HTMLElement,
-		label: {text: string; current: boolean} | undefined,
+		label: {text: string; className: string} | undefined,
 		out: string,
 		offsets: number[],
 		columns: number,
@@ -435,7 +474,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (reusable) {
 			if (label) {
 				const nr = first as HTMLElement;
-				setClass(nr, label.current ? "nr current" : "nr");
+				setClass(nr, label.className);
 				setText(nr, label.text);
 			}
 			if (old.text.data !== out) {
@@ -445,7 +484,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const text = document.createTextNode(out);
 		if (label) {
-			rowElement.replaceChildren(span(label.text, label.current ? "nr current" : "nr"), text);
+			rowElement.replaceChildren(span(label.text, label.className), text);
 		} else {
 			rowElement.replaceChildren(text);
 		}
@@ -480,7 +519,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const label = gutterLabel(line, gutter);
 			if (editor.folds.closedAt(line)) {
 				const text = editor.foldText(line);
-				const key = `fold\u0000${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${text}`;
+				const key = `fold\u0000${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${text}`;
 				const state = rowState.get(rowElement);
 				const row = state?.key === key && state.row
 					? state.row
@@ -489,7 +528,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				foldRows.set(line, row);
 				return;
 			}
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.current ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
 			const state = rowState.get(rowElement);
 			if (state?.key === key && state.row) {
 				rows.set(line, state.row);
@@ -537,6 +576,16 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 					mark("special", line, i, i + 1);
 				} else if (list && (code === 9 || code === 0xa0 || (code === 32 && i >= trailing))) {
 					mark("whitespace", line, i, i + 1);
+				}
+			}
+		}
+
+		for (const note of editor.fileDiagnostics) {
+			for (let line = Math.max(note.line, top); line <= Math.min(note.endLine, bottom); line++) {
+				if (rows.has(line)) {
+					const from = line === note.line ? note.col : 0;
+					const to = line === note.endLine ? Math.max(note.endCol, from + 1) : editor.lines[line]?.length ?? 0;
+					mark(`note-${note.severity}`, line, from, to);
 				}
 			}
 		}
@@ -879,6 +928,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		} else if (modeName) {
 			nodes.push(span(modeName, "mode"));
 			key = `=${modeName}`;
+		} else if (editor.fileDiagnostics.length) {
+			const [note] = editor.lineDiagnostics(editor.cursor.line);
+			if (note) {
+				const room = Math.max(1, Math.floor(window.innerWidth) - (split ? 11 : 29));
+				const text = note.message.split("\n")[0].slice(0, room);
+				nodes.push(span(text, `note-${note.severity}`));
+				key = `?${note.severity}${text}`;
+			}
 		}
 		if (editor.recording) {
 			nodes.push(span(`recording @${editor.recording.register}`, ""));
@@ -1013,6 +1070,143 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		caret = {node: text, offset: picker.title.length + 2 + picker.cursor};
 	}
 
+	let hintShown: string | undefined;
+	let hintWaiting: string | undefined;
+	let hintTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function renderHints(): void {
+		const blocked = editor.picker || editor.treeFocused || editor.mode === "insert" || editor.mode === "replace" || editor.mode === "cmdline";
+		const prefix = blocked ? undefined : hintPrefix(editor.pending);
+		if (prefix !== hintWaiting) {
+			hintWaiting = prefix;
+			clearTimeout(hintTimer);
+			hintShown = undefined;
+			if (prefix !== undefined) {
+				hintTimer = setTimeout(() => {
+					hintShown = prefix;
+					render();
+				}, HINT_DELAY);
+				hintTimer.unref();
+			}
+		}
+		setStyle(hintBox, "display", hintShown === undefined ? "none" : "block");
+		if (hintShown !== undefined && hintBox.dataset.prefix !== hintShown) {
+			hintBox.dataset.prefix = hintShown;
+			hintBox.replaceChildren(...HINTS[hintShown].map(([key, label]) =>
+				element("div", "", span(key.padEnd(2), "key"), document.createTextNode(label))));
+		}
+	}
+
+	function inlineMarks(source: string): {out: string; marks: Mark[]} {
+		const marks: Mark[] = [];
+		let out = "";
+		const pattern = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)|\*([^*\s][^*]*)\*|_([^_\s][^_]*)_/g;
+		let last = 0;
+		for (const match of source.matchAll(pattern)) {
+			out += source.slice(last, match.index);
+			const inner = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
+			const name = match[1] ? "bold" : match[2] ? "code" : match[3] ? "underlined" : "bold";
+			marks.push([name, out.length, out.length + inner.length]);
+			out += inner;
+			last = match.index + match[0].length;
+		}
+		return {out: out + source.slice(last), marks};
+	}
+
+	let popupKey: string | undefined;
+	const popupSyntax = new Syntax();
+	let popupVersion = 0;
+
+	function fillPopup(text: string): void {
+		const blocks: HTMLElement[] = [];
+		const add = (value: string, marks: Mark[], className = "block"): void => {
+			const node = document.createTextNode(value || " ");
+			const block = element("div", className, node);
+			blocks.push(block);
+			setMarks(block, node, marks);
+		};
+		const lines = text.split("\n");
+		for (let i = 0; i < lines.length; i++) {
+			const fence = /^\s*```(\w*)/.exec(lines[i]);
+			if (fence) {
+				const code: string[] = [];
+				for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) {
+					code.push(lines[i]);
+				}
+				const language = ({ts: "typescript", tsx: "typescriptreact", js: "javascript", py: "python"} as Record<string, string>)[fence[1]] ?? fence[1];
+				const marks: Mark[][] = code.map(() => []);
+				if (editor.syntax && code.length) {
+					popupSyntax.setFiletype(language);
+					popupSyntax.update(code, ++popupVersion);
+					for (const piece of popupSyntax.spans(0, code.length - 1)) {
+						marks[piece.line].push([piece.group === "special" ? "special-syntax" : piece.group, piece.from, piece.to]);
+					}
+				}
+				code.forEach((value, index) => add(value, marks[index]));
+				continue;
+			}
+			const heading = /^#{1,6}\s+(.*)$/.exec(lines[i]);
+			if (heading) {
+				const {out, marks} = inlineMarks(heading[1]);
+				add(out, marks, "block heading");
+				continue;
+			}
+			const {out, marks} = inlineMarks(lines[i]);
+			add(out, marks);
+		}
+		for (const old of [...popupBox.children] as HTMLElement[]) {
+			setMarks(old, undefined, []);
+		}
+		popupBox.replaceChildren(...blocks);
+	}
+
+	function renderPopup(): void {
+		const text = editor.popup;
+		setStyle(popupBox, "display", text === undefined || editor.picker ? "none" : "block");
+		if (text === undefined || editor.picker) {
+			if (popupKey !== undefined) {
+				popupKey = undefined;
+				for (const old of [...popupBox.children] as HTMLElement[]) {
+					setMarks(old, undefined, []);
+				}
+				popupBox.replaceChildren();
+			}
+			return;
+		}
+		if (popupKey !== text) {
+			popupKey = text;
+			fillPopup(text);
+		}
+		if (!caret) {
+			return;
+		}
+		const range = document.createRange();
+		range.setStart(caret.node, caret.offset);
+		range.collapse(true);
+		const at = range.getBoundingClientRect();
+		const height = Math.floor(window.innerHeight);
+		const box = popupBox.getBoundingClientRect();
+		const below = at.bottom + box.height <= height - 1;
+		const left = Math.max(0, Math.min(Math.floor(at.left), Math.floor(window.innerWidth - box.width)));
+		const top = below ? Math.floor(at.bottom) : Math.max(0, Math.floor(at.top - box.height));
+		setStyle(popupBox, "left", `${left}ch`);
+		setStyle(popupBox, "top", `${top}lh`);
+	}
+
+	let sentRevision = editor.revision;
+	let sentFile = editor.filename;
+
+	function tellServer(): void {
+		if (editor.revision === sentRevision && editor.filename === sentFile) {
+			return;
+		}
+		sentRevision = editor.revision;
+		sentFile = editor.filename;
+		if (editor.filename !== undefined) {
+			editor.host.textChanged?.(editor.filename, () => editor.lines.join("\n"));
+		}
+	}
+
 	function render(): void {
 		const {paneHeight} = layout();
 		caret = undefined;
@@ -1027,6 +1221,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		renderStatus();
 		renderCmd();
 		renderPicker(editor.picker);
+		renderHints();
+		renderPopup();
+		tellServer();
 		setClass(root, editor.picker ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (target) {

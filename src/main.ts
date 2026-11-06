@@ -53,15 +53,21 @@ const editor = new Editor({
 		term.window.navigator.clipboard.writeText(text).catch(() => {});
 	},
 	async definition(path, text, line, col) {
-		const locations = await lsp.definition(path, text, line, col);
-		return locations.map((location) => {
-			const near = relative(process.cwd(), location.path);
-			const shown = resolve(path) === location.path
-				? path
-				: near.startsWith("..") || isAbsolute(near) ? location.path : near;
-			return {...location, path: shown};
-		});
+		return (await lsp.definition(path, text, line, col)).map((location) => ({
+			...location,
+			path: shownPath(path, location.path),
+		}));
 	},
+	async references(path, text, line, col) {
+		return (await lsp.references(path, text, line, col)).map((location) => ({
+			...location,
+			path: shownPath(path, location.path),
+		}));
+	},
+	hover: (path, text, line, col) => lsp.hover(path, text, line, col),
+	symbols: (path, text) => lsp.symbols(path, text),
+	startLanguageServer: (path, text) => lsp.start(path, text),
+	textChanged: (path, text) => lsp.update(path, text),
 	redraw() {
 		render();
 	},
@@ -72,6 +78,14 @@ if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else if (args[0]) {
 	editor.open(args[0]);
+}
+
+function shownPath(current: string, path: string): string {
+	if (resolve(current) === path) {
+		return current;
+	}
+	const near = relative(process.cwd(), path);
+	return near.startsWith("..") || isAbsolute(near) ? path : near;
 }
 
 function listFiles(): string[] {
@@ -115,6 +129,11 @@ function isDirectory(path: string): boolean {
 }
 
 process.on("exit", () => lsp.stop());
+lsp.onDiagnostics = (path, items) => {
+	const current = editor.filename;
+	editor.setDiagnostics(current === undefined ? path : shownPath(current, path), items);
+	render();
+};
 
 term.window.addEventListener("beforeunload", (event) => {
 	if (!quitting) {

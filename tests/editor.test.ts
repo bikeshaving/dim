@@ -543,3 +543,69 @@ test("gj and gk move by line when there is no screen to ask", () => {
 	assert.equal(edit("a\nb\nc", "gjgj").cursor.line, 2);
 	assert.equal(edit("a\nb\nc", "Ggk").cursor.line, 1);
 });
+
+test("K opens a popup with the docs and any key closes it", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\n"}, async () => []);
+	editor.host.hover = async () => "docs";
+	editor.feedKeys("K");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.popup, "docs");
+	editor.feedKeys("<Esc>");
+	assert.equal(editor.popup, undefined);
+	assert.equal(editor.message, undefined);
+});
+
+test("K includes the errors on the line", async () => {
+	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
+	editor.host.hover = async () => undefined;
+	editor.setDiagnostics("a.ts", [{line: 0, col: 0, endLine: 0, endCol: 1, severity: "error", message: "bad"}]);
+	editor.feedKeys("K");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.popup, "**error:** bad");
+});
+
+test("gr lists references in the finder and Enter goes there", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
+	editor.host.references = async () => [{path: "a.ts", line: 2, col: 1}, {path: "a.ts", line: 1, col: 0}];
+	editor.feedKeys("gr");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.picker?.matches[0].item.label, "a.ts:3  three");
+	editor.feedKeys("<CR>");
+	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+});
+
+test("<Space>s lists symbols", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\n"}, async () => []);
+	editor.host.symbols = async () => [{name: "two", kind: "function", line: 1, col: 0}];
+	editor.feedKeys(" s");
+	await new Promise((done) => setImmediate(done));
+	editor.feedKeys("<CR>");
+	assert.equal(editor.cursor.line, 1);
+});
+
+test("]d and [d go through errors and wrap", () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
+	editor.setDiagnostics("a.ts", [
+		{line: 2, col: 1, endLine: 2, endCol: 2, severity: "error", message: "x"},
+		{line: 1, col: 0, endLine: 1, endCol: 1, severity: "warning", message: "y"},
+	]);
+	editor.feedKeys("]d");
+	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("]d");
+	assert.equal(editor.cursor.line, 2);
+	editor.feedKeys("]d");
+	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("[d");
+	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.lineDiagnostics(1).length, 1);
+	editor.setDiagnostics("a.ts", []);
+	assert.equal(editor.fileDiagnostics.length, 0);
+});
+
+test("<Space>d lists errors from every file", () => {
+	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
+	editor.setDiagnostics("a.ts", [{line: 0, col: 0, endLine: 0, endCol: 1, severity: "error", message: "first\nmore"}]);
+	editor.setDiagnostics("b.ts", [{line: 4, col: 0, endLine: 4, endCol: 1, severity: "warning", message: "second"}]);
+	editor.feedKeys(" d");
+	assert.deepEqual(editor.picker?.items.map((item) => item.label), ["error a.ts:1  first", "warning b.ts:5  second"]);
+});

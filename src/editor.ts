@@ -4,7 +4,7 @@ import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
-import type {Location} from "./lsp.ts";
+import type {Diagnostic, Location, SymbolEntry} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
@@ -34,6 +34,11 @@ export interface Host {
 	definition?(path: string, text: string, line: number, col: number): Promise<Location[]>;
 	redraw?(): void;
 	listFiles?(): string[];
+	references?(path: string, text: string, line: number, col: number): Promise<Location[]>;
+	hover?(path: string, text: string, line: number, col: number): Promise<string | undefined>;
+	symbols?(path: string, text: string): Promise<SymbolEntry[]>;
+	startLanguageServer?(path: string, text: string): void;
+	textChanged?(path: string, text: () => string): void;
 }
 
 export type Focus = "editor" | "tree";
@@ -60,7 +65,7 @@ const OPEN_ALL_LEVEL = 99;
 
 const FOLD_OPENING_MOTIONS = new Set([
 	"h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", " ", "0", "^", "$", "|", "w", "W", "b", "B", "e", "E", "ge", "gE",
-	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}",
+	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}", "[d", "]d",
 ]);
 
 const OPTION_NAMES: Record<string, keyof Options> = {
@@ -483,6 +488,8 @@ export class Editor {
 		wrap: true,
 	};
 	picker: Picker | undefined;
+	popup: string | undefined;
+	diagnostics = new Map<string, Diagnostic[]>();
 	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
 	linesOnScreen: number | undefined;
 	foldmethod: "indent" | "manual" = "indent";
@@ -826,6 +833,11 @@ export class Editor {
 			this.recording.keys.push(key);
 		}
 		this.scrolled = false;
+		const hadPopup = this.popup !== undefined;
+		this.popup = undefined;
+		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
+			return;
+		}
 		if (this.picker) {
 			this.pickerKey(key);
 			this.settleFolds();
@@ -1387,9 +1399,13 @@ export class Editor {
 		this.openPicker("Files", this.host.listFiles().map((path) => ({label: path, path})));
 	}
 
-	private goToDefinition(): void {
+	private askServer<T>(
+		text: string,
+		send: ((filename: string) => Promise<T>) | undefined,
+		done: (result: T) => void,
+	): void {
 		const {host, filename, revision} = this;
-		if (!host.definition) {
+		if (!send) {
 			this.error("This Dim has no language servers");
 			return;
 		}
@@ -1398,17 +1414,17 @@ export class Editor {
 			return;
 		}
 		const {line, col} = this.cursor;
-		const waiting = {text: "Looking for the definition...", error: false};
+		const waiting = {text, error: false};
 		this.message = waiting;
 		const stillHere = (): boolean =>
 			this.filename === filename && this.revision === revision && this.mode === "normal" &&
 			this.cursor.line === line && this.cursor.col === col;
-		const finish = (done: () => void): void => {
+		const finish = (action: () => void): void => {
 			if (this.message === waiting) {
 				this.message = undefined;
 			}
 			if (stillHere()) {
-				done();
+				action();
 				this.settleFolds();
 				this.clampCursor();
 				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
@@ -1416,8 +1432,19 @@ export class Editor {
 			}
 			host.redraw?.();
 		};
-		host.definition(filename, this.lines.join("\n"), line, col).then(
-			(locations) => finish(() => {
+		send(filename).then(
+			(result) => finish(() => done(result)),
+			(error: Error) => finish(() => this.error(error.message)),
+		);
+	}
+
+	private goToDefinition(): void {
+		const {host} = this;
+		const {line, col} = this.cursor;
+		this.askServer(
+			"Looking for the definition...",
+			host.definition && ((path) => host.definition!(path, this.lines.join("\n"), line, col)),
+			(locations) => {
 				const target = locations[0];
 				if (!target) {
 					this.error("No definition found");
@@ -1432,9 +1459,136 @@ export class Editor {
 				if (locations.length > 1) {
 					this.info(`Definition 1 of ${locations.length}`);
 				}
-			}),
-			(error: Error) => finish(() => this.error(error.message)),
+			},
 		);
+	}
+
+	private findReferences(): void {
+		const {host} = this;
+		const {line, col} = this.cursor;
+		this.askServer(
+			"Looking for references...",
+			host.references && ((path) => host.references!(path, this.lines.join("\n"), line, col)),
+			(locations) => {
+				if (!locations.length) {
+					this.error("No references found");
+					return;
+				}
+				const sources = new Map<string, string[]>();
+				const source = (path: string, at: number): string => {
+					let lines = path === this.filename ? this.lines : sources.get(path);
+					if (!lines) {
+						try {
+							lines = (host.read(path) ?? "").split("\n");
+						} catch {
+							lines = [];
+						}
+						sources.set(path, lines);
+					}
+					return (lines[at] ?? "").trim();
+				};
+				this.openPicker("References", locations.map((location) => ({
+					label: `${location.path}:${location.line + 1}  ${source(location.path, location.line)}`,
+					path: location.path,
+					line: location.line,
+					col: location.col,
+				})));
+			},
+		);
+	}
+
+	private showHover(): void {
+		const {host} = this;
+		const {line, col} = this.cursor;
+		const notes = this.lineDiagnostics(line).map((note) => `**${note.severity}:** ${note.message}`);
+		this.askServer(
+			"Looking up the docs...",
+			host.hover && ((path) => host.hover!(path, this.lines.join("\n"), line, col)),
+			(text) => {
+				const parts = [...notes, ...(text ? [text] : [])];
+				if (parts.length) {
+					this.popup = parts.join("\n\n");
+				} else {
+					this.info("No docs for this");
+				}
+			},
+		);
+	}
+
+	private showSymbols(): void {
+		const {host, filename} = this;
+		this.askServer(
+			"Looking for symbols...",
+			host.symbols && ((path) => host.symbols!(path, this.lines.join("\n"))),
+			(symbols) => {
+				if (!symbols.length) {
+					this.error("No symbols found");
+					return;
+				}
+				this.openPicker("Symbols", symbols.map((symbol) => ({
+					label: `${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
+					path: filename,
+					line: symbol.line,
+					col: symbol.col,
+				})));
+			},
+		);
+	}
+
+	private showDiagnostics(): void {
+		const items: PickerItem[] = [];
+		for (const [path, list] of this.diagnostics) {
+			for (const note of list) {
+				items.push({
+					label: `${note.severity} ${path}:${note.line + 1}  ${note.message.split("\n")[0]}`,
+					path,
+					line: note.line,
+					col: note.col,
+				});
+			}
+		}
+		if (items.length) {
+			this.openPicker("Errors", items);
+			return;
+		}
+		if (this.filename !== undefined) {
+			this.host.startLanguageServer?.(this.filename, this.lines.join("\n"));
+		}
+		this.info("No errors or warnings reported yet");
+	}
+
+	setDiagnostics(path: string, items: Diagnostic[]): void {
+		if (items.length) {
+			this.diagnostics.set(path, items);
+		} else {
+			this.diagnostics.delete(path);
+		}
+	}
+
+	get fileDiagnostics(): Diagnostic[] {
+		return (this.filename !== undefined && this.diagnostics.get(this.filename)) || [];
+	}
+
+	lineDiagnostics(line: number): Diagnostic[] {
+		return this.fileDiagnostics.filter((note) => note.line <= line && line <= note.endLine);
+	}
+
+	private nextDiagnostic(from: Pos, forward: boolean, count: number): Pos | null {
+		const notes = [...this.fileDiagnostics].sort((a, b) => a.line - b.line || a.col - b.col);
+		if (!notes.length) {
+			this.info("No errors or warnings here");
+			return null;
+		}
+		let at: Pos = from;
+		for (let i = 0; i < count; i++) {
+			const after = (note: Diagnostic): boolean => note.line > at.line || (note.line === at.line && note.col > at.col);
+			const beforeIt = (note: Diagnostic): boolean => note.line < at.line || (note.line === at.line && note.col < at.col);
+			const note = forward
+				? notes.find(after) ?? notes[0]
+				: notes.findLast(beforeIt) ?? notes[notes.length - 1];
+			at = {line: note.line, col: note.col};
+		}
+		return at;
 	}
 
 	private normalKey(key: string): void {
@@ -1837,6 +1991,14 @@ export class Editor {
 				return {run: () => this.foldCommand(key, n)};
 			case "<Space>f":
 				return {run: () => this.openFilePicker()};
+			case "<Space>s":
+				return {run: () => this.showSymbols()};
+			case "<Space>d":
+				return {run: () => this.showDiagnostics()};
+			case "gr":
+				return {run: () => this.findReferences()};
+			case "K":
+				return {run: () => this.showHover()};
 			case "gd":
 			case "<C-]>":
 				return {run: () => this.goToDefinition()};
@@ -2602,6 +2764,13 @@ export class Editor {
 						const ends = this.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
 						return ends.length ? {line: Math.max(...ends), col: p.col} : null;
 					},
+				};
+			case "[d":
+			case "]d":
+				return {
+					kind: "exclusive",
+					jump: true,
+					move: (p, c) => this.nextDiagnostic(p, key === "]d", c ?? 1),
 				};
 			case "[z":
 			case "]z":

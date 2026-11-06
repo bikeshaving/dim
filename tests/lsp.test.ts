@@ -61,6 +61,29 @@ test("waits for a server that is still loading", async (t) => {
 	assert.equal(location.line, 7);
 });
 
+test("reads hover, references and nested symbols", async (t) => {
+	const {lsp, file} = start(t);
+	assert.equal(await lsp.hover(file, "a", 0, 0), "**bold** docs");
+	assert.deepEqual(await lsp.references(file, "a", 0, 0), [{path: file, line: 3, col: 1}]);
+	assert.deepEqual(await lsp.symbols(file, "a"), [
+		{name: "outer", kind: "class", detail: undefined, line: 1, col: 2},
+		{name: "outer.inner", kind: "method", detail: undefined, line: 2, col: 4},
+	]);
+});
+
+test("sends edits while running and passes on diagnostics", async (t) => {
+	const {lsp, file} = start(t);
+	lsp.update(file, () => "ignored");
+	await lsp.hover(file, "a", 0, 0);
+	const notes = new Promise<unknown[]>((done) => {
+		lsp.onDiagnostics = (_path, items) => done(items);
+	});
+	lsp.update(file, () => "broken");
+	assert.deepEqual(await notes, [
+		{line: 0, col: 1, endLine: 0, endCol: 2, severity: "error", message: "broken"},
+	]);
+});
+
 test("says when it has no server", async () => {
 	await assert.rejects(new Lsp().definition("/tmp/a.unknown", "", 0, 0), /no language server/);
 	const missing = new Lsp({".x": {commands: [["no-such-server-dim"]], markers: [], languageId: () => "x"}});

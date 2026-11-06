@@ -33,6 +33,13 @@ process.stdin.on("data", (chunk) => {
 			}
 		} else if (method === "textDocument/didChange") {
 			text = params.contentChanges[0].text;
+			send({method: "textDocument/publishDiagnostics", params: {uri: params.textDocument.uri, diagnostics: [{severity: 1, message: text, range: {start: {line: 0, character: 1}, end: {line: 0, character: 2}}}]}});
+		} else if (method === "textDocument/hover") {
+			send({id, result: {contents: {kind: "markdown", value: "**bold** docs"}}});
+		} else if (method === "textDocument/documentSymbol") {
+			send({id, result: [{name: "outer", kind: 5, selectionRange: {start: {line: 1, character: 2}}, children: [{name: "inner", kind: 6, selectionRange: {start: {line: 2, character: 4}}}]}]});
+		} else if (method === "textDocument/references") {
+			send({id, result: [{uri: params.textDocument.uri, range: {start: {line: 3, character: 1}}}]});
 		} else if (method === "textDocument/definition") {
 			const word = text.split("\n")[params.position.line];
 			const uri = params.textDocument.uri;

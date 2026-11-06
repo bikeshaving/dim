@@ -67,6 +67,11 @@ git's list when there is one, with a preview beside the results. Type to narrow
 the list. `<C-n>` and `<C-p>` or the arrows move, Enter opens, and Esc closes.
 Capital letters in what you type match exactly.
 
+## Key hints
+
+Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<Space>`,
+and after a moment a box lists what can come next.
+
 ## Wrapping
 
 Long lines wrap at word boundaries, and a word wider than the window breaks
@@ -101,6 +106,19 @@ first of these it finds in `node_modules/.bin` or on your `PATH`:
 - C and C++: `clangd`
 
 Dim holds one file at a time, so save before jumping to another file.
+
+Once a server is running, Dim also has:
+
+- `K` shows the docs for the word under the cursor in a popup, with any error
+  on that line. Any key closes it.
+- `gr` lists every reference in the finder, with a preview of each.
+- `<Space>s` lists the symbols in this file.
+- Errors and warnings are underlined, with the line number colored and the
+  message at the bottom when the cursor is on that line. `]d` and `[d` go to
+  the next and previous one, and `<Space>d` lists them all.
+
+No server runs until you first use one of these, so a file shows no errors
+until then. `<Space>d` starts one.
 
 ## File tree
 
