@@ -399,3 +399,53 @@ test("double-click selects a word and triple-click a line", () => {
 	editor.feed("d");
 	assert.deepEqual(editor.lines, ["one  three"]);
 });
+
+test("edits treat an emoji as one character", () => {
+	check("a😀b", "lx", "ab", [0, 1]);
+	check("a😀b", "$X", "ab", [0, 1]);
+	check("a😀b", "$dh", "ab", [0, 1]);
+	check("a😀b", "lsz<Esc>", "azb", [0, 1]);
+	check("a😀b", "lrz", "azb", [0, 1]);
+	check("😀😀c", "2rz", "zzc", [0, 1]);
+	check("😀a", "~", "😀a", [0, 2]);
+	check("😀a", "2~", "😀A", [0, 2]);
+	check("😀b", "vd", "b", [0, 0]);
+	check("😀😀 b", "de", " b", [0, 0]);
+	check("😀b", "ylP", "😀😀b", [0, 0]);
+	check("z😀b", "xp", "😀zb", [0, 2]);
+});
+
+test("insert and replace keep an emoji whole", () => {
+	check("a😀", "A<BS><Esc>", "a", [0, 0]);
+	check("😀b", "i<Del><Esc>", "b", [0, 0]);
+	check("a😀", "A<Left>z<Esc>", "az😀", [0, 1]);
+	check("😀b", "i<Right>z<Esc>", "😀zb", [0, 2]);
+	check("😀b", "az<Esc>", "😀zb", [0, 2]);
+	check("a😀", "A<Esc>", "a😀", [0, 1]);
+	check("😀b", "Rz<Esc>", "zb", [0, 0]);
+	check("😀b", "Rz<BS><Esc>", "😀b", [0, 0]);
+	check("ab", "R😀<BS><Esc>", "ab", [0, 0]);
+});
+
+test("the cursor never rests inside an emoji", () => {
+	assert.equal(edit("😀😀", "l").cursor.col, 2);
+	assert.equal(edit("😀😀", "ll").cursor.col, 2);
+	assert.equal(edit("😀😀", "lh").cursor.col, 0);
+	assert.equal(edit("😀😀", "$").cursor.col, 2);
+	assert.equal(edit("😀😀b", "2l").cursor.col, 4);
+	assert.equal(edit("a😀b", "tb").cursor.col, 1);
+	assert.equal(edit("a😀b", "$T😀").cursor.col, 3);
+	assert.deepEqual(edit("a😀b", "lv").visualRange(), {linewise: false, start: {line: 0, col: 1}, end: {line: 0, col: 3}});
+	assert.equal(edit("😀", "").cursor.col, 0);
+});
+
+test("an existing lone surrogate is still one character", () => {
+	check("a\ud83db", "lx", "ab", [0, 1]);
+	check("a\ude00b", "lx", "ab", [0, 1]);
+});
+
+test("patterns match an emoji as one character", () => {
+	check("😀b", ":s/./x/g<CR>", "xx");
+	check("😀b", ":s/.//<CR>", "b");
+	check("a😀b", "/.b<CR>x", "ab");
+});

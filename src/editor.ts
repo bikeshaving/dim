@@ -355,6 +355,32 @@ export function displayCol(text: string, col: number, tabstop: number): number {
 	return column;
 }
 
+function insideChar(text: string, col: number): boolean {
+	const low = text.charCodeAt(col);
+	const high = text.charCodeAt(col - 1);
+	return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+}
+
+function charStart(text: string, col: number, count = 1): number {
+	for (let i = 0; i < count && col > 0; i++) {
+		col--;
+		if (insideChar(text, col)) {
+			col--;
+		}
+	}
+	return col;
+}
+
+function charEnd(text: string, col: number, count = 1): number {
+	for (let i = 0; i < count && col < text.length; i++) {
+		col++;
+		if (insideChar(text, col)) {
+			col++;
+		}
+	}
+	return col;
+}
+
 function colFromDisplay(text: string, target: number, tabstop: number): number {
 	let column = 0;
 	for (let i = 0; i < text.length; i++) {
@@ -398,7 +424,12 @@ export function vimToRegExp(
 			source += ch;
 		}
 	}
-	return new RegExp(source, (global ? "g" : "") + (ignore ? "i" : ""));
+	const flags = (global ? "g" : "") + (ignore ? "i" : "");
+	try {
+		return new RegExp(source, `${flags}u`);
+	} catch {
+		return new RegExp(source, flags);
+	}
 }
 
 function escapeVim(text: string): string {
@@ -914,14 +945,14 @@ export class Editor {
 		if (this.mode === "visual-line") {
 			return {linewise: true, from: start.line, to: end.line};
 		}
-		const length = this.lines[end.line].length;
-		if (end.col >= length && end.line < this.last) {
+		const endText = this.lines[end.line];
+		if (end.col >= endText.length && end.line < this.last) {
 			return {linewise: false, start: {...start}, end: {line: end.line + 1, col: 0}};
 		}
 		return {
 			linewise: false,
 			start: {...start},
-			end: {line: end.line, col: Math.min(length, end.col + 1)},
+			end: {line: end.line, col: charEnd(endText, end.col)},
 		};
 	}
 
@@ -949,7 +980,8 @@ export class Editor {
 		const length = this.lines[line].length;
 		const insert = this.mode === "insert" || this.mode === "replace";
 		const max = insert ? length : Math.max(0, length - 1);
-		this.cursor = {line, col: Math.max(0, Math.min(max, this.cursor.col))};
+		const col = Math.max(0, Math.min(max, this.cursor.col));
+		this.cursor = {line, col: insideChar(this.lines[line], col) ? col - 1 : col};
 	}
 
 	private fixView(): void {
@@ -1312,14 +1344,14 @@ export class Editor {
 			case "<Del>":
 				return op("d", () => {
 					const {line, col} = this.cursor;
-					const length = this.lines[line].length;
-					if (length === 0) {
+					const text = this.lines[line];
+					if (text.length === 0) {
 						return null;
 					}
 					return {
 						linewise: false,
 						start: {line, col},
-						end: {line, col: Math.min(length, col + n)},
+						end: {line, col: charEnd(text, col, n)},
 					};
 				});
 			case "X":
@@ -1330,7 +1362,7 @@ export class Editor {
 					}
 					return {
 						linewise: false,
-						start: {line, col: Math.max(0, col - n)},
+						start: {line, col: charStart(this.lines[line], col, n)},
 						end: {line, col},
 					};
 				});
@@ -1341,11 +1373,10 @@ export class Editor {
 			case "s":
 				return op("c", () => {
 					const {line, col} = this.cursor;
-					const length = this.lines[line].length;
 					return {
 						linewise: false,
 						start: {line, col},
-						end: {line, col: Math.min(length, col + n)},
+						end: {line, col: charEnd(this.lines[line], col, n)},
 					};
 				});
 			case "S":
@@ -1382,7 +1413,7 @@ export class Editor {
 						if (!text.length) {
 							return;
 						}
-						const end = Math.min(text.length, col + n);
+						const end = charEnd(text, col, n);
 						this.change();
 						this.lines[line] =
 							text.slice(0, col) + toggleCase(text.slice(col, end)) + text.slice(end);
@@ -1402,9 +1433,8 @@ export class Editor {
 				return {
 					repeatable: true,
 					run: () => {
-						if (this.lines[this.cursor.line].length > 0) {
-							this.cursor.col++;
-						}
+						const {line, col} = this.cursor;
+						this.cursor.col = charEnd(this.lines[line], col);
 						this.startInsert(n);
 					},
 				};
@@ -1720,7 +1750,20 @@ export class Editor {
 		return {linewise: false, start, end};
 	}
 
-	private applyOperator(operator: string, range: Range, register?: string): void {
+	private wholeChars(range: Range): Range {
+		if (range.linewise) {
+			return range;
+		}
+		const {start, end} = range;
+		return {
+			...range,
+			start: {line: start.line, col: insideChar(this.lines[start.line], start.col) ? start.col - 1 : start.col},
+			end: {line: end.line, col: insideChar(this.lines[end.line], end.col) ? end.col + 1 : end.col},
+		};
+	}
+
+	private applyOperator(operator: string, whole: Range, register?: string): void {
+		const range = this.wholeChars(whole);
 		const empty = !range.linewise &&
 			range.start.line === range.end.line &&
 			range.start.col === range.end.col;
@@ -1897,8 +1940,7 @@ export class Editor {
 			return;
 		}
 		const text = reg.text.repeat(count);
-		const length = this.lines[line].length;
-		const at = before || length === 0 ? col : Math.min(length, col + 1);
+		const at = before ? col : charEnd(this.lines[line], col);
 		this.insertText({line, col: at}, text);
 		this.cursor = text.includes("\n")
 			? {line, col: at}
@@ -1934,17 +1976,18 @@ export class Editor {
 	private replaceChars(ch: string, count: number): void {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
-		if (col + count > text.length) {
+		const end = charEnd(text, col, count);
+		if ([...text.slice(col, end)].length < count) {
 			return;
 		}
 		this.change();
 		if (ch === "<CR>") {
-			this.lines.splice(line, 1, text.slice(0, col), text.slice(col + count));
+			this.lines.splice(line, 1, text.slice(0, col), text.slice(end));
 			this.cursor = {line: line + 1, col: 0};
 			return;
 		}
-		this.lines[line] = text.slice(0, col) + ch.repeat(count) + text.slice(col + count);
-		this.cursor = {line, col: col + count - 1};
+		this.lines[line] = text.slice(0, col) + ch.repeat(count) + text.slice(end);
+		this.cursor = {line, col: col + ch.length * (count - 1)};
 	}
 
 	private increment(amount: number): void {
@@ -2090,7 +2133,7 @@ export class Editor {
 			case "<C-h>":
 				return {
 					kind: "exclusive",
-					move: (p, c) => (p.col === 0 ? null : {line: p.line, col: Math.max(0, p.col - (c ?? 1))}),
+					move: (p, c) => (p.col === 0 ? null : {line: p.line, col: charStart(this.lines[p.line], p.col, c ?? 1)}),
 				};
 			case "l":
 			case "<Right>":
@@ -2098,11 +2141,12 @@ export class Editor {
 				return {
 					kind: "exclusive",
 					move: (p, c, op) => {
-						const max = op ? length(p.line) : Math.max(0, length(p.line) - 1);
+						const text = this.lines[p.line];
+						const max = op ? text.length : charStart(text, text.length);
 						if (p.col >= max) {
 							return null;
 						}
-						return {line: p.line, col: Math.min(max, p.col + (c ?? 1))};
+						return {line: p.line, col: Math.min(max, charEnd(text, p.col, c ?? 1))};
 					},
 				};
 			case "j":
@@ -2509,7 +2553,7 @@ export class Editor {
 					return null;
 				}
 			}
-			return {line: p.line, col: find.till ? col - 1 : col};
+			return {line: p.line, col: find.till ? charStart(text, col) : col};
 		}
 		col -= skip;
 		for (let i = 0; i < count; i++) {
@@ -2518,7 +2562,7 @@ export class Editor {
 				return null;
 			}
 		}
-		return {line: p.line, col: find.till ? col + 1 : col};
+		return {line: p.line, col: find.till ? charEnd(text, col) : col};
 	}
 
 	private scanBracket(from: Pos, open: string, close: string, forward: boolean): Pos | null {
@@ -2859,9 +2903,7 @@ export class Editor {
 		}
 		this.mode = "normal";
 		this.marks.set("^", {...this.cursor});
-		if (this.cursor.col > 0) {
-			this.cursor.col--;
-		}
+		this.cursor.col = charStart(this.lines[this.cursor.line], this.cursor.col);
 		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
 	}
 
@@ -2894,17 +2936,16 @@ export class Editor {
 					if (col === 0) {
 						return;
 					}
-					const original = this.replaced.pop();
+					const original = this.replaced.pop() ?? "";
+					const previous = charStart(text, col);
 					this.change();
-					this.lines[line] = original === undefined
-						? text.slice(0, col - 1) + text.slice(col)
-						: text.slice(0, col - 1) + original + text.slice(col);
-					this.cursor.col--;
+					this.lines[line] = text.slice(0, previous) + original + text.slice(col);
+					this.cursor.col = previous;
 					return;
 				}
 				if (col > 0) {
 					const step = this.softTab();
-					let start = col - 1;
+					let start = charStart(text, col);
 					if (step && text[col - 1] === " ") {
 						const {tabstop} = this.options;
 						const column = displayCol(text, col, tabstop);
@@ -2927,7 +2968,7 @@ export class Editor {
 			case "<Del>":
 				if (col < text.length) {
 					this.change();
-					this.lines[line] = text.slice(0, col) + text.slice(col + 1);
+					this.lines[line] = text.slice(0, col) + text.slice(charEnd(text, col));
 				} else if (line < this.last) {
 					this.change();
 					this.lines.splice(line, 2, text + this.lines[line + 1]);
@@ -2980,10 +3021,10 @@ export class Editor {
 				this.insertRegister = true;
 				return;
 			case "<Left>":
-				this.cursor.col = Math.max(0, col - 1);
+				this.cursor.col = charStart(text, col);
 				return;
 			case "<Right>":
-				this.cursor.col = Math.min(text.length, col + 1);
+				this.cursor.col = charEnd(text, col);
 				return;
 			case "<Up>":
 			case "<Down>": {
@@ -3010,10 +3051,13 @@ export class Editor {
 		const text = this.lines[line];
 		this.change();
 		if (this.mode === "replace") {
-			for (let i = 0; i < chars.length; i++) {
-				this.replaced.push(col + i < text.length ? text[col + i] : undefined);
+			let end = col;
+			for (const _ of chars) {
+				const next = charEnd(text, end);
+				this.replaced.push(end < text.length ? text.slice(end, next) : undefined);
+				end = next;
 			}
-			this.lines[line] = text.slice(0, col) + chars + text.slice(col + chars.length);
+			this.lines[line] = text.slice(0, col) + chars + text.slice(end);
 		} else {
 			this.lines[line] = text.slice(0, col) + chars + text.slice(col);
 		}
