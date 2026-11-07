@@ -42,6 +42,7 @@ export interface Host {
 	symbols?(path: string, text: string): Promise<SymbolEntry[]>;
 	startLanguageServer?(path: string, text: string): void;
 	textChanged?(path: string, text: () => string): void;
+	shell?: string;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
 	git?: GitHost;
 }
@@ -55,7 +56,15 @@ export interface GitHost {
 	run(args: string[]): {output: string; ok: boolean};
 }
 
-export type Focus = "editor" | "tree";
+export type Focus = "editor" | "tree" | "terminal";
+
+export interface Terminal {
+	command: string;
+	run: number;
+	open: boolean;
+	title?: string;
+	exited?: number;
+}
 
 export interface Options {
 	number: boolean;
@@ -518,6 +527,10 @@ export class Editor {
 	foldmethod: "syntax" | "indent" | "manual" = "syntax";
 	parsed = new Syntax();
 	folds = new Folds();
+	terminal: Terminal | undefined;
+	terminalInput: string[] = [];
+	private terminalRuns = 0;
+	private lastFocus: Focus = "editor";
 	gitBranch: string | undefined;
 	gitStatus = new Map<string, string>();
 	gitBase: string[] | undefined;
@@ -633,13 +646,13 @@ export class Editor {
 		this.tree.scrolloff = this.options.scrolloff;
 		this.refreshGitStatus();
 		this.treeOpen = true;
-		this.focus = "tree";
+		this.focusPane("tree");
 		this.takeTreeError();
 	}
 
 	closeTree(): void {
 		this.treeOpen = false;
-		this.focus = "editor";
+		this.focusPane("editor");
 		if (this.tree) {
 			this.tree.zoomed = false;
 		}
@@ -660,7 +673,7 @@ export class Editor {
 			this.exitVisual();
 		}
 		this.pending = [];
-		this.focus = "tree";
+		this.focusPane("tree");
 		this.treeAction(this.tree.click(row, column, detail));
 	}
 
@@ -703,7 +716,7 @@ export class Editor {
 		switch (action.type) {
 			case "open":
 				if (this.openPath(action.path) && !action.stay) {
-					this.focus = "editor";
+					this.focusPane("editor");
 					if (this.tree) {
 						this.tree.zoomed = false;
 					}
@@ -719,7 +732,7 @@ export class Editor {
 				this.treeSearchKey(action.key, action.count);
 				return;
 			case "editor":
-				this.focus = "editor";
+				this.focusPane("editor");
 				if (this.tree) {
 					this.tree.zoomed = false;
 				}
@@ -790,18 +803,139 @@ export class Editor {
 		return true;
 	}
 
+	get terminalFocused(): boolean {
+		return this.focus === "terminal" && this.terminal?.open === true;
+	}
+
+	openTerminal(command?: string): void {
+		const shell = this.host.shell ?? "/bin/sh";
+		this.terminal = {command: command?.trim() || shell, run: ++this.terminalRuns, open: true};
+		this.focusPane("terminal");
+	}
+
+	toggleTerminal(): void {
+		const {terminal} = this;
+		if (!terminal || terminal.exited !== undefined) {
+			this.openTerminal();
+		} else if (terminal.open) {
+			terminal.open = false;
+			if (this.focus === "terminal") {
+				this.focusPane("editor");
+			}
+		} else {
+			terminal.open = true;
+			this.focusPane("terminal");
+		}
+	}
+
+	closeTerminal(): void {
+		this.terminal = undefined;
+		if (this.focus === "terminal") {
+			this.focusPane("editor");
+		}
+	}
+
+	terminalExited(code: number): void {
+		if (this.terminal) {
+			this.terminal.exited = code;
+		}
+	}
+
+	setTerminalTitle(title: string): void {
+		if (this.terminal) {
+			this.terminal.title = title;
+		}
+	}
+
+	focusPane(pane: Focus): void {
+		if (pane === this.focus) {
+			return;
+		}
+		this.lastFocus = this.focus;
+		this.focus = pane;
+		if (pane !== "tree" && this.tree) {
+			this.tree.zoomed = false;
+		}
+	}
+
+	private panes(): Focus[] {
+		return [
+			...(this.treeOpen ? ["tree" as const] : []),
+			"editor" as const,
+			...(this.terminal?.open ? ["terminal" as const] : []),
+		];
+	}
+
+	private terminalKey(key: string): void {
+		if (this.pending[0] !== "<C-w>") {
+			if (key === "<C-w>") {
+				this.pending = ["<C-w>"];
+			} else if (this.terminal?.exited !== undefined) {
+				this.closeTerminal();
+			}
+			return;
+		}
+		this.pending = [];
+		switch (key) {
+			case ".":
+				this.terminalInput.push("\x17");
+				return;
+			case ":":
+				this.startCmdline(":");
+				return;
+			case "q":
+			case "<C-q>":
+			case "c":
+			case "<C-c>":
+				this.closeTerminal();
+				return;
+		}
+		this.windowCommand(key);
+	}
+
 	private windowCommand(key: string): void {
+		const panes = this.panes();
+		const at = panes.indexOf(this.focus);
 		switch (key) {
 			case "w":
 			case "<C-w>":
+				this.focusPane(panes[(at + 1) % panes.length]);
+				return;
 			case "W":
+				this.focusPane(panes[(at - 1 + panes.length) % panes.length]);
+				return;
 			case "p":
 			case "<C-p>":
+				if (panes.includes(this.lastFocus)) {
+					this.focusPane(this.lastFocus);
+				}
+				return;
+			case "j":
+			case "<C-j>":
+			case "<Down>":
+				if (this.terminal?.open && this.focus === "editor") {
+					this.focusPane("terminal");
+				}
+				return;
+			case "k":
+			case "<C-k>":
+			case "<Up>":
+				if (this.focus === "terminal") {
+					this.focusPane("editor");
+				}
+				return;
+			case "l":
+			case "<C-l>":
+			case "<Right>":
+				if (this.focus === "tree") {
+					this.focusPane("editor");
+				}
+				return;
 			case "h":
 			case "<C-h>":
 			case "<Left>":
 				if (this.treeOpen) {
-					this.focus = "tree";
+					this.focusPane("tree");
 				}
 				return;
 			case "o":
@@ -1159,6 +1293,10 @@ export class Editor {
 			this.fixView();
 			return;
 		}
+		if (this.mode === "normal" && this.terminalFocused) {
+			this.terminalKey(key);
+			return;
+		}
 		if (this.mode === "normal" && this.treeFocused) {
 			this.treeKey(key);
 			this.settleFolds();
@@ -1232,7 +1370,7 @@ export class Editor {
 			this.exitVisual();
 		}
 		this.pending = [];
-		this.focus = "editor";
+		this.focusPane("editor");
 		line = this.rowStart(Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
@@ -1720,7 +1858,7 @@ export class Editor {
 		} else if (action === "pick") {
 			const item = picker.current!;
 			this.picker = undefined;
-			this.focus = "editor";
+			this.focusPane("editor");
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
 				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
@@ -2384,6 +2522,8 @@ export class Editor {
 				return {run: () => this.openFilePicker()};
 			case "<Space>/":
 				return {run: () => this.openSearch("")};
+			case "<Space>t":
+				return {run: () => this.toggleTerminal()};
 			case "<Space>gs":
 			case "<Space>gb":
 			case "<Space>gp":
@@ -4452,6 +4592,10 @@ export class Editor {
 			this.openSearch(arg);
 			return;
 		}
+		if ("terminal".startsWith(name) && name.length >= 3) {
+			this.openTerminal(arg);
+			return;
+		}
 		if (name === "Git") {
 			this.runGit(arg);
 			return;
@@ -4472,6 +4616,10 @@ export class Editor {
 		}
 		if (this.treeFocused && /^(q|qu|qui|quit|clo|clos|close)$/.test(name)) {
 			this.closeTree();
+			return;
+		}
+		if (this.terminalFocused && /^(q|qu|qui|quit|clo|clos|close)$/.test(name)) {
+			this.closeTerminal();
 			return;
 		}
 
@@ -4670,7 +4818,7 @@ export class Editor {
 				return;
 			case "TreeFocus":
 				if (this.treeOpen) {
-					this.focus = "tree";
+					this.focusPane("tree");
 				} else {
 					this.openTree();
 				}

@@ -25,7 +25,7 @@ const IMAGE_TYPES: Record<string, string> = {
 	".bmp": "image/bmp",
 };
 
-const term = new TermDOM({csp: "img-src data:"});
+const term = new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
 let render = (): void => {};
 const lsp = new Lsp();
@@ -82,6 +82,7 @@ const editor = new Editor({
 		render();
 	},
 	listFiles,
+	shell: process.env.SHELL,
 	search: (query, done) => git.grep(query, listFiles, done),
 	git,
 	imageData(path) {

@@ -8,6 +8,7 @@ import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
 const PICKER_WIDTH = 60;
+const TERMINAL_SHARE = 0.4;
 const MAP_WIDTH = 10;
 const MIN_MAP_PANE = 50;
 const MAX_CONTEXT = 3;
@@ -24,6 +25,8 @@ const STYLE = `
 	.main { flex: 1; display: flex; flex-direction: row; overflow: hidden; }
 	.pane { display: flex; flex-direction: column; overflow: hidden; }
 	.pane.edit { flex: 1; }
+	.pane.term { flex: none; }
+	.pane.term embed { flex: 1; min-height: 0; width: 100%; }
 	.pane.tree { border-right: 1px solid #585858; }
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
@@ -329,7 +332,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	minimap.className = "minimap";
 	setStyle(minimap, "display", "none");
 	const editBody = element("div", "edit-body", editRows, pickerPreview, shownImage, minimap, contextBox);
-	const editPane = element("div", "pane edit", editBody, editStatus);
+	const termStatus = element("div", "status");
+	const termPane = element("div", "pane term", termStatus);
+	setStyle(termPane, "display", "none");
+	const editPane = element("div", "pane edit", editBody, editStatus, termPane);
 	const main = element("div", "main", treePane, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
@@ -388,7 +394,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const {picker} = editor;
 		const covered = picker !== undefined || editor.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
-		const paneHeight = Math.max(1, height - 1 - (split ? 1 : 0));
+		const terminal = editor.terminal?.open ? editor.terminal : undefined;
+		const termHeight = terminal ? Math.max(4, Math.min(height - 6, Math.floor(height * TERMINAL_SHARE))) : 0;
+		setStyle(termPane, "display", terminal ? "flex" : "none");
+		setStyle(termPane, "height", `${termHeight}lh`);
+		const paneHeight = Math.max(1, height - 1 - (split || terminal ? 1 : 0) - termHeight);
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
 		const treeWidth = zoomed ? width - 1 : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
@@ -398,7 +408,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(treePane, "display", split ? "flex" : "none");
 		setStyle(treePane, "width", `${treeWidth}ch`);
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
-		setStyle(editStatus, "display", split ? "flex" : "none");
+		setStyle(editStatus, "display", split || terminal ? "flex" : "none");
 		setClass(editRows, editor.options.wrap ? "rows wrap" : "rows");
 		layoutWidth = split ? treeWidth + 1 : 0;
 		const mapWidth = editor.options.minimap && !covered && !zoomed && width - layoutWidth >= MIN_MAP_PANE ? MAP_WIDTH : 0;
@@ -951,6 +961,61 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setText(treeStatus, tree.root);
 	}
 
+	let embed: HTMLElement | undefined;
+	let embedRun = 0;
+
+	function renderTerminal(): void {
+		const {terminal} = editor;
+		if (embed && (!terminal || terminal.run !== embedRun)) {
+			embed.remove();
+			embed = undefined;
+			embedRun = 0;
+		}
+		if (!terminal) {
+			return;
+		}
+		if (!embed) {
+			const created = document.createElement("embed");
+			created.setAttribute("type", "application/x-pty");
+			embedRun = terminal.run;
+			const run = terminal.run;
+			const current = (): boolean => editor.terminal?.run === run;
+			created.addEventListener("close", (event) => {
+				if (current()) {
+					editor.terminalExited((event as CloseEvent).code);
+					render();
+				}
+			});
+			created.addEventListener("error", (event) => {
+				if (current()) {
+					editor.terminalExited(-1);
+					editor.message = {text: (event as ErrorEvent).message || "The terminal didn't start", error: true};
+					render();
+				}
+			});
+			created.addEventListener("titlechange", (event) => {
+				if (current()) {
+					editor.setTerminalTitle(String((event as CustomEvent).detail ?? ""));
+					render();
+				}
+			});
+			termPane.prepend(created);
+			created.setAttribute("src", terminal.command);
+			embed = created;
+		}
+		const name = terminal.title || terminal.command;
+		const state = terminal.exited === undefined ? "" : `  [exited ${terminal.exited}, any key closes]`;
+		setText(termStatus, `${name}${state}`);
+		setClass(termStatus, editor.terminalFocused ? "status current" : "status");
+		for (const data of editor.terminalInput.splice(0)) {
+			try {
+				(embed as unknown as {postMessage(message: string): void}).postMessage(data);
+			} catch {
+				break;
+			}
+		}
+	}
+
 	function renderStatus(): void {
 		setClass(editStatus, editor.focus === "editor" ? "status current" : "status");
 		const name = editor.filename ?? "[No Name]";
@@ -962,7 +1027,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function renderCmd(): void {
-		const split = editor.treeOpen && editor.tree !== undefined;
+		const split = (editor.treeOpen && editor.tree !== undefined) || editor.terminal?.open === true;
 		if (editor.mode === "cmdline") {
 			const {type, text: value, cursor} = editor.cmdline;
 			const line = `${type}${value} `;
@@ -985,7 +1050,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			replace: "-- REPLACE --",
 			visual: "-- VISUAL --",
 			"visual-line": "-- VISUAL LINE --",
-			normal: "",
+			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
 		if (message) {
@@ -1268,7 +1333,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let hintTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function renderHints(): void {
-		const blocked = editor.picker || editor.treeFocused || editor.mode === "insert" || editor.mode === "replace" || editor.mode === "cmdline";
+		const blocked = editor.picker || editor.treeFocused || editor.terminalFocused || editor.mode === "insert" || editor.mode === "replace" || editor.mode === "cmdline";
 		const prefix = blocked ? undefined : hintPrefix(editor.pending);
 		if (prefix !== hintWaiting) {
 			hintWaiting = prefix;
@@ -1430,6 +1495,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			renderTree();
 		}
 		renderStatus();
+		renderTerminal();
 		renderCmd();
 		renderPicker(editor.picker);
 		renderHints();
@@ -1437,7 +1503,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		tellServer();
 		setClass(root, editor.picker ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
-		if (target) {
+		if (embed && editor.terminalFocused && editor.mode !== "cmdline") {
+			if (document.activeElement !== embed) {
+				embed.focus();
+			}
+		} else if (target) {
 			const host = (target.node instanceof window.Element ? target.node : target.node.parentElement)
 				?.closest("[contenteditable]") as HTMLElement | null;
 			if (host && document.activeElement !== host) {
@@ -1465,6 +1535,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (key === undefined) {
 			return;
 		}
+		if (editor.terminalFocused && editor.mode !== "cmdline" && key !== "<C-w>" && !editor.pending.length && editor.terminal?.exited === undefined) {
+			return;
+		}
 		event.preventDefault();
 		editor.feed(key);
 		render();
@@ -1475,6 +1548,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	document.addEventListener("paste", (event) => {
+		if (editor.terminalFocused && editor.mode !== "cmdline") {
+			return;
+		}
 		event.preventDefault();
 		editor.paste(event.clipboardData?.getData("text/plain") ?? "");
 		render();
@@ -1493,7 +1569,15 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	main.addEventListener("mousedown", (event) => {
+		if (termPane.contains(event.target as Node)) {
+			editor.focusPane("terminal");
+			render();
+			return;
+		}
 		event.preventDefault();
+		if (editor.focus === "terminal") {
+			editor.focusPane("editor");
+		}
 		const row = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
 		if (editor.picker) {
@@ -1565,6 +1649,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	document.addEventListener("wheel", (event) => {
+		if (termPane.contains(event.target as Node)) {
+			return;
+		}
 		event.preventDefault();
 		if (editor.picker) {
 			editor.feed(event.deltaY > 0 ? "<Down>" : "<Up>");

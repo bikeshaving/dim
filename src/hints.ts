@@ -3,6 +3,7 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["f", "find a file"],
 		["/", "search all files"],
 		["g", "git"],
+		["t", "terminal"],
 		["s", "symbols in this file"],
 		["d", "errors and warnings"],
 	],
@@ -56,6 +57,8 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 	"<C-w>": [
 		["w", "other pane"],
 		["h", "file tree"],
+		["j", "terminal"],
+		["k", "file"],
 		["o", "close the tree"],
 		["q", "quit"],
 	],

@@ -175,6 +175,20 @@ Once a server is running, Dim also has:
 No server runs until you first use one of these, so a file shows no errors
 until then. `<Space>d` starts one.
 
+## Terminal
+
+`<Space>t` opens your shell in a panel below the file, and `:term [command]`
+runs a command there instead, such as `:term npm test`. It's a real terminal,
+from TermDOM's `<embed type="application/x-pty">`, so full-screen programs
+like `htop` and `lazygit` work, along with the mouse and scrollback.
+
+Every key goes to the program except `<C-w>`, which works like it does in
+vim's terminal: `<C-w>k` goes up to the file, `<C-w>j` comes back down,
+`<C-w>w` and `<C-w>p` move between panes, `<C-w>:` opens Dim's command line,
+`<C-w>.` sends a Ctrl-W to the program, and `<C-w>q` closes the terminal.
+`<Space>t` in the file hides and shows the panel without stopping the
+program. When the program ends, its last screen stays until you press a key.
+
 ## File tree
 
 `<C-n>` shows and hides it. `dim somedir`, `:e somedir`, or `:Tree` opens
