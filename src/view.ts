@@ -88,7 +88,9 @@ const STYLE = `
 	::highlight(dim-cursorline) { text-decoration-line: underline; }
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
-	::highlight(dim-fold) { color: #808080; }
+	.row.folded { display: flex; flex-wrap: wrap; height: auto; }
+	.row.folded .nr { flex: none; }
+	.fold-marker { flex-basis: 100%; white-space: pre; height: 1lh; overflow: hidden; color: #808080; }
 	::highlight(dim-match) { color: #d7af00; font-weight: bold; }
 	::highlight(dim-note-error) { color: #ff5f5f; text-decoration-line: underline; text-decoration-style: wavy; }
 	::highlight(dim-note-warning) { color: #d7af00; text-decoration-line: underline; text-decoration-style: wavy; }
@@ -120,7 +122,7 @@ const STYLE = `
 		::highlight(dim-underlined) { color: #5f00d7; }
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
-		::highlight(dim-fold) { color: #6c6c6c; }
+		.fold-marker { color: #6c6c6c; }
 		::highlight(dim-match) { color: #875f00; }
 		::highlight(dim-note-error) { color: #d70000; }
 		::highlight(dim-note-warning) { color: #875f00; }
@@ -495,6 +497,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		columns: number,
 		old: RowText | undefined,
 	): RowText {
+		const marker = rowElement.lastChild;
+		if (marker instanceof window.HTMLElement && marker.className === "fold-marker") {
+			marker.remove();
+		}
 		const first = rowElement.firstChild;
 		const reusable = old && old.text === rowElement.lastChild && old.text.parentNode === rowElement
 			&& (label ? rowElement.childNodes.length === 2 && first instanceof window.HTMLElement : rowElement.childNodes.length === 1);
@@ -537,6 +543,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			if (line > editor.last) {
 				setMarks(rowElement, undefined, []);
 				if (rowState.get(rowElement)?.key !== "~") {
+					setClass(rowElement, "row");
 					rowElement.replaceChildren(span("~", "eob"));
 					rowState.set(rowElement, {key: "~", row: undefined});
 				}
@@ -549,14 +556,18 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
 				const {out, offsets, columns} = bufferRow(line);
-				row = fillRow(rowElement, label, out + suffix, offsets, columns + suffix.length, state?.row);
+				row = fillRow(rowElement, label, out, offsets, columns, state?.row);
+				setClass(rowElement, suffix ? "row folded" : "row");
+				if (suffix) {
+					const hidden = editor.lines[line + 1] ?? "";
+					const indent = displayCol(hidden, hidden.length - hidden.trimStart().length, tabstop);
+					const marker = element("div", "fold-marker", document.createTextNode(suffix));
+					setStyle(marker, "padding-left", `${gutter + Math.max(0, indent - editor.left)}ch`);
+					rowElement.append(marker);
+				}
 				rowState.set(rowElement, {key, row});
 			}
 			rows.set(line, row);
-			if (suffix) {
-				const {length} = row.text.data;
-				marks.set(line, [["fold", length - suffix.length, length]]);
-			}
 		});
 
 		const offsetOf = (row: RowText, col: number): number => {
@@ -662,12 +673,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	function fitWrappedRows(paneHeight: number): void {
 		editor.linesOnScreen = undefined;
-		if (!editor.options.wrap) {
+		if (!editor.options.wrap && !editor.folds.hasClosed) {
 			return;
 		}
 		const width = editor.textWidth();
 		for (let tries = 0; tries < 8; tries++) {
-			const wrapped = editRowElements.some((rowElement) => (rowState.get(rowElement)?.row?.columns ?? 0) >= width);
+			const wrapped = editor.folds.hasClosed ||
+				editRowElements.some((rowElement) => (rowState.get(rowElement)?.row?.columns ?? 0) >= width);
 			if (!wrapped) {
 				return;
 			}
