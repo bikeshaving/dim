@@ -280,7 +280,7 @@ export class Syntax {
 		return node ? {start: this.position(node.from), end: this.position(node.to)} : undefined;
 	}
 
-	private foldable(node: SyntaxNode): {from: number; to: number; comment: boolean} | undefined {
+	private foldable(node: SyntaxNode): {from: number; to: number; comment: boolean; closer: boolean} | undefined {
 		if (node.type.isTop || node.to <= node.from) {
 			return undefined;
 		}
@@ -297,13 +297,14 @@ export class Syntax {
 		const from = this.position(node.from).line;
 		const end = this.position(node.to);
 		let to = end.col === 0 ? end.line - 1 : end.line;
-		if (!comment && first !== ":") {
+		const closer = !comment && first !== ":";
+		if (closer) {
 			if (!"}])>".includes(charAt(node.to - 1))) {
 				return undefined;
 			}
 			to--;
 		}
-		return to > from ? {from, to, comment} : undefined;
+		return to > from ? {from, to, comment, closer} : undefined;
 	}
 
 	contextLines(line: number): number[] {
@@ -321,20 +322,20 @@ export class Syntax {
 		return [...found].sort((a, b) => a - b);
 	}
 
-	foldRanges(): Array<{from: number; to: number}> {
+	foldRanges(): Array<{from: number; to: number; closer: boolean}> {
 		if (!this.tree) {
 			return [];
 		}
-		const widest = new Map<number, number>();
+		const widest = new Map<number, {from: number; to: number; closer: boolean}>();
 		this.tree.iterate({
 			enter: (node) => {
 				const range = this.foldable(node.node);
-				if (range && range.to > (widest.get(range.from) ?? -1)) {
-					widest.set(range.from, range.to);
+				if (range && range.to > range.from + 1 && range.to > (widest.get(range.from)?.to ?? -1)) {
+					widest.set(range.from, {from: range.from, to: range.to, closer: range.closer});
 				}
 			},
 		});
-		const ranges = [...widest].map(([from, to]) => ({from, to})).sort((a, b) => a.from - b.from);
+		const ranges = [...widest.values()].sort((a, b) => a.from - b.from);
 		const open: Array<{from: number; to: number}> = [];
 		const nested = ranges.filter((range) => {
 			while (open.length && open[open.length - 1].to < range.from) {

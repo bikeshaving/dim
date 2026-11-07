@@ -520,7 +520,7 @@ test("gd reports no definition, a failure, and a missing host", async () => {
 });
 
 test("gd opens a closed fold it lands in", async () => {
-	const {editor} = lspEditor({"a.ts": "a\n  b\n  c\nd\n"}, async () => [{path: "a.ts", line: 2, col: 2}]);
+	const {editor} = lspEditor({"a.ts": "a\n  b\n  c\n  e\nd\n"}, async () => [{path: "a.ts", line: 2, col: 2}]);
 	editor.feedKeys("jzcgg");
 	assert.equal(editor.folds.hasClosed, true);
 	editor.feedKeys("gd");

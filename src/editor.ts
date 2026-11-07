@@ -4503,7 +4503,7 @@ export class Editor {
 		}
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revisionCounter);
-		const folds: Fold[] = this.parsed.foldRanges().map(({from, to}) => ({from, to, depth: 0, closed: false}));
+		const folds: Fold[] = this.parsed.foldRanges().map(({from, to, closer}) => ({from, to, depth: 0, closed: false, closer}));
 		const scratch = new Folds();
 		scratch.set(folds);
 		return scratch.list;
@@ -4560,7 +4560,7 @@ export class Editor {
 
 	private openChain(line: number): void {
 		for (const fold of this.folds.chain(line)) {
-			fold.closed = false;
+			fold.closed &&= line > fold.to;
 		}
 		this.folds.rebuild();
 	}

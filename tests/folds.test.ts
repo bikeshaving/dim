@@ -20,6 +20,7 @@ function edit(text: string, keys: string, height = 23): Editor {
 }
 
 const CODE = ["function a() {", "  one", "  two", "  three", "}", "", "function b() {", "  four", "    five", "    six", "  seven", "}"].join("\n");
+const DEEP = CODE.replace("    six\n", "    six\n    more\n");
 const PLAIN = Array.from({length: 40}, (_, i) => `line ${i}`).join("\n");
 
 function rows(editor: Editor, count: number): number[] {
@@ -34,7 +35,12 @@ function rows(editor: Editor, count: number): number[] {
 test("indent folds nest and leave out the lines that open and close a block", () => {
 	const folds = new Folds();
 	folds.set(indentFolds(CODE.split("\n"), 2, 4));
-	assert.deepEqual(folds.list.map((fold) => [fold.from, fold.to, fold.depth]), [[1, 3, 1], [7, 10, 1], [8, 9, 2]]);
+	folds.set(indentFolds(DEEP.split("\n"), 2, 4));
+	assert.deepEqual(folds.list.map((fold) => [fold.from, fold.to, fold.depth]), [[1, 3, 1], [7, 11, 1], [8, 10, 2]]);
+});
+
+test("a fold that would hide only one line is left out", () => {
+	assert.deepEqual(indentFolds(CODE.split("\n"), 2, 4).map((fold) => [fold.from, fold.to]), [[1, 3], [7, 10]]);
 });
 
 test("a blank line takes the lower level of its neighbors", () => {
@@ -45,7 +51,7 @@ test("a blank line takes the lower level of its neighbors", () => {
 });
 
 test("a tab indent counts by tabstop", () => {
-	assert.deepEqual(indentFolds(["a", "\tb", "\tc"], 4, 4).map((fold) => [fold.from, fold.to]), [[1, 2]]);
+	assert.deepEqual(indentFolds(["a", "\tb", "\tc", "\td"], 4, 4).map((fold) => [fold.from, fold.to]), [[1, 3]]);
 });
 
 test("nothing is folded when a file opens", () => {
@@ -70,11 +76,11 @@ test("zc on a line in no fold is an error", () => {
 });
 
 test("zc closes one level at a time and zo opens one", () => {
-	const editor = edit(CODE, "8Gjzc");
+	const editor = edit(DEEP, "8Gjzc");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	editor.feedKeys("zc");
 	assert.equal(editor.cursor.line, 7);
-	assert.deepEqual(rows(editor, 99).slice(7), [7, 8, 11]);
+	assert.deepEqual(rows(editor, 99).slice(7), [7, 8, 12]);
 	editor.feedKeys("zo");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	assert.equal(editor.folds.closedAt(7), undefined);
@@ -94,11 +100,11 @@ test("za toggles, zM closes all, zR opens all", () => {
 });
 
 test("zm and zr step through levels", () => {
-	const editor = edit(CODE, "zm");
+	const editor = edit(DEEP, "zm");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	assert.equal(editor.folds.closedAt(2), undefined);
 	editor.feedKeys("zm");
-	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 11]);
+	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 12]);
 	editor.feedKeys("zr");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	assert.equal(editor.folds.closedAt(7), undefined);
@@ -218,9 +224,9 @@ test("zn turns folding off and zN turns it back on", () => {
 
 test("zj, zk, [z and ]z move between fold edges", () => {
 	assert.equal(edit(CODE, "zj").cursor.line, 1);
-	assert.equal(edit(CODE, "Gzk").cursor.line, 10);
-	assert.equal(edit(CODE, "9G]z").cursor.line, 9);
-	assert.equal(edit(CODE, "10G[z").cursor.line, 8);
+	assert.equal(edit(DEEP, "Gzk").cursor.line, 11);
+	assert.equal(edit(DEEP, "9G]z").cursor.line, 10);
+	assert.equal(edit(DEEP, "10G[z").cursor.line, 8);
 });
 
 test("closed indent folds stay closed through edits above them", () => {
@@ -233,8 +239,8 @@ test("closed indent folds stay closed through edits above them", () => {
 });
 
 test(":set foldmethod and foldlevel apply at once", () => {
-	const editor = edit(CODE, ":set fdl=0<CR>");
-	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 11]);
+	const editor = edit(DEEP, ":set fdl=0<CR>");
+	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 12]);
 	editor.feedKeys(":set fdl=1<CR>");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	assert.equal(editor.folds.closedAt(2), undefined);
@@ -340,6 +346,20 @@ test("syntax folds cover objects, arrays and comments, and python bodies", () =>
 	assert.equal(typed("const a = [\n  1,\n  2,\n];", "zc").folds.closedAt(1)?.to, 2);
 	assert.equal(typed("/* one\n two\n three */\nx", "zc").folds.closedAt(2)?.to, 2);
 	assert.equal(typed("def f():\n  a = 1\n  b = 2\nx = 1", "zc", "python").folds.closedAt(2)?.to, 2);
+});
+
+test("zc on a block's closing line closes that block, not the one around it", () => {
+	const text = "function f() {\n  if (x) {\n    a();\n    b();\n  }\n  c();\n}\n";
+	const editor = typed(text, "5Gzc");
+	assert.equal(editor.folds.closedAt(2)?.from, 1);
+	assert.equal(editor.folds.closedAt(0), undefined);
+	assert.equal(editor.cursor.line, 4);
+	editor.feedKeys("ix<Esc>");
+	assert.equal(editor.folds.closedAt(2)?.from, 1);
+});
+
+test("a block with one line inside has no fold", () => {
+	assert.equal(typed("if (x) {\n  a();\n}\n", "zc").message?.text, "E490: No fold found");
 });
 
 test("a file with no syntax folds falls back to indent", () => {

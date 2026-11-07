@@ -3,6 +3,7 @@ export interface Fold {
 	to: number;
 	depth: number;
 	closed: boolean;
+	closer?: boolean;
 }
 
 export interface LineChange {
@@ -76,7 +77,7 @@ export function indentFolds(lines: string[], shiftwidth: number, tabstop: number
 	const finish = (to: number): void => {
 		const depth = open.length;
 		const from = open.pop()!;
-		if (to > from) {
+		if (to > from + 1) {
 			folds.push({from, to, depth, closed: false});
 		}
 	};
@@ -167,7 +168,7 @@ export class Folds {
 	}
 
 	chain(line: number): Fold[] {
-		return this.list.filter((fold) => fold.from <= line && line <= fold.to);
+		return this.list.filter((fold) => fold.from <= line && line <= fold.to + (fold.closer ? 1 : 0));
 	}
 
 	overlapping(from: number, to: number): Fold[] {
