@@ -162,6 +162,12 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 `q` or `<C-n>` closes it. Double-click opens; a click on a folder's arrow toggles it.
 Drag the border to resize the sidebar.
 
+`/` searches the names in the tree the way it searches a file, with the same
+pattern rules and highlights. `n` and `N` repeat it, `*` and `#` find the
+next row with the same name, and counts work as usual. The tree and the
+file share the last pattern, so `n` in the file repeats a search made in the
+tree. `?` stays NERDTree's help, so search backward with `N`.
+
 ## Not yet
 
 - Blockwise visual mode (`<C-v>`), windows, buffers, and tabs.

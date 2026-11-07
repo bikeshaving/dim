@@ -169,3 +169,33 @@ test("Ctrl-n still moves down in visual mode", () => {
 	editor.feedKeys("V<C-n>d");
 	assert.deepEqual(editor.lines, ["c"]);
 });
+
+test("/ searches names in the tree, and n and N repeat it", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":NERDTree<CR>O/\\.ts<CR>");
+	assert.equal(editor.focus, "tree");
+	assert.equal(editor.tree!.selected()?.name, "a.ts");
+	editor.feedKeys("n");
+	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	editor.feedKeys("n");
+	assert.equal(editor.tree!.selected()?.name, "a.ts");
+	assert.equal(editor.message?.text, "search hit BOTTOM, continuing at TOP");
+	editor.feedKeys("N");
+	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	editor.feedKeys("/^p<CR>");
+	assert.equal(editor.tree!.selected()?.name, "package.json");
+	editor.feedKeys("/nothing<CR>");
+	assert.equal(editor.message?.text, "E486: Pattern not found: nothing");
+	assert.equal(editor.tree!.selected()?.name, "package.json");
+});
+
+test("* finds the next row with the same name, and the pattern carries to the editor", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":NERDTree<CR>Gk*");
+	assert.equal(editor.tree!.selected()?.name, "package.json");
+	editor.feedKeys("/README<CR>o");
+	assert.equal(editor.focus, "editor");
+	editor.feedKeys("/Hi<CR>");
+	assert.deepEqual(editor.cursor, {line: 0, col: 2});
+	assert.equal(editor.lastSearch?.pattern, "Hi");
+});

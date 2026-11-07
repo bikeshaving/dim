@@ -23,7 +23,14 @@ export type TreeAction =
 	| {type: "open"; path: string; stay: boolean}
 	| {type: "close"}
 	| {type: "cmdline"}
+	| {type: "search"; key: string; count: number | undefined}
 	| {type: "editor"};
+
+export interface RowText {
+	text: string;
+	name: number;
+	kind: string;
+}
 
 const HELP = [
 	'" Dim file tree (? hides this)',
@@ -38,6 +45,7 @@ const HELP = [
 	'" u: root up   U: up, keep open',
 	'" r: refresh   R: refresh all',
 	'" I: hidden files  F: files',
+	'" /: search  n N: next  * #: name',
 	'" A: zoom      q, Ctrl-n: close',
 	'" Ctrl-w w: other window',
 ];
@@ -71,6 +79,52 @@ export class FileTree {
 
 	rootIndex(): number {
 		return this.rows.findIndex((row) => row.kind === "root");
+	}
+
+	rowText(row: TreeRow): RowText {
+		switch (row.kind) {
+			case "help":
+				return {text: row.text, name: 0, kind: "comment"};
+			case "blank":
+				return {text: "", name: 0, kind: ""};
+			case "up":
+				return {text: ".. (up a dir)", name: 0, kind: "directory"};
+			case "root":
+				return {text: this.root.endsWith("/") ? this.root : `${this.root}/`, name: 0, kind: "treeroot"};
+			case "node": {
+				const {node} = row;
+				const indent = "  ".repeat(node.depth);
+				if (node.directory) {
+					const arrow = this.expanded.has(node.path) ? "▾ " : "▸ ";
+					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory"};
+				}
+				return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: ""};
+			}
+		}
+	}
+
+	find(regexp: RegExp, forward: boolean, count: number): {index: number; wrapped: boolean} | undefined {
+		const total = this.rows.length;
+		let at = this.cursor;
+		let wrapped = false;
+		for (let n = 0; n < count; n++) {
+			let found = -1;
+			for (let i = 1; i <= total; i++) {
+				const index = forward ? (at + i) % total : (at - i + total) % total;
+				const info = this.rowText(this.rows[index]);
+				regexp.lastIndex = 0;
+				if (regexp.test(info.text.slice(info.name))) {
+					found = index;
+					wrapped ||= forward ? at + i >= total : at - i < 0;
+					break;
+				}
+			}
+			if (found < 0) {
+				return undefined;
+			}
+			at = found;
+		}
+		return {index: at, wrapped};
 	}
 
 	selected(): TreeNode | undefined {
@@ -407,6 +461,12 @@ export class FileTree {
 				return {type: "close"};
 			case ":":
 				return {type: "cmdline"};
+			case "/":
+			case "n":
+			case "N":
+			case "*":
+			case "#":
+				return {type: "search", key: command, count};
 			case "<C-w>w":
 			case "<C-w><C-w>":
 			case "<C-w>W":

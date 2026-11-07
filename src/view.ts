@@ -4,7 +4,6 @@ import {charWidth, displayCol, type Editor, isImagePath, type Pos} from "./edito
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
-import type {TreeRow} from "./tree.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
@@ -848,33 +847,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		});
 	}
 
-	function treeRowText(row: TreeRow, rootPath: string): {text: string; name: number; kind: string} {
-		switch (row.kind) {
-			case "help":
-				return {text: row.text, name: 0, kind: "comment"};
-			case "blank":
-				return {text: "", name: 0, kind: ""};
-			case "up":
-				return {text: ".. (up a dir)", name: 0, kind: "directory"};
-			case "root":
-				return {text: rootPath.endsWith("/") ? rootPath : `${rootPath}/`, name: 0, kind: "treeroot"};
-			case "node": {
-				const {node} = row;
-				const indent = "  ".repeat(node.depth);
-				if (node.directory) {
-					const arrow = editor.tree?.expanded.has(node.path) ? "▾ " : "▸ ";
-					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory"};
-				}
-				return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: ""};
-			}
-		}
-	}
-
 	function renderTree(): void {
 		const tree = editor.tree;
 		if (!tree || !editor.treeOpen) {
 			return;
 		}
+		const search = editor.options.hlsearch && editor.highlight ? editor.searchRegExp() : undefined;
 		treeRowElements.forEach((rowElement, index) => {
 			const at = tree.top + index;
 			const row = tree.rows[at];
@@ -886,7 +864,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				}
 				return;
 			}
-			const info = treeRowText(row, tree.root);
+			const info = tree.rowText(row);
 			let text = treeRowState.get(rowElement)?.text;
 			if (!text || treeRowState.get(rowElement)?.key !== info.text) {
 				text = document.createTextNode(info.text + " ");
@@ -896,6 +874,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const marks: Mark[] = [];
 			if (info.kind) {
 				marks.push([info.kind, 0, info.text.length]);
+			}
+			if (search) {
+				for (const match of info.text.slice(info.name).matchAll(search)) {
+					if (match[0].length) {
+						marks.push(["search", info.name + match.index, info.name + match.index + match[0].length]);
+					}
+				}
 			}
 			if (at === tree.cursor) {
 				marks.push(["cursorline", 0, info.text.length]);

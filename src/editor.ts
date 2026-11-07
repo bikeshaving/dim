@@ -684,12 +684,66 @@ export class Editor {
 			case "cmdline":
 				this.startCmdline(":");
 				return;
+			case "search":
+				this.treeSearchKey(action.key, action.count);
+				return;
 			case "editor":
 				this.focus = "editor";
 				if (this.tree) {
 					this.tree.zoomed = false;
 				}
 				return;
+		}
+	}
+
+	private treeSearchKey(key: string, count: number | undefined): void {
+		const tree = this.tree!;
+		if (key === "/") {
+			this.startCmdline("/");
+			this.cmdlineCount = count;
+			return;
+		}
+		if (key === "*" || key === "#") {
+			const node = tree.selected();
+			if (!node) {
+				this.error("E348: No string under cursor");
+				return;
+			}
+			const pattern = escapeVim(node.name);
+			this.lastSearch = {pattern, forward: key === "*"};
+			this.history["/"].push(pattern);
+			this.treeSearch(pattern, key === "*", count ?? 1);
+			return;
+		}
+		if (!this.lastSearch) {
+			this.error("E35: No previous regular expression");
+			return;
+		}
+		const forward = key === "n" ? this.lastSearch.forward : !this.lastSearch.forward;
+		this.treeSearch(this.lastSearch.pattern, forward, count ?? 1);
+	}
+
+	private treeSearch(pattern: string, forward: boolean, count: number): void {
+		const tree = this.tree!;
+		let regexp: RegExp;
+		try {
+			regexp = vimToRegExp(pattern, this.options);
+		} catch {
+			this.error(`E383: Invalid search string: ${pattern}`);
+			return;
+		}
+		this.highlight = true;
+		const found = tree.find(regexp, forward, count);
+		if (!found) {
+			this.error(`E486: Pattern not found: ${pattern}`);
+			return;
+		}
+		tree.cursor = found.index;
+		tree.fixView();
+		if (found.wrapped) {
+			this.error(forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM");
+		} else {
+			this.info((forward ? "/" : "?") + pattern);
 		}
 	}
 
@@ -4002,6 +4056,10 @@ export class Editor {
 			pattern = this.lastSearch.pattern;
 		}
 		this.lastSearch = {pattern, forward};
+		if (this.treeFocused) {
+			this.treeSearch(pattern, forward, count);
+			return;
+		}
 		this.highlight = true;
 		const to = this.findPattern(this.cursor, pattern, forward, count);
 		if (to) {
