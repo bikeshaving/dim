@@ -126,3 +126,14 @@ test("editing highlights the same as a fresh parse", () => {
 		}
 	}
 });
+
+test("contextLines lists the blocks a line is inside", () => {
+	const syntax = new Syntax();
+	syntax.setFiletype("typescript");
+	const lines = ["class A {", "  m() {", "    x();", "  }", "}", "y();"];
+	syntax.update(lines, 1);
+	assert.deepEqual(syntax.contextLines(2), [0, 1]);
+	assert.deepEqual(syntax.contextLines(1), [0]);
+	assert.deepEqual(syntax.contextLines(3), [0]);
+	assert.deepEqual(syntax.contextLines(5), []);
+});

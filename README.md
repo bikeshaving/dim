@@ -78,6 +78,15 @@ pressing it again grows the selection to the next piece around that: a word, a
 call, a block, a function. `<M-i>` steps back. Any visual mode command works on
 the result, so `<M-o><M-o>d` deletes it.
 
+## Context and the minimap
+
+When you scroll into a function or block, the lines that opened it stay pinned
+at the top of the pane. Click one to go there. `:set nosticky` turns this off.
+
+`:set minimap` shows the whole file beside the text as a small picture, with
+the visible part shaded, the cursor line in yellow, and lines with errors in
+red. Click or drag it to move.
+
 ## Key hints
 
 Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<Space>`,

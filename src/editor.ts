@@ -60,6 +60,8 @@ export interface Options {
 	foldenable: boolean;
 	foldlevel: number;
 	wrap: boolean;
+	stickyscroll: boolean;
+	minimap: boolean;
 }
 
 const OPEN_ALL_LEVEL = 99;
@@ -98,6 +100,9 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 	foldlevel: "foldlevel",
 	fdl: "foldlevel",
 	wrap: "wrap",
+	stickyscroll: "stickyscroll",
+	sticky: "stickyscroll",
+	minimap: "minimap",
 };
 
 const COMMANDS: Array<[string, number]> = [
@@ -487,6 +492,8 @@ export class Editor {
 		foldenable: true,
 		foldlevel: OPEN_ALL_LEVEL,
 		wrap: true,
+		stickyscroll: true,
+		minimap: false,
 	};
 	picker: Picker | undefined;
 	popup: string | undefined;

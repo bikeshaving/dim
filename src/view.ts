@@ -9,6 +9,9 @@ import type {TreeRow} from "./tree.ts";
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
 const PICKER_WIDTH = 60;
+const MAP_WIDTH = 10;
+const MIN_MAP_PANE = 50;
+const MAX_CONTEXT = 3;
 const MIN_EDIT_WIDTH = 20;
 
 const STYLE = `
@@ -63,6 +66,14 @@ const STYLE = `
 	.picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 	.picker .prompt { flex: none; white-space: pre; overflow: hidden; border-bottom: 1px solid #585858; }
 	.picker .list { flex: 1; min-height: 0; overflow: hidden; }
+	.edit-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+	.edit-body .rows { min-width: 0; }
+	.minimap { flex: none; width: 10ch; }
+	.context {
+		position: absolute; top: 0; left: 0; z-index: 1;
+		background-color: #262626; border-bottom: 1px solid #585858;
+	}
+	.context .ctx { white-space: pre; height: 1lh; overflow: hidden; }
 	.preview { flex: 1; min-height: 0; overflow: hidden; }
 	.preview .item { white-space: pre; height: 1lh; overflow: hidden; }
 	.shown-image { flex: 1; min-height: 0; min-width: 0; width: 100%; object-fit: contain; }
@@ -117,6 +128,7 @@ const STYLE = `
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
 		.hints .key { color: #875f00; }
+		.context { background-color: #eeeeee; }
 		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
 		::highlight(dim-target) { background-color: #e4e4e4; }
 		::highlight(dim-special) { color: #005fd7; }
@@ -284,7 +296,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const pickerPreview = element("div", "preview");
 	const shownImage = document.createElement("img");
 	shownImage.className = "shown-image";
-	const editPane = element("div", "pane edit", editRows, pickerPreview, shownImage, editStatus);
+	const contextBox = element("div", "context");
+	setStyle(contextBox, "display", "none");
+	const minimap = document.createElement("canvas");
+	minimap.className = "minimap";
+	setStyle(minimap, "display", "none");
+	const editBody = element("div", "edit-body", editRows, pickerPreview, shownImage, minimap, contextBox);
+	const editPane = element("div", "pane edit", editBody, editStatus);
 	const main = element("div", "main", treePane, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
@@ -355,8 +373,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(editStatus, "display", split ? "flex" : "none");
 		setClass(editRows, editor.options.wrap ? "rows wrap" : "rows");
 		layoutWidth = split ? treeWidth + 1 : 0;
+		const mapWidth = editor.options.minimap && !covered && !zoomed && width - layoutWidth >= MIN_MAP_PANE ? MAP_WIDTH : 0;
+		setStyle(minimap, "display", mapWidth ? "block" : "none");
+		setStyle(contextBox, "right", `${mapWidth}ch`);
 		if (!covered) {
-			editor.setSize(Math.max(1, width - layoutWidth), paneHeight);
+			editor.setSize(Math.max(1, width - layoutWidth - mapWidth), paneHeight);
 			editor.setTreeHeight(paneHeight);
 			editRowElements = rowsOf(editRows, editRowElements, paneHeight);
 			treeRowElements = rowsOf(treeRows, treeRowElements, split ? paneHeight : 0);
@@ -968,6 +989,90 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setMarks(row, text as Text, marks);
 	}
 
+	let contextKey = "";
+
+	function renderContext(): void {
+		const lines = editor.options.stickyscroll && editor.syntax && editor.filetype && editor.top > 0 && !editRows.scrollTop
+			? syntax.contextLines(editor.top)
+			: [];
+		const cursorRow = rowLines.indexOf(editor.cursor.line);
+		const room = cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow - 1);
+		const visible = room > 0 ? lines.slice(-room) : [];
+		const gutter = editor.gutterWidth();
+		const key = visible.map((line) => `${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`).join("\u0001") +
+			`\u0002${editor.left}\u0002${editor.textWidth()}\u0002${editor.revision}`;
+		if (key === contextKey) {
+			return;
+		}
+		contextKey = key;
+		for (const old of [...contextBox.children] as HTMLElement[]) {
+			setMarks(old, undefined, []);
+		}
+		setStyle(contextBox, "display", visible.length ? "block" : "none");
+		contextBox.replaceChildren(...visible.map((line) => {
+			const {out, offsets} = bufferRow(line);
+			const label = gutterLabel(line, gutter);
+			const text = document.createTextNode(out);
+			const row = element("div", "ctx", ...(label ? [span(label.text, "nr")] : []), text);
+			row.dataset.line = String(line);
+			setMarks(row, text, syntax.spans(line, line).map((piece): Mark => [
+				piece.group === "special" ? "special-syntax" : piece.group,
+				offsets[piece.from] ?? 0,
+				offsets[piece.to] ?? 0,
+			]));
+			return row;
+		}));
+	}
+
+	let mapKey = "";
+
+	function renderMinimap(paneHeight: number): void {
+		if (!editor.options.minimap || minimap.style.getPropertyValue("display") === "none") {
+			return;
+		}
+		const height = paneHeight * 2;
+		const notes = editor.fileDiagnostics;
+		const lastRow = rowLines[Math.min(rowLines.length - 1, (editor.linesOnScreen ?? rowLines.length) - 1)] ?? editor.top;
+		const key = `${height}\u0000${editor.revision}\u0000${editor.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.cursor.line}`;
+		if (key === mapKey) {
+			return;
+		}
+		mapKey = key;
+		if (minimap.width !== MAP_WIDTH * 2 || minimap.height !== height) {
+			minimap.width = MAP_WIDTH * 2;
+			minimap.height = height;
+			minimap.style.setProperty("height", `${paneHeight}lh`);
+		}
+		const ctx = minimap.getContext("2d")!;
+		const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+		const scale = Math.max(1, editor.lines.length / height);
+		const errors = new Set(notes.filter((note) => note.severity === "error").map((note) => note.line));
+		ctx.clearRect(0, 0, MAP_WIDTH * 2, height);
+		ctx.fillStyle = dark ? "#303030" : "#e4e4e4";
+		const bandTop = Math.floor(editor.top / scale);
+		const bandBottom = Math.ceil((editor.foldEnd(Math.min(editor.last, lastRow)) + 1) / scale);
+		ctx.fillRect(0, bandTop, MAP_WIDTH * 2, Math.max(1, bandBottom - bandTop));
+		const {tabstop} = editor.options;
+		for (let y = 0; y < height; y++) {
+			const first = Math.floor(y * scale);
+			if (first > editor.last) {
+				break;
+			}
+			const end = Math.min(editor.last, Math.ceil((y + 1) * scale) - 1);
+			let error = false;
+			for (let line = first; line <= end; line++) {
+				error ||= errors.has(line);
+			}
+			const source = editor.lines[first];
+			const indent = displayCol(source, source.length - source.trimStart().length, tabstop);
+			const width = Math.min(MAP_WIDTH * 2 - indent / 4, source.trim().length / 4);
+			ctx.fillStyle = error ? (dark ? "#ff5f5f" : "#d70000") : first === editor.cursor.line ? (dark ? "#d7af00" : "#875f00") : (dark ? "#6c6c6c" : "#a8a8a8");
+			if (width > 0) {
+				ctx.fillRect(Math.floor(indent / 4), y, Math.max(1, Math.ceil(width)), 1);
+			}
+		}
+	}
+
 	function showImage(path: string | undefined): boolean {
 		const data = path !== undefined && isImagePath(path) ? editor.host.imageData?.(path) : undefined;
 		setStyle(shownImage, "display", data ? "block" : "none");
@@ -1235,6 +1340,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			renderBuffer(paneHeight);
 			fitWrappedRows(paneHeight);
 			revealCaret();
+			renderContext();
+			renderMinimap(paneHeight);
+		}
+		if (editor.picker || editor.viewing) {
+			setStyle(contextBox, "display", "none");
+			contextKey = "";
 		}
 		if (!editor.picker) {
 			renderTree();
@@ -1291,6 +1402,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	let dragging = false;
+	let draggingMap = false;
+
+	function jumpFromMap(event: MouseEvent): void {
+		const box = minimap.getBoundingClientRect();
+		const scale = Math.max(1, editor.lines.length / (box.height * 2));
+		const y = Math.max(0, Math.min(box.height - 1, event.clientY - box.top));
+		editor.click(Math.min(editor.last, Math.floor(y * 2 * scale)), 0);
+		editor.feed("zz");
+		render();
+	}
+
 	main.addEventListener("mousedown", (event) => {
 		event.preventDefault();
 		const row = Math.floor(event.clientY);
@@ -1302,6 +1424,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				editor.clickPicker(pickerFirst + index, event.detail);
 				render();
 			}
+			return;
+		}
+		const contextRow = (event.target as Element | null)?.closest?.(".ctx") as HTMLElement | null | undefined;
+		if (contextRow) {
+			editor.click(Number(contextRow.dataset.line), 0);
+			render();
+			return;
+		}
+		if (event.target === minimap) {
+			draggingMap = true;
+			jumpFromMap(event);
 			return;
 		}
 		if (treePane.style.getPropertyValue("display") !== "none" && x === layoutWidth - 1) {
@@ -1326,6 +1459,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	document.addEventListener("mousemove", (event) => {
+		if (draggingMap) {
+			jumpFromMap(event);
+			return;
+		}
 		if (resizingSidebar) {
 			sidebarWidth = Math.max(10, Math.min(Math.floor(window.innerWidth) - MIN_EDIT_WIDTH, Math.floor(event.clientX)));
 			render();
@@ -1344,6 +1481,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	document.addEventListener("mouseup", () => {
 		resizingSidebar = false;
+		draggingMap = false;
 		dragging = false;
 	});
 

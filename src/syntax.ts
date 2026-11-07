@@ -280,34 +280,57 @@ export class Syntax {
 		return node ? {start: this.position(node.from), end: this.position(node.to)} : undefined;
 	}
 
+	private foldable(node: SyntaxNode): {from: number; to: number; comment: boolean} | undefined {
+		if (node.type.isTop || node.to <= node.from) {
+			return undefined;
+		}
+		const {lines} = this.input;
+		const charAt = (offset: number): string => {
+			const {line, col} = this.position(offset);
+			return lines[line][col] ?? "";
+		};
+		const first = charAt(node.from);
+		const comment = node.name.includes("Comment") && first === "/";
+		if (!comment && !"{[(<:".includes(first)) {
+			return undefined;
+		}
+		const from = this.position(node.from).line;
+		const end = this.position(node.to);
+		let to = end.col === 0 ? end.line - 1 : end.line;
+		if (!comment && first !== ":") {
+			if (!"}])>".includes(charAt(node.to - 1))) {
+				return undefined;
+			}
+			to--;
+		}
+		return to > from ? {from, to, comment} : undefined;
+	}
+
+	contextLines(line: number): number[] {
+		if (!this.tree || line >= this.input.starts.length) {
+			return [];
+		}
+		const found = new Set<number>();
+		let node: SyntaxNode | null = this.tree.resolveInner(this.input.starts[line], 1);
+		for (; node; node = node.parent) {
+			const range = this.foldable(node);
+			if (range && !range.comment && range.from < line && range.to >= line) {
+				found.add(range.from);
+			}
+		}
+		return [...found].sort((a, b) => a - b);
+	}
+
 	foldRanges(): Array<{from: number; to: number}> {
 		if (!this.tree) {
 			return [];
 		}
 		const widest = new Map<number, number>();
-		const {input} = this;
-		const charAt = (offset: number): string => input.lines[this.position(offset).line][this.position(offset).col] ?? "";
 		this.tree.iterate({
 			enter: (node) => {
-				if (node.type.isTop || node.to <= node.from) {
-					return;
-				}
-				const first = charAt(node.from);
-				const comment = node.name.includes("Comment") && first === "/";
-				if (!comment && !"{[(<:".includes(first)) {
-					return;
-				}
-				const from = this.position(node.from).line;
-				const end = this.position(node.to);
-				let to = end.col === 0 ? end.line - 1 : end.line;
-				if (!comment && first !== ":") {
-					if (!"}])>".includes(charAt(node.to - 1))) {
-						return;
-					}
-					to--;
-				}
-				if (to > from && to > (widest.get(from) ?? -1)) {
-					widest.set(from, to);
+				const range = this.foldable(node.node);
+				if (range && range.to > (widest.get(range.from) ?? -1)) {
+					widest.set(range.from, range.to);
 				}
 			},
 		});
