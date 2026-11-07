@@ -56,7 +56,7 @@ function labels(editor: Editor): string[] {
 
 test("the tree lists folders first and hides dotfiles", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>");
+	editor.feedKeys(":Tree<CR>");
 	assert.equal(editor.treeOpen, true);
 	assert.equal(editor.focus, "tree");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
@@ -66,7 +66,7 @@ test("the tree lists folders first and hides dotfiles", () => {
 
 test("o opens folders and files", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>");
+	editor.feedKeys(":Tree<CR>");
 	assert.equal(editor.tree!.selected()?.name, "src");
 	editor.feedKeys("o");
 	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
@@ -83,7 +83,7 @@ test("o opens folders and files", () => {
 
 test("go previews, O opens everything, X closes everything", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>O");
+	editor.feedKeys(":Tree<CR>O");
 	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "package.json", "README.md"]);
 	editor.feedKeys("jjgo");
 	assert.equal(editor.filename, "src/util/a.ts");
@@ -95,14 +95,14 @@ test("go previews, O opens everything, X closes everything", () => {
 test("a modified buffer isn't replaced", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
-	editor.feedKeys("x:NERDTree<CR>jo");
+	editor.feedKeys("x:Tree<CR>jo");
 	assert.equal(editor.filename, "README.md");
 	assert.equal(editor.message?.text, "E37: No write since last change (add ! to override)");
 });
 
 test("C, u and the up row change the root", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>C");
+	editor.feedKeys(":Tree<CR>C");
 	assert.equal(editor.tree!.root, "/p/src");
 	editor.feedKeys("u");
 	assert.equal(editor.tree!.root, "/p");
@@ -113,7 +113,7 @@ test("C, u and the up row change the root", () => {
 
 test("p, K and J move around the tree", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>ojJ");
+	editor.feedKeys(":Tree<CR>ojJ");
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("K");
 	assert.equal(editor.tree!.selected()?.name, "util");
@@ -121,20 +121,20 @@ test("p, K and J move around the tree", () => {
 	assert.equal(editor.tree!.selected()?.name, "src");
 });
 
-test("NERDTreeFind reveals the current file", () => {
+test("TreeFind reveals the current file", () => {
 	const editor = new Editor(host());
 	editor.open("src/util/a.ts");
-	editor.feedKeys(":NERDTreeFind<CR>");
+	editor.feedKeys(":TreeFind<CR>");
 	assert.equal(editor.tree!.selected()?.path, "/p/src/util/a.ts");
 });
 
 test("toggling, closing and quitting the tree", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTreeToggle<CR>");
+	editor.feedKeys(":TreeToggle<CR>");
 	assert.equal(editor.treeOpen, true);
 	editor.feedKeys(":q<CR>");
 	assert.equal(editor.treeOpen, false);
-	editor.feedKeys(":NERDTreeToggle<CR>q");
+	editor.feedKeys(":TreeToggle<CR>q");
 	assert.equal(editor.treeOpen, false);
 	editor.feedKeys(":e src<CR>");
 	assert.equal(editor.treeOpen, true);
@@ -143,7 +143,7 @@ test("toggling, closing and quitting the tree", () => {
 
 test("double-clicking a file opens it", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>");
+	editor.feedKeys(":Tree<CR>");
 	const row = editor.tree!.rows.findIndex((r) => r.kind === "node" && r.node.name === "README.md");
 	editor.clickTree(row, 3, 2);
 	assert.equal(editor.filename, "README.md");
@@ -172,7 +172,7 @@ test("Ctrl-n still moves down in visual mode", () => {
 
 test("/ searches names in the tree, and n and N repeat it", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>O/\\.ts<CR>");
+	editor.feedKeys(":Tree<CR>O/\\.ts<CR>");
 	assert.equal(editor.focus, "tree");
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
 	editor.feedKeys("n");
@@ -191,7 +191,7 @@ test("/ searches names in the tree, and n and N repeat it", () => {
 
 test("* finds the next row with the same name, and the pattern carries to the editor", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":NERDTree<CR>Gk*");
+	editor.feedKeys(":Tree<CR>Gk*");
 	assert.equal(editor.tree!.selected()?.name, "package.json");
 	editor.feedKeys("/README<CR>o");
 	assert.equal(editor.focus, "editor");

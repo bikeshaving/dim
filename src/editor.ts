@@ -3,7 +3,9 @@ import {isAbsolute, relative, resolve} from "node:path";
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
+import {diffLines, type Hunk, hunkPatch, type Sign, signs} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
+import type {SearchHit} from "./git.ts";
 import type {Diagnostic, Location, SymbolEntry} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {detectFiletype, FILETYPES, Syntax} from "./syntax.ts";
@@ -40,6 +42,17 @@ export interface Host {
 	symbols?(path: string, text: string): Promise<SymbolEntry[]>;
 	startLanguageServer?(path: string, text: string): void;
 	textChanged?(path: string, text: () => string): void;
+	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
+	git?: GitHost;
+}
+
+export interface GitHost {
+	base(path: string): string | undefined;
+	branch(): string | undefined;
+	status(): Map<string, string>;
+	stage(path: string, patch: (name: string) => string): string | undefined;
+	blame(path: string, line: number): string;
+	run(args: string[]): {output: string; ok: boolean};
 }
 
 export type Focus = "editor" | "tree";
@@ -65,10 +78,11 @@ export interface Options {
 }
 
 const OPEN_ALL_LEVEL = 99;
+const SEARCH_DELAY = 40;
 
 const FOLD_OPENING_MOTIONS = new Set([
 	"h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", " ", "0", "^", "$", "|", "w", "W", "b", "B", "e", "E", "ge", "gE",
-	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}", "[d", "]d",
+	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}", "[d", "]d", "[c", "]c",
 ]);
 
 const OPTION_NAMES: Record<string, keyof Options> = {
@@ -504,6 +518,12 @@ export class Editor {
 	foldmethod: "syntax" | "indent" | "manual" = "syntax";
 	parsed = new Syntax();
 	folds = new Folds();
+	gitBranch: string | undefined;
+	gitStatus = new Map<string, string>();
+	gitBase: string[] | undefined;
+	private gitCache: {revision: number; hunks: Hunk[]; signs: Map<number, Sign>} | undefined;
+	private searchTimer: ReturnType<typeof setTimeout> | undefined;
+	private stopSearch: (() => void) | undefined;
 
 	filename: string | undefined;
 	message: Message | undefined;
@@ -611,6 +631,7 @@ export class Editor {
 			this.tree.cursor = this.tree.rootIndex();
 		}
 		this.tree.scrolloff = this.options.scrolloff;
+		this.refreshGitStatus();
 		this.treeOpen = true;
 		this.focus = "tree";
 		this.takeTreeError();
@@ -661,7 +682,17 @@ export class Editor {
 
 	private treeKey(key: string): void {
 		const tree = this.tree!;
+		const waiting = tree.pending.length > 0;
 		this.treeAction(tree.key(key));
+		if (!waiting && (key === "r" || key === "R")) {
+			this.refreshGitStatus();
+		}
+	}
+
+	private refreshGitStatus(): void {
+		if (this.host.git) {
+			this.gitStatus = this.host.git.status();
+		}
 	}
 
 	private treeAction(action: TreeAction | undefined): void {
@@ -875,6 +906,213 @@ export class Editor {
 			this.options.shiftwidth = indent.shiftwidth;
 		}
 		this.filetype = detectFiletype(path, this.lines[0]);
+		this.refreshGit();
+	}
+
+	refreshGit(): void {
+		const {git} = this.host;
+		if (!git) {
+			return;
+		}
+		this.gitBranch = git.branch();
+		this.gitStatus = git.status();
+		this.gitCache = undefined;
+		let base = this.filename === undefined ? undefined : git.base(this.filename);
+		if (base?.includes("\r\n")) {
+			base = base.replaceAll("\r\n", "\n");
+		}
+		this.gitBase = base === undefined ? undefined : (base.endsWith("\n") ? base.slice(0, -1) : base).split("\n");
+	}
+
+	gitChanged(path: string): string | undefined {
+		const code = this.gitStatus.get(path);
+		if (code) {
+			return code === "??" || code[0] === "A" ? "new" : "changed";
+		}
+		const inside = path.endsWith("/") ? path : `${path}/`;
+		for (const key of this.gitStatus.keys()) {
+			if (key.startsWith(inside)) {
+				return "changed";
+			}
+		}
+		return undefined;
+	}
+
+	hunks(): Hunk[] {
+		return this.gitDiff().hunks;
+	}
+
+	gitSign(line: number): Sign | undefined {
+		return this.gitBase ? this.gitDiff().signs.get(line) : undefined;
+	}
+
+	private gitDiff(): {hunks: Hunk[]; signs: Map<number, Sign>} {
+		if (!this.gitBase) {
+			return {hunks: [], signs: new Map()};
+		}
+		if (this.gitCache?.revision !== this.revisionCounter) {
+			const hunks = diffLines(this.gitBase, this.lines);
+			this.gitCache = {revision: this.revisionCounter, hunks, signs: signs(hunks)};
+		}
+		return this.gitCache;
+	}
+
+	private hunkAt(line: number): Hunk | undefined {
+		return this.hunks().find((hunk) =>
+			hunk.newCount === 0
+				? line === Math.max(0, hunk.newStart - 1)
+				: hunk.newStart <= line && line < hunk.newStart + hunk.newCount);
+	}
+
+	private nextHunk(from: Pos, forward: boolean, count: number): Pos | null {
+		const starts = this.hunks().map((hunk) => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart));
+		if (!starts.length) {
+			this.info(this.gitBase ? "No changes in this file" : "This file isn't tracked by git");
+			return null;
+		}
+		let at = from.line;
+		for (let i = 0; i < count; i++) {
+			const next = forward ? starts.find((line) => line > at) : starts.findLast((line) => line < at);
+			if (next === undefined) {
+				break;
+			}
+			at = next;
+		}
+		return at === from.line ? null : {line: at, col: 0};
+	}
+
+	private currentHunk(): Hunk | undefined {
+		if (!this.host.git || !this.filename) {
+			this.error("Git isn't available here");
+			return undefined;
+		}
+		if (!this.gitBase) {
+			this.error("This file isn't tracked by git");
+			return undefined;
+		}
+		const hunk = this.hunkAt(this.cursor.line);
+		if (!hunk) {
+			this.info("No change on this line");
+		}
+		return hunk;
+	}
+
+	private gitCommand(key: string): void {
+		const {git} = this.host;
+		if (key === "s") {
+			this.openChangedFiles();
+			return;
+		}
+		if (key === "b") {
+			if (git && this.filename) {
+				this.info(git.blame(this.filename, this.cursor.line));
+			} else {
+				this.error("Git isn't available here");
+			}
+			return;
+		}
+		const hunk = this.currentHunk();
+		if (!hunk || !this.gitBase || !git || !this.filename) {
+			return;
+		}
+		const old = this.gitBase.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
+		switch (key) {
+			case "p": {
+				const added = this.lines.slice(hunk.newStart, hunk.newStart + hunk.newCount);
+				this.popup = ["```diff", ...old.map((line) => `-${line}`), ...added.map((line) => `+${line}`), "```"].join("\n");
+				return;
+			}
+			case "r":
+				this.change();
+				this.lines.splice(hunk.newStart, hunk.newCount, ...old);
+				if (!this.lines.length) {
+					this.lines.push("");
+				}
+				this.cursor = {line: Math.min(hunk.newStart, this.last), col: 0};
+				return;
+			case "a": {
+				const base = this.gitBase;
+				const lines = this.lines;
+				const failed = git.stage(this.filename, (name) => hunkPatch(name, base, lines, hunk));
+				if (failed) {
+					this.error(failed);
+					return;
+				}
+				this.refreshGit();
+				this.info("Staged this change");
+				return;
+			}
+		}
+	}
+
+	private openChangedFiles(): void {
+		const {git} = this.host;
+		if (!git) {
+			this.error("Git isn't available here");
+			return;
+		}
+		this.gitStatus = git.status();
+		const names: Record<string, string> = {M: "modified", A: "added", D: "deleted", R: "renamed", "?": "new"};
+		const items: PickerItem[] = [];
+		for (const [path, code] of this.gitStatus) {
+			if (code.includes("D")) {
+				continue;
+			}
+			const shown = this.displayPath(path);
+			const what = code === "??" ? "new" : [code[0] !== " " ? `${names[code[0]] ?? code[0]}, staged` : "", code[1] !== " " ? names[code[1]] ?? code[1] : ""].filter(Boolean).join("; ");
+			items.push({label: shown, detail: what, path: shown});
+		}
+		if (!items.length) {
+			this.info("Nothing has changed");
+			return;
+		}
+		this.openPicker("Changes", items);
+	}
+
+	private openSearch(query: string): void {
+		if (!this.host.search) {
+			this.error("This Dim can't search files");
+			return;
+		}
+		this.openPicker("Search", []);
+		this.picker!.live = true;
+		this.picker!.insert(query);
+		this.runSearch();
+	}
+
+	private runSearch(): void {
+		const picker = this.picker;
+		clearTimeout(this.searchTimer);
+		this.stopSearch?.();
+		this.stopSearch = undefined;
+		if (!picker?.live || !this.host.search) {
+			return;
+		}
+		const query = picker.query;
+		if (!query.trim()) {
+			picker.setItems([]);
+			return;
+		}
+		this.searchTimer = setTimeout(() => {
+			this.stopSearch = this.host.search!(query, (hits) => {
+				if (this.picker !== picker || picker.query !== query) {
+					return;
+				}
+				picker.setItems(hits.map((hit) => {
+					const text = hit.text.trimStart();
+					const prefix = `${hit.path}:${hit.line + 1}: `;
+					return {
+						label: prefix + text.trimEnd(),
+						matchFrom: prefix.length,
+						path: hit.path,
+						line: hit.line,
+						col: hit.col,
+					};
+				}));
+				this.host.redraw?.();
+			});
+		}, SEARCH_DELAY);
+		this.searchTimer.unref?.();
 	}
 
 	private load(content: string): void {
@@ -1467,7 +1705,16 @@ export class Editor {
 
 	private pickerKey(key: string): void {
 		const picker = this.picker!;
+		const query = picker.query;
 		const action = picker.key(key);
+		if (picker.live && picker.query !== query && !action) {
+			this.runSearch();
+		}
+		if (action) {
+			clearTimeout(this.searchTimer);
+			this.stopSearch?.();
+			this.stopSearch = undefined;
+		}
 		if (action === "close") {
 			this.picker = undefined;
 		} else if (action === "pick") {
@@ -1793,6 +2040,9 @@ export class Editor {
 			key += k.next();
 		} else if (key === " ") {
 			key = `<Space>${k.next()}`;
+			if (key === "<Space>g") {
+				key += k.next();
+			}
 		}
 
 		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf"].includes(key)) {
@@ -1800,7 +2050,7 @@ export class Editor {
 		}
 
 		if (key === "<C-n>") {
-			return {run: () => this.ex("NERDTreeToggle")};
+			return {run: () => this.ex("TreeToggle")};
 		}
 
 		const motion = this.parseMotion(key, k);
@@ -2132,6 +2382,14 @@ export class Editor {
 				return {run: () => this.expandSelection()};
 			case "<Space>f":
 				return {run: () => this.openFilePicker()};
+			case "<Space>/":
+				return {run: () => this.openSearch("")};
+			case "<Space>gs":
+			case "<Space>gb":
+			case "<Space>gp":
+			case "<Space>gr":
+			case "<Space>ga":
+				return {repeatable: key === "<Space>gr", run: () => this.gitCommand(key.slice(-1))};
 			case "<Space>s":
 				return {run: () => this.showSymbols()};
 			case "<Space>d":
@@ -2905,6 +3163,13 @@ export class Editor {
 						const ends = this.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
 						return ends.length ? {line: Math.max(...ends), col: p.col} : null;
 					},
+				};
+			case "[c":
+			case "]c":
+				return {
+					kind: "linewise",
+					jump: true,
+					move: (p, c) => this.nextHunk(p, key === "]c", c ?? 1),
 				};
 			case "[d":
 			case "]d":
@@ -4183,7 +4448,15 @@ export class Editor {
 			this.openFilePicker();
 			return;
 		}
-		if (name.startsWith("NERDTree")) {
+		if (name === "Grep" || name === "Search") {
+			this.openSearch(arg);
+			return;
+		}
+		if (name === "Git") {
+			this.runGit(arg);
+			return;
+		}
+		if (/^Tree(Toggle|Focus|Close|CWD|Refresh|Find)?$/.test(name)) {
 			this.treeCommand(name, arg);
 			return;
 		}
@@ -4333,6 +4606,9 @@ export class Editor {
 			this.savedVersion = this.version;
 		}
 		this.info(`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`);
+		if (path === this.filename) {
+			this.refreshGit();
+		}
 		return true;
 	}
 
@@ -4357,44 +4633,68 @@ export class Editor {
 		this.open(path);
 	}
 
+	private runGit(arg: string): void {
+		const {git} = this.host;
+		if (!git) {
+			this.error("Git isn't available here");
+			return;
+		}
+		const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["status", "--short"];
+		const {output, ok} = git.run(args);
+		this.refreshGit();
+		const text = output.replace(/\n+$/, "");
+		if (!text) {
+			this.info(ok ? `git ${args.join(" ")}: done` : `git ${args.join(" ")} failed`);
+		} else if (!text.includes("\n")) {
+			if (ok) {
+				this.info(text);
+			} else {
+				this.error(text);
+			}
+		} else {
+			this.popup = [/^@@ /m.test(text) ? "```diff" : "```", text, "```"].join("\n");
+		}
+	}
+
 	private treeCommand(name: string, arg: string): void {
 		switch (name) {
-			case "NERDTree":
+			case "Tree":
 				this.openTree(arg || this.cwd(), true);
 				return;
-			case "NERDTreeToggle":
+			case "TreeToggle":
 				if (this.treeOpen) {
 					this.closeTree();
 				} else {
 					this.openTree(arg || undefined);
 				}
 				return;
-			case "NERDTreeFocus":
+			case "TreeFocus":
 				if (this.treeOpen) {
 					this.focus = "tree";
 				} else {
 					this.openTree();
 				}
 				return;
-			case "NERDTreeClose":
+			case "TreeClose":
 				this.closeTree();
 				return;
-			case "NERDTreeCWD":
+			case "TreeCWD":
 				this.openTree(this.cwd());
 				return;
-			case "NERDTreeRefreshRoot":
+			case "TreeRefresh":
+				this.refreshGitStatus();
 				this.tree?.refreshAll();
 				this.takeTreeError();
 				return;
-			case "NERDTreeFind": {
+			case "TreeFind": {
 				if (!this.filename) {
-					this.error("NERDTree: no file for the current buffer");
+					this.error("No file to find in the tree");
 					return;
 				}
 				const path = resolve(this.cwd(), this.filename);
 				this.openTree();
 				if (this.tree && !this.tree.reveal(path)) {
-					this.error(`NERDTree: ${this.filename} isn't in the tree`);
+					this.error(`${this.filename} isn't in the tree`);
 				}
 				return;
 			}

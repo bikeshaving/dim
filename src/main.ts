@@ -6,6 +6,7 @@ import {extname, isAbsolute, join, relative, resolve} from "node:path";
 import {TermDOM} from "@b9g/termdom";
 
 import {Editor} from "./editor.ts";
+import {Git} from "./git.ts";
 import {Lsp} from "./lsp.ts";
 import {mountView} from "./view.ts";
 
@@ -28,6 +29,7 @@ const term = new TermDOM({csp: "img-src data:"});
 let quitting = false;
 let render = (): void => {};
 const lsp = new Lsp();
+const git = new Git(() => process.cwd());
 
 const editor = new Editor({
 	read(path) {
@@ -80,6 +82,8 @@ const editor = new Editor({
 		render();
 	},
 	listFiles,
+	search: (query, done) => git.grep(query, listFiles, done),
+	git,
 	imageData(path) {
 		try {
 			return `data:${IMAGE_TYPES[extname(path).toLowerCase()]};base64,${readFileSync(path).toString("base64")}`;

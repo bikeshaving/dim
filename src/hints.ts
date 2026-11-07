@@ -1,6 +1,8 @@
 export const HINTS: Record<string, Array<[string, string]>> = {
 	" ": [
 		["f", "find a file"],
+		["/", "search all files"],
+		["g", "git"],
 		["s", "symbols in this file"],
 		["d", "errors and warnings"],
 	],
@@ -34,13 +36,22 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["t", "line to top"],
 		["b", "line to bottom"],
 	],
+	" g": [
+		["s", "changed files"],
+		["p", "show this change"],
+		["a", "stage this change"],
+		["r", "undo this change"],
+		["b", "who changed this line"],
+	],
 	"[": [
 		["z", "start of fold"],
 		["d", "previous error"],
+		["c", "previous change"],
 	],
 	"]": [
 		["z", "end of fold"],
 		["d", "next error"],
+		["c", "next change"],
 	],
 	"<C-w>": [
 		["w", "other pane"],

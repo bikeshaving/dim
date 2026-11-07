@@ -4,6 +4,7 @@ export interface PickerItem {
 	path?: string;
 	line?: number;
 	col?: number;
+	matchFrom?: number;
 }
 
 export interface PickerMatch {
@@ -55,7 +56,8 @@ export function fuzzyMatch(query: string, text: string): {score: number; positio
 
 export class Picker {
 	readonly title: string;
-	readonly items: PickerItem[];
+	items: PickerItem[];
+	live = false;
 	query = "";
 	cursor = 0;
 	selected = 0;
@@ -63,6 +65,11 @@ export class Picker {
 
 	constructor(title: string, items: PickerItem[]) {
 		this.title = title;
+		this.items = items;
+		this.filter();
+	}
+
+	setItems(items: PickerItem[]): void {
 		this.items = items;
 		this.filter();
 	}
@@ -156,12 +163,15 @@ export class Picker {
 	}
 
 	private filter(): void {
-		const query = this.query.replace(/\s+/g, "");
+		const query = this.query.replace(this.live ? /\s+|(^|\s)'/g : /\s+/g, "");
 		const matches: PickerMatch[] = [];
 		for (const item of this.items) {
-			const match = fuzzyMatch(query, item.label);
+			const from = item.matchFrom ?? 0;
+			const match = fuzzyMatch(query, from ? item.label.slice(from) : item.label);
 			if (match) {
-				matches.push({item, ...match});
+				matches.push({item, score: match.score, positions: from ? match.positions.map((at) => at + from) : match.positions});
+			} else if (this.live) {
+				matches.push({item, score: -Infinity, positions: []});
 			}
 		}
 		if (query) {

@@ -21,6 +21,9 @@ own key there; in the published 0.2.5 it can merge with the key after it.
   events into vim names. The terminal's own cursor marks the cursor, as a
   block, bar, or underscore by mode.
 - `src/tree.ts`: the file tree, also without a terminal.
+- `src/diff.ts`: the line diff behind the change marks.
+- `src/git.ts`: runs git for the host: staged text, status, staging, blame,
+  and search.
 - `src/syntax.ts`: syntax highlighting with [Lezer](https://lezer.codemirror.net),
   CodeMirror's parser. It reparses only what changed.
 - `src/main.ts`: reads the file, opens the alternate screen, and quits.
@@ -70,6 +73,33 @@ opens, and Esc closes. Capital letters in what you type match exactly.
 
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
+
+`<Space>/` or `:Grep [text]` searches the text of every file as you type,
+with `git grep` when there is a repository and by reading the files when
+there isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest
+matches come first. Start a word with `'` to match it exactly, as in fzf.
+Enter goes to the line.
+
+## Git
+
+Inside a git repository, the gutter marks lines that differ from what's
+staged, as you type: a green bar for added lines, blue for changed ones, and
+a red line where lines were deleted. `]c` and `[c` go to the next and
+previous change. The marks sit in the gutter, so they need line numbers on.
+The branch shows at the bottom right.
+
+`<Space>g` then:
+
+- `p` shows the change under the cursor as a diff.
+- `a` stages that change alone.
+- `r` undoes it in the buffer (`u` brings it back).
+- `b` shows who last changed the line, and when.
+- `s` opens the changed files in the finder.
+
+`:Git args` runs any git command, such as `:Git commit -m "Fix it"` or
+`:Git log --oneline`. Short output shows on the command line and long output
+in a popup. `:Git` alone shows a short status. `commit` needs `-m`, since
+Dim doesn't open an editor for git.
 
 ## Selecting by syntax
 
@@ -147,10 +177,9 @@ until then. `<Space>d` starts one.
 
 ## File tree
 
-Works like NERDTree. `<C-n>` shows and hides it. `dim somedir`, `:e somedir`,
-or `:NERDTree` opens it.
-`:NERDTreeToggle`, `:NERDTreeFocus`, `:NERDTreeClose`, `:NERDTreeFind`, and
-`:NERDTreeCWD` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
+`<C-n>` shows and hides it. `dim somedir`, `:e somedir`, or `:Tree` opens
+it. `:TreeToggle`, `:TreeFocus`, `:TreeClose`, `:TreeFind` (show the current
+file), `:TreeCWD`, and `:TreeRefresh` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
 and the file.
 
 In the tree: `o` or Enter opens a file or folder, `go` opens a file but stays
@@ -166,7 +195,10 @@ Drag the border to resize the sidebar.
 pattern rules and highlights. `n` and `N` repeat it, `*` and `#` find the
 next row with the same name, and counts work as usual. The tree and the
 file share the last pattern, so `n` in the file repeats a search made in the
-tree. `?` stays NERDTree's help, so search backward with `N`.
+tree. `?` shows the tree's help, so search backward with `N`.
+
+Files and folders with uncommitted changes are colored: new ones green,
+changed ones yellow.
 
 ## Not yet
 

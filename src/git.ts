@@ -1,0 +1,250 @@
+import {type ChildProcess, execFileSync, spawn} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {dirname, join, relative, resolve} from "node:path";
+
+export interface SearchHit {
+	path: string;
+	line: number;
+	col: number;
+	text: string;
+}
+
+const MAX_HITS = 3000;
+const MAX_TEXT = 300;
+
+function git(cwd: string, args: string[], input?: string): string {
+	return execFileSync("git", args, {
+		cwd,
+		encoding: "utf8",
+		input,
+		maxBuffer: 1 << 28,
+		stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+		env: {...process.env, GIT_EDITOR: "true", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0"},
+		timeout: 10000,
+	});
+}
+
+export function searchPattern(query: string): {source: string; ignoreCase: boolean} | undefined {
+	const words = query.trim().split(/\s+/).filter(Boolean);
+	if (!words.length) {
+		return undefined;
+	}
+	const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const source = words
+		.map((word) => (word.startsWith("'") && word.length > 1 ? escape(word.slice(1)) : [...word].map(escape).join(".*")))
+		.join(".*");
+	return {source, ignoreCase: !/[A-Z]/.test(query)};
+}
+
+export class Git {
+	private roots = new Map<string, string | undefined>();
+	private search: ChildProcess | undefined;
+	private cwd: () => string;
+
+	constructor(cwd: () => string) {
+		this.cwd = cwd;
+	}
+
+	root(dir = this.cwd()): string | undefined {
+		if (!this.roots.has(dir)) {
+			let root: string | undefined;
+			try {
+				root = git(dir, ["rev-parse", "--show-toplevel"]).trim() || undefined;
+			} catch {
+				root = undefined;
+			}
+			this.roots.set(dir, root);
+		}
+		return this.roots.get(dir);
+	}
+
+	private locate(path: string): {root: string; name: string} | undefined {
+		const full = resolve(this.cwd(), path);
+		const root = this.root(dirname(full));
+		return root ? {root, name: relative(root, full)} : undefined;
+	}
+
+	base(path: string): string | undefined {
+		const place = this.locate(path);
+		if (!place) {
+			return undefined;
+		}
+		try {
+			return git(place.root, ["show", `:${place.name}`]);
+		} catch {
+			return undefined;
+		}
+	}
+
+	branch(): string | undefined {
+		const root = this.root();
+		if (!root) {
+			return undefined;
+		}
+		try {
+			return git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).trim();
+		} catch {
+			try {
+				return git(root, ["rev-parse", "--short", "HEAD"]).trim();
+			} catch {
+				return undefined;
+			}
+		}
+	}
+
+	status(): Map<string, string> {
+		const out = new Map<string, string>();
+		const root = this.root();
+		if (!root) {
+			return out;
+		}
+		let text: string;
+		try {
+			text = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+		} catch {
+			return out;
+		}
+		const parts = text.split("\0");
+		for (let i = 0; i < parts.length; i++) {
+			const entry = parts[i];
+			if (entry.length < 4) {
+				continue;
+			}
+			const code = entry.slice(0, 2);
+			out.set(join(root, entry.slice(3)), code);
+			if (code[0] === "R" || code[0] === "C") {
+				i++;
+			}
+		}
+		return out;
+	}
+
+	stage(path: string, patch: (name: string) => string): string | undefined {
+		const place = this.locate(path);
+		if (!place) {
+			return `${path} isn't in a git repository`;
+		}
+		try {
+			git(place.root, ["apply", "--cached", "--unidiff-zero", "-"], patch(place.name));
+			return undefined;
+		} catch (error) {
+			return ((error as {stderr?: string}).stderr || (error as Error).message).trim().split("\n")[0];
+		}
+	}
+
+	blame(path: string, line: number): string {
+		const place = this.locate(path);
+		if (!place) {
+			return `${path} isn't in a git repository`;
+		}
+		let text: string;
+		try {
+			text = git(place.root, ["blame", "--porcelain", "-L", `${line + 1},${line + 1}`, "--", place.name]);
+		} catch (error) {
+			return ((error as {stderr?: string}).stderr || (error as Error).message).trim().split("\n")[0];
+		}
+		const field = (name: string): string => new RegExp(`^${name} (.*)$`, "m").exec(text)?.[1] ?? "";
+		const hash = text.slice(0, 8);
+		if (/^0+$/.test(hash)) {
+			return "Not committed yet";
+		}
+		const when = new Date(Number(field("author-time")) * 1000).toISOString().slice(0, 10);
+		return `${hash} ${field("author")}, ${when}: ${field("summary")}`;
+	}
+
+	run(args: string[]): {output: string; ok: boolean} {
+		const root = this.root() ?? this.cwd();
+		try {
+			return {output: git(root, args), ok: true};
+		} catch (error) {
+			const failed = error as {stdout?: string; stderr?: string; message: string};
+			return {output: `${failed.stdout ?? ""}${failed.stderr ?? failed.message}`, ok: false};
+		}
+	}
+
+	grep(query: string, files: () => string[], done: (hits: SearchHit[]) => void): () => void {
+		this.search?.kill();
+		this.search = undefined;
+		const pattern = searchPattern(query);
+		if (!pattern) {
+			done([]);
+			return () => {};
+		}
+		const root = this.root();
+		const cwd = this.cwd();
+		if (!root) {
+			done(scan(pattern, files()));
+			return () => {};
+		}
+		const args = ["grep", "-n", "--column", "-I", "-E", "--untracked", "--exclude-standard", "--no-color", "-z"];
+		if (pattern.ignoreCase) {
+			args.push("-i");
+		}
+		args.push("-e", pattern.source, "--", ".");
+		const child = spawn("git", args, {cwd, stdio: ["ignore", "pipe", "ignore"]});
+		this.search = child;
+		const hits: SearchHit[] = [];
+		let rest = "";
+		let finished = false;
+		const finish = (): void => {
+			if (!finished) {
+				finished = true;
+				if (this.search === child) {
+					this.search = undefined;
+				}
+				done(hits);
+			}
+		};
+		child.stdout!.setEncoding("utf8");
+		child.stdout!.on("data", (chunk: string) => {
+			const lines = (rest + chunk).split("\n");
+			rest = lines.pop()!;
+			for (const line of lines) {
+				const [path, row, col, ...text] = line.split("\0");
+				if (text.length) {
+					hits.push({path, line: Number(row) - 1, col: Number(col) - 1, text: text.join("\0").slice(0, MAX_TEXT)});
+				}
+			}
+			if (hits.length >= MAX_HITS) {
+				child.kill();
+				finish();
+			}
+		});
+		child.on("close", finish);
+		child.on("error", () => {
+			hits.push(...scan(pattern, files()));
+			finish();
+		});
+		return () => {
+			finished = true;
+			child.kill();
+		};
+	}
+}
+
+function scan(pattern: {source: string; ignoreCase: boolean}, files: string[]): SearchHit[] {
+	const regexp = new RegExp(pattern.source, pattern.ignoreCase ? "i" : "");
+	const hits: SearchHit[] = [];
+	for (const path of files) {
+		let text: string;
+		try {
+			text = readFileSync(path, "utf8");
+		} catch {
+			continue;
+		}
+		if (text.includes("\0")) {
+			continue;
+		}
+		const lines = text.split("\n");
+		for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
+			const match = regexp.exec(lines[i]);
+			if (match) {
+				hits.push({path, line: i, col: match.index, text: lines[i].slice(0, MAX_TEXT)});
+			}
+		}
+		if (hits.length >= MAX_HITS) {
+			break;
+		}
+	}
+	return hits;
+}

@@ -51,6 +51,11 @@ const STYLE = `
 	.error { background-color: #d70000; color: white; }
 	.note-error { color: #ff5f5f; }
 	.note-warning { color: #d7af00; }
+	.sign-add { color: #5faf5f; }
+	.sign-change { color: #5f87d7; }
+	.sign-delete, .sign-delete-above { color: #ff5f5f; }
+	.status .branch, .cmd .branch { padding-right: 2ch; }
+	.cmd .branch { color: #808080; }
 	.hints {
 		position: absolute; bottom: 1lh; right: 1ch; z-index: 1;
 		border: 1px solid #585858; background-color: Canvas; white-space: pre; padding: 0 1ch;
@@ -95,6 +100,10 @@ const STYLE = `
 	::highlight(dim-bold) { font-weight: bold; }
 	::highlight(dim-code) { color: #87afd7; }
 	::highlight(dim-target) { background-color: #303030; }
+	::highlight(dim-git-new) { color: #5faf5f; }
+	::highlight(dim-git-changed) { color: #d7af00; }
+	::highlight(dim-diff-add) { color: #5faf5f; }
+	::highlight(dim-diff-delete) { color: #ff5f5f; }
 
 	::highlight(dim-comment) { color: #808080; }
 	::highlight(dim-constant) { color: #ff87af; }
@@ -126,6 +135,13 @@ const STYLE = `
 		::highlight(dim-code) { color: #005f87; }
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
+		.sign-add { color: #008700; }
+		.sign-change { color: #005fd7; }
+		.sign-delete, .sign-delete-above { color: #d70000; }
+		::highlight(dim-git-new) { color: #008700; }
+		::highlight(dim-git-changed) { color: #875f00; }
+		::highlight(dim-diff-add) { color: #008700; }
+		::highlight(dim-diff-delete) { color: #d70000; }
 		.hints .key { color: #875f00; }
 		.context { background-color: #eeeeee; }
 		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
@@ -196,10 +212,17 @@ const INTRO = [
 	"",
 	"type  :q<Enter>         to exit",
 	"type  :e file<Enter>    to open a file",
-	"type  :NERDTree<Enter>  to browse files",
+	"type  :Tree<Enter>      to browse files",
 ];
 
 type Mark = [name: string, start: number, end: number];
+
+interface Label {
+	text: string;
+	className: string;
+	sign: string;
+	signClass: string;
+}
 
 interface RowText {
 	text: Text;
@@ -244,6 +267,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("note-error", 2);
 	highlight("bold", 1);
 	highlight("code", 0);
+	highlight("git-new", 2);
+	highlight("git-changed", 2);
+	highlight("diff-add", 1);
+	highlight("diff-delete", 1);
 
 	const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
 		const node = document.createElement(tag);
@@ -291,7 +318,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const editName = element("span", "name");
 	const editPosition = element("span", "position");
 	const editPercent = element("span", "");
-	const editStatus = element("div", "status", editName, element("span", "ruler", editPosition, editPercent));
+	const editBranch = element("span", "branch");
+	const editStatus = element("div", "status", editName, editBranch, element("span", "ruler", editPosition, editPercent));
 	const pickerPreview = element("div", "preview");
 	const shownImage = document.createElement("img");
 	shownImage.className = "shown-image";
@@ -307,7 +335,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const showcmd = element("span", "showcmd");
 	const position = element("span", "position");
 	const percent = element("span", "");
-	const cmd = element("div", "cmd", left, showcmd, element("span", "ruler", position, percent));
+	const cmdBranch = element("span", "branch");
+	const cmd = element("div", "cmd", left, cmdBranch, showcmd, element("span", "ruler", position, percent));
 	const root = element("div", "dim", main, cmd);
 	root.style.setProperty("position", "relative");
 	setStyle(pickerBox, "display", "none");
@@ -409,7 +438,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		rowMarks.set(row, {node, key, ranges});
 	}
 
-	function gutterLabel(line: number, gutter: number): {text: string; className: string} | undefined {
+	const SIGNS: Record<string, string> = {add: "▎", change: "▎", delete: "▁", "delete-above": "▔"};
+
+	function gutterLabel(line: number, gutter: number): Label | undefined {
 		if (!gutter) {
 			return undefined;
 		}
@@ -430,7 +461,27 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const severity = notes.some((note) => note.severity === "error")
 			? " note-error"
 			: notes.some((note) => note.severity === "warning") ? " note-warning" : "";
-		return {text: padded + " ", className: `nr${current ? " current" : ""}${severity}`};
+		const sign = editor.gitSign(line);
+		return {
+			text: padded,
+			className: `nr${current ? " current" : ""}${severity}`,
+			sign: sign ? SIGNS[sign] : " ",
+			signClass: sign ? `sign-${sign}` : "sign",
+		};
+	}
+
+	function setLabel(nr: HTMLElement, label: Label): void {
+		setClass(nr, label.className);
+		const [number, sign] = nr.childNodes;
+		if (nr.childNodes.length === 2 && number instanceof window.Text && sign instanceof window.HTMLElement) {
+			if (number.data !== label.text) {
+				number.data = label.text;
+			}
+			setClass(sign, label.signClass);
+			setText(sign, label.sign);
+		} else {
+			nr.replaceChildren(document.createTextNode(label.text), span(label.sign, label.signClass));
+		}
 	}
 
 	function bufferRow(line: number): {out: string; offsets: number[]; columns: number} {
@@ -488,7 +539,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	function fillRow(
 		rowElement: HTMLElement,
-		label: {text: string; className: string} | undefined,
+		label: Label | undefined,
 		out: string,
 		offsets: number[],
 		columns: number,
@@ -499,9 +550,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			&& (label ? rowElement.childNodes.length === 2 && first instanceof window.HTMLElement : rowElement.childNodes.length === 1);
 		if (reusable) {
 			if (label) {
-				const nr = first as HTMLElement;
-				setClass(nr, label.className);
-				setText(nr, label.text);
+				setLabel(first as HTMLElement, label);
 			}
 			if (old.text.data !== out) {
 				old.text.data = out;
@@ -510,7 +559,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const text = document.createTextNode(out);
 		if (label) {
-			rowElement.replaceChildren(span(label.text, label.className), text);
+			const nr = element("span", "");
+			setLabel(nr, label);
+			rowElement.replaceChildren(nr, text);
 		} else {
 			rowElement.replaceChildren(text);
 		}
@@ -548,7 +599,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				const hidden = editor.lines[line];
 				const indent = Math.max(0, displayCol(hidden, hidden.length - hidden.trimStart().length, tabstop) - editor.left);
 				const text = " ".repeat(indent) + editor.foldText(line);
-				const blank = gutter ? {text: " ".repeat(gutter), className: "nr"} : undefined;
+				const blank = gutter ? {text: " ".repeat(gutter - 1), className: "nr", sign: " ", signClass: "sign"} : undefined;
 				const key = `marker\u0000${gutter}\u0000${text}`;
 				const state = rowState.get(rowElement);
 				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, blank, text, [], text.length, state?.row);
@@ -556,7 +607,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				markerRows.set(line, {row, indent});
 				return;
 			}
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
 			const state = rowState.get(rowElement);
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
@@ -875,6 +926,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			if (info.kind) {
 				marks.push([info.kind, 0, info.text.length]);
 			}
+			const changed = row.kind === "node" ? editor.gitChanged(row.node.path) : undefined;
+			if (changed) {
+				marks.push([`git-${changed}`, info.name, info.text.length]);
+			}
 			if (search) {
 				for (const match of info.text.slice(info.name).matchAll(search)) {
 					if (match[0].length) {
@@ -900,6 +955,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setClass(editStatus, editor.focus === "editor" ? "status current" : "status");
 		const name = editor.filename ?? "[No Name]";
 		setText(editName, `${name}${editor.modified ? " [+]" : ""}`);
+		setText(editBranch, editor.gitBranch ?? "");
 		const info = editor.ruler();
 		setText(editPosition, info.position);
 		setText(editPercent, info.percent);
@@ -915,6 +971,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				leftKey = `:${line}`;
 			}
 			caret = {node: left.firstChild!, offset: 1 + cursor};
+			setText(cmdBranch, "");
 			setText(showcmd, "");
 			setText(position, "");
 			setText(percent, "");
@@ -960,6 +1017,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const pending = editor.treeFocused ? (editor.tree?.pending ?? []) : editor.pending;
 		setText(showcmd, pending.join("").slice(-10));
+		setText(cmdBranch, split || editor.picker ? "" : editor.gitBranch ?? "");
 		if (split) {
 			setText(position, "");
 			setText(percent, "");
@@ -1025,7 +1083,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const {out, offsets} = bufferRow(line);
 			const label = gutterLabel(line, gutter);
 			const text = document.createTextNode(out);
-			const row = element("div", "ctx", ...(label ? [span(label.text, "nr")] : []), text);
+			const row = element("div", "ctx", ...(label ? [span(`${label.text} `, "nr")] : []), text);
 			row.dataset.line = String(line);
 			setMarks(row, text, syntax.spans(line, line).map((piece): Mark => [
 				piece.group === "special" ? "special-syntax" : piece.group,
@@ -1198,6 +1256,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setClass(treeStatus, "status current");
 		setClass(editStatus, "status");
 		setText(editName, picker.current?.path ?? "");
+		setText(editBranch, "");
 		setText(editPosition, "");
 		setText(editPercent, "");
 		renderPreview(picker.current);
@@ -1275,6 +1334,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 					for (const piece of popupSyntax.spans(0, code.length - 1)) {
 						marks[piece.line].push([piece.group === "special" ? "special-syntax" : piece.group, piece.from, piece.to]);
 					}
+				}
+				if (language === "diff") {
+					code.forEach((value, index) => {
+						const kind = value.startsWith("+") ? "diff-add" : value.startsWith("-") ? "diff-delete" : value.startsWith("@@") ? "directory" : "";
+						if (kind) {
+							marks[index].push([kind, 0, value.length]);
+						}
+					});
 				}
 				code.forEach((value, index) => add(value, marks[index]));
 				continue;
