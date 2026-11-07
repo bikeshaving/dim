@@ -62,10 +62,14 @@ command, or a whole insert) compose into one undo step.
 
 ## Finding files
 
-`<Space>f` or `:Files` opens a fuzzy finder over your project's files, using
-git's list when there is one, with a preview beside the results. Type to narrow
-the list. `<C-n>` and `<C-p>` or the arrows move, Enter opens, and Esc closes.
-Capital letters in what you type match exactly.
+`<Space>f` or `:Files` opens a fuzzy finder in the sidebar over your project's
+files, using git's list when there is one, and the edit pane previews the
+selection. Your file comes back when you close it. Type to narrow the list.
+`<C-n>` and `<C-p>`, the arrows, or the wheel move, Enter or a double-click
+opens, and Esc closes. Capital letters in what you type match exactly.
+
+Images show as pictures, in the preview and when you open them. Any key closes
+one.
 
 ## Selecting by syntax
 
@@ -143,6 +147,7 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 `u` moves the root up (`U` keeps the old root open), `r` and `R` refresh.
 `I` shows dotfiles, `F` hides files, `A` widens the tree, `?` shows help, and
 `q` or `<C-n>` closes it. Double-click opens; a click on a folder's arrow toggles it.
+Drag the border to resize the sidebar.
 
 ## Not yet
 

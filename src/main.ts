@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {isAbsolute, join, relative, resolve} from "node:path";
+import {extname, isAbsolute, join, relative, resolve} from "node:path";
 
 import {TermDOM} from "@b9g/termdom";
 
@@ -16,7 +16,15 @@ if (args[0] === "-h" || args[0] === "--help") {
 	process.exit(0);
 }
 
-const term = new TermDOM();
+const IMAGE_TYPES: Record<string, string> = {
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif": "image/gif",
+	".bmp": "image/bmp",
+};
+
+const term = new TermDOM({csp: "img-src data:"});
 let quitting = false;
 let render = (): void => {};
 const lsp = new Lsp();
@@ -72,6 +80,13 @@ const editor = new Editor({
 		render();
 	},
 	listFiles,
+	imageData(path) {
+		try {
+			return `data:${IMAGE_TYPES[extname(path).toLowerCase()]};base64,${readFileSync(path).toString("base64")}`;
+		} catch {
+			return undefined;
+		}
+	},
 });
 
 if (args[0] && isDirectory(args[0])) {

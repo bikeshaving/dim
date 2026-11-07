@@ -34,6 +34,7 @@ export interface Host {
 	definition?(path: string, text: string, line: number, col: number): Promise<Location[]>;
 	redraw?(): void;
 	listFiles?(): string[];
+	imageData?(path: string): string | undefined;
 	references?(path: string, text: string, line: number, col: number): Promise<Location[]>;
 	hover?(path: string, text: string, line: number, col: number): Promise<string | undefined>;
 	symbols?(path: string, text: string): Promise<SymbolEntry[]>;
@@ -489,6 +490,7 @@ export class Editor {
 	};
 	picker: Picker | undefined;
 	popup: string | undefined;
+	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
 	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
 	linesOnScreen: number | undefined;
@@ -780,6 +782,10 @@ export class Editor {
 	}
 
 	open(path: string): void {
+		if (isImagePath(path) && this.host.imageData) {
+			this.viewing = path;
+			return;
+		}
 		let content: string | undefined;
 		try {
 			content = this.host.read(path);
@@ -838,6 +844,10 @@ export class Editor {
 			this.recording.keys.push(key);
 		}
 		this.scrolled = false;
+		if (this.viewing !== undefined) {
+			this.viewing = undefined;
+			return;
+		}
 		const hadPopup = this.popup !== undefined;
 		this.popup = undefined;
 		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
@@ -1363,6 +1373,10 @@ export class Editor {
 	}
 
 	private goTo(path: string | undefined, line: number, col: number): boolean {
+		if (path !== undefined && isImagePath(path) && this.host.imageData) {
+			this.viewing = path;
+			return false;
+		}
 		if (path !== undefined && path !== this.filename) {
 			if (this.modified) {
 				this.error(`E37: No write since last change (save to go to ${path})`);
@@ -1378,6 +1392,16 @@ export class Editor {
 	openPicker(title: string, items: PickerItem[]): void {
 		this.pending = [];
 		this.picker = new Picker(title, items);
+	}
+
+	clickPicker(index: number, clicks: number): void {
+		const {picker} = this;
+		if (picker && index < picker.matches.length) {
+			picker.selected = index;
+			if (clicks >= 2) {
+				this.feed("<CR>");
+			}
+		}
 	}
 
 	private pickerKey(key: string): void {
@@ -4257,6 +4281,10 @@ export class Editor {
 			this.openTree(path, true);
 			return;
 		}
+		if (isImagePath(path) && this.host.imageData) {
+			this.open(path);
+			return;
+		}
 		if (this.modified && !bang) {
 			this.error("E37: No write since last change (add ! to override)");
 			return;
@@ -4842,6 +4870,10 @@ export class Editor {
 			this.info(`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`);
 		}
 	}
+}
+
+export function isImagePath(path: string): boolean {
+	return /\.(png|jpe?g|gif|bmp)$/i.test(path);
 }
 
 function samePlace(place: {anchor: Pos; cursor: Pos}, anchor: Pos, cursor: Pos): boolean {

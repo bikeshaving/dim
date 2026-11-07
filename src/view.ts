@@ -1,6 +1,6 @@
 import type {TermDOM} from "@b9g/termdom";
 
-import {charWidth, displayCol, type Editor, type Pos} from "./editor.ts";
+import {charWidth, displayCol, type Editor, isImagePath, type Pos} from "./editor.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -8,6 +8,8 @@ import type {TreeRow} from "./tree.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
+const PICKER_WIDTH = 60;
+const MIN_EDIT_WIDTH = 20;
 
 const STYLE = `
 	html, body { margin: 0; padding: 0; }
@@ -58,17 +60,13 @@ const STYLE = `
 	}
 	.popup .block { white-space: break-spaces; overflow-wrap: anywhere; min-height: 1lh; }
 	.popup .heading { font-weight: bold; }
-	.picker {
-		position: absolute; top: 1lh; bottom: 2lh; left: 2ch; right: 2ch; z-index: 2;
-		display: flex; flex-direction: column;
-		border: 1px solid #585858; background-color: Canvas;
-	}
-	.picker .prompt { flex: none; height: 1lh; white-space: pre; overflow: hidden; display: flex; }
-	.picker .query { flex: 1; overflow: hidden; }
-	.picker .count { flex: none; color: #808080; }
-	.picker .body { flex: 1; min-height: 0; display: flex; overflow: hidden; border-top: 1px solid #585858; }
-	.picker .list { flex: 1; min-width: 0; overflow: hidden; }
-	.picker .preview { flex: 1; min-width: 0; overflow: hidden; border-left: 1px solid #585858; }
+	.picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+	.picker .prompt { flex: none; white-space: pre; overflow: hidden; border-bottom: 1px solid #585858; }
+	.picker .list { flex: 1; min-height: 0; overflow: hidden; }
+	.preview { flex: 1; min-height: 0; overflow: hidden; }
+	.preview .item { white-space: pre; height: 1lh; overflow: hidden; }
+	.shown-image { flex: 1; min-height: 0; min-width: 0; width: 100%; object-fit: contain; }
+	.pane.tree .row:hover, .picker .item:hover { background-color: #303030; }
 	.picker .item { white-space: pre; height: 1lh; overflow: hidden; }
 	.picker .item.selected { background-color: Highlight; color: HighlightText; }
 
@@ -119,6 +117,7 @@ const STYLE = `
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
 		.hints .key { color: #875f00; }
+		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
 		::highlight(dim-target) { background-color: #e4e4e4; }
 		::highlight(dim-special) { color: #005fd7; }
 		::highlight(dim-whitespace) { color: #005fd7; }
@@ -273,13 +272,19 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	const treeRows = element("div", "rows");
 	const treeStatus = element("div", "status");
-	const treePane = element("div", "pane tree", treeRows, treeStatus);
+	const pickerQuery = element("div", "prompt");
+	const pickerList = element("div", "list");
+	const pickerBox = element("div", "picker", pickerQuery, pickerList);
+	const treePane = element("div", "pane tree", treeRows, pickerBox, treeStatus);
 	const editRows = element("div", "rows");
 	const editName = element("span", "name");
 	const editPosition = element("span", "position");
 	const editPercent = element("span", "");
 	const editStatus = element("div", "status", editName, element("span", "ruler", editPosition, editPercent));
-	const editPane = element("div", "pane edit", editRows, editStatus);
+	const pickerPreview = element("div", "preview");
+	const shownImage = document.createElement("img");
+	shownImage.className = "shown-image";
+	const editPane = element("div", "pane edit", editRows, pickerPreview, shownImage, editStatus);
 	const main = element("div", "main", treePane, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
@@ -288,22 +293,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const cmd = element("div", "cmd", left, showcmd, element("span", "ruler", position, percent));
 	const root = element("div", "dim", main, cmd);
 	root.style.setProperty("position", "relative");
-	const pickerQuery = element("span", "query");
-	const pickerCount = element("span", "count");
-	const pickerList = element("div", "list");
-	const pickerPreview = element("div", "preview");
-	const pickerBox = element(
-		"div",
-		"picker",
-		element("div", "prompt", pickerQuery, pickerCount),
-		element("div", "body", pickerList, pickerPreview),
-	);
 	setStyle(pickerBox, "display", "none");
+	setStyle(pickerPreview, "display", "none");
+	setStyle(shownImage, "display", "none");
 	const hintBox = element("div", "hints");
 	const popupBox = element("div", "popup");
 	setStyle(hintBox, "display", "none");
 	setStyle(popupBox, "display", "none");
-	root.append(hintBox, popupBox, pickerBox);
+	root.append(hintBox, popupBox);
 	root.spellcheck = false;
 	root.contentEditable = "true";
 	document.body.replaceChildren(root);
@@ -320,6 +317,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
 	const rowMarks = new Map<HTMLElement, {node: Text; key: string; ranges: Array<[Highlight, StaticRange]>}>();
 	let layoutWidth = 0;
+	let sidebarWidth = TREE_WIDTH;
+	let resizingSidebar = false;
+	let pickerFirst = 0;
 	let leftKey: string | undefined;
 
 	function rowsOf(container: HTMLElement, rows: HTMLElement[], count: number): HTMLElement[] {
@@ -339,22 +339,28 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const width = Math.max(1, Math.floor(window.innerWidth));
 		const height = Math.max(3, Math.floor(window.innerHeight));
 		const tree = editor.treeOpen ? editor.tree : undefined;
-		const split = tree !== undefined;
+		const {picker} = editor;
+		const covered = picker !== undefined || editor.viewing !== undefined;
+		const split = tree !== undefined || picker !== undefined;
 		const paneHeight = Math.max(1, height - 1 - (split ? 1 : 0));
-		const zoomed = split && tree.zoomed;
-		const treeWidth = zoomed
-			? width - 1
-			: Math.min(TREE_WIDTH, Math.max(1, Math.floor((width - 1) / 2)));
+		const zoomed = !picker && tree?.zoomed === true;
+		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
+		const treeWidth = zoomed ? width - 1 : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
+		setStyle(treeRows, "display", picker ? "none" : "block");
+		setStyle(pickerBox, "display", picker ? "flex" : "none");
+		setStyle(editRows, "display", covered ? "none" : "block");
 		setStyle(treePane, "display", split ? "flex" : "none");
 		setStyle(treePane, "width", `${treeWidth}ch`);
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
 		setStyle(editStatus, "display", split ? "flex" : "none");
 		setClass(editRows, editor.options.wrap ? "rows wrap" : "rows");
 		layoutWidth = split ? treeWidth + 1 : 0;
-		editor.setSize(Math.max(1, width - layoutWidth), paneHeight);
-		editor.setTreeHeight(paneHeight);
-		editRowElements = rowsOf(editRows, editRowElements, paneHeight);
-		treeRowElements = rowsOf(treeRows, treeRowElements, split ? paneHeight : 0);
+		if (!covered) {
+			editor.setSize(Math.max(1, width - layoutWidth), paneHeight);
+			editor.setTreeHeight(paneHeight);
+			editRowElements = rowsOf(editRows, editRowElements, paneHeight);
+			treeRowElements = rowsOf(treeRows, treeRowElements, split ? paneHeight : 0);
+		}
 		return {paneHeight};
 	}
 
@@ -932,6 +938,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	let previewPath: string | undefined;
+	let imagePath: string | undefined;
 	let previewLines: string[] = [];
 	let previewVersion = 0;
 	const previewSyntax = new Syntax();
@@ -961,9 +968,25 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setMarks(row, text as Text, marks);
 	}
 
-	function renderPreview(item: PickerItem | undefined, height: number): void {
+	function showImage(path: string | undefined): boolean {
+		const data = path !== undefined && isImagePath(path) ? editor.host.imageData?.(path) : undefined;
+		setStyle(shownImage, "display", data ? "block" : "none");
+		if (data && imagePath !== path) {
+			imagePath = path;
+			shownImage.src = data;
+		}
+		return data !== undefined;
+	}
+
+	function renderPreview(item: PickerItem | undefined): void {
 		const path = item?.path;
-		if (path !== previewPath) {
+		if (showImage(path)) {
+			setStyle(pickerPreview, "display", "none");
+			return;
+		}
+		setStyle(pickerPreview, "display", "block");
+		const height = Math.max(1, Math.floor(pickerPreview.getBoundingClientRect().height));
+		if (path !== previewPath || path === editor.filename) {
 			previewPath = path;
 			previewVersion++;
 			let content: string | undefined;
@@ -972,7 +995,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			} catch {
 				content = undefined;
 			}
-			previewLines = content === undefined || content.includes("\u0000") ? [] : content.split("\n");
+			previewLines = path === editor.filename && path !== undefined
+				? editor.lines
+				: content === undefined || content.includes("\u0000") ? [] : content.split("\n");
 			if (editor.syntax) {
 				previewSyntax.setFiletype(detectFiletype(path, previewLines[0] ?? ""));
 				previewSyntax.update(previewLines, previewVersion);
@@ -1010,20 +1035,24 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function renderPicker(picker: Picker | undefined): void {
-		setStyle(pickerBox, "display", picker ? "flex" : "none");
 		if (!picker) {
-			if (previewPath !== undefined) {
+			if (previewPath !== undefined || pickerList.firstChild) {
 				previewPath = undefined;
 				rowsIn(pickerPreview, 0);
 				rowsIn(pickerList, 0);
+				setStyle(pickerPreview, "display", "none");
+			}
+			if (!editor.viewing) {
+				showImage(undefined);
 			}
 			return;
 		}
-		const height = Math.max(1, Math.floor(pickerList.getBoundingClientRect().height));
-		const prompt = `${picker.title}> ${picker.query} `;
-		setText(pickerQuery, prompt);
-		setText(pickerCount, ` ${picker.matches.length}/${picker.items.length} `);
+		const box = pickerList.getBoundingClientRect();
+		const height = Math.max(1, Math.floor(box.height));
+		const width = Math.max(1, Math.floor(box.width));
+		setText(pickerQuery, `${picker.query} `);
 		const first = Math.max(0, Math.min(picker.selected - Math.floor(height / 2), picker.matches.length - height));
+		pickerFirst = first;
 		rowsIn(pickerList, height).forEach((row, index) => {
 			const match = picker.matches[first + index];
 			if (!match) {
@@ -1032,16 +1061,30 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			setClass(row, first + index === picker.selected ? "item selected" : "item");
-			const {label, detail} = match.item;
+			const {label, detail, path} = match.item;
+			let text = `${label}${detail ? `  ${detail}` : ""}`;
+			let shift = 0;
+			if (path === label && text.length > width) {
+				shift = text.length - width + 1;
+				text = `…${text.slice(shift)}`;
+				shift--;
+			}
 			fillItem(
 				row,
-				`${label}${detail ? `  ${detail}` : ""} `,
-				match.positions.map((position): Mark => ["match", position, position + 1]),
+				`${text} `,
+				match.positions
+					.filter((position) => position - shift >= 1 || !shift)
+					.map((position): Mark => ["match", position - shift, position - shift + 1]),
 			);
 		});
-		renderPreview(picker.current, height);
-		const text = pickerQuery.firstChild as Text;
-		caret = {node: text, offset: picker.title.length + 2 + picker.cursor};
+		setText(treeStatus, `${picker.title} ${picker.matches.length}/${picker.items.length}`);
+		setClass(treeStatus, "status current");
+		setClass(editStatus, "status");
+		setText(editName, picker.current?.path ?? "");
+		setText(editPosition, "");
+		setText(editPercent, "");
+		renderPreview(picker.current);
+		caret = {node: pickerQuery.firstChild as Text, offset: picker.cursor};
 	}
 
 	let hintShown: string | undefined;
@@ -1184,14 +1227,18 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	function render(): void {
 		const {paneHeight} = layout();
 		caret = undefined;
-		if (editor.untouched && editor.mode === "normal" && !editor.treeOpen) {
+		if (editor.picker || editor.viewing) {
+			showImage(editor.viewing);
+		} else if (editor.untouched && editor.mode === "normal" && !editor.treeOpen) {
 			renderIntro();
 		} else {
 			renderBuffer(paneHeight);
 			fitWrappedRows(paneHeight);
 			revealCaret();
 		}
-		renderTree();
+		if (!editor.picker) {
+			renderTree();
+		}
 		renderStatus();
 		renderCmd();
 		renderPicker(editor.picker);
@@ -1246,11 +1293,21 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let dragging = false;
 	main.addEventListener("mousedown", (event) => {
 		event.preventDefault();
-		if (editor.picker) {
-			return;
-		}
 		const row = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
+		if (editor.picker) {
+			const item = (event.target as Element | null)?.closest?.(".item") as HTMLElement | null | undefined;
+			const index = item && item.parentElement === pickerList ? [...pickerList.children].indexOf(item) : -1;
+			if (index >= 0) {
+				editor.clickPicker(pickerFirst + index, event.detail);
+				render();
+			}
+			return;
+		}
+		if (treePane.style.getPropertyValue("display") !== "none" && x === layoutWidth - 1) {
+			resizingSidebar = true;
+			return;
+		}
 		if (row >= editRowElements.length) {
 			return;
 		}
@@ -1269,6 +1326,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	document.addEventListener("mousemove", (event) => {
+		if (resizingSidebar) {
+			sidebarWidth = Math.max(10, Math.min(Math.floor(window.innerWidth) - MIN_EDIT_WIDTH, Math.floor(event.clientX)));
+			render();
+			return;
+		}
 		if (!dragging || !(event.buttons & 1)) {
 			dragging = false;
 			return;
@@ -1281,12 +1343,15 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	});
 
 	document.addEventListener("mouseup", () => {
+		resizingSidebar = false;
 		dragging = false;
 	});
 
 	document.addEventListener("wheel", (event) => {
 		event.preventDefault();
 		if (editor.picker) {
+			editor.feed(event.deltaY > 0 ? "<Down>" : "<Up>");
+			render();
 			return;
 		}
 		const lines = Math.sign(event.deltaY) * 3;

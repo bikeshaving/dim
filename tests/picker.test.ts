@@ -95,3 +95,26 @@ test("space still moves after an operator", () => {
 	dim.feedKeys("d ");
 	assert.equal(dim.lines[0], "ne");
 });
+
+test("clicking selects and a double-click opens", () => {
+	const dim = editor();
+	dim.feedKeys(" f");
+	dim.clickPicker(1, 1);
+	assert.equal(dim.picker?.current?.path, "b.ts");
+	dim.clickPicker(0, 1);
+	dim.clickPicker(1, 2);
+	assert.equal(dim.picker, undefined);
+	assert.equal(dim.filename, "b.ts");
+});
+
+test("an image never replaces the file, and any key closes it", () => {
+	const dim = editor();
+	dim.host.imageData = () => "data:image/png;base64,";
+	dim.feedKeys("x:e pic.png<CR>");
+	assert.equal(dim.viewing, "pic.png");
+	assert.equal(dim.filename, "a.ts");
+	assert.equal(dim.lines[0], "ne");
+	dim.feedKeys("x");
+	assert.equal(dim.viewing, undefined);
+	assert.equal(dim.lines[0], "ne");
+});
