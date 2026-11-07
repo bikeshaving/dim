@@ -941,7 +941,7 @@ export class Editor {
 		}
 		this.pending = [];
 		this.focus = "editor";
-		line = this.foldStart(Math.max(0, Math.min(this.last, line)));
+		line = this.rowStart(Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
 		this.clampCursor();
@@ -953,7 +953,7 @@ export class Editor {
 		if (this.mode !== "normal" && this.mode !== "visual" && this.mode !== "visual-line") {
 			return;
 		}
-		line = this.foldStart(Math.max(0, Math.min(this.last, line)));
+		line = this.rowStart(Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		if (this.mode === "normal") {
 			if (line === this.cursor.line && col === this.cursor.col) {
@@ -1079,11 +1079,11 @@ export class Editor {
 		const height = Math.max(1, this.height);
 		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
 		const last = this.last;
-		this.top = this.foldStart(Math.max(0, Math.min(last, this.top)));
+		this.top = this.rowStart(Math.max(0, Math.min(last, this.top)));
 		if (this.scrolled) {
 			const min = this.top === 0 ? 0 : this.moveRows(this.top, scrolloff);
-			const max = this.foldEnd(this.moveRows(this.top, height - 1)) >= last
-				? this.foldStart(last)
+			const max = this.rowEnd(this.moveRows(this.top, height - 1)) >= last
+				? this.rowStart(last)
 				: this.moveRows(this.top, height - 1 - scrolloff);
 			if (this.cursor.line < min) {
 				this.cursor = {line: min, col: this.cursor.col};
@@ -1989,7 +1989,7 @@ export class Editor {
 					run: () => {
 						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
 						const sign = key === "<C-d>" ? 1 : -1;
-						if (sign > 0 ? this.foldEnd(this.cursor.line) >= this.last : this.foldStart(this.cursor.line) <= 0) {
+						if (sign > 0 ? this.rowEnd(this.cursor.line) >= this.last : this.rowStart(this.cursor.line) <= 0) {
 							return;
 						}
 						const maxTop = this.moveRows(this.last, 1 - this.height);
@@ -2620,7 +2620,7 @@ export class Editor {
 			kind: "linewise",
 			vertical: true,
 			move: (p, c) => {
-				if (sign > 0 ? this.foldEnd(p.line) >= this.last : this.foldStart(p.line) <= 0) {
+				if (sign > 0 ? this.rowEnd(p.line) >= this.last : this.rowStart(p.line) <= 0) {
 					return null;
 				}
 				return {line: this.moveRows(p.line, sign * (c ?? 1)), col: p.col};
@@ -2629,7 +2629,7 @@ export class Editor {
 		const lineStart = (sign: number): Motion => ({
 			kind: "linewise",
 			move: (p, c) => {
-				if (sign > 0 ? this.foldEnd(p.line) >= this.last : this.foldStart(p.line) <= 0) {
+				if (sign > 0 ? this.rowEnd(p.line) >= this.last : this.rowStart(p.line) <= 0) {
 					return null;
 				}
 				const line = this.moveRows(p.line, sign * (c ?? 1));
@@ -2824,7 +2824,7 @@ export class Editor {
 						if (key === "H") {
 							line = this.moveRows(this.top, Math.max((c ?? 1) - 1, this.top === 0 ? 0 : scrolloff));
 						} else if (key === "L") {
-							line = this.moveRows(bottom, -Math.max((c ?? 1) - 1, this.foldEnd(bottom) >= this.last ? 0 : scrolloff));
+							line = this.moveRows(bottom, -Math.max((c ?? 1) - 1, this.rowEnd(bottom) >= this.last ? 0 : scrolloff));
 						} else {
 							line = this.moveRows(this.top, Math.floor(this.rowCount(this.top, bottom) / 2));
 						}
@@ -4429,20 +4429,35 @@ export class Editor {
 		return this.folds.closedAt(line)?.to ?? line;
 	}
 
+	rowStart(line: number): number {
+		const fold = this.folds.closedAt(line);
+		return !fold || line === fold.from ? line : fold.from + 1;
+	}
+
+	rowEnd(line: number): number {
+		const fold = this.folds.closedAt(line);
+		return !fold || line === fold.from ? line : fold.to;
+	}
+
+	isFoldMarker(line: number): boolean {
+		const fold = this.folds.closedAt(line);
+		return fold !== undefined && line === fold.from + 1;
+	}
+
 	nextRow(line: number): number {
-		return this.foldEnd(line) + 1;
+		return this.rowEnd(line) + 1;
 	}
 
 	moveRows(line: number, count: number): number {
 		if (!this.folds.hasClosed) {
 			return Math.max(0, Math.min(this.last, line + count));
 		}
-		let at = this.foldStart(Math.max(0, Math.min(this.last, line)));
-		for (let i = 0; i < count && this.foldEnd(at) < this.last; i++) {
+		let at = this.rowStart(Math.max(0, Math.min(this.last, line)));
+		for (let i = 0; i < count && this.rowEnd(at) < this.last; i++) {
 			at = this.nextRow(at);
 		}
 		for (let i = 0; i < -count && at > 0; i++) {
-			at = this.foldStart(at - 1);
+			at = this.rowStart(at - 1);
 		}
 		return at;
 	}
@@ -4527,7 +4542,7 @@ export class Editor {
 				this.openChain(this.cursor.line);
 			}
 		} else {
-			const line = this.foldStart(Math.max(0, Math.min(this.last, this.cursor.line)));
+			const line = this.rowStart(Math.max(0, Math.min(this.last, this.cursor.line)));
 			if (line !== this.cursor.line) {
 				this.cursor = {line, col: this.cursor.col};
 			}
@@ -4577,6 +4592,7 @@ export class Editor {
 		if (levelChanged && this.foldLines) {
 			this.folds.applyLevel(foldlevel);
 		}
+		this.cursorToClosedFold();
 	}
 
 	private createFold(from: number, to: number): void {
@@ -4585,6 +4601,7 @@ export class Editor {
 		if (to > from) {
 			this.folds.add(from, to);
 			this.setFoldEnable(true);
+			this.cursorToClosedFold();
 		}
 	}
 
@@ -4593,6 +4610,13 @@ export class Editor {
 		if (this.folds.enabled !== enabled) {
 			this.folds.enabled = enabled;
 			this.folds.rebuild();
+		}
+	}
+
+	private cursorToClosedFold(): void {
+		const fold = this.folds.closedAt(this.cursor.line);
+		if (fold && this.cursor.line !== fold.from) {
+			this.cursor = {line: fold.from, col: this.cursor.col};
 		}
 	}
 
@@ -4678,10 +4702,16 @@ export class Editor {
 				break;
 		}
 		folds.rebuild();
+		this.cursorToClosedFold();
 	}
 
 	private foldCommand(key: string, count: number): void {
 		this.ensureFolds();
+		this.runFoldCommand(key, count);
+		this.cursorToClosedFold();
+	}
+
+	private runFoldCommand(key: string, count: number): void {
 		const {folds, options} = this;
 		const line = this.cursor.line;
 		const setLevel = (level: number): void => {

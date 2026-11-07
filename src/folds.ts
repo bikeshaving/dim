@@ -131,7 +131,7 @@ export class Folds {
 			fold.depth = stack.length;
 			if (this.enabled && fold.closed && fold.from > end) {
 				this.closed.push(fold);
-				this.hidden += fold.to - fold.from;
+				this.hidden += fold.to - fold.from - 1;
 				end = fold.to;
 			}
 		}
@@ -158,12 +158,10 @@ export class Folds {
 	hiddenBetween(from: number, to: number): number {
 		let hidden = 0;
 		for (const fold of this.closed) {
-			if (fold.from >= to) {
+			if (fold.from + 2 >= to) {
 				break;
 			}
-			if (fold.from >= from) {
-				hidden += fold.to - fold.from;
-			}
+			hidden += Math.max(0, Math.min(fold.to, to - 1) - Math.max(fold.from + 2, from) + 1);
 		}
 		return hidden;
 	}
