@@ -180,7 +180,7 @@ until then. `<Space>d` starts one.
 `<Space>t` opens your shell in a panel below the file, and `:term [command]`
 runs a command there instead, such as `:term npm test`. It's a real terminal,
 from TermDOM's `<embed type="application/x-pty">`, so full-screen programs
-like `htop` and `lazygit` work, along with the mouse and scrollback.
+like `vim` and `top` work, along with the mouse and scrollback.
 
 Every key goes to the program except `<C-w>`, which works like it does in
 vim's terminal: `<C-w>k` goes up to the file, `<C-w>j` comes back down,
