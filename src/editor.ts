@@ -153,7 +153,111 @@ const COMMANDS: Array<[string, number]> = [
 	["fold", 2],
 	["foldopen", 5],
 	["foldclose", 5],
+	["split", 2],
+	["vsplit", 2],
+	["new", 3],
+	["vnew", 3],
+	["only", 2],
+	["close", 3],
 ];
+
+const WINDOW_FIELDS = [
+	"cursor",
+	"anchor",
+	"top",
+	"left",
+	"width",
+	"height",
+	"want",
+	"keepWant",
+	"scrolled",
+	"linesOnScreen",
+	"jumps",
+	"jumpIndex",
+	"expanded",
+	"lastVisual",
+	"openFoldAtCursor",
+] as const;
+
+const BUFFER_FIELDS = [
+	"lines",
+	"filename",
+	"filetype",
+	"parsed",
+	"folds",
+	"foldmethod",
+	"foldLines",
+	"foldsRevision",
+	"lastFoldLevel",
+	"undoHistory",
+	"editLog",
+	"initialText",
+	"stepBase",
+	"stepCursor",
+	"group",
+	"groupBefore",
+	"groupVersions",
+	"version",
+	"savedVersion",
+	"changeOpen",
+	"eol",
+	"dos",
+	"gitBase",
+	"gitCache",
+	"marks",
+	"revisionCounter",
+] as const;
+
+let revisions = 0;
+
+function insertWindow(node: Layout, target: number, id: number, split: "row" | "column"): Layout {
+	if ("window" in node) {
+		return node.window === target ? {split, children: [{window: id}, node]} : node;
+	}
+	const index = node.children.findIndex((child) => "window" in child && child.window === target);
+	if (index >= 0 && node.split === split) {
+		node.children.splice(index, 0, {window: id});
+		return node;
+	}
+	node.children = node.children.map((child) => insertWindow(child, target, id, split));
+	return node;
+}
+
+function removeWindow(node: Layout, id: number): Layout | undefined {
+	if ("window" in node) {
+		return node.window === id ? undefined : node;
+	}
+	const children = node.children
+		.map((child) => removeWindow(child, id))
+		.filter((child): child is Layout => child !== undefined)
+		.flatMap((child) => ("split" in child && child.split === node.split ? child.children : [child]));
+	if (children.length === 1) {
+		return children[0];
+	}
+	node.children = children;
+	return node;
+}
+
+type Layout = {window: number} | {split: "row" | "column"; children: Layout[]};
+
+export interface WindowRect {
+	id: number;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+interface EditorWindow {
+	id: number;
+	state: Record<string, unknown>;
+	buffer: Record<string, unknown>;
+}
+
+interface Place {
+	focus: Focus;
+	window: number;
+}
 
 export interface Register {
 	text: string;
@@ -530,7 +634,13 @@ export class Editor {
 	terminal: Terminal | undefined;
 	terminalInput: string[] = [];
 	private terminalRuns = 0;
-	private lastFocus: Focus = "editor";
+	private previous: Place = {focus: "editor", window: 1};
+	currentWindow = 1;
+	private shown = 1;
+	private windowCounter = 1;
+	private windows: EditorWindow[] = [{id: 1, state: {}, buffer: {}}];
+	private windowLayout: Layout = {window: 1};
+	private area = {width: 80, height: 24};
 	gitBranch: string | undefined;
 	gitStatus = new Map<string, string>();
 	gitBase: string[] | undefined;
@@ -715,6 +825,13 @@ export class Editor {
 		}
 		switch (action.type) {
 			case "open":
+				if (action.split) {
+					this.split(action.split, this.displayPath(action.path));
+					if (action.stay) {
+						this.focusPane("tree");
+					}
+					return;
+				}
 				if (this.openPath(action.path) && !action.stay) {
 					this.focusPane("editor");
 					if (this.tree) {
@@ -731,11 +848,8 @@ export class Editor {
 			case "search":
 				this.treeSearchKey(action.key, action.count);
 				return;
-			case "editor":
-				this.focusPane("editor");
-				if (this.tree) {
-					this.tree.zoomed = false;
-				}
+			case "window":
+				this.windowCommand(action.key);
 				return;
 		}
 	}
@@ -795,7 +909,7 @@ export class Editor {
 		if (this.filename && resolve(this.cwd(), this.filename) === path) {
 			return true;
 		}
-		if (this.modified) {
+		if (this.modified && !this.bufferShared()) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
@@ -851,19 +965,329 @@ export class Editor {
 		if (pane === this.focus) {
 			return;
 		}
-		this.lastFocus = this.focus;
+		this.previous = {focus: this.focus, window: this.currentWindow};
 		this.focus = pane;
 		if (pane !== "tree" && this.tree) {
 			this.tree.zoomed = false;
 		}
 	}
 
-	private panes(): Focus[] {
+	get windowCount(): number {
+		return this.windows.length;
+	}
+
+	windowIds(): number[] {
+		const out: number[] = [];
+		const walk = (node: Layout): void => {
+			if ("window" in node) {
+				out.push(node.window);
+			} else {
+				node.children.forEach(walk);
+			}
+		};
+		walk(this.windowLayout);
+		return out;
+	}
+
+	windowRects(width: number, height: number): WindowRect[] {
+		this.area = {width, height};
+		const out: WindowRect[] = [];
+		const place = (node: Layout, x: number, y: number, w: number, h: number): void => {
+			if ("window" in node) {
+				out.push({id: node.window, x, y, width: Math.max(1, w), height: Math.max(1, h)});
+				return;
+			}
+			const count = node.children.length;
+			const row = node.split === "row";
+			const room = Math.max(count, (row ? w - (count - 1) : h));
+			let at = row ? x : y;
+			node.children.forEach((child, index) => {
+				const size = Math.floor(room / count) + (index < room % count ? 1 : 0);
+				if (row) {
+					place(child, at, y, size, h);
+					at += size + 1;
+				} else {
+					place(child, x, at, w, size);
+					at += size;
+				}
+			});
+		};
+		place(this.windowLayout, 0, 0, width, height);
+		return out;
+	}
+
+	withWindow<T>(id: number, run: () => T): T {
+		const back = this.shown;
+		this.show(id);
+		try {
+			return run();
+		} finally {
+			this.show(back);
+		}
+	}
+
+	focusWindow(id: number): void {
+		if (!this.windows.some((window) => window.id === id)) {
+			return;
+		}
+		if (this.mode === "visual" || this.mode === "visual-line") {
+			this.exitVisual();
+		} else if (this.mode === "insert" || this.mode === "replace") {
+			this.feed("<Esc>");
+		}
+		if (id !== this.currentWindow || this.focus !== "editor") {
+			this.previous = {focus: this.focus, window: this.currentWindow};
+		}
+		this.show(id);
+		this.currentWindow = id;
+		this.focus = "editor";
+		if (this.tree) {
+			this.tree.zoomed = false;
+		}
+	}
+
+	private fields(): Record<string, unknown> {
+		return this as unknown as Record<string, unknown>;
+	}
+
+	private windowById(id: number): EditorWindow {
+		return this.windows.find((window) => window.id === id)!;
+	}
+
+	private saveWindow(): void {
+		const window = this.windowById(this.shown);
+		const fields = this.fields();
+		for (const name of WINDOW_FIELDS) {
+			window.state[name] = fields[name];
+		}
+		for (const name of BUFFER_FIELDS) {
+			window.buffer[name] = fields[name];
+		}
+	}
+
+	private loadWindow(id: number): void {
+		const window = this.windowById(id);
+		const fields = this.fields();
+		for (const name of BUFFER_FIELDS) {
+			fields[name] = window.buffer[name];
+		}
+		for (const name of WINDOW_FIELDS) {
+			fields[name] = window.state[name];
+		}
+		this.shown = id;
+		this.clampCursor();
+	}
+
+	private show(id: number): void {
+		if (id !== this.shown) {
+			this.saveWindow();
+			this.loadWindow(id);
+		}
+	}
+
+	private bufferShared(): boolean {
+		const {buffer} = this.windowById(this.shown);
+		return this.windows.some((window) => window.id !== this.shown && window.buffer === buffer);
+	}
+
+	private bufferFor(path: string): Record<string, unknown> | undefined {
+		const {buffer} = this.windowById(this.shown);
+		const full = resolve(this.cwd(), path);
+		return this.windows.find((window) =>
+			window.buffer !== buffer &&
+			typeof window.buffer.filename === "string" &&
+			resolve(this.cwd(), window.buffer.filename) === full
+		)?.buffer;
+	}
+
+	private useBuffer(buffer: Record<string, unknown>): void {
+		this.saveWindow();
+		this.windowById(this.shown).buffer = buffer;
+		const fields = this.fields();
+		for (const name of BUFFER_FIELDS) {
+			fields[name] = buffer[name];
+		}
+	}
+
+	private blankBuffer(): Record<string, unknown> {
+		const folds = new Folds();
+		folds.enabled = this.options.foldenable;
+		return {
+			lines: [""],
+			filename: undefined,
+			filetype: "",
+			parsed: new Syntax(),
+			folds,
+			foldmethod: this.foldmethod,
+			foldLines: undefined,
+			foldsRevision: 0,
+			lastFoldLevel: OPEN_ALL_LEVEL,
+			undoHistory: new EditHistory(),
+			editLog: [],
+			initialText: "",
+			stepBase: undefined,
+			stepCursor: {line: 0, col: 0},
+			group: undefined,
+			groupBefore: 0,
+			groupVersions: new WeakMap(),
+			version: 0,
+			savedVersion: 0,
+			changeOpen: false,
+			eol: true,
+			dos: false,
+			gitBase: undefined,
+			gitCache: undefined,
+			marks: new Map(),
+			revisionCounter: ++revisions,
+		};
+	}
+
+	private changedWindows(): number[] {
+		this.saveWindow();
+		const seen = new Set<Record<string, unknown>>();
+		return this.windows.filter(({buffer}) => {
+			if (seen.has(buffer)) {
+				return false;
+			}
+			seen.add(buffer);
+			return buffer.version !== buffer.savedVersion;
+		}).map((window) => window.id);
+	}
+
+	private split(direction: "row" | "column", path?: string, empty = false): void {
+		const here = this.windowRects(this.area.width, this.area.height).find((rect) => rect.id === this.currentWindow);
+		if (here && (direction === "row" ? here.width < 3 : here.height < 4)) {
+			this.error("E36: Not enough room");
+			return;
+		}
+		this.show(this.currentWindow);
+		this.saveWindow();
+		const from = this.windowById(this.currentWindow);
+		const id = ++this.windowCounter;
+		const state = empty
+			? {...from.state, cursor: {line: 0, col: 0}, anchor: {line: 0, col: 0}, top: 0, left: 0, jumps: this.jumps.slice(), expanded: []}
+			: {...from.state, cursor: {...this.cursor}, anchor: {...this.anchor}, jumps: this.jumps.slice(), expanded: this.expanded.slice()};
+		this.windows.push({id, state, buffer: empty ? this.blankBuffer() : from.buffer});
+		this.windowLayout = insertWindow(this.windowLayout, this.currentWindow, id, direction);
+		this.focusWindow(id);
+		if (path) {
+			this.edit(path, false);
+		}
+	}
+
+	private closeWindow(force: boolean): boolean {
+		if (this.windows.length < 2) {
+			this.error("E444: Cannot close last window");
+			return false;
+		}
+		this.show(this.currentWindow);
+		if (!force && this.modified && !this.bufferShared()) {
+			this.error("E37: No write since last change (add ! to override)");
+			return false;
+		}
+		const id = this.currentWindow;
+		const order = this.windowIds();
+		const at = order.indexOf(id);
+		const next = this.previous.window !== id && order.includes(this.previous.window)
+			? this.previous.window
+			: order[at > 0 ? at - 1 : 1];
+		this.saveWindow();
+		this.windows = this.windows.filter((window) => window.id !== id);
+		this.windowLayout = removeWindow(this.windowLayout, id)!;
+		this.loadWindow(next);
+		this.currentWindow = next;
+		this.focus = "editor";
+		return true;
+	}
+
+	private onlyWindow(force: boolean): void {
+		this.show(this.currentWindow);
+		this.saveWindow();
+		const current = this.windowById(this.currentWindow);
+		const keep = (window: EditorWindow): boolean =>
+			window === current ||
+			(!force && window.buffer !== current.buffer && window.buffer.version !== window.buffer.savedVersion);
+		for (const window of this.windows) {
+			if (!keep(window)) {
+				this.windowLayout = removeWindow(this.windowLayout, window.id)!;
+			}
+		}
+		this.windows = this.windows.filter(keep);
+		if (this.treeOpen) {
+			this.closeTree();
+		}
+		this.focusWindow(current.id);
+		if (this.windows.length > 1) {
+			this.error("E445: Other window contains changes");
+		}
+	}
+
+	private writeAll(bang: boolean): boolean {
+		for (const id of this.changedWindows()) {
+			if (!this.withWindow(id, () => this.write("", bang))) {
+				this.focusWindow(id);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private places(): Place[] {
 		return [
-			...(this.treeOpen ? ["tree" as const] : []),
-			"editor" as const,
-			...(this.terminal?.open ? ["terminal" as const] : []),
+			...(this.treeOpen && this.tree ? [{focus: "tree" as const, window: this.currentWindow}] : []),
+			...this.windowIds().map((window) => ({focus: "editor" as const, window})),
+			...(this.terminal?.open ? [{focus: "terminal" as const, window: this.currentWindow}] : []),
 		];
+	}
+
+	private goPlace(place: Place | undefined): void {
+		if (!place) {
+			return;
+		}
+		if (place.focus === "editor") {
+			this.focusWindow(place.window);
+		} else {
+			this.focusPane(place.focus);
+		}
+	}
+
+	private moveFocus(dx: number, dy: number): void {
+		const rects = this.windowRects(this.area.width, this.area.height);
+		const pick = (edge: (rect: WindowRect) => boolean): void => {
+			const found = rects.filter(edge);
+			const target = found.find((rect) => rect.id === this.currentWindow) ?? found[0];
+			if (target) {
+				this.focusWindow(target.id);
+			}
+		};
+		if (this.focus === "tree") {
+			if (dx > 0) {
+				pick((rect) => rect.x === 0);
+			}
+			return;
+		}
+		if (this.focus === "terminal") {
+			if (dy < 0) {
+				pick((rect) => rect.y + rect.height === this.area.height);
+			}
+			return;
+		}
+		const here = rects.find((rect) => rect.id === this.currentWindow);
+		if (!here) {
+			return;
+		}
+		const row = here.y + Math.min(here.height - 1, Math.max(0, this.rowCount(this.top, this.cursor.line)));
+		const col = here.x + Math.min(here.width - 1, Math.max(0, this.gutterWidth() + this.cursorColumn() - this.left));
+		const target = rects.find((rect) => dx
+			? (dx > 0 ? rect.x === here.x + here.width + 1 : rect.x + rect.width + 1 === here.x) && rect.y <= row && row < rect.y + rect.height
+			: (dy > 0 ? rect.y === here.y + here.height : rect.y + rect.height === here.y) && rect.x <= col && col <= rect.x + rect.width);
+		if (target) {
+			this.focusWindow(target.id);
+		} else if (dx < 0 && this.treeOpen && this.tree) {
+			this.focusPane("tree");
+		} else if (dy > 0 && this.terminal?.open) {
+			this.focusPane("terminal");
+		}
 	}
 
 	private terminalKey(key: string): void {
@@ -894,53 +1318,66 @@ export class Editor {
 	}
 
 	private windowCommand(key: string): void {
-		const panes = this.panes();
-		const at = panes.indexOf(this.focus);
+		const places = this.places();
+		const at = places.findIndex((place) => place.focus === this.focus && (place.focus !== "editor" || place.window === this.currentWindow));
+		const ids = this.windowIds();
 		switch (key) {
 			case "w":
 			case "<C-w>":
-				this.focusPane(panes[(at + 1) % panes.length]);
+				this.goPlace(places[(at + 1) % places.length]);
 				return;
 			case "W":
-				this.focusPane(panes[(at - 1 + panes.length) % panes.length]);
+				this.goPlace(places[(at - 1 + places.length) % places.length]);
 				return;
 			case "p":
 			case "<C-p>":
-				if (panes.includes(this.lastFocus)) {
-					this.focusPane(this.lastFocus);
-				}
+				this.goPlace(places.find((place) =>
+					place.focus === this.previous.focus && (place.focus !== "editor" || place.window === this.previous.window)));
+				return;
+			case "t":
+			case "<C-t>":
+				this.focusWindow(ids[0]);
+				return;
+			case "b":
+			case "<C-b>":
+				this.focusWindow(ids[ids.length - 1]);
 				return;
 			case "j":
 			case "<C-j>":
 			case "<Down>":
-				if (this.terminal?.open && this.focus === "editor") {
-					this.focusPane("terminal");
-				}
+				this.moveFocus(0, 1);
 				return;
 			case "k":
 			case "<C-k>":
 			case "<Up>":
-				if (this.focus === "terminal") {
-					this.focusPane("editor");
-				}
+				this.moveFocus(0, -1);
 				return;
 			case "l":
 			case "<C-l>":
 			case "<Right>":
-				if (this.focus === "tree") {
-					this.focusPane("editor");
-				}
+				this.moveFocus(1, 0);
 				return;
 			case "h":
 			case "<C-h>":
 			case "<Left>":
-				if (this.treeOpen) {
-					this.focusPane("tree");
-				}
+				this.moveFocus(-1, 0);
+				return;
+			case "s":
+			case "S":
+			case "<C-s>":
+				this.split("column");
+				return;
+			case "v":
+			case "<C-v>":
+				this.split("row");
+				return;
+			case "n":
+			case "<C-n>":
+				this.split("column", undefined, true);
 				return;
 			case "o":
 			case "<C-o>":
-				this.closeTree();
+				this.onlyWindow(false);
 				return;
 			case "q":
 			case "<C-q>":
@@ -948,11 +1385,14 @@ export class Editor {
 				return;
 			case "c":
 			case "<C-c>":
-				this.error("E444: Cannot close last window");
+				if (this.treeFocused) {
+					this.closeTree();
+				} else {
+					this.closeWindow(false);
+				}
 				return;
 		}
 	}
-
 	get untouched(): boolean {
 		return (
 			this.filename === undefined &&
@@ -1018,6 +1458,19 @@ export class Editor {
 		} catch (error) {
 			this.error(`"${path}" ${(error as Error).message}`);
 			return;
+		}
+		if (path !== this.filename) {
+			const other = this.bufferFor(path);
+			if (other) {
+				this.useBuffer(other);
+				this.top = 0;
+				this.left = 0;
+				this.cursor = {line: 0, col: 0};
+				return;
+			}
+			if (this.bufferShared()) {
+				this.useBuffer(this.blankBuffer());
+			}
 		}
 		this.filename = path;
 		this.top = 0;
@@ -1260,7 +1713,7 @@ export class Editor {
 		}
 		this.lines = content.split("\n");
 		this.version = ++this.versionCounter;
-		this.revisionCounter++;
+		this.revisionCounter = ++revisions;
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.lastFoldLevel = OPEN_ALL_LEVEL;
 		this.dropFolds();
@@ -1577,7 +2030,7 @@ export class Editor {
 	}
 
 	private change(): void {
-		this.revisionCounter++;
+		this.revisionCounter = ++revisions;
 		if (!this.stepBase) {
 			this.stepBase = this.lines.slice();
 			this.stepCursor = {...this.cursor};
@@ -1650,7 +2103,7 @@ export class Editor {
 	}
 
 	private applyEdit(edit: Edit): void {
-		this.revisionCounter++;
+		this.revisionCounter = ++revisions;
 		this.lines = edit.apply(this.lines.join("\n")).split("\n");
 		this.editLog.push({time: Date.now(), edit});
 		const first = edit.operations().find((operation) => operation.type !== "retain");
@@ -1815,7 +2268,7 @@ export class Editor {
 			return false;
 		}
 		if (path !== undefined && path !== this.filename) {
-			if (this.modified) {
+			if (this.modified && !this.bufferShared()) {
 				this.error(`E37: No write since last change (save to go to ${path})`);
 				return false;
 			}
@@ -1855,10 +2308,13 @@ export class Editor {
 		}
 		if (action === "close") {
 			this.picker = undefined;
-		} else if (action === "pick") {
+		} else if (action) {
 			const item = picker.current!;
 			this.picker = undefined;
 			this.focusPane("editor");
+			if (action !== "pick") {
+				this.split(action === "pick-beside" ? "row" : "column");
+			}
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
 				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
@@ -4636,26 +5092,55 @@ export class Editor {
 				}
 				return;
 			case "quit":
-			case "qall":
-			case "quitall":
+				if (this.windows.length > 1) {
+					this.closeWindow(bang);
+					return;
+				}
 				if (this.modified && !bang) {
 					this.error("E37: No write since last change (add ! to override)");
 					return;
 				}
 				this.host.quit();
 				return;
+			case "qall":
+			case "quitall": {
+				const changed = this.changedWindows();
+				if (changed.length && !bang) {
+					this.focusWindow(changed[0]);
+					this.error(`E162: No write since last change for buffer "${this.filename ?? "[No Name]"}"`);
+					return;
+				}
+				this.host.quit();
+				return;
+			}
 			case "wq":
+			case "xit":
+			case "exit":
+				if ((command !== "wq" && !this.modified) || this.write(arg, bang)) {
+					if (this.windows.length > 1) {
+						this.closeWindow(true);
+					} else {
+						this.host.quit();
+					}
+				}
+				return;
 			case "wqall":
-				if (this.write(arg, bang)) {
+			case "xall":
+				if (this.writeAll(bang)) {
 					this.host.quit();
 				}
 				return;
-			case "xit":
-			case "exit":
-			case "xall":
-				if (!this.modified || this.write(arg, bang)) {
-					this.host.quit();
-				}
+			case "split":
+			case "vsplit":
+			case "new":
+			case "vnew":
+				this.split(command[0] === "v" ? "row" : "column", arg || undefined, command.endsWith("new"));
+				return;
+			case "only":
+				this.onlyWindow(bang);
+				return;
+			case "close":
+				this.closeWindow(bang);
 				return;
 			case "edit":
 				this.edit(arg, bang);
@@ -4774,7 +5259,7 @@ export class Editor {
 			this.open(path);
 			return;
 		}
-		if (this.modified && !bang) {
+		if (this.modified && !bang && (path === this.filename || !this.bufferShared())) {
 			this.error("E37: No write since last change (add ! to override)");
 			return;
 		}

@@ -84,7 +84,7 @@ export class Picker {
 		this.filter();
 	}
 
-	key(key: string): "pick" | "close" | undefined {
+	key(key: string): "pick" | "pick-beside" | "pick-below" | "close" | undefined {
 		switch (key) {
 			case "<Esc>":
 			case "<C-c>":
@@ -92,6 +92,11 @@ export class Picker {
 				return "close";
 			case "<CR>":
 				return this.current ? "pick" : undefined;
+			case "<C-v>":
+				return this.current ? "pick-beside" : undefined;
+			case "<C-x>":
+			case "<C-s>":
+				return this.current ? "pick-below" : undefined;
 			case "<Down>":
 			case "<C-n>":
 			case "<C-j>":

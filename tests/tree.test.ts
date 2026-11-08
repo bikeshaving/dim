@@ -199,3 +199,18 @@ test("* finds the next row with the same name, and the pattern carries to the ed
 	assert.deepEqual(editor.cursor, {line: 0, col: 2});
 	assert.equal(editor.lastSearch?.pattern, "Hi");
 });
+
+test("s opens a file beside the current one, and gi opens one below and stays in the tree", () => {
+	const editor = new Editor(host());
+	editor.open("package.json");
+	editor.feedKeys(":Tree<CR>ojjgi");
+	assert.equal(editor.windowCount, 2);
+	assert.equal(editor.focus, "tree");
+	assert.equal(editor.filename, "src/main.ts");
+	editor.feedKeys("Gs");
+	assert.equal(editor.windowCount, 3);
+	assert.equal(editor.focus, "editor");
+	assert.equal(editor.filename, "README.md");
+	const files = editor.windowIds().map((id) => editor.withWindow(id, () => editor.filename));
+	assert.deepEqual(files, ["README.md", "src/main.ts", "package.json"]);
+});

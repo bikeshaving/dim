@@ -33,6 +33,12 @@ the visual selection, and the tree's colors are all ranges in the CSS Custom
 Highlight API, styled with `::highlight()`. Each row stays with its line, so
 scrolling moves rows instead of rebuilding them. `<C-l>` rebuilds them all.
 
+The editor's own fields hold the current pane: its cursor and scroll, and its
+file's text and undo. The other panes are saved as plain records, and panes on
+the same file point at one record for the file. `editor.withWindow(id, fn)`
+swaps a pane in, runs `fn`, and swaps back, which is how the view draws every
+pane with the same code.
+
 Undo uses Revise's `Edit` and `EditHistory`. Each key that changes the text
 records an `Edit` in `editor.editLog`, and the edits of one vim change (a
 command, or a whole insert) compose into one undo step.
@@ -49,7 +55,7 @@ command, or a whole insert) compose into one undo step.
 - Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`, and
   `"+` copying to the system clipboard), marks, and macros (`q`, `@`, `@@`).
 - Search with `/` and `?`, using vim's pattern syntax, highlighted.
-- `:w :q :wq :x :e :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
+- `:w :q :wq :x :qa :wqa :e :sp :vs :new :vnew :on :clo :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
   (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`), and command history.
 - Tabs: tabs show 2 columns wide (`:set ts=8` for vim's width). Dim matches each file's indentation when it opens (tabs, or 2 or 4
   spaces), and Backspace removes a whole indent step of spaces. `:retab`
@@ -79,6 +85,29 @@ with `git grep` when there is a repository and by reading the files when
 there isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest
 matches come first. Start a word with `'` to match it exactly, as in fzf.
 Enter goes to the line.
+
+In either one, `<C-v>` opens the pick in a new pane beside the current one,
+and `<C-x>` or `<C-s>` opens it below.
+
+## Panes
+
+`:vsplit [file]` (or `<C-w>v`) splits the editing area side by side, and
+`:split [file]` (or `<C-w>s`) splits it top and bottom. `:vnew`, `:new`,
+and `<C-w>n` open an empty pane instead. Each pane has its own cursor and
+scroll position. Two panes on the same file share its text and undo, so an
+edit in one shows in the other.
+
+`<C-w>h`, `j`, `k`, and `l` move to the pane in that direction, reaching the
+tree on the left and the terminal below. `<C-w>w` and `<C-w>W` go through
+every pane in order, `<C-w>p` goes back to the last one, and `<C-w>t` and
+`<C-w>b` go to the first and last. A click moves to the pane under the
+mouse, and the wheel scrolls the pane under the mouse.
+
+`:q` and `<C-w>q` close the current pane, and quit Dim only when it's the
+last one. `:close` and `<C-w>c` close a pane but never quit. `:only` and
+`<C-w>o` close the other panes and the tree. A pane with unsaved changes
+won't close unless another pane shows the same file, or you add `!`.
+`:qa` quits everything, and `:wqa` or `:xa` saves every changed file first.
 
 ## Git
 
@@ -186,6 +215,8 @@ Every key goes to the program except `<C-w>`, which works like it does in
 vim's terminal: `<C-w>k` goes up to the file, `<C-w>j` comes back down,
 `<C-w>w` and `<C-w>p` move between panes, `<C-w>:` opens Dim's command line,
 `<C-w>.` sends a Ctrl-W to the program, and `<C-w>q` closes the terminal.
+The panel sits below every pane, and `<C-w>s`, `<C-w>v`, and the other pane
+keys work from it.
 `<Space>t` in the file hides and shows the panel without stopping the
 program. When the program ends, its last screen stays until you press a key.
 
@@ -194,10 +225,11 @@ program. When the program ends, its last screen stays until you press a key.
 `<C-n>` shows and hides it. `dim somedir`, `:e somedir`, or `:Tree` opens
 it. `:TreeToggle`, `:TreeFocus`, `:TreeClose`, `:TreeFind` (show the current
 file), `:TreeCWD`, and `:TreeRefresh` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
-and the file.
+and the panes.
 
 In the tree: `o` or Enter opens a file or folder, `go` opens a file but stays
-in the tree, `O` opens a folder and every folder in it, `x` closes the parent
+in the tree, `s` opens a file in a new pane beside the current one and `i`
+opens it below (`gs` and `gi` stay in the tree), `O` opens a folder and every folder in it, `x` closes the parent
 folder, `X` closes every folder below. `p` goes to the parent, `P` to the
 root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 `u` moves the root up (`U` keeps the old root open), `r` and `R` refresh.
@@ -216,7 +248,8 @@ changed ones yellow.
 
 ## Not yet
 
-- Blockwise visual mode (`<C-v>`), windows, buffers, and tabs.
+- Blockwise visual mode (`<C-v>`), buffers, and tabs.
+- Resizing panes. They always split the space evenly.
 - `d/pattern` and other searches after an operator.
 - The tree's file menu (`m`: add, move, delete) and `cd`.
 - Code inside HTML `<script>` and `<style>` isn't highlighted.

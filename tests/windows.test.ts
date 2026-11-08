@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+
+import {Editor, type Host} from "../src/editor.ts";
+
+const files: Record<string, string> = {
+	"a.txt": "a1\na2\na3\n",
+	"b.txt": "b1\nb2\nb3\n",
+};
+
+function editor(): {dim: Editor; written: string[]; quits: number[]} {
+	const written: string[] = [];
+	const quits: number[] = [];
+	const host: Host = {
+		read: (path) => files[path],
+		write: (path) => {
+			written.push(path);
+		},
+		exists: (path) => path in files,
+		quit: () => {
+			quits.push(1);
+		},
+		list: () => [],
+		cwd: () => "/p",
+	};
+	const dim = new Editor(host);
+	dim.setSize(80, 23);
+	dim.open("a.txt");
+	return {dim, written, quits};
+}
+
+const shown = (dim: Editor, id: number): string | undefined => dim.withWindow(id, () => dim.filename);
+
+test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move between them", () => {
+	const {dim} = editor();
+	dim.feedKeys(":vsplit b.txt<CR>");
+	assert.equal(dim.windowCount, 2);
+	assert.equal(dim.filename, "b.txt");
+	const [left, right] = dim.windowIds();
+	assert.equal(dim.currentWindow, left);
+	assert.equal(shown(dim, right), "a.txt");
+	dim.feedKeys("jj<C-w>l");
+	assert.equal(dim.currentWindow, right);
+	assert.equal(dim.filename, "a.txt");
+	assert.equal(dim.cursor.line, 0);
+	dim.feedKeys("<C-w>h");
+	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.cursor.line, 2);
+});
+
+test("windows split the space, with a separator column between side-by-side ones", () => {
+	const {dim} = editor();
+	dim.feedKeys(":vsplit<CR>:split<CR>");
+	const rects = dim.windowRects(81, 24);
+	assert.deepEqual(rects.map(({x, y, width, height}) => [x, y, width, height]), [
+		[0, 0, 40, 12],
+		[0, 12, 40, 12],
+		[41, 0, 40, 24],
+	]);
+});
+
+test("<C-w>j and <C-w>k move between stacked windows", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>s");
+	const [top, bottom] = dim.windowIds();
+	assert.equal(dim.currentWindow, top);
+	dim.feedKeys("<C-w>j");
+	assert.equal(dim.currentWindow, bottom);
+	dim.feedKeys("<C-w>k");
+	assert.equal(dim.currentWindow, top);
+	dim.feedKeys("<C-w>p");
+	assert.equal(dim.currentWindow, bottom);
+});
+
+test("two windows on one file share its text and undo, but not the cursor", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>v");
+	const [left, right] = dim.windowIds();
+	dim.feedKeys("Gdd");
+	assert.deepEqual(dim.withWindow(right, () => dim.lines), ["a1", "a2"]);
+	dim.feedKeys("<C-w>l");
+	assert.equal(dim.currentWindow, right);
+	assert.equal(dim.cursor.line, 0);
+	assert.equal(dim.modified, true);
+	dim.feedKeys("u");
+	assert.deepEqual(dim.withWindow(left, () => dim.lines), ["a1", "a2", "a3"]);
+	assert.equal(dim.withWindow(left, () => dim.modified), false);
+});
+
+test("editing another file in one window leaves the other window alone", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>vx:e b.txt<CR>");
+	const [, right] = dim.windowIds();
+	assert.equal(dim.filename, "b.txt");
+	assert.equal(shown(dim, right), "a.txt");
+	assert.deepEqual(dim.withWindow(right, () => dim.lines), ["1", "a2", "a3"]);
+	dim.feedKeys(":e a.txt<CR>");
+	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
+});
+
+test(":q closes the window, and only refuses when its changes would be lost", () => {
+	const {dim, quits} = editor();
+	dim.feedKeys(":vsplit b.txt<CR>x:q<CR>");
+	assert.equal(dim.windowCount, 2);
+	assert.match(dim.message?.text ?? "", /E37/);
+	dim.feedKeys("u<C-w>vx:q<CR>");
+	assert.equal(dim.windowCount, 2);
+	assert.equal(dim.filename, "b.txt");
+	dim.feedKeys(":q!<CR>");
+	assert.equal(dim.windowCount, 1);
+	assert.equal(dim.filename, "a.txt");
+	assert.equal(quits.length, 0);
+	dim.feedKeys(":q<CR>");
+	assert.equal(quits.length, 1);
+});
+
+test(":only closes the other windows unless they hold changes", () => {
+	const {dim} = editor();
+	dim.feedKeys(":vsplit b.txt<CR>x<C-w>l:split<CR><C-w>o");
+	assert.equal(dim.windowCount, 2);
+	assert.match(dim.message?.text ?? "", /E445/);
+	dim.feedKeys(":only!<CR>");
+	assert.equal(dim.windowCount, 1);
+	assert.equal(dim.filename, "a.txt");
+});
+
+test(":qa refuses while any window has changes, and :wqa writes them all", () => {
+	const {dim, written, quits} = editor();
+	dim.feedKeys(":vsplit b.txt<CR>x<C-w>lx:qa<CR>");
+	assert.equal(quits.length, 0);
+	assert.match(dim.message?.text ?? "", /E162/);
+	dim.feedKeys(":wqa<CR>");
+	assert.deepEqual(written.sort(), ["a.txt", "b.txt"]);
+	assert.equal(quits.length, 1);
+});
+
+test("<C-w>c can't close the last window, and <C-w>n opens an empty one", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>c");
+	assert.match(dim.message?.text ?? "", /E444/);
+	dim.feedKeys("<C-w>n");
+	assert.equal(dim.windowCount, 2);
+	assert.equal(dim.filename, undefined);
+	assert.deepEqual(dim.lines, [""]);
+	dim.feedKeys("<C-w>c");
+	assert.equal(dim.windowCount, 1);
+	assert.equal(dim.filename, "a.txt");
+});
+
+test("<C-w>w goes through the tree, each window, and the terminal", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>v:Tree<CR>");
+	const [left, right] = dim.windowIds();
+	const seen: string[] = [];
+	for (let i = 0; i < 3; i++) {
+		dim.feedKeys("<C-w>w");
+		seen.push(dim.focus === "editor" ? String(dim.currentWindow) : dim.focus);
+	}
+	assert.deepEqual(seen, [String(left), String(right), "tree"]);
+	dim.feedKeys("<C-w>l");
+	assert.equal(dim.currentWindow, left);
+});
+
+test("<C-v> in the finder opens the pick beside the current file", () => {
+	const {dim} = editor();
+	dim.openPicker("Files", [{label: "b.txt", path: "b.txt"}]);
+	dim.feedKeys("<C-v>");
+	assert.equal(dim.windowCount, 2);
+	assert.equal(dim.filename, "b.txt");
+	assert.equal(shown(dim, dim.windowIds()[1]), "a.txt");
+});

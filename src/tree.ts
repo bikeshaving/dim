@@ -20,11 +20,11 @@ export type TreeRow =
 	| {kind: "node"; node: TreeNode};
 
 export type TreeAction =
-	| {type: "open"; path: string; stay: boolean}
+	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"}
 	| {type: "close"}
 	| {type: "cmdline"}
 	| {type: "search"; key: string; count: number | undefined}
-	| {type: "editor"};
+	| {type: "window"; key: string};
 
 export interface RowText {
 	text: string;
@@ -36,6 +36,7 @@ const HELP = [
 	'" Dim file tree (? hides this)',
 	'" o, Enter: open file or folder',
 	'" go: open file, stay here',
+	'" s, i: open beside, open below',
 	'" O: open folder and all below',
 	'" x: close parent folder',
 	'" X: close all folders below',
@@ -369,6 +370,11 @@ export class FileTree {
 				return this.activate(false);
 			case "go":
 				return this.activate(true);
+			case "s":
+			case "gs":
+			case "i":
+			case "gi":
+				return this.activate(command.startsWith("g"), command.endsWith("s") ? "row" : "column");
 			case "O":
 				if (node?.directory) {
 					this.openRecursive(node.path);
@@ -467,20 +473,14 @@ export class FileTree {
 			case "*":
 			case "#":
 				return {type: "search", key: command, count};
-			case "<C-w>w":
-			case "<C-w><C-w>":
-			case "<C-w>W":
-			case "<C-w>l":
-			case "<C-w><C-l>":
-			case "<C-w><Right>":
-			case "<C-w>p":
-			case "<C-w><C-p>":
-				return {type: "editor"};
+		}
+		if (command.startsWith("<C-w>")) {
+			return {type: "window", key: command.slice(5)};
 		}
 		return undefined;
 	}
 
-	private activate(stay: boolean): TreeAction | undefined {
+	private activate(stay: boolean, split?: "row" | "column"): TreeAction | undefined {
 		const row = this.rows[this.cursor];
 		if (row?.kind === "up") {
 			this.up(false);
@@ -490,10 +490,12 @@ export class FileTree {
 			return undefined;
 		}
 		if (row.node.directory) {
-			this.toggle(row.node);
+			if (!split) {
+				this.toggle(row.node);
+			}
 			return undefined;
 		}
-		return {type: "open", path: row.node.path, stay};
+		return {type: "open", path: row.node.path, stay, split};
 	}
 
 	private toggle(node: TreeNode): void {
