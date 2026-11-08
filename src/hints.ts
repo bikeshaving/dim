@@ -66,6 +66,9 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["p", "last pane"],
 		["c", "close pane"],
 		["o", "close other panes"],
+		["+", "taller (- shorter)"],
+		[">", "wider (< narrower)"],
+		["=", "even sizes"],
 		["q", "quit pane"],
 	],
 };

@@ -169,3 +169,31 @@ test("<C-v> in the finder opens the pick beside the current file", () => {
 	assert.equal(dim.filename, "b.txt");
 	assert.equal(shown(dim, dim.windowIds()[1]), "a.txt");
 });
+
+test("<C-w>> and <C-w>+ grow the window, taking room from its neighbor", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>v<C-w>s");
+	dim.windowRects(81, 24);
+	dim.feedKeys("5<C-w>>3<C-w>+");
+	const sizes = () => dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+	assert.deepEqual(sizes(), [[45, 15], [45, 9], [35, 24]]);
+	dim.feedKeys("<C-w><<C-w>-");
+	assert.deepEqual(sizes(), [[44, 14], [44, 10], [36, 24]]);
+	dim.feedKeys("<C-w>=");
+	assert.deepEqual(sizes(), [[40, 12], [40, 12], [40, 24]]);
+});
+
+test(":resize and :vertical resize set a size, and <C-w>_ and <C-w>| take all the room", () => {
+	const {dim} = editor();
+	dim.feedKeys("<C-w>v<C-w>s");
+	dim.windowRects(81, 24);
+	dim.feedKeys(":resize 5<CR>:vertical resize 20<CR>");
+	const sizes = () => dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+	assert.deepEqual(sizes(), [[20, 6], [20, 18], [60, 24]]);
+	dim.feedKeys(":res +2<CR>:vert res -4<CR>");
+	assert.deepEqual(sizes(), [[16, 8], [16, 16], [64, 24]]);
+	dim.feedKeys("<C-w>_<C-w>|");
+	assert.deepEqual(sizes(), [[79, 22], [79, 2], [1, 24]]);
+	dim.feedKeys("<C-w>j:q<CR>");
+	assert.deepEqual(sizes(), [[40, 24], [40, 24]]);
+});

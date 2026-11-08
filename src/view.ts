@@ -13,6 +13,7 @@ const MAP_WIDTH = 10;
 const MIN_MAP_PANE = 50;
 const MAX_CONTEXT = 3;
 const MIN_EDIT_WIDTH = 20;
+const RULER_WIDTH = 18;
 
 const STYLE = `
 	html, body { margin: 0; padding: 0; }
@@ -359,6 +360,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let layoutWidth = 0;
 	let sidebarWidth = TREE_WIDTH;
 	let resizingSidebar = false;
+	let resizingPane: {id: number; axis: "width" | "height"; origin: number} | undefined;
+	let areaHeight = 0;
 	let pickerFirst = 0;
 	let leftKey: string | undefined;
 
@@ -448,7 +451,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const termHeight = terminal ? Math.max(4, Math.min(height - 6, Math.floor(height * TERMINAL_SHARE))) : 0;
 		setStyle(termPane, "display", terminal ? "flex" : "none");
 		setStyle(termPane, "height", `${termHeight}lh`);
-		const areaHeight = Math.max(1, height - 1 - termHeight);
+		areaHeight = Math.max(1, height - 1 - termHeight);
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
@@ -1098,9 +1101,15 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	function renderStatus(): void {
 		setClass(pane.status, editor.focus === "editor" && pane.id === editor.currentWindow ? "status current" : "status");
-		const name = editor.filename ?? "[No Name]";
-		setText(pane.name, `${name}${editor.modified ? " [+]" : ""}`);
-		setText(pane.branch, editor.gitBranch ?? "");
+		const name = `${editor.filename ?? "[No Name]"}${editor.modified ? " [+]" : ""}`;
+		const width = pane.rect.width;
+		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH ? RULER_WIDTH : 0;
+		const branch = editor.gitBranch && width >= name.length + editor.gitBranch.length + 2 + ruler ? editor.gitBranch : "";
+		const room = Math.max(1, width - ruler);
+		setText(pane.name, name.length > room ? `<${name.slice(name.length - room + 1)}` : name);
+		setText(pane.branch, branch);
+		setStyle(pane.branch, "display", branch ? "inline" : "none");
+		setStyle(pane.position.parentElement as HTMLElement, "display", ruler ? "flex" : "none");
 		const info = editor.ruler();
 		setText(pane.position, info.position);
 		setText(pane.percent, info.percent);
@@ -1681,6 +1690,20 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (!target) {
 			return;
 		}
+		const {rect} = target;
+		const local = x - layoutWidth;
+		if (rect.x > 0 && local === rect.x - 1) {
+			const left = [...panes.values()].find((other) =>
+				other.rect.x + other.rect.width + 1 === rect.x && other.rect.y <= row && row < other.rect.y + other.rect.height);
+			if (left) {
+				resizingPane = {id: left.id, axis: "width", origin: left.rect.x};
+			}
+			return;
+		}
+		if (editor.windowCount > 1 && row === rect.y + rect.height - 1 && rect.y + rect.height < areaHeight) {
+			resizingPane = {id: target.id, axis: "height", origin: rect.y};
+			return;
+		}
 		if (target.id !== editor.currentWindow || editor.focus !== "editor") {
 			editor.focusWindow(target.id);
 		}
@@ -1713,6 +1736,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			jumpFromMap(event);
 			return;
 		}
+		if (resizingPane) {
+			const at = resizingPane.axis === "width" ? Math.floor(event.clientX) - layoutWidth : Math.floor(event.clientY) + 1;
+			editor.resizeWindow(resizingPane.id, resizingPane.axis, at - resizingPane.origin);
+			render();
+			return;
+		}
 		if (resizingSidebar) {
 			sidebarWidth = Math.max(10, Math.min(Math.floor(window.innerWidth) - MIN_EDIT_WIDTH, Math.floor(event.clientX)));
 			render();
@@ -1731,6 +1760,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	document.addEventListener("mouseup", () => {
 		resizingSidebar = false;
+		resizingPane = undefined;
 		draggingMap = false;
 		dragging = false;
 	});

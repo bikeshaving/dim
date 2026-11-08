@@ -159,6 +159,8 @@ const COMMANDS: Array<[string, number]> = [
 	["vnew", 3],
 	["only", 2],
 	["close", 3],
+	["resize", 3],
+	["vertical", 4],
 ];
 
 const WINDOW_FIELDS = [
@@ -238,7 +240,39 @@ function removeWindow(node: Layout, id: number): Layout | undefined {
 	return node;
 }
 
-type Layout = {window: number} | {split: "row" | "column"; children: Layout[]};
+type Split = {split: "row" | "column"; children: Layout[]; weights?: number[]; room?: number};
+type Layout = {window: number} | Split;
+
+function shares(weights: number[], room: number, min: number): number[] {
+	const floor = Math.min(min, Math.floor(room / weights.length));
+	const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+	const exact = weights.map((weight) => (room * weight) / total);
+	const sizes = exact.map((value) => Math.max(floor, Math.floor(value)));
+	let left = room - sizes.reduce((sum, size) => sum + size, 0);
+	const order = exact
+		.map((value, index) => ({index, rest: value - Math.floor(value)}))
+		.sort((a, b) => b.rest - a.rest || a.index - b.index);
+	for (let i = 0; left > 0; i = (i + 1) % order.length) {
+		sizes[order[i].index]++;
+		left--;
+	}
+	while (left < 0) {
+		const big = sizes.indexOf(Math.max(...sizes));
+		if (sizes[big] <= floor) {
+			break;
+		}
+		sizes[big]--;
+		left++;
+	}
+	return sizes;
+}
+
+function equalize(node: Layout): void {
+	if ("split" in node) {
+		node.weights = undefined;
+		node.children.forEach(equalize);
+	}
+}
 
 export interface WindowRect {
 	id: number;
@@ -999,10 +1033,11 @@ export class Editor {
 			}
 			const count = node.children.length;
 			const row = node.split === "row";
-			const room = Math.max(count, (row ? w - (count - 1) : h));
+			node.room = Math.max(count, (row ? w - (count - 1) : h));
+			const sizes = shares(node.weights ?? node.children.map(() => 1), node.room, row ? 1 : 2);
 			let at = row ? x : y;
 			node.children.forEach((child, index) => {
-				const size = Math.floor(room / count) + (index < room % count ? 1 : 0);
+				const size = sizes[index];
 				if (row) {
 					place(child, at, y, size, h);
 					at += size + 1;
@@ -1014,6 +1049,56 @@ export class Editor {
 		};
 		place(this.windowLayout, 0, 0, width, height);
 		return out;
+	}
+
+	resizeWindow(id: number, axis: "width" | "height", size: number): void {
+		this.windowRects(this.area.width, this.area.height);
+		const split = axis === "width" ? "row" : "column";
+		let found: {node: Split; index: number} | undefined;
+		const walk = (node: Layout): boolean => {
+			if ("window" in node) {
+				return node.window === id;
+			}
+			for (let index = 0; index < node.children.length; index++) {
+				if (walk(node.children[index])) {
+					if (!found && node.split === split) {
+						found = {node, index};
+					}
+					return true;
+				}
+			}
+			return false;
+		};
+		walk(this.windowLayout);
+		if (!found) {
+			return;
+		}
+		const {node, index} = found;
+		const room = node.room ?? 1;
+		const min = split === "row" ? 1 : 2;
+		const sizes = shares(node.weights ?? node.children.map(() => 1), room, min);
+		const want = Math.max(min, Math.min(Math.round(size), room - min * (sizes.length - 1)));
+		let delta = want - sizes[index];
+		sizes[index] = want;
+		const others = [
+			...sizes.map((_, other) => other).slice(index + 1),
+			...sizes.map((_, other) => other).slice(0, index).reverse(),
+		];
+		for (const other of others) {
+			if (delta === 0) {
+				break;
+			}
+			const give = delta > 0 ? Math.min(delta, sizes[other] - min) : delta;
+			sizes[other] -= give;
+			delta -= give;
+		}
+		sizes[index] -= delta;
+		node.weights = sizes;
+	}
+
+	private windowSize(axis: "width" | "height"): number {
+		const rect = this.windowRects(this.area.width, this.area.height).find((each) => each.id === this.currentWindow);
+		return rect ? rect[axis] : 0;
 	}
 
 	withWindow<T>(id: number, run: () => T): T {
@@ -1169,6 +1254,7 @@ export class Editor {
 			: {...from.state, cursor: {...this.cursor}, anchor: {...this.anchor}, jumps: this.jumps.slice(), expanded: this.expanded.slice()};
 		this.windows.push({id, state, buffer: empty ? this.blankBuffer() : from.buffer});
 		this.windowLayout = insertWindow(this.windowLayout, this.currentWindow, id, direction);
+		equalize(this.windowLayout);
 		this.focusWindow(id);
 		if (path) {
 			this.edit(path, false);
@@ -1194,6 +1280,7 @@ export class Editor {
 		this.saveWindow();
 		this.windows = this.windows.filter((window) => window.id !== id);
 		this.windowLayout = removeWindow(this.windowLayout, id)!;
+		equalize(this.windowLayout);
 		this.loadWindow(next);
 		this.currentWindow = next;
 		this.focus = "editor";
@@ -1213,6 +1300,7 @@ export class Editor {
 			}
 		}
 		this.windows = this.windows.filter(keep);
+		equalize(this.windowLayout);
 		if (this.treeOpen) {
 			this.closeTree();
 		}
@@ -1317,7 +1405,7 @@ export class Editor {
 		this.windowCommand(key);
 	}
 
-	private windowCommand(key: string): void {
+	private windowCommand(key: string, count?: number): void {
 		const places = this.places();
 		const at = places.findIndex((place) => place.focus === this.focus && (place.focus !== "editor" || place.window === this.currentWindow));
 		const ids = this.windowIds();
@@ -1378,6 +1466,24 @@ export class Editor {
 			case "o":
 			case "<C-o>":
 				this.onlyWindow(false);
+				return;
+			case "+":
+			case "-":
+				this.resizeWindow(this.currentWindow, "height", this.windowSize("height") + (key === "+" ? 1 : -1) * (count ?? 1));
+				return;
+			case ">":
+			case "<":
+				this.resizeWindow(this.currentWindow, "width", this.windowSize("width") + (key === ">" ? 1 : -1) * (count ?? 1));
+				return;
+			case "_":
+			case "<C-_>":
+				this.resizeWindow(this.currentWindow, "height", count === undefined ? Infinity : count + 1);
+				return;
+			case "|":
+				this.resizeWindow(this.currentWindow, "width", count ?? Infinity);
+				return;
+			case "=":
+				equalize(this.windowLayout);
 				return;
 			case "q":
 			case "<C-q>":
@@ -3011,7 +3117,7 @@ export class Editor {
 				};
 			case "<C-w>": {
 				const next = k.next();
-				return {run: () => this.windowCommand(next)};
+				return {run: () => this.windowCommand(next, count)};
 			}
 			case "ZZ":
 				return {run: () => this.ex("x")};
@@ -5139,6 +5245,28 @@ export class Editor {
 			case "only":
 				this.onlyWindow(bang);
 				return;
+			case "resize":
+			case "vertical": {
+				const parts = command === "resize" ? ["resize", arg] : /^(\w+)\s*(.*)$/.exec(arg)?.slice(1) ?? [];
+				if (!parts[0] || !"resize".startsWith(parts[0]) || parts[0].length < 3) {
+					this.error(`E492: Not an editor command: ${s}`);
+					return;
+				}
+				const axis = command === "resize" ? "height" : "width";
+				const amount = /^([+-]?)(\d*)$/.exec(parts[1].trim());
+				if (!amount) {
+					this.error(`E475: Invalid argument: ${parts[1]}`);
+					return;
+				}
+				const value = amount[2] ? Number(amount[2]) : undefined;
+				const extra = axis === "height" ? 1 : 0;
+				const now = this.windowSize(axis);
+				const size = value === undefined
+					? Infinity
+					: amount[1] === "+" ? now + value : amount[1] === "-" ? now - value : value + extra;
+				this.resizeWindow(this.currentWindow, axis, size);
+				return;
+			}
 			case "close":
 				this.closeWindow(bang);
 				return;

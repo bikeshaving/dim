@@ -109,6 +109,15 @@ last one. `:close` and `<C-w>c` close a pane but never quit. `:only` and
 won't close unless another pane shows the same file, or you add `!`.
 `:qa` quits everything, and `:wqa` or `:xa` saves every changed file first.
 
+`<C-w>+` and `<C-w>-` make a pane taller or shorter, and `<C-w>>` and
+`<C-w><` make it wider or narrower, by one line or column or by a count
+(`5<C-w>>`). `<C-w>_` and `<C-w>|` make it as tall or as wide as it can be,
+and `<C-w>=` makes every pane the same size again. `:resize 10` sets the
+height, `:resize +3` and `:resize -3` change it, and `:vertical resize`
+does the same for the width. You can also drag the border between two panes
+or a pane's status line. As in vim, a split or a close makes the panes even
+again.
+
 ## Git
 
 Inside a git repository, the gutter marks lines that differ from what's
@@ -249,7 +258,6 @@ changed ones yellow.
 ## Not yet
 
 - Blockwise visual mode (`<C-v>`), buffers, and tabs.
-- Resizing panes. They always split the space evenly.
 - `d/pattern` and other searches after an operator.
 - The tree's file menu (`m`: add, move, delete) and `cd`.
 - Code inside HTML `<script>` and `<style>` isn't highlighted.
