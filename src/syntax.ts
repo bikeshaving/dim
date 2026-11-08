@@ -183,7 +183,7 @@ export class Syntax {
 			return;
 		}
 		this.version = version;
-		const change = this.copyLines(lines);
+		const change = this.copyLines(lines.length ? lines : [""]);
 		if (!this.parser || (!change && this.tree)) {
 			return;
 		}

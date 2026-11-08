@@ -137,3 +137,13 @@ test("contextLines lists the blocks a line is inside", () => {
 	assert.deepEqual(syntax.contextLines(3), [0]);
 	assert.deepEqual(syntax.contextLines(5), []);
 });
+
+test("an empty list of lines, like a binary file's preview, parses as one empty line", () => {
+	const syntax = new Syntax();
+	syntax.setFiletype("typescript");
+	syntax.update(["const a = 1;"], 1);
+	syntax.update([], 2);
+	assert.deepEqual(syntax.spans(0, 0), []);
+	syntax.update(["let b;"], 3);
+	assert.ok(syntax.spans(0, 0).length > 0);
+});
