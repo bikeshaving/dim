@@ -2128,23 +2128,19 @@ export class Editor {
 	}
 
 	stickyLines(top = this.top, room = MAX_STICKY): {lines: number[]; skipped: number} {
-		let lines: number[] = [];
-		let skipped = 0;
 		if (!this.options.stickyscroll || !this.syntax || !this.filetype || top <= 0 || room <= 0) {
-			return {lines, skipped};
+			return {lines: [], skipped: 0};
 		}
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revision);
-		for (let tries = 0; tries <= MAX_STICKY; tries++) {
-			const all = this.parsed.contextLines(this.moveRows(top, lines.length));
-			const next = all.length > room && room >= 2 ? [all[0], ...all.slice(1 - room)] : all.slice(-room);
-			if (next.length === lines.length && next.every((line, index) => line === lines[index])) {
-				break;
+		for (let rows = Math.min(room, MAX_STICKY); rows > 0; rows--) {
+			const all = this.parsed.contextLines(this.moveRows(top, rows));
+			if (all.length >= rows) {
+				const lines = all.length > rows && rows >= 2 ? [all[0], ...all.slice(1 - rows)] : all.slice(-rows);
+				return {lines, skipped: all.length - lines.length};
 			}
-			lines = next;
-			skipped = all.length - next.length;
 		}
-		return {lines, skipped};
+		return {lines: [], skipped: 0};
 	}
 
 	private topMargin(top: number, scrolloff: number): number {

@@ -415,3 +415,16 @@ test("the count row shows the fold's first non-empty line, and opening it lands 
 	assert.equal(editor.folds.hasClosed, false);
 	assert.equal(editor.cursor.line, 2);
 });
+
+test("the header shows every block above the first line under it, even at a block's closing line", () => {
+	const body = Array.from({length: 30}, (_, i) => `      call${i}();`);
+	const text = [...Array.from({length: 20}, (_, i) => `const v${i} = ${i};`), "export class A {", "  method() {", "    if (x) {", ...body, "    }", "  }", "}"].join("\n");
+	const editor = typed(text, "", "typescript");
+	for (let top = 21; top <= 54; top++) {
+		editor.setTop(top);
+		const {lines, skipped} = editor.stickyLines();
+		const below = editor.moveRows(top, lines.length);
+		const wanted = editor.parsed.contextLines(below);
+		assert.equal(lines.length + skipped, wanted.length, `top ${top}`);
+	}
+});

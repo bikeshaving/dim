@@ -315,7 +315,7 @@ export class Syntax {
 		let node: SyntaxNode | null = this.tree.resolveInner(this.input.starts[line], 1);
 		for (; node; node = node.parent) {
 			const range = this.foldable(node);
-			if (range && !range.comment && range.from < line && range.to >= line) {
+			if (range && !range.comment && range.from < line && range.to + (range.closer ? 1 : 0) >= line) {
 				found.add(range.from);
 			}
 		}
