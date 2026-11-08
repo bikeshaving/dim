@@ -5549,18 +5549,11 @@ export class Editor {
 	}
 
 	rowStart(line: number): number {
-		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.from + 1;
+		return this.folds.closedAt(line)?.from ?? line;
 	}
 
 	rowEnd(line: number): number {
-		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.to;
-	}
-
-	isFoldMarker(line: number): boolean {
-		const fold = this.folds.closedAt(line);
-		return fold !== undefined && line === fold.from + 1;
+		return this.folds.closedAt(line)?.to ?? line;
 	}
 
 	nextRow(line: number): number {
@@ -5596,7 +5589,7 @@ export class Editor {
 			return "";
 		}
 		const count = fold.to - fold.from;
-		return `··· ${count} line${count === 1 ? "" : "s"}`;
+		return `··· ${count} more line${count === 1 ? "" : "s"}`;
 	}
 
 	private dropFolds(): void {

@@ -671,7 +671,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const bottom = Math.min(editor.last, pane.rowLines[paneHeight - 1]);
 		const rows = new Map<number, RowText>();
-		const markerRows = new Map<number, {row: RowText; indent: number}>();
+		const foldRows = new Map<number, number>();
 		const marks = new Map<number, Mark[]>();
 		shiftRows(top);
 		const width = editor.textWidth();
@@ -688,25 +688,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			const label = gutterLabel(line, gutter);
-			if (editor.isFoldMarker(line)) {
-				const hidden = editor.lines[line];
-				const indent = Math.max(0, displayCol(hidden, hidden.length - hidden.trimStart().length, tabstop) - editor.left);
-				const text = " ".repeat(indent) + editor.foldText(line);
-				const blank = gutter ? {text: " ".repeat(gutter - 1), className: "nr", sign: " ", signClass: "sign"} : undefined;
-				const key = `marker\u0000${gutter}\u0000${text}`;
-				const state = pane.rowState.get(rowElement);
-				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, blank, text, [], text.length, state?.row);
-				pane.rowState.set(rowElement, {key, row});
-				markerRows.set(line, {row, indent});
-				return;
-			}
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
+			const folded = editor.foldText(line);
+			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${folded}\u0000${editor.lines[line]}`;
 			const state = pane.rowState.get(rowElement);
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
 				const {out, offsets, columns} = bufferRow(line);
-				row = fillRow(rowElement, label, out, offsets, columns, state?.row);
+				row = fillRow(rowElement, label, `${out}${folded}`, offsets, columns + folded.length, state?.row);
 				pane.rowState.set(rowElement, {key, row});
+			}
+			if (folded) {
+				foldRows.set(line, folded.length);
 			}
 			rows.set(line, row);
 		});
@@ -789,33 +781,19 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 		}
 
-		const selected = (line: number): boolean => {
-			if (!active || (editor.mode !== "visual" && editor.mode !== "visual-line")) {
-				return false;
-			}
-			const range = editor.visualRange();
-			const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
-			return line - 1 >= from && line - 1 <= to;
-		};
+		for (const [line, length] of foldRows) {
+			const row = rows.get(line)!;
+			const end = row.text.data.length;
+			marks.set(line, [...(marks.get(line) ?? []), ["fold", end - length, end]]);
+		}
 		pane.rowElements.forEach((rowElement, index) => {
-			const line = pane.rowLines[index];
-			const row = rows.get(line);
+			const row = rows.get(pane.rowLines[index]);
 			if (row) {
-				setMarks(rowElement, row.text, marks.get(line) ?? []);
-				return;
-			}
-			const marker = markerRows.get(line);
-			if (marker) {
-				const {length} = marker.row.text.data;
-				setMarks(rowElement, marker.row.text, [[selected(line) ? "visual" : "fold", marker.indent, length]]);
+				setMarks(rowElement, row.text, marks.get(pane.rowLines[index]) ?? []);
 			}
 		});
 
 		if (active && editor.focus === "editor" && editor.mode !== "cmdline") {
-			const marker = markerRows.get(editor.cursor.line);
-			if (marker) {
-				caret = {node: marker.row.text, offset: marker.indent};
-			}
 			const row = rows.get(editor.cursor.line);
 			if (row) {
 				const {col} = editor.cursor;
