@@ -84,7 +84,6 @@ const STYLE = `
 		position: absolute; top: 0; left: 0; z-index: 1;
 		background-color: #262626; font-weight: lighter;
 	}
-	.context .ctx:last-child { text-decoration-line: underline; text-decoration-color: #585858; }
 	.context .ctx { white-space: pre; height: 1lh; overflow: hidden; }
 	.preview { flex: 1; min-height: 0; overflow: hidden; }
 	.preview .item { white-space: pre; height: 1lh; overflow: hidden; }
