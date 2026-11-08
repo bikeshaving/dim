@@ -178,7 +178,7 @@ Dim can't parse fold by indent, and `:set fdm=indent` asks for that everywhere. 
 one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
 off and on. `zj zk [z ]z` move between folds. A closed fold shows its first line as usual,
 and on the row below, the first non-empty line inside it followed by how many
-more it hides, like `const step = 1; ··· 49 more lines`. The cursor can stop
+more it hides, like `const step = 1; ··· 49 more lines`, in faint text. The cursor can stop
 on that row: `l`, `zo`, or `i` there opens the fold on the line it shows. `j` and `k` step over it, and `dd` and `yy` take the whole fold. A block's closing
 line, like `}`, stays visible and belongs to that block, so `zc` there closes
 the block itself. Syntax and indent folds that would hide only one line are

@@ -31,6 +31,7 @@ const STYLE = `
 	.pane.tree { border-right: 1px solid #585858; }
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
+	.row.folded { font-weight: lighter; }
 	.eob { color: #5f87ff; }
 	.rows.wrap .row {
 		display: flex; height: auto; min-height: 1lh;
@@ -702,6 +703,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				const state = pane.rowState.get(rowElement);
 				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, blank, text, [], text.length, state?.row);
 				pane.rowState.set(rowElement, {key, row});
+				setClass(rowElement, "row folded");
 				const spans = editor.syntax && editor.filetype ? editor.parsed.spans(shown, shown) : [];
 				const marks = spans.map((piece): Mark => [
 					piece.group === "special" ? "special-syntax" : piece.group,
@@ -716,6 +718,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
 			const state = pane.rowState.get(rowElement);
+			setClass(rowElement, "row");
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
 				const {out, offsets, columns} = bufferRow(line);
