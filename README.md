@@ -151,7 +151,10 @@ the result, so `<M-o><M-o>d` deletes it.
 When you scroll into a function or block, the lines that opened it stay pinned
 at the top of the pane, in faint text. Click one to go there. They take at
 most three rows; when there are more, you see the outermost and the two
-innermost, with `··· N more` after the outermost marking the ones left out. `:set nosticky` turns
+innermost, with `··· N more` after the outermost marking the ones left out. The
+header counts as `scrolloff`: while it shows, the cursor can sit right under
+it, so closing a fold whose first line is in the header leaves that line
+where it was. `:set nosticky` turns
 this off.
 
 `:set minimap` shows the whole file beside the text as a small picture, with

@@ -1232,21 +1232,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function renderContext(): void {
-		const shown = editor.options.stickyscroll && editor.syntax && editor.filetype && editor.top > 0 && !pane.rows.scrollTop;
 		const cursorRow = pane.rowLines.indexOf(editor.cursor.line);
-		const room = cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow);
-		let visible: number[] = [];
-		let skipped = 0;
-		for (let tries = 0; shown && room > 0 && tries <= MAX_CONTEXT; tries++) {
-			const below = pane.rowLines[visible.length] ?? editor.top;
-			const all = editor.parsed.contextLines(below);
-			const next = all.length > room && room >= 2 ? [all[0], ...all.slice(1 - room)] : all.slice(-room);
-			if (next.length === visible.length && next.every((line, index) => line === visible[index])) {
-				break;
-			}
-			visible = next;
-			skipped = all.length - next.length;
-		}
+		const room = pane.rows.scrollTop ? 0 : cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow);
+		const {lines: visible, skipped} = editor.stickyLines(editor.top, room);
 		const marked = skipped && visible.length >= 2 ? 0 : -1;
 		const gutter = editor.gutterWidth();
 		const key = visible.map((line) => `${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`).join("\u0001") +
