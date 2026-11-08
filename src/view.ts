@@ -1219,16 +1219,21 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const cursorRow = pane.rowLines.indexOf(editor.cursor.line);
 		const room = cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow);
 		let visible: number[] = [];
+		let skipped = 0;
 		for (let tries = 0; shown && room > 0 && tries <= MAX_CONTEXT; tries++) {
 			const below = pane.rowLines[visible.length] ?? editor.top;
-			const next = editor.parsed.contextLines(below).slice(-room);
+			const all = editor.parsed.contextLines(below);
+			const next = all.length > room && room >= 2 ? [...all.slice(0, room - 1), all[all.length - 1]] : all.slice(-room);
 			if (next.length === visible.length && next.every((line, index) => line === visible[index])) {
 				break;
 			}
 			visible = next;
+			skipped = all.length - next.length;
 		}
+		const marked = skipped && visible.length >= 2 ? visible.length - 2 : -1;
 		const gutter = editor.gutterWidth();
 		const key = visible.map((line) => `${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`).join("\u0001") +
+			`\u0002${skipped}` +
 			`\u0002${editor.left}\u0002${editor.textWidth()}\u0002${editor.revision}`;
 		if (key === pane.contextKey) {
 			return;
@@ -1238,17 +1243,23 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			setMarks(old, undefined, []);
 		}
 		setStyle(pane.context, "display", visible.length ? "block" : "none");
-		pane.context.replaceChildren(...visible.map((line) => {
+		pane.context.replaceChildren(...visible.map((line, index) => {
 			const {out, offsets} = bufferRow(line);
 			const label = gutterLabel(line, gutter);
-			const text = document.createTextNode(out.padEnd(editor.textWidth()));
+			const code = index === marked ? out.trimEnd() : out;
+			const more = index === marked ? ` ··· ${skipped} more` : "";
+			const text = document.createTextNode(`${code}${more}`.padEnd(editor.textWidth()));
 			const row = element("div", "ctx", ...(label ? [span(`${label.text} `, "nr")] : []), text);
 			row.dataset.line = String(line);
-			setMarks(row, text, editor.parsed.spans(line, line).map((piece): Mark => [
+			const marks = editor.parsed.spans(line, line).map((piece): Mark => [
 				piece.group === "special" ? "special-syntax" : piece.group,
 				offsets[piece.from] ?? 0,
 				offsets[piece.to] ?? 0,
-			]));
+			]);
+			if (more) {
+				marks.push(["fold", code.length, code.length + more.length]);
+			}
+			setMarks(row, text, marks);
 			return row;
 		}));
 	}

@@ -149,7 +149,10 @@ the result, so `<M-o><M-o>d` deletes it.
 ## Context and the minimap
 
 When you scroll into a function or block, the lines that opened it stay pinned
-at the top of the pane. Click one to go there. `:set nosticky` turns this off.
+at the top of the pane, in faint text. Click one to go there. They take at
+most three rows; when there are more, you see the two outermost and the
+innermost, with `··· N more` marking the ones left out. `:set nosticky` turns
+this off.
 
 `:set minimap` shows the whole file beside the text as a small picture, with
 the visible part shaded, the cursor line in yellow, and lines with errors in
