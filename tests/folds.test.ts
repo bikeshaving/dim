@@ -432,3 +432,17 @@ test("the header shows every block above the first line under it, even at a bloc
 		assert.equal(lines.length + skipped, wanted.length, `top ${top}`);
 	}
 });
+
+test("a shrunken header keeps the outermost line, and the cursor keeps room for its own blocks", () => {
+	const body = Array.from({length: 40}, (_, i) => `      call${i}();`);
+	const text = ["for (const a of x) {", "  for (const b of y) {", "    for (const c of z) {", "      for (const d of w) {", ...body, "      }", "    }", "  }", "}"].join("\n");
+	const editor = typed(text, "", "typescript");
+	editor.setTop(10);
+	assert.deepEqual(editor.stickyLines(10, 1).lines, [0]);
+	assert.deepEqual(editor.stickyLines(10, 2).lines, [0, 3]);
+	assert.deepEqual(editor.stickyLines(10, 3).lines, [0, 2, 3]);
+	editor.feedKeys(`G${"<C-e>".repeat(20)}`);
+	editor.feedKeys("k");
+	assert.equal(editor.cursor.line, 46);
+	assert.ok(editor.rowCount(editor.top, editor.cursor.line) >= 2);
+});
