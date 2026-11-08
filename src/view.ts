@@ -831,7 +831,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		if (active && editor.focus === "editor" && editor.mode !== "cmdline") {
 			const marker = markerRows.get(editor.cursor.line);
 			if (marker) {
-				caret = {node: marker.row.text, offset: marker.indent};
+				caret = {node: marker.row.text, offset: Math.max(0, Math.min(marker.indent, editor.markerColumn() - editor.left))};
 			}
 			const row = rows.get(editor.cursor.line);
 			if (row) {

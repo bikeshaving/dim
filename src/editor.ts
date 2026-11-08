@@ -94,6 +94,8 @@ const FOLD_OPENING_MOTIONS = new Set([
 	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}", "[d", "]d", "[c", "]c",
 ]);
 
+const MARKER_KEYS = new Set(["h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", "0", "^", "<Home>"]);
+
 const OPTION_NAMES: Record<string, keyof Options> = {
 	number: "number",
 	nu: "number",
@@ -1950,7 +1952,9 @@ export class Editor {
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
 		this.clampCursor();
-		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.want = this.isFoldMarker(line)
+			? Math.min(column, this.foldIndent(line))
+			: displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
 		this.fixView();
 	}
 
@@ -2801,6 +2805,10 @@ export class Editor {
 
 		if (key === "<C-n>") {
 			return {run: () => this.ex("TreeToggle")};
+		}
+
+		if (MARKER_KEYS.has(key) && this.isFoldMarker(this.cursor.line)) {
+			return {run: () => this.moveOnMarker(key, count ?? 1)};
 		}
 
 		const motion = this.parseMotion(key, k);
@@ -5660,6 +5668,37 @@ export class Editor {
 		}
 		const count = fold.to - this.foldPreview(line);
 		return count ? `··· ${count} more line${count === 1 ? "" : "s"}` : "";
+	}
+
+	foldIndent(line: number): number {
+		const shown = this.lines[this.foldPreview(line)];
+		return displayCol(shown, shown.length - shown.trimStart().length, this.options.tabstop);
+	}
+
+	markerColumn(): number {
+		return Math.min(this.want, this.foldIndent(this.cursor.line));
+	}
+
+	private moveOnMarker(key: string, count: number): void {
+		const indent = this.foldIndent(this.cursor.line);
+		const at = Math.min(this.want, indent);
+		this.keepWant = true;
+		if (key === "0" || key === "<Home>") {
+			this.want = 0;
+		} else if (key === "^") {
+			this.want = indent;
+		} else if (key === "l" || key === "<Right>") {
+			if (at < indent) {
+				this.want = Math.min(indent, at + count);
+			} else {
+				const line = this.foldPreview(this.cursor.line);
+				this.cursor = {line, col: firstNonBlank(this.lines[line])};
+				this.openFoldAtCursor = true;
+				this.keepWant = false;
+			}
+		} else {
+			this.want = Math.max(0, at - count);
+		}
 	}
 
 	private enterFold(): void {

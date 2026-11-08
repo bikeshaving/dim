@@ -125,10 +125,21 @@ test("j and k stop on the count row and then step past the fold", () => {
 	assert.equal(editor.cursor.line, 4);
 });
 
-test("on the count row, l opens the fold there and dd takes the whole fold", () => {
-	const opened = edit(CODE, "jzcjl");
-	assert.equal(opened.folds.hasClosed, false);
-	assert.equal(opened.cursor.line, 2);
+test("on the count row, h and l move through the indent, l past it opens the fold, and dd takes the whole fold", () => {
+	const moving = edit(CODE, "jzcjl");
+	assert.equal(moving.folds.hasClosed, true);
+	assert.equal(moving.markerColumn(), 1);
+	moving.feedKeys("l");
+	assert.equal(moving.markerColumn(), 2);
+	moving.feedKeys("hh");
+	assert.equal(moving.markerColumn(), 0);
+	moving.feedKeys("^");
+	assert.equal(moving.markerColumn(), 2);
+	moving.feedKeys("kj");
+	assert.equal(moving.markerColumn(), 2);
+	moving.feedKeys("l");
+	assert.equal(moving.folds.hasClosed, false);
+	assert.deepEqual(moving.cursor, {line: 2, col: 2});
 	assert.equal(edit(CODE, "jzcjzo").cursor.line, 2);
 	const deleted = edit(CODE, "jzcjdd");
 	assert.deepEqual(deleted.lines.slice(0, 2), ["function a() {", "}"]);
@@ -400,7 +411,7 @@ test("the count row shows the fold's first non-empty line, and opening it lands 
 	assert.equal(editor.foldText(1), "··· 2 more lines");
 	editor.feedKeys("jzo");
 	assert.equal(editor.cursor.line, 2);
-	editor.feedKeys("ggzcjl");
+	editor.feedKeys("ggzcj^l");
 	assert.equal(editor.folds.hasClosed, false);
 	assert.equal(editor.cursor.line, 2);
 });
