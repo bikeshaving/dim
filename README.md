@@ -176,9 +176,10 @@ opens, so `zc` works right away, even on the line that starts a function. Files
 Dim can't parse fold by indent, and `:set fdm=indent` asks for that everywhere. `zc zo za` close, open, and toggle one level;
 `zC zO zA` do every level; `zM` and `zR` close and open all; `zm` and `zr` go
 one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
-off and on. `zj zk [z ]z` move between folds. A closed fold takes one row: its first line as usual,
-followed by how many more lines it hides, like `{ ··· 27 more lines`. `l`, `zo`,
-or `i` on it opens it. `j` and `k` step over it, and `dd` and `yy` take the whole fold. A block's closing
+off and on. `zj zk [z ]z` move between folds. A closed fold shows its first line as usual,
+and on the row below, the first non-empty line inside it followed by how many
+more it hides, like `const step = 1; ··· 49 more lines`. The cursor can stop
+on that row: `l`, `zo`, or `i` there opens the fold on the line it shows. `j` and `k` step over it, and `dd` and `yy` take the whole fold. A block's closing
 line, like `}`, stays visible and belongs to that block, so `zc` there closes
 the block itself. Syntax and indent folds that would hide only one line are
 left out, since closing them saves no room.

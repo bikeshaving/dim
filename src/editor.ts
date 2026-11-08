@@ -5563,11 +5563,18 @@ export class Editor {
 	}
 
 	rowStart(line: number): number {
-		return this.folds.closedAt(line)?.from ?? line;
+		const fold = this.folds.closedAt(line);
+		return !fold || line === fold.from ? line : fold.from + 1;
 	}
 
 	rowEnd(line: number): number {
-		return this.folds.closedAt(line)?.to ?? line;
+		const fold = this.folds.closedAt(line);
+		return !fold || line === fold.from ? line : fold.to;
+	}
+
+	isFoldMarker(line: number): boolean {
+		const fold = this.folds.closedAt(line);
+		return fold !== undefined && line === fold.from + 1;
 	}
 
 	nextRow(line: number): number {
@@ -5597,13 +5604,32 @@ export class Editor {
 			: -(from - to - this.folds.hiddenBetween(to, from));
 	}
 
+	foldPreview(line: number): number {
+		const fold = this.folds.closedAt(line);
+		if (!fold) {
+			return line;
+		}
+		for (let at = fold.from + 1; at <= fold.to; at++) {
+			if (this.lines[at].trim()) {
+				return at;
+			}
+		}
+		return fold.from + 1;
+	}
+
 	foldText(line: number): string {
 		const fold = this.folds.closedAt(line);
 		if (!fold) {
 			return "";
 		}
-		const count = fold.to - fold.from;
-		return `··· ${count} more line${count === 1 ? "" : "s"}`;
+		const count = fold.to - this.foldPreview(line);
+		return count ? `··· ${count} more line${count === 1 ? "" : "s"}` : "";
+	}
+
+	private enterFold(): void {
+		if (this.isFoldMarker(this.cursor.line)) {
+			this.cursor = {line: this.foldPreview(this.cursor.line), col: this.cursor.col};
+		}
 	}
 
 	private dropFolds(): void {
@@ -5665,6 +5691,7 @@ export class Editor {
 		const insert = this.mode === "insert" || this.mode === "replace";
 		if (insert || this.openFoldAtCursor) {
 			if (this.folds.closedAt(this.cursor.line)) {
+				this.enterFold();
 				this.openChain(this.cursor.line);
 			}
 		} else {
@@ -5848,6 +5875,7 @@ export class Editor {
 		};
 		switch (key) {
 			case "zo":
+				this.enterFold();
 				for (let i = 0; i < count; i++) {
 					this.foldRange("zo", this.cursor.line, this.cursor.line);
 				}
