@@ -265,7 +265,8 @@ file share the last pattern, so `n` in the file repeats a search made in the
 tree. `?` shows the tree's help, so search backward with `N`.
 
 Files and folders with uncommitted changes are colored: new ones green,
-changed ones yellow.
+changed ones yellow. Each file shows its number of lines, faint, at the right edge of the
+tree. Binary files and files over 4 MB show none.
 
 ## Not yet
 

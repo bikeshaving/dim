@@ -32,6 +32,7 @@ const STYLE = `
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
+	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
 	.rows.wrap .row {
 		display: flex; height: auto; min-height: 1lh;
@@ -361,6 +362,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let layoutWidth = 0;
 	let sidebarWidth = TREE_WIDTH;
 	let resizingSidebar = false;
+	let treeTextWidth = TREE_WIDTH - 1;
 	let resizingPane: {id: number; axis: "width" | "height"; origin: number} | undefined;
 	let resizingTerminal = false;
 	let areaHeight = 0;
@@ -459,6 +461,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
 		const treeWidth = zoomed ? width - 1 : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
+		treeTextWidth = treeWidth - 1;
 		setStyle(treeRows, "display", picker ? "none" : "block");
 		setStyle(pickerBox, "display", picker ? "flex" : "none");
 		setStyle(treePane, "display", split ? "flex" : "none");
@@ -1027,11 +1030,16 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			const info = tree.rowText(row);
+			const lines = row.kind === "node" && !row.node.directory ? editor.host.lineCount?.(row.node.path) : undefined;
+			const count = lines === undefined ? "" : String(lines);
+			const pad = treeTextWidth - info.text.length - count.length;
+			const shown = count && pad >= 2 ? `${" ".repeat(pad - 1)}${count}` : "";
+			const key = `${info.text}\u0000${shown}`;
 			let text = treeRowState.get(rowElement)?.text;
-			if (!text || treeRowState.get(rowElement)?.key !== info.text) {
+			if (!text || treeRowState.get(rowElement)?.key !== key) {
 				text = document.createTextNode(info.text + " ");
-				rowElement.replaceChildren(text);
-				treeRowState.set(rowElement, {key: info.text, text});
+				rowElement.replaceChildren(text, ...(shown ? [span(shown, "count")] : []));
+				treeRowState.set(rowElement, {key, text});
 			}
 			const marks: Mark[] = [];
 			if (info.kind) {

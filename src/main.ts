@@ -10,6 +10,9 @@ import {Git} from "./git.ts";
 import {Lsp} from "./lsp.ts";
 import {mountView} from "./view.ts";
 
+const MAX_COUNTED = 4 << 20;
+const lineCounts = new Map<string, {stamp: string; count: number | undefined}>();
+
 const MAX_FILES = 50000;
 const args = process.argv.slice(2);
 if (args[0] === "-h" || args[0] === "--help") {
@@ -46,6 +49,38 @@ const editor = new Editor({
 		writeFileSync(path, text);
 	},
 	exists: existsSync,
+	lineCount(path) {
+		let stat;
+		try {
+			stat = statSync(path);
+		} catch {
+			return undefined;
+		}
+		if (!stat.isFile()) {
+			return undefined;
+		}
+		const stamp = `${stat.mtimeMs}:${stat.size}`;
+		const cached = lineCounts.get(path);
+		if (cached?.stamp === stamp) {
+			return cached.count;
+		}
+		let count: number | undefined;
+		if (stat.size <= MAX_COUNTED) {
+			try {
+				const data = readFileSync(path);
+				if (!data.subarray(0, 8000).includes(0)) {
+					count = data.length && data[data.length - 1] !== 10 ? 1 : 0;
+					for (let at = data.indexOf(10); at >= 0; at = data.indexOf(10, at + 1)) {
+						count++;
+					}
+				}
+			} catch {
+				count = undefined;
+			}
+		}
+		lineCounts.set(path, {stamp, count});
+		return count;
+	},
 	list(path) {
 		return readdirSync(path, {withFileTypes: true}).map((entry) => ({
 			name: entry.name,

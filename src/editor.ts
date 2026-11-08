@@ -30,6 +30,7 @@ export interface Host {
 	exists(path: string): boolean;
 	quit(): void;
 	copy?(text: string): void;
+	lineCount?(path: string): number | undefined;
 	list?(path: string): Entry[];
 	isDirectory?(path: string): boolean;
 	cwd?(): string;
