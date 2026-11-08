@@ -60,9 +60,10 @@ test("nothing is folded when a file opens", () => {
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
-test("zc closes the fold and moves the cursor to its first line", () => {
+test("zc closes the fold and leaves the cursor on its count row", () => {
 	const editor = edit(CODE, "jjzc");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.isFoldMarker(2), true);
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
 	assert.equal(editor.isFoldMarker(2), true);
 	assert.equal(editor.isFoldMarker(1), false);
@@ -80,7 +81,7 @@ test("zc closes one level at a time and zo opens one", () => {
 	const editor = edit(DEEP, "8Gjzc");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	editor.feedKeys("zc");
-	assert.equal(editor.cursor.line, 7);
+	assert.equal(editor.cursor.line, 8);
 	assert.deepEqual(rows(editor, 99).slice(7), [7, 8, 12]);
 	editor.feedKeys("zo");
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
@@ -147,9 +148,12 @@ test("on the count row, h and l move through the indent, l past it opens the fol
 	assert.equal(typed.lines[2], "x  two");
 });
 
-test("zc from the count row closes the outer fold and goes to its first line", () => {
-	const editor = edit(CODE, "9Gzcjzc");
-	assert.equal(editor.cursor.line, 7);
+test("zc from the count row closes the outer fold and goes to that fold's count row", () => {
+	const editor = edit(DEEP, "10Gzc");
+	assert.equal(editor.cursor.line, 9);
+	assert.equal(editor.folds.closedAt(9)?.from, 8);
+	editor.feedKeys("zc");
+	assert.equal(editor.cursor.line, 8);
 	assert.equal(editor.folds.closedAt(8)?.from, 7);
 });
 

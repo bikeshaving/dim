@@ -5839,8 +5839,8 @@ export class Editor {
 
 	private cursorToClosedFold(): void {
 		const fold = this.folds.closedAt(this.cursor.line);
-		if (fold && this.cursor.line !== fold.from) {
-			this.cursor = {line: fold.from, col: this.cursor.col};
+		if (fold && this.cursor.line > fold.from + 1) {
+			this.cursor = {line: fold.from + 1, col: this.wantCol(fold.from + 1)};
 		}
 	}
 
