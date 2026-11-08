@@ -82,7 +82,7 @@ const STYLE = `
 	.minimap { flex: none; width: 10ch; }
 	.context {
 		position: absolute; top: 0; left: 0; z-index: 1;
-		background-color: #262626;
+		background-color: #262626; font-weight: lighter;
 	}
 	.context .ctx:last-child { text-decoration-line: underline; text-decoration-color: #585858; }
 	.context .ctx { white-space: pre; height: 1lh; overflow: hidden; }
