@@ -66,3 +66,19 @@ test("<C-w> moves between the tree, the file and the terminal", () => {
 	assert.equal(dim.terminal, undefined);
 	assert.equal(dim.focus, "editor");
 });
+
+test("<C-w>+, <C-w>-, :resize and <C-w>= set the terminal's height", () => {
+	const dim = editor();
+	dim.feedKeys(" t");
+	dim.terminalShownRows = 9;
+	dim.feedKeys("<C-w>+");
+	assert.equal(dim.terminalRows, 10);
+	dim.feedKeys("<C-w>-");
+	assert.equal(dim.terminalRows, 8);
+	dim.feedKeys("<C-w>:resize 5<CR>");
+	assert.equal(dim.terminalRows, 6);
+	dim.feedKeys("<C-w>=");
+	assert.equal(dim.terminalRows, undefined);
+	dim.feedKeys("<C-w>k<C-w>+");
+	assert.equal(dim.terminalRows, undefined);
+});

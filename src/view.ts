@@ -361,6 +361,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let sidebarWidth = TREE_WIDTH;
 	let resizingSidebar = false;
 	let resizingPane: {id: number; axis: "width" | "height"; origin: number} | undefined;
+	let resizingTerminal = false;
 	let areaHeight = 0;
 	let pickerFirst = 0;
 	let leftKey: string | undefined;
@@ -448,7 +449,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const covered = picker !== undefined || editor.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
 		const terminal = editor.terminal?.open ? editor.terminal : undefined;
-		const termHeight = terminal ? Math.max(4, Math.min(height - 6, Math.floor(height * TERMINAL_SHARE))) : 0;
+		const termHeight = terminal ? Math.max(4, Math.min(height - 6, editor.terminalRows ?? Math.floor(height * TERMINAL_SHARE))) : 0;
+		editor.terminalShownRows = termHeight;
 		setStyle(termPane, "display", terminal ? "flex" : "none");
 		setStyle(termPane, "height", `${termHeight}lh`);
 		areaHeight = Math.max(1, height - 1 - termHeight);
@@ -1695,6 +1697,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 			return;
 		}
+		if (editor.terminal?.open && row === rect.y + rect.height - 1 && rect.y + rect.height === areaHeight) {
+			resizingTerminal = true;
+			return;
+		}
 		if (editor.windowCount > 1 && row === rect.y + rect.height - 1 && rect.y + rect.height < areaHeight) {
 			resizingPane = {id: target.id, axis: "height", origin: rect.y};
 			return;
@@ -1731,6 +1737,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			jumpFromMap(event);
 			return;
 		}
+		if (resizingTerminal) {
+			editor.terminalRows = Math.floor(window.innerHeight) - 2 - Math.floor(event.clientY);
+			render();
+			return;
+		}
 		if (resizingPane) {
 			const at = resizingPane.axis === "width" ? Math.floor(event.clientX) - layoutWidth : Math.floor(event.clientY) + 1;
 			editor.resizeWindow(resizingPane.id, resizingPane.axis, at - resizingPane.origin);
@@ -1756,6 +1767,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	document.addEventListener("mouseup", () => {
 		resizingSidebar = false;
 		resizingPane = undefined;
+		resizingTerminal = false;
 		draggingMap = false;
 		dragging = false;
 	});

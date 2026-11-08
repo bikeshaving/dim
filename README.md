@@ -228,7 +228,9 @@ vim's terminal: `<C-w>k` goes up to the file, `<C-w>j` comes back down,
 `<C-w>w` and `<C-w>p` move between panes, `<C-w>:` opens Dim's command line,
 `<C-w>.` sends a Ctrl-W to the program, and `<C-w>q` closes the terminal.
 The panel sits below every pane, and `<C-w>s`, `<C-w>v`, and the other pane
-keys work from it.
+keys work from it. Drag the status line just above it to make it taller or
+shorter. From inside it, `<C-w>+`, `<C-w>-`, `<C-w>_`, and `:resize` change
+its height, and `<C-w>=` puts it back to 40% of the screen.
 `<Space>t` in the file hides and shows the panel without stopping the
 program. When the program ends, its last screen stays until you press a key.
 

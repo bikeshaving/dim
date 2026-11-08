@@ -666,6 +666,8 @@ export class Editor {
 	parsed = new Syntax();
 	folds = new Folds();
 	terminal: Terminal | undefined;
+	terminalRows: number | undefined;
+	terminalShownRows = 0;
 	terminalInput: string[] = [];
 	private terminalRuns = 0;
 	private previous: Place = {focus: "editor", window: 1};
@@ -1096,7 +1098,18 @@ export class Editor {
 		node.weights = sizes;
 	}
 
+	private resizeCurrent(axis: "width" | "height", size: number): void {
+		if (this.terminalFocused && axis === "height") {
+			this.terminalRows = Math.max(1, Math.min(10000, Math.round(size)));
+		} else {
+			this.resizeWindow(this.currentWindow, axis, size);
+		}
+	}
+
 	private windowSize(axis: "width" | "height"): number {
+		if (this.terminalFocused && axis === "height") {
+			return this.terminalShownRows;
+		}
 		const rect = this.windowRects(this.area.width, this.area.height).find((each) => each.id === this.currentWindow);
 		return rect ? rect[axis] : 0;
 	}
@@ -1469,21 +1482,22 @@ export class Editor {
 				return;
 			case "+":
 			case "-":
-				this.resizeWindow(this.currentWindow, "height", this.windowSize("height") + (key === "+" ? 1 : -1) * (count ?? 1));
+				this.resizeCurrent("height", this.windowSize("height") + (key === "+" ? 1 : -1) * (count ?? 1));
 				return;
 			case ">":
 			case "<":
-				this.resizeWindow(this.currentWindow, "width", this.windowSize("width") + (key === ">" ? 1 : -1) * (count ?? 1));
+				this.resizeCurrent("width", this.windowSize("width") + (key === ">" ? 1 : -1) * (count ?? 1));
 				return;
 			case "_":
 			case "<C-_>":
-				this.resizeWindow(this.currentWindow, "height", count === undefined ? Infinity : count + 1);
+				this.resizeCurrent("height", count === undefined ? Infinity : count + 1);
 				return;
 			case "|":
-				this.resizeWindow(this.currentWindow, "width", count ?? Infinity);
+				this.resizeCurrent("width", count ?? Infinity);
 				return;
 			case "=":
 				equalize(this.windowLayout);
+				this.terminalRows = undefined;
 				return;
 			case "q":
 			case "<C-q>":
@@ -5264,7 +5278,7 @@ export class Editor {
 				const size = value === undefined
 					? Infinity
 					: amount[1] === "+" ? now + value : amount[1] === "-" ? now - value : value + extra;
-				this.resizeWindow(this.currentWindow, axis, size);
+				this.resizeCurrent(axis, size);
 				return;
 			}
 			case "close":
