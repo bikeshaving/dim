@@ -82,8 +82,9 @@ const STYLE = `
 	.minimap { flex: none; width: 10ch; }
 	.context {
 		position: absolute; top: 0; left: 0; z-index: 1;
-		background-color: #262626; border-bottom: 1px solid #585858;
+		background-color: #262626;
 	}
+	.context .ctx:last-child { text-decoration-line: underline; text-decoration-color: #585858; }
 	.context .ctx { white-space: pre; height: 1lh; overflow: hidden; }
 	.preview { flex: 1; min-height: 0; overflow: hidden; }
 	.preview .item { white-space: pre; height: 1lh; overflow: hidden; }
@@ -1214,12 +1215,18 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function renderContext(): void {
-		const lines = editor.options.stickyscroll && editor.syntax && editor.filetype && editor.top > 0 && !pane.rows.scrollTop
-			? editor.parsed.contextLines(editor.top)
-			: [];
+		const shown = editor.options.stickyscroll && editor.syntax && editor.filetype && editor.top > 0 && !pane.rows.scrollTop;
 		const cursorRow = pane.rowLines.indexOf(editor.cursor.line);
-		const room = cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow - 1);
-		const visible = room > 0 ? lines.slice(-room) : [];
+		const room = cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow);
+		let visible: number[] = [];
+		for (let tries = 0; shown && room > 0 && tries <= MAX_CONTEXT; tries++) {
+			const below = pane.rowLines[visible.length] ?? editor.top;
+			const next = editor.parsed.contextLines(below).slice(-room);
+			if (next.length === visible.length && next.every((line, index) => line === visible[index])) {
+				break;
+			}
+			visible = next;
+		}
 		const gutter = editor.gutterWidth();
 		const key = visible.map((line) => `${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`).join("\u0001") +
 			`\u0002${editor.left}\u0002${editor.textWidth()}\u0002${editor.revision}`;
