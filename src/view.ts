@@ -113,7 +113,7 @@ const STYLE = `
 	::highlight(dim-diff-add) { color: #5faf5f; }
 	::highlight(dim-diff-delete) { color: #ff5f5f; }
 
-	::highlight(dim-comment) { color: #808080; }
+	::highlight(dim-comment) { color: #80a0ff; }
 	::highlight(dim-constant) { color: #ff87af; }
 	::highlight(dim-special-syntax) { color: #ffaf5f; }
 	::highlight(dim-identifier) { color: #5fffff; }
@@ -125,7 +125,7 @@ const STYLE = `
 	::highlight(dim-error) { background-color: #d70000; color: white; }
 
 	@media (prefers-color-scheme: light) {
-		::highlight(dim-comment) { color: #6c6c6c; }
+		::highlight(dim-comment) { color: #3a5fcd; }
 		::highlight(dim-constant) { color: #d70000; }
 		::highlight(dim-special-syntax) { color: #af5f00; }
 		::highlight(dim-identifier) { color: #008787; }
