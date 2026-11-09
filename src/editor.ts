@@ -3471,6 +3471,88 @@ export class Editor {
 		}
 	}
 
+	private parseScroll(key: string, count: number | undefined): Parsed | null {
+		const n = count ?? 1;
+		switch (key) {
+		case "<C-d>":
+		case "<C-u>":
+			return {
+				run: () => {
+					const amount = count ?? Math.max(1, Math.floor(this.height / 2));
+					const sign = key === "<C-d>" ? 1 : -1;
+					if (sign > 0 ? this.rowEnd(this.cursor.line) >= this.last : this.rowStart(this.cursor.line) <= 0) {
+						return;
+					}
+					this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * amount));
+					this.skip = 0;
+					const line = this.moveRows(this.cursor.line, sign * amount);
+					this.cursor = {line, col: firstNonBlank(this.lines[line])};
+					this.scrolled = true;
+				},
+			};
+		case "<C-f>":
+		case "<PageDown>":
+		case "<C-b>":
+		case "<PageUp>":
+			return {
+				run: () => {
+					const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
+					const page = Math.max(1, this.height - 2) * n;
+					this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * page));
+					this.skip = 0;
+					this.scrolled = true;
+					this.keepWant = false;
+				},
+			};
+		case "<C-e>":
+			return {
+				run: () => {
+					this.top = this.moveRows(this.top, n);
+					this.skip = 0;
+					this.scrolled = true;
+				},
+			};
+		case "<C-y>":
+			return {
+				run: () => {
+					this.top = this.moveRows(this.top, -n);
+					this.skip = 0;
+					this.scrolled = true;
+				},
+			};
+		case "zz":
+		case "z.":
+		case "zt":
+		case "z<CR>":
+		case "zb":
+		case "z-":
+			return {
+				run: () => {
+					const line = this.cursor.line;
+					const scrolloff = Math.min(
+						this.options.scrolloff,
+						Math.floor((this.height - 1) / 2),
+					);
+					const size = this.lineHeight(this.rowStart(line));
+					if (key === "zz" || key === "z.") {
+						this.top = this.topAbove(line, 0, Math.floor((this.height - size) / 2), true);
+					} else if (key === "zt" || key === "z<CR>") {
+						this.top = this.topAbove(line, 0, this.topMargin(scrolloff), false);
+					} else {
+						this.top = this.topAbove(line, 0, Math.max(0, this.height - size - scrolloff), true);
+					}
+					this.skip = 0;
+					if (key.length > 2 || key === "z." || key === "z-") {
+						this.cursor.col = firstNonBlank(this.lines[line]);
+					}
+					this.scrolled = true;
+					this.keepWant = false;
+				},
+			};
+		}
+		return null;
+	}
+
 	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
 		let digits = "";
 		while (/^[1-9]$/.test(key) || (digits !== "" && key === "0")) {
@@ -3514,6 +3596,11 @@ export class Editor {
 
 		if (MARKER_KEYS.has(key) && this.isFoldMarker(this.cursor.line)) {
 			return {run: () => this.moveOnMarker(key, count ?? 1)};
+		}
+
+		const scroll = this.parseScroll(key, count);
+		if (scroll) {
+			return scroll;
 		}
 
 		const motion = this.parseMotion(key, k);
@@ -3750,81 +3837,6 @@ export class Editor {
 				const name = k.next();
 				return {run: () => this.playMacro(name === "@" ? this.lastMacro : name, n)};
 			}
-			case "<C-d>":
-			case "<C-u>":
-				return {
-					run: () => {
-						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
-						const sign = key === "<C-d>" ? 1 : -1;
-						if (sign > 0 ? this.rowEnd(this.cursor.line) >= this.last : this.rowStart(this.cursor.line) <= 0) {
-							return;
-						}
-						this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * amount));
-						this.skip = 0;
-						const line = this.moveRows(this.cursor.line, sign * amount);
-						this.cursor = {line, col: firstNonBlank(this.lines[line])};
-						this.scrolled = true;
-					},
-				};
-			case "<C-f>":
-			case "<PageDown>":
-			case "<C-b>":
-			case "<PageUp>":
-				return {
-					run: () => {
-						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
-						const page = Math.max(1, this.height - 2) * n;
-						this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * page));
-						this.skip = 0;
-						this.scrolled = true;
-						this.keepWant = false;
-					},
-				};
-			case "<C-e>":
-				return {
-					run: () => {
-						this.top = this.moveRows(this.top, n);
-						this.skip = 0;
-						this.scrolled = true;
-					},
-				};
-			case "<C-y>":
-				return {
-					run: () => {
-						this.top = this.moveRows(this.top, -n);
-						this.skip = 0;
-						this.scrolled = true;
-					},
-				};
-			case "zz":
-			case "z.":
-			case "zt":
-			case "z<CR>":
-			case "zb":
-			case "z-":
-				return {
-					run: () => {
-						const line = this.cursor.line;
-						const scrolloff = Math.min(
-							this.options.scrolloff,
-							Math.floor((this.height - 1) / 2),
-						);
-						const size = this.lineHeight(this.rowStart(line));
-						if (key === "zz" || key === "z.") {
-							this.top = this.topAbove(line, 0, Math.floor((this.height - size) / 2), true);
-						} else if (key === "zt" || key === "z<CR>") {
-							this.top = this.topAbove(line, 0, this.topMargin(scrolloff), false);
-						} else {
-							this.top = this.topAbove(line, 0, Math.max(0, this.height - size - scrolloff), true);
-						}
-						this.skip = 0;
-						if (key.length > 2 || key === "z." || key === "z-") {
-							this.cursor.col = firstNonBlank(this.lines[line]);
-						}
-						this.scrolled = true;
-						this.keepWant = false;
-					},
-				};
 			case "zo":
 			case "zO":
 			case "zc":
@@ -5710,6 +5722,10 @@ export class Editor {
 						this.startCmdline(":", "'<,'>");
 					},
 				};
+		}
+		const scroll = this.parseScroll(key, count);
+		if (scroll) {
+			return scroll;
 		}
 		const motion = this.parseMotion(key, k);
 		if (!motion) {

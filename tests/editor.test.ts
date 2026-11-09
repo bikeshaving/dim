@@ -181,6 +181,19 @@ test("dot repeats a visual change on the same amount of text", () => {
 	check("a b", "vy.", "a b");
 });
 
+test("scrolling keys work in visual mode and grow the selection", () => {
+	const editor = new Editor(fakeHost());
+	editor.setSize(40, 10);
+	editor.setText(Array.from({length: 50}, (_, i) => `line ${i}`).join("\n"));
+	editor.feedKeys("V<C-d>");
+	assert.equal(editor.mode, "visual-line");
+	assert.equal(editor.cursor.line, 9);
+	editor.feedKeys("d");
+	assert.equal(editor.lines[0], "line 10");
+	editor.feedKeys("v<C-f><C-b><C-e>zz");
+	assert.equal(editor.mode, "visual");
+});
+
 test("visual mode", () => {
 	check("foo bar baz", "wvlld", "foo  baz");
 	check("foo bar baz", "wviwd", "foo  baz");
