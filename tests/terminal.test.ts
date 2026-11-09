@@ -82,3 +82,11 @@ test("<C-w>+, <C-w>-, :resize and <C-w>= set the terminal's height", () => {
 	dim.feedKeys("<C-w>k<C-w>+");
 	assert.equal(dim.terminalRows, undefined);
 });
+
+test("<C-w>h from the terminal goes to the tree", () => {
+	const dim = editor();
+	dim.feedKeys(":Tree<CR><C-w>l:term<CR>");
+	assert.equal(dim.focus, "terminal");
+	dim.feedKeys("<C-w>h");
+	assert.equal(dim.focus, "tree");
+});

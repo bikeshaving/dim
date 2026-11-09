@@ -1376,6 +1376,8 @@ export class Editor {
 		if (this.focus === "terminal") {
 			if (dy < 0) {
 				pick((rect) => rect.y + rect.height === this.area.height);
+			} else if (dx < 0 && this.treeOpen && this.tree) {
+				this.focusPane("tree");
 			}
 			return;
 		}
@@ -2105,9 +2107,8 @@ export class Editor {
 			this.keepWant = true;
 			this.clampCursor();
 		} else {
-			const margin = this.lineMargin(this.cursor.line, scrolloff);
-			if (this.cursor.line < this.moveRows(this.top, margin)) {
-				this.top = this.moveRows(this.cursor.line, -margin);
+			if (this.cursor.line < this.moveRows(this.top, this.lineMargin(this.top, this.cursor.line, scrolloff))) {
+				this.top = Math.min(this.top, this.highestTop(this.cursor.line, scrolloff));
 			}
 			if (this.cursor.line > this.moveRows(this.top, height - 1 - scrolloff)) {
 				this.top = Math.max(
@@ -2155,8 +2156,17 @@ export class Editor {
 		return Math.min(MAX_STICKY, this.parsed.contextLines(line).length);
 	}
 
-	private lineMargin(line: number, scrolloff: number): number {
-		return this.stickyNeed(line) || scrolloff;
+	private lineMargin(top: number, line: number, scrolloff: number): number {
+		const header = top === 0 ? 0 : this.stickyLines(top).lines.length;
+		return Math.max(header, this.stickyNeed(line)) || scrolloff;
+	}
+
+	private highestTop(line: number, scrolloff: number): number {
+		let top = this.rowStart(line);
+		for (let rows = 0; top > 0 && rows < this.lineMargin(top, line, scrolloff); rows++) {
+			top = this.moveRows(top, -1);
+		}
+		return top;
 	}
 
 	private firstUnder(top: number, scrolloff: number): number {
@@ -2165,7 +2175,7 @@ export class Editor {
 		}
 		for (let rows = 0; ; rows++) {
 			const line = this.moveRows(top, rows);
-			if (rows >= this.lineMargin(line, scrolloff) || this.rowEnd(line) >= this.last) {
+			if (rows >= this.lineMargin(top, line, scrolloff) || this.rowEnd(line) >= this.last) {
 				return line;
 			}
 		}
@@ -3119,7 +3129,7 @@ export class Editor {
 						if (key === "zz" || key === "z.") {
 							this.top = this.moveRows(line, -Math.floor((this.height - 1) / 2));
 						} else if (key === "zt" || key === "z<CR>") {
-							this.top = this.moveRows(line, -this.lineMargin(line, scrolloff));
+							this.top = this.highestTop(line, scrolloff);
 						} else {
 							this.top = this.moveRows(line, 1 - this.height + scrolloff);
 						}
