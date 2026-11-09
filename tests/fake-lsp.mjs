@@ -1,6 +1,7 @@
 let input = Buffer.alloc(0);
 let text = "";
 let loaded = false;
+let uri = "";
 const send = (message) => {
 	const body = JSON.stringify({jsonrpc: "2.0", ...message});
 	process.stdout.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
@@ -34,6 +35,38 @@ process.stdin.on("data", (chunk) => {
 		} else if (method === "textDocument/didChange") {
 			text = params.contentChanges[0].text;
 			send({method: "textDocument/publishDiagnostics", params: {uri: params.textDocument.uri, diagnostics: [{severity: 1, message: text, range: {start: {line: 0, character: 1}, end: {line: 0, character: 2}}}]}});
+		} else if (["textDocument/declaration", "textDocument/typeDefinition", "textDocument/implementation"].includes(method)) {
+			const line = {"textDocument/declaration": 11, "textDocument/typeDefinition": 12, "textDocument/implementation": 13}[method];
+			send({id, result: [{uri: params.textDocument.uri, range: {start: {line, character: 0}, end: {line, character: 0}}}]});
+		} else if (method === "textDocument/rename") {
+			const other = new URL("other.x", params.textDocument.uri).href;
+			const range = {start: {line: 0, character: 0}, end: {line: 0, character: 3}};
+			send({id, result: {documentChanges: [
+				{textDocument: {uri: params.textDocument.uri, version: 1}, edits: [{range, newText: params.newName}]},
+				{textDocument: {uri: other, version: null}, edits: [{range, newText: params.newName}]},
+			]}});
+		} else if (method === "textDocument/formatting") {
+			send({id, result: [{range: {start: {line: 0, character: 0}, end: {line: 0, character: 0}}, newText: "// formatted\n"}]});
+		} else if (method === "textDocument/rangeFormatting") {
+			const at = params.range.start;
+			send({id, result: [{range: {start: at, end: at}, newText: `// lines ${params.range.start.line}-${params.range.end.line}\n`}]});
+		} else if (method === "textDocument/codeAction") {
+			uri = params.textDocument.uri;
+			const range = {start: {line: 0, character: 0}, end: {line: 0, character: 0}};
+			send({id, result: [
+				{title: `Fix ${params.context.diagnostics.length}`, kind: "quickfix", isPreferred: true, edit: {changes: {[uri]: [{range, newText: "fixed "}]}}},
+				{title: "Command", command: {command: "go", arguments: []}},
+				{title: "Bare", command: "bare"},
+				{title: "Resolve", data: 1},
+				{title: "Disabled", disabled: {reason: "no"}},
+			]});
+		} else if (method === "workspace/executeCommand") {
+			const range = {start: {line: 0, character: 0}, end: {line: 0, character: 0}};
+			send({id: 901, method: "workspace/applyEdit", params: {edit: {changes: {[uri]: [{range, newText: `${params.command} `}]}}}});
+			setTimeout(() => send({id, result: null}), 20);
+		} else if (method === "codeAction/resolve") {
+			const range = {start: {line: 0, character: 0}, end: {line: 0, character: 0}};
+			send({id, result: {...params, edit: {changes: {[uri]: [{range, newText: "resolved "}]}}}});
 		} else if (method === "textDocument/hover") {
 			send({id, result: {contents: {kind: "markdown", value: "**bold** docs"}}});
 		} else if (method === "textDocument/documentSymbol") {

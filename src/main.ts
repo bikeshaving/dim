@@ -7,7 +7,7 @@ import {TermDOM} from "@b9g/termdom";
 
 import {Editor} from "./editor.ts";
 import {Git} from "./git.ts";
-import {Lsp} from "./lsp.ts";
+import {type FileEdit, Lsp} from "./lsp.ts";
 import {mountView} from "./view.ts";
 
 const MAX_COUNTED = 4 << 20;
@@ -97,8 +97,8 @@ const editor = new Editor({
 	copy(text) {
 		term.window.navigator.clipboard.writeText(text).catch(() => {});
 	},
-	async definition(path, text, line, col) {
-		return (await lsp.definition(path, text, line, col)).map((location) => ({
+	async definition(path, text, line, col, kind) {
+		return (await lsp.definition(path, text, line, col, kind)).map((location) => ({
 			...location,
 			path: shownPath(path, location.path),
 		}));
@@ -109,6 +109,17 @@ const editor = new Editor({
 			path: shownPath(path, location.path),
 		}));
 	},
+	async rename(path, text, line, col, name) {
+		return shownEdits(path, await lsp.rename(path, text, line, col, name));
+	},
+	format: (path, text, lines, options) => lsp.format(path, text, lines, options),
+	async codeActions(path, text, line, col) {
+		return (await lsp.codeActions(path, text, line, col)).map((action) => ({
+			...action,
+			run: async () => shownEdits(path, await action.run()),
+		}));
+	},
+	hasLanguageServer: (path) => lsp.has(path),
 	hover: (path, text, line, col) => lsp.hover(path, text, line, col),
 	symbols: (path, text) => lsp.symbols(path, text),
 	startLanguageServer: (path, text) => lsp.start(path, text),
@@ -133,6 +144,10 @@ if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else if (args[0]) {
 	editor.open(args[0]);
+}
+
+function shownEdits(current: string, files: FileEdit[]): FileEdit[] {
+	return files.map((file) => ({...file, path: shownPath(current, file.path)}));
 }
 
 function shownPath(current: string, path: string): string {

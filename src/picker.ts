@@ -6,6 +6,7 @@ export interface PickerItem {
 	col?: number;
 	matchFrom?: number;
 	boost?: number;
+	run?: () => void;
 }
 
 export interface PickerMatch {

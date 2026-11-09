@@ -241,33 +241,41 @@ left out, since closing them saves no room.
 `:set foldmethod=manual`. `:set fdm=syntax` goes back. `:set foldlevel=N`,
 `:foldopen`, and `:foldclose` work too.
 
-## Jump to definition
+## Language servers
 
-`gd` or `<C-]>` asks a language server where the word under the cursor is
-defined and goes there. `<C-o>` and `<C-i>` go back and forward through your
-jumps, across files. Dim starts the server the first time you ask, using the
-first of these it finds in `node_modules/.bin` or on your `PATH`:
+Opening a file starts its language server, using the first of these Dim finds
+in `node_modules/.bin` or on your `PATH`:
 
-- JavaScript and TypeScript: `typescript-language-server`
+- JavaScript and TypeScript: the project's own `tsc --lsp` when it has
+  TypeScript 7 or later, and `typescript-language-server` otherwise
 - Python: `pyright-langserver`, `basedpyright-langserver`, or `pylsp`
 - Rust: `rust-analyzer`
 - Go: `gopls`
 - C and C++: `clangd`
+- Zig: `zls`
 
-Dim holds one file at a time, so save before jumping to another file.
+The keys take over vim commands that do a rougher version of the same thing,
+or nothing at all:
 
-Once a server is running, Dim also has:
-
+- `gd` or `<C-]>` goes to the definition, `gD` to the declaration (or the
+  definition, for servers that don't know declarations), `gy` to the type, and
+  `gi` to the implementation. `<C-o>` and `<C-i>` go back and forward through
+  your jumps, across files.
+- `gr` lists every reference in the finder, with a preview of each.
+- `cr` renames the word under the cursor. It opens `:Rename old` on the command
+  line for you to change. Other files it changes stay open and unsaved, so
+  `:wa` saves them and `u` in each undoes it.
+- `ga` lists the fixes and other actions the server offers here, its
+  preferred fix first.
+- `gq{motion}`, `gqq`, and visual `gq` format those lines with the server.
+  `:Format` formats the whole file. In a file with no server, `gq` wraps the
+  text at 79 columns, like vim.
 - `K` shows the docs for the word under the cursor in a popup, with any error
   on that line. Any key closes it.
-- `gr` lists every reference in the finder, with a preview of each.
 - `<Space>s` lists the symbols in this file.
 - Errors and warnings are underlined, with the line number colored and the
   message at the bottom when the cursor is on that line. `]d` and `[d` go to
   the next and previous one, and `<Space>d` lists them all.
-
-No server runs until you first use one of these, so a file shows no errors
-until then. `<Space>d` starts one.
 
 ## Terminal
 

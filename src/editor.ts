@@ -6,7 +6,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 import {diffLines, type Hunk, hunkPatch, type Sign, signs} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {SearchHit} from "./git.ts";
-import type {Diagnostic, Location, SymbolEntry} from "./lsp.ts";
+import type {CodeAction, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {detectFiletype, FILETYPES, Syntax} from "./syntax.ts";
 import {type Entry, FileTree, type TreeAction} from "./tree.ts";
@@ -34,7 +34,11 @@ export interface Host {
 	list?(path: string): Entry[];
 	isDirectory?(path: string): boolean;
 	cwd?(): string;
-	definition?(path: string, text: string, line: number, col: number): Promise<Location[]>;
+	definition?(path: string, text: string, line: number, col: number, kind?: LocationKind): Promise<Location[]>;
+	rename?(path: string, text: string, line: number, col: number, name: string): Promise<FileEdit[]>;
+	format?(path: string, text: string, lines: [number, number] | undefined, options: FormatOptions): Promise<TextEdit[]>;
+	codeActions?(path: string, text: string, line: number, col: number): Promise<CodeAction[]>;
+	hasLanguageServer?(path: string): boolean;
 	redraw?(): void;
 	listFiles?(): string[];
 	imageData?(path: string): string | undefined;
@@ -554,6 +558,64 @@ function spanWhitespace(from: number, to: number, tabstop: number, expandtab: bo
 function firstNonBlank(text: string): number {
 	const match = /\S/.exec(text);
 	return match ? match.index : Math.max(0, text.length - 1);
+}
+
+function applyTextEdits(lines: string[], edits: TextEdit[]): string[] {
+	const text = lines.join("\n");
+	const starts: number[] = [];
+	let total = 0;
+	for (const line of lines) {
+		starts.push(total);
+		total += line.length + 1;
+	}
+	const offset = (line: number, col: number): number =>
+		line >= lines.length ? text.length : starts[line] + Math.min(col, lines[line].length);
+	const sorted = edits
+		.map((edit, index) => ({from: offset(edit.line, edit.col), to: offset(edit.endLine, edit.endCol), text: edit.text, index}))
+		.sort((a, b) => b.from - a.from || b.index - a.index);
+	let out = text;
+	for (const edit of sorted) {
+		out = out.slice(0, edit.from) + edit.text.replaceAll("\r\n", "\n") + out.slice(edit.to);
+	}
+	const result = out.split("\n");
+	if (result.length > 1 && result[result.length - 1] === "" && lines[lines.length - 1] !== "") {
+		result.pop();
+	}
+	return result;
+}
+
+function wrapParagraphs(lines: string[], width: number): string[] {
+	const out: string[] = [];
+	let words: string[] = [];
+	let indent = "";
+	const flush = (): void => {
+		let row = "";
+		for (const word of words) {
+			if (row && indent.length + row.length + 1 + word.length > width) {
+				out.push(indent + row);
+				row = word;
+			} else {
+				row = row ? `${row} ${word}` : word;
+			}
+		}
+		if (row) {
+			out.push(indent + row);
+		}
+		words = [];
+	};
+	for (const line of lines) {
+		if (!line.trim()) {
+			flush();
+			out.push("");
+			continue;
+		}
+		if (!words.length) {
+			indent = /^\s*/.exec(line)![0];
+		}
+		words.push(...line.trim().split(/\s+/));
+	}
+	flush();
+	return out;
 }
 
 function before(a: Pos, b: Pos): boolean {
@@ -1341,6 +1403,7 @@ export class Editor {
 		if (this.filename !== undefined) {
 			this.remember(this.filename);
 		}
+		this.startServer();
 	}
 
 	private prune(): void {
@@ -2132,6 +2195,7 @@ export class Editor {
 		this.filetype = detectFiletype(path, this.lines[0]);
 		this.remember(path);
 		this.refreshGit();
+		this.startServer();
 	}
 
 	refreshGit(): void {
@@ -3165,6 +3229,10 @@ export class Editor {
 			if (action !== "pick") {
 				this.split(action === "pick-beside" ? "row" : "column");
 			}
+			if (item.run) {
+				item.run();
+				return;
+			}
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
 				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
@@ -3283,16 +3351,22 @@ export class Editor {
 		);
 	}
 
-	private goToDefinition(): void {
+	private goToDefinition(kind: LocationKind = "definition"): void {
 		const {host} = this;
 		const {line, col} = this.cursor;
+		const name = {
+			definition: "definition",
+			declaration: "declaration",
+			typeDefinition: "type definition",
+			implementation: "implementation",
+		}[kind];
 		this.askServer(
-			"Looking for the definition...",
-			host.definition && ((path) => host.definition!(path, this.lines.join("\n"), line, col)),
+			`Looking for the ${name}...`,
+			host.definition && ((path) => host.definition!(path, this.lines.join("\n"), line, col, kind)),
 			(locations) => {
 				const target = locations[0];
 				if (!target) {
-					this.error("No definition found");
+					this.error(`No ${name} found`);
 					return;
 				}
 				const from = {...this.cursor};
@@ -3302,7 +3376,7 @@ export class Editor {
 					return;
 				}
 				if (locations.length > 1) {
-					this.info(`Definition 1 of ${locations.length}`);
+					this.info(`${name[0].toUpperCase()}${name.slice(1)} 1 of ${locations.length}`);
 				}
 			},
 		);
@@ -3340,6 +3414,182 @@ export class Editor {
 				})));
 			},
 		);
+	}
+
+	private startRename(): void {
+		const word = this.wordUnderCursor(this.cursor);
+		if (!word || charClass(word.text[0], false) !== 2) {
+			this.error("E348: No string under cursor");
+			return;
+		}
+		const text = this.lines[this.cursor.line];
+		if (this.cursor.col < word.start || this.cursor.col >= word.start + word.text.length || charClass(text[this.cursor.col], false) !== 2) {
+			this.cursor.col = word.start;
+		}
+		this.startCmdline(":", `Rename ${word.text}`);
+	}
+
+	private renameSymbol(name: string): void {
+		const {host} = this;
+		const {line, col} = this.cursor;
+		if (!name) {
+			this.error("E471: Argument required");
+			return;
+		}
+		this.askServer(
+			`Renaming to ${name}...`,
+			host.rename && ((path) => host.rename!(path, this.lines.join("\n"), line, col, name)),
+			(files) => {
+				const places = this.applyFileEdits(files);
+				if (!places) {
+					this.error("Nothing to rename");
+					return;
+				}
+				const others = files.filter((file) => file.edits.length && !this.isCurrentFile(file.path)).length;
+				this.info(`Renamed ${places} ${places === 1 ? "place" : "places"}` +
+					(others ? ` in ${files.length} files; :wa saves them` : ""));
+			},
+		);
+	}
+
+	private showCodeActions(): void {
+		const {host} = this;
+		const {line, col} = this.cursor;
+		this.askServer(
+			"Looking for fixes...",
+			host.codeActions && ((path) => host.codeActions!(path, this.lines.join("\n"), line, col)),
+			(actions) => {
+				if (!actions.length) {
+					this.info("No fixes or actions here");
+					return;
+				}
+				const sorted = [...actions.filter((action) => action.preferred), ...actions.filter((action) => !action.preferred)];
+				this.openPicker("Actions", sorted.map((action) => ({
+					label: action.title,
+					run: () => this.runCodeAction(action),
+				})));
+			},
+		);
+	}
+
+	private runCodeAction(action: CodeAction): void {
+		const waiting = {text: `${action.title}...`, error: false};
+		this.message = waiting;
+		const done = (show: () => void): void => {
+			if (this.message === waiting) {
+				this.message = undefined;
+			}
+			show();
+			this.clampCursor();
+			this.fixView();
+			this.host.redraw?.();
+		};
+		action.run().then(
+			(files) => done(() => {
+				const places = this.applyFileEdits(files);
+				const others = files.filter((file) => file.edits.length && !this.isCurrentFile(file.path)).length;
+				if (!places) {
+					this.info("The server made no changes");
+				} else if (others) {
+					this.info(`Changed ${others === 1 ? "another file" : `${others} other files`}; :wa saves them`);
+				}
+			}),
+			(error: Error) => done(() => this.error(error.message)),
+		);
+	}
+
+	private formatLines(lines: [number, number] | undefined): void {
+		const {host, filename} = this;
+		if (filename === undefined || !host.format || !host.hasLanguageServer?.(filename)) {
+			if (!lines) {
+				this.error("No language server formats this file");
+				return;
+			}
+			const [from, to] = lines;
+			const wrapped = wrapParagraphs(this.lines.slice(from, to + 1), 79);
+			this.change();
+			this.lines.splice(from, to - from + 1, ...wrapped);
+			this.cursor = {line: Math.min(this.last, from + wrapped.length - 1), col: 0};
+			this.cursor.col = firstNonBlank(this.lines[this.cursor.line]);
+			return;
+		}
+		const options = {tabSize: this.options.shiftwidth || this.options.tabstop, insertSpaces: this.options.expandtab};
+		this.askServer(
+			"Formatting...",
+			(path) => host.format!(path, this.lines.join("\n"), lines, options),
+			(edits) => {
+				if (!this.applyLines(edits)) {
+					this.info("Already formatted");
+				}
+			},
+		);
+	}
+
+	private isCurrentFile(path: string): boolean {
+		return this.filename !== undefined && resolve(this.cwd(), path) === resolve(this.cwd(), this.filename);
+	}
+
+	private applyLines(edits: TextEdit[]): boolean {
+		const next = applyTextEdits(this.lines, edits);
+		if (next.length === this.lines.length && next.every((line, index) => line === this.lines[index])) {
+			return false;
+		}
+		this.closeChange();
+		this.change();
+		this.lines = next;
+		this.closeChange();
+		this.clampCursor();
+		return true;
+	}
+
+	private applyFileEdits(files: FileEdit[]): number {
+		let places = 0;
+		for (const file of files) {
+			if (!file.edits.length) {
+				continue;
+			}
+			if (this.isCurrentFile(file.path)) {
+				this.applyLines(file.edits);
+				places += file.edits.length;
+				continue;
+			}
+			const buffer = this.bufferFor(file.path) ?? this.loadBuffer(file.path);
+			if (!buffer) {
+				continue;
+			}
+			this.withBuffer(buffer, () => {
+				this.applyLines(file.edits);
+				this.host.startLanguageServer?.(file.path, this.lines.join("\n"));
+			});
+			places += file.edits.length;
+		}
+		return places;
+	}
+
+	private loadBuffer(path: string): Record<string, unknown> | undefined {
+		let content: string | undefined;
+		try {
+			content = this.host.read(path);
+		} catch {
+			return undefined;
+		}
+		const buffer = this.blankBuffer();
+		const level = this.options.foldlevel;
+		this.withBuffer(buffer, () => {
+			this.filename = path;
+			this.load(content ?? "\n");
+			this.resetHistory();
+			this.savedVersion = this.version;
+			this.filetype = detectFiletype(path, this.lines[0]);
+		});
+		this.options.foldlevel = level;
+		return buffer;
+	}
+
+	private startServer(): void {
+		if (this.filename !== undefined) {
+			this.host.startLanguageServer?.(this.filename, this.lines.join("\n"));
+		}
 	}
 
 	private showHover(): void {
@@ -3586,7 +3836,7 @@ export class Editor {
 			}
 		}
 
-		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf"].includes(key)) {
+		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf", "gq"].includes(key)) {
 			return this.parseOperator(key, k, register, count);
 		}
 
@@ -3900,6 +4150,14 @@ export class Editor {
 			case "gd":
 			case "<C-]>":
 				return {run: () => this.goToDefinition()};
+			case "gD":
+				return {run: () => this.goToDefinition("declaration")};
+			case "gy":
+				return {run: () => this.goToDefinition("typeDefinition")};
+			case "gi":
+				return {run: () => this.goToDefinition("implementation")};
+			case "ga":
+				return {run: () => this.showCodeActions()};
 			case "<C-o>":
 				return {run: () => this.stepJumps(-n)};
 			case "<C-i>":
@@ -3977,6 +4235,9 @@ export class Editor {
 		const n = total ?? 1;
 		if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
+		}
+		if (operator === "c" && key === "r") {
+			return {run: () => this.startRename()};
 		}
 		const repeatable = operator !== "y" && operator !== "zf";
 		const apply = (range: Range | null): void => {
@@ -4093,6 +4354,13 @@ export class Editor {
 			range.start.line === range.end.line &&
 			range.start.col === range.end.col;
 		switch (operator) {
+			case "gq": {
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+				this.formatLines([from, to]);
+				return;
+			}
 			case "zf": {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
@@ -5552,6 +5820,8 @@ export class Editor {
 				return {run: () => this.exitVisual()};
 			case "zf":
 				return operate("zf", true);
+			case "gq":
+				return operate("gq", true);
 			case "<M-o>":
 				return {run: () => this.expandSelection()};
 			case "<M-i>":
@@ -5995,6 +6265,14 @@ export class Editor {
 		}
 		if (name === "Git") {
 			this.runGit(arg);
+			return;
+		}
+		if (name === "Rename") {
+			this.renameSymbol(arg.trim());
+			return;
+		}
+		if (name === "Format") {
+			this.formatLines(undefined);
 			return;
 		}
 		if (/^Tree(Toggle|Focus|Close|CWD|Refresh|Find)?$/.test(name)) {

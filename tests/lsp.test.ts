@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import {mkdtempSync, rmSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {test} from "node:test";
 import {fileURLToPath} from "node:url";
 
@@ -82,6 +82,65 @@ test("sends edits while running and passes on diagnostics", async (t) => {
 	assert.deepEqual(await notes, [
 		{line: 0, col: 1, endLine: 0, endCol: 2, severity: "error", message: "broken"},
 	]);
+});
+
+test("asks for declarations, type definitions, and implementations", async (t) => {
+	const {lsp, file} = start(t);
+	assert.equal((await lsp.definition(file, "a", 0, 0, "declaration"))[0].line, 11);
+	assert.equal((await lsp.definition(file, "a", 0, 0, "typeDefinition"))[0].line, 12);
+	assert.equal((await lsp.definition(file, "a", 0, 0, "implementation"))[0].line, 13);
+});
+
+test("reads renames across files, and formatting for the file or some lines", async (t) => {
+	const {lsp, file} = start(t);
+	const edit = {line: 0, col: 0, endLine: 0, endCol: 3, text: "new"};
+	assert.deepEqual(await lsp.rename(file, "old", 0, 0, "new"), [
+		{path: file, edits: [edit]},
+		{path: join(dirname(file), "other.x"), edits: [edit]},
+	]);
+	assert.deepEqual(await lsp.format(file, "a", undefined, {tabSize: 2, insertSpaces: false}), [
+		{line: 0, col: 0, endLine: 0, endCol: 0, text: "// formatted\n"},
+	]);
+	assert.equal((await lsp.format(file, "a\nb\nc", [1, 2], {tabSize: 2, insertSpaces: false}))[0].text, "// lines 1-3\n");
+});
+
+test("code actions bring edits directly, by command, or once resolved, with the line's errors", async (t) => {
+	const {lsp, file} = start(t);
+	const notes = new Promise((done) => {
+		lsp.onDiagnostics = done;
+	});
+	await lsp.hover(file, "a", 0, 0);
+	lsp.update(file, () => "broken");
+	await notes;
+	const actions = await lsp.codeActions(file, "broken", 0, 0);
+	assert.deepEqual(actions.map((action) => [action.title, action.preferred]), [
+		["Fix 1", true], ["Command", false], ["Bare", false], ["Resolve", false],
+	]);
+	const texts = [];
+	for (const action of actions) {
+		const [change] = await action.run();
+		assert.equal(change.path, file);
+		texts.push(change.edits[0].text);
+	}
+	assert.deepEqual(texts, ["fixed ", "go ", "bare ", "resolved "]);
+});
+
+test("uses the project's TypeScript 7 server when it has one", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "dim-ts7-"));
+	mkdirSync(join(dir, "node_modules", "typescript"), {recursive: true});
+	mkdirSync(join(dir, "node_modules", ".bin"), {recursive: true});
+	writeFileSync(join(dir, "package.json"), "{}");
+	writeFileSync(join(dir, "node_modules", "typescript", "package.json"), JSON.stringify({version: "7.0.1"}));
+	const tsc = join(dir, "node_modules", ".bin", "tsc");
+	writeFileSync(tsc, `#!/bin/sh\nexec "${process.execPath}" "${SERVER}"\n`);
+	chmodSync(tsc, 0o755);
+	const lsp = new Lsp();
+	t.after(() => {
+		lsp.stop();
+		rmSync(dir, {recursive: true, force: true});
+	});
+	const file = join(dir, "a.ts");
+	assert.equal((await lsp.definition(file, "one\ntwo", 0, 0))[0].line, 2);
 });
 
 test("says when it has no server", async () => {

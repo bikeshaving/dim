@@ -11,7 +11,12 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 	g: [
 		["g", "first line"],
 		["d", "go to definition"],
+		["D", "go to declaration"],
+		["y", "go to type definition"],
+		["i", "go to implementation"],
 		["r", "find references"],
+		["a", "fixes and actions"],
+		["q", "format"],
 		["t", "next tab"],
 		["T", "previous tab"],
 		["j", "down a screen row"],
