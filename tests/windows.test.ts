@@ -197,3 +197,17 @@ test(":resize and :vertical resize set a size, and <C-w>_ and <C-w>| take all th
 	dim.feedKeys("<C-w>j:q<CR>");
 	assert.deepEqual(sizes(), [[40, 24], [40, 24]]);
 });
+
+test("yanks also go to the system clipboard, deletes don't, and :set clipboard= turns it off", () => {
+	const copied: string[] = [];
+	const dim = new Editor({read: () => "one\ntwo\n", write: () => {}, exists: () => true, quit: () => {}, copy: (text) => copied.push(text)});
+	dim.open("a.txt");
+	dim.feedKeys("yyjvy");
+	assert.deepEqual(copied, ["one\n", "t"]);
+	dim.feedKeys("dd");
+	assert.equal(copied.length, 2);
+	dim.feedKeys(":set clipboard=<CR>uyy");
+	assert.equal(copied.length, 2);
+	dim.feedKeys('G"+yy');
+	assert.deepEqual(copied.at(-1), "two\n");
+});

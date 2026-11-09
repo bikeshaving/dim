@@ -54,6 +54,10 @@ command, or a whole insert) compose into one undo step.
 - `x X D C s S Y p P J gJ r ~ u <C-r> . <C-a> <C-x> & o O i a I A gI R`.
 - Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`, and
   `"+` copying to the system clipboard), marks, and macros (`q`, `@`, `@@`).
+- Every yank also goes to the system clipboard, like vim's
+  `clipboard=unnamedplus`. Deletes don't, so `x` and `dd` leave it alone.
+  `:set clipboard=` turns this off. The copy travels over OSC 52, so it
+  works over SSH and in tmux with `set-clipboard on`.
 - Search with `/` and `?`, using vim's pattern syntax, highlighted.
 - `:w :q :wq :x :qa :wqa :e :sp :vs :new :vnew :on :clo :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
   (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`), and command history.

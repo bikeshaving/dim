@@ -668,6 +668,7 @@ export class Editor {
 	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
 	linesOnScreen: number | undefined;
 	foldmethod: "syntax" | "indent" | "manual" = "syntax";
+	clipboard = "unnamedplus";
 	parsed = new Syntax();
 	folds = new Folds();
 	terminal: Terminal | undefined;
@@ -2368,6 +2369,10 @@ export class Editor {
 		if (!name || name === '"') {
 			if (kind === "yank") {
 				this.registers.set("0", register);
+				if (this.clipboard) {
+					this.registers.set("+", register);
+					this.host.copy?.(register.text + (register.linewise ? "\n" : ""));
+				}
 			} else if (linewise || text.includes("\n")) {
 				for (let i = 9; i > 1; i--) {
 					const previous = this.registers.get(String(i - 1));
@@ -5531,6 +5536,17 @@ export class Editor {
 	}
 
 	private set(arg: string): void {
+		const clipboard = /^(?:clipboard|cb)(\?|=(.*))?$/.exec(arg);
+		if (clipboard) {
+			if (clipboard[1] === undefined || clipboard[1] === "?") {
+				this.info(`  clipboard=${this.clipboard}`);
+			} else if (["", "unnamed", "unnamedplus"].includes(clipboard[2])) {
+				this.clipboard = clipboard[2];
+			} else {
+				this.error(`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`);
+			}
+			return;
+		}
 		const foldmethod = /^(?:foldmethod|fdm)(\?|=(.*))?$/.exec(arg);
 		if (foldmethod) {
 			if (foldmethod[1] === undefined || foldmethod[1] === "?") {
