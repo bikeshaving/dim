@@ -81,6 +81,12 @@ selection. Your file comes back when you close it. Type to narrow the list.
 `<C-n>` and `<C-p>`, the arrows, or the wheel move, Enter or a double-click
 opens, and Esc closes. Capital letters in what you type match exactly.
 
+Words separated by spaces each have to match, in any order and without
+sharing letters, so `editor src` finds `src/editor.ts`. Each word matches
+where it fits best: at the start of words, in a run, and in the file name
+rather than its folders. Folders are gray and the file name stays bright.
+Files you opened recently come first, and the file you're in comes last.
+
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 
@@ -88,7 +94,8 @@ one.
 with `git grep` when there is a repository and by reading the files when
 there isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest
 matches come first. Start a word with `'` to match it exactly, as in fzf.
-Enter goes to the line.
+Enter goes to the line. Each result's `path:line:` is gray, so the matching
+text stands out.
 
 In either one, `<C-v>` opens the pick in a new pane beside the current one,
 and `<C-x>` or `<C-s>` opens it below.

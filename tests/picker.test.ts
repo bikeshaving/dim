@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
-import {fuzzyMatch, Picker} from "../src/picker.ts";
+import {fuzzyMatch, matchWords, Picker} from "../src/picker.ts";
 
 const items = ["src/editor.ts", "src/view.ts", "tests/editor.test.ts", "README.md"].map((path) => ({label: path, path}));
 
@@ -25,6 +25,38 @@ test("a match at a word start or file name ranks first", () => {
 	const names = new Picker("Files", ["a/view/other.ts", "b/view.ts"].map((label) => ({label})));
 	names.insert("view");
 	assert.equal(names.current?.label, "b/view.ts");
+});
+
+test("words match in any order, each one fuzzy", () => {
+	const picker = new Picker("Files", items);
+	picker.insert("editor src");
+	assert.deepEqual(picker.matches.map((match) => match.item.path), ["src/editor.ts"]);
+	picker.insert(" zzz");
+	assert.equal(picker.matches.length, 0);
+});
+
+test("the letters are matched where they fit best, not where they first appear", () => {
+	assert.deepEqual(fuzzyMatch("ts", "src/editor.test.ts")?.positions, [16, 17]);
+	assert.deepEqual(fuzzyMatch("view", "src/views/view.ts")?.positions, [10, 11, 12, 13]);
+});
+
+test("recent files come first, the current file last, and recency breaks ties", () => {
+	const files = new Map([["a.ts", ""], ["b.ts", ""], ["c.ts", ""], ["d.ts", ""]]);
+	const dim = new Editor({
+		read: (path) => files.get(path),
+		write: () => {},
+		exists: (path) => files.has(path),
+		quit: () => {},
+		listFiles: () => [...files.keys()],
+		cwd: () => "/p",
+	});
+	dim.open("c.ts");
+	dim.open("b.ts");
+	dim.feedKeys(" f");
+	assert.deepEqual(dim.picker?.matches.map((match) => match.item.path), ["c.ts", "a.ts", "d.ts", "b.ts"]);
+	dim.feedKeys("ts");
+	assert.equal(dim.picker?.current?.path, "c.ts");
+	assert.equal(dim.picker?.matches.at(-1)?.item.path, "b.ts");
 });
 
 test("keys edit the query and move the selection", () => {
@@ -99,10 +131,10 @@ test("space still moves after an operator", () => {
 test("clicking selects and a double-click opens", () => {
 	const dim = editor();
 	dim.feedKeys(" f");
-	dim.clickPicker(1, 1);
-	assert.equal(dim.picker?.current?.path, "b.ts");
 	dim.clickPicker(0, 1);
-	dim.clickPicker(1, 2);
+	assert.equal(dim.picker?.current?.path, "b.ts");
+	dim.clickPicker(1, 1);
+	dim.clickPicker(0, 2);
 	assert.equal(dim.picker, undefined);
 	assert.equal(dim.filename, "b.ts");
 });
@@ -117,4 +149,11 @@ test("an image never replaces the file, and any key closes it", () => {
 	dim.feedKeys("x");
 	assert.equal(dim.viewing, undefined);
 	assert.equal(dim.lines[0], "ne");
+});
+
+test("each word uses its own letters", () => {
+	assert.equal(matchWords("internal painter", "types/internal.d.ts"), undefined);
+	const picker = new Picker("Files", ["website/pagefind/types/internal.d.ts", "src/internal/painter.ts"].map((label) => ({label})));
+	picker.insert("internal painter");
+	assert.equal(picker.current?.label, "src/internal/painter.ts");
 });

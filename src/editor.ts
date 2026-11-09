@@ -216,6 +216,8 @@ const BUFFER_FIELDS = [
 let revisions = 0;
 
 const MAX_STICKY = 3;
+const MAX_RECENT = 50;
+const RECENT_BOOST = 6;
 
 function insertWindow(node: Layout, target: number, id: number, split: "row" | "column"): Layout {
 	if ("window" in node) {
@@ -1130,6 +1132,8 @@ export class Editor {
 		}
 	}
 
+	private recent: string[] = [];
+
 	focusWindow(id: number): void {
 		if (!this.windows.some((window) => window.id === id)) {
 			return;
@@ -1145,6 +1149,9 @@ export class Editor {
 		this.show(id);
 		this.currentWindow = id;
 		this.focus = "editor";
+		if (this.filename !== undefined) {
+			this.remember(this.filename);
+		}
 		if (this.tree) {
 			this.tree.zoomed = false;
 		}
@@ -1594,6 +1601,7 @@ export class Editor {
 				this.top = 0;
 				this.left = 0;
 				this.cursor = {line: 0, col: 0};
+				this.remember(path);
 				return;
 			}
 			if (this.bufferShared()) {
@@ -1621,6 +1629,7 @@ export class Editor {
 			this.options.shiftwidth = indent.shiftwidth;
 		}
 		this.filetype = detectFiletype(path, this.lines[0]);
+		this.remember(path);
 		this.refreshGit();
 	}
 
@@ -2488,12 +2497,27 @@ export class Editor {
 		}
 	}
 
+	private remember(path: string): void {
+		const full = resolve(this.cwd(), path);
+		this.recent = [full, ...this.recent.filter((other) => other !== full)].slice(0, MAX_RECENT);
+	}
+
 	private openFilePicker(): void {
 		if (!this.host.listFiles) {
 			this.error("This Dim can't list files");
 			return;
 		}
-		this.openPicker("Files", this.host.listFiles().map((path) => ({label: path, path})));
+		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
+		const rank = new Map(this.recent.map((path, index) => [path, index]));
+		const items = this.host.listFiles().map((path, index) => {
+			const full = resolve(this.cwd(), path);
+			const recent = full === current ? undefined : rank.get(full);
+			const boost = full === current ? -RECENT_BOOST : recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
+			const order = full === current ? Infinity : recent ?? MAX_RECENT + index;
+			return {item: {label: path, path, boost}, order};
+		});
+		items.sort((a, b) => a.order - b.order);
+		this.openPicker("Files", items.map(({item}) => item));
 	}
 
 	private expandSelection(): void {

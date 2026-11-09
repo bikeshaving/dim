@@ -5,6 +5,7 @@ export interface PickerItem {
 	line?: number;
 	col?: number;
 	matchFrom?: number;
+	boost?: number;
 }
 
 export interface PickerMatch {
@@ -13,45 +14,112 @@ export interface PickerMatch {
 	score: number;
 }
 
-export function fuzzyMatch(query: string, text: string): {score: number; positions: number[]} | undefined {
+const CONSECUTIVE = 5;
+const GAP_OPEN = 1;
+const GAP_EXTEND = 0.1;
+
+function bonusAt(text: string, at: number): number {
+	const before = text[at - 1];
+	if (at === 0 || before === "/" || before === "_" || before === "-" || before === "." || before === " ") {
+		return 8;
+	}
+	return /[a-z]/.test(before) && /[A-Z]/.test(text[at]) ? 6 : 0;
+}
+
+export function fuzzyMatch(query: string, text: string, taken?: Set<number>): {score: number; positions: number[]} | undefined {
 	if (!query) {
 		return {score: 0, positions: []};
 	}
 	const exact = /[A-Z]/.test(query);
 	const haystack = exact ? text : text.toLowerCase();
-	const positions: number[] = [];
+	const needle = [...query];
+	const m = needle.length;
+	const n = haystack.length;
 	let at = 0;
-	for (const ch of query) {
-		const found = haystack.indexOf(ch, at);
-		if (found < 0) {
+	for (const ch of needle) {
+		at = haystack.indexOf(ch, at);
+		while (at >= 0 && taken?.has(at)) {
+			at = haystack.indexOf(ch, at + 1);
+		}
+		if (at < 0) {
 			return undefined;
 		}
-		positions.push(found);
-		at = found + ch.length;
+		at += ch.length;
 	}
-	for (let i = positions.length - 1; i > 0; i--) {
-		const earlier = haystack.lastIndexOf(query[i - 1], positions[i] - 1);
-		if (earlier >= positions[i - 1]) {
-			positions[i - 1] = earlier;
-		}
-	}
-	let score = -text.length / 100 - positions[0] / 10;
-	positions.forEach((position, index) => {
-		const before = text[position - 1];
-		if (position === 0 || before === "/" || before === "_" || before === "-" || before === "." || before === " ") {
-			score += 8;
-		} else if (/[a-z]/.test(before) && /[A-Z]/.test(text[position])) {
-			score += 6;
-		}
-		if (index > 0 && positions[index - 1] === position - 1) {
-			score += 5;
-		}
-	});
 	const slash = text.lastIndexOf("/");
-	if (positions[0] > slash) {
-		score += 4;
+	const score = new Float64Array(m * n).fill(-Infinity);
+	const from = new Int32Array(m * n).fill(-1);
+	const lead = new Float64Array(m * n);
+	for (let i = 0; i < m; i++) {
+		let carried = -Infinity;
+		let carriedFrom = -1;
+		for (let j = i; j < n; j++) {
+			if (i > 0 && j >= 2) {
+				const opened = score[(i - 1) * n + j - 2] - GAP_OPEN;
+				carried -= GAP_EXTEND;
+				if (opened >= carried) {
+					carried = opened;
+					carriedFrom = j - 2;
+				}
+			}
+			if (haystack[j] !== needle[i] || taken?.has(j)) {
+				continue;
+			}
+			const bonus = bonusAt(text, j);
+			const named = j > slash ? 1 : 0;
+			if (i === 0) {
+				score[j] = 1 + bonus + named - j / 10;
+				lead[j] = bonus;
+				continue;
+			}
+			const previous = (i - 1) * n + j - 1;
+			const chunk = Math.max(bonus, lead[previous], CONSECUTIVE);
+			const joined = score[previous] + 1 + chunk + named;
+			const gapped = carried + 1 + bonus + named;
+			if (joined >= gapped && joined > -Infinity) {
+				score[i * n + j] = joined;
+				from[i * n + j] = j - 1;
+				lead[i * n + j] = Math.max(bonus, lead[previous]);
+			} else if (gapped > -Infinity) {
+				score[i * n + j] = gapped;
+				from[i * n + j] = carriedFrom;
+				lead[i * n + j] = bonus;
+			}
+		}
 	}
-	return {score, positions};
+	let best = -Infinity;
+	let end = -1;
+	for (let j = m - 1; j < n; j++) {
+		if (score[(m - 1) * n + j] > best) {
+			best = score[(m - 1) * n + j];
+			end = j;
+		}
+	}
+	if (end < 0) {
+		return undefined;
+	}
+	const positions: number[] = [];
+	for (let i = m - 1, j = end; i >= 0; j = from[i * n + j], i--) {
+		positions.unshift(j);
+	}
+	return {score: best - text.length / 100, positions};
+}
+
+export function matchWords(query: string, text: string): {score: number; positions: number[]} | undefined {
+	const words = query.split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length);
+	let score = 0;
+	const positions = new Set<number>();
+	for (const word of words) {
+		const match = fuzzyMatch(word, text, positions);
+		if (!match) {
+			return undefined;
+		}
+		score += match.score;
+		for (const position of match.positions) {
+			positions.add(position);
+		}
+	}
+	return {score, positions: [...positions].sort((a, b) => a - b)};
 }
 
 export class Picker {
@@ -168,13 +236,14 @@ export class Picker {
 	}
 
 	private filter(): void {
-		const query = this.query.replace(this.live ? /\s+|(^|\s)'/g : /\s+/g, "");
+		const query = this.live ? this.query.replace(/\s+|(^|\s)'/g, "") : this.query.trim();
 		const matches: PickerMatch[] = [];
 		for (const item of this.items) {
 			const from = item.matchFrom ?? 0;
-			const match = fuzzyMatch(query, from ? item.label.slice(from) : item.label);
+			const match = this.live ? fuzzyMatch(query, from ? item.label.slice(from) : item.label) : matchWords(query, item.label);
 			if (match) {
-				matches.push({item, score: match.score, positions: from ? match.positions.map((at) => at + from) : match.positions});
+				const score = match.score + (query ? item.boost ?? 0 : 0);
+				matches.push({item, score, positions: from ? match.positions.map((at) => at + from) : match.positions});
 			} else if (this.live) {
 				matches.push({item, score: -Infinity, positions: []});
 			}

@@ -217,10 +217,9 @@ export function toVimKey(event: KeyboardEvent): string | undefined {
 }
 
 const INTRO = [
-	"DIM - Dim IMitates vim",
+	"dim - batteries included vim",
 	"",
 	"version 0.0.0",
-	"a vim clone written with TermDOM",
 	"",
 	"type  :q<Enter>         to exit",
 	"type  :e file<Enter>    to open a file",
@@ -1428,12 +1427,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				text = `…${text.slice(shift)}`;
 				shift--;
 			}
+			const context = path === label ? label.lastIndexOf("/") + 1 : match.item.matchFrom ?? 0;
+			const faint: Mark[] = context - shift > 0 ? [["fold", 0, context - shift]] : [];
 			fillItem(
 				row,
 				`${text} `,
-				match.positions
-					.filter((position) => position - shift >= 1 || !shift)
-					.map((position): Mark => ["match", position - shift, position - shift + 1]),
+				[
+					...faint,
+					...match.positions
+						.filter((position) => position - shift >= 1 || !shift)
+						.map((position): Mark => ["match", position - shift, position - shift + 1]),
+				],
 			);
 		});
 		setText(treeStatus, `${picker.title} ${picker.matches.length}/${picker.items.length}`);
