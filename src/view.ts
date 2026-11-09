@@ -186,6 +186,9 @@ export function toVimKey(event: KeyboardEvent): string | undefined {
 	if (key in NAMED) {
 		name = NAMED[key];
 		named = true;
+		if (!altKey && !metaKey && (name === "CR" ? !(ctrlKey && shiftKey) : (name === "BS" || name === "Esc") && !ctrlKey)) {
+			return `<${name}>`;
+		}
 	} else if (/^F\d+$/.test(key)) {
 		name = key;
 		named = true;
