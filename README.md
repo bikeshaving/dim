@@ -142,7 +142,11 @@ before, `a` the ones a pane shows, `h` the hidden ones, and `+` the ones with
 unsaved changes. `<Space>b` lists them in the finder, most recent first.
 `:b 2` or `:b name` goes to a buffer by number or by part of its name, and
 `:bn` and `:bp` go to the next and previous one. `<C-^>` and `:e #` go back
-to the last buffer, so pressing it again goes back and forth. A buffer
+to the last buffer, so pressing it again goes back and forth. In a file
+name, `%` means the current file and `#` the last one, as in vim: `:e %`
+reloads, `:e %:h/other.ts` opens a file in the same folder, and `:h`, `:t`,
+`:r`, `:e`, and `:p` take the folder, the name, the name without its
+extension, the extension, and the full path. A buffer
 remembers where its cursor was. `:bd` closes a buffer and shows another one
 in its panes. It won't close a buffer with unsaved changes unless you add
 `!`.

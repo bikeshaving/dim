@@ -1,4 +1,4 @@
-import {isAbsolute, relative, resolve} from "node:path";
+import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
@@ -191,6 +191,10 @@ const COMMANDS: Array<[string, number]> = [
 	["tabmove", 4],
 	["tabs", 4],
 ];
+
+const FILE_COMMANDS = new Set([
+	"write", "wq", "xit", "exit", "update", "edit", "split", "vsplit", "new", "vnew", "tabnew", "tabedit",
+]);
 
 const WINDOW_FIELDS = [
 	"cursor",
@@ -1737,6 +1741,37 @@ export class Editor {
 		if (this.windows.length > 1) {
 			this.error("E445: Other window contains changes");
 		}
+	}
+
+	private expandFile(arg: string): string | undefined {
+		let failed = false;
+		const out = arg.replace(/\\([%#])|([%#])((?::[phtre])*)/g, (_, escaped: string | undefined, sign: string, mods: string) => {
+			if (escaped) {
+				return escaped;
+			}
+			const name = sign === "%" ? this.filename : this.bufferByNumber(this.alternate)?.filename as string | undefined;
+			if (name === undefined) {
+				this.error(sign === "%" ? "E499: Empty file name for '%'" : "E194: No alternate file name to substitute for '#'");
+				failed = true;
+				return "";
+			}
+			let path = name;
+			for (const mod of mods.split(":").slice(1)) {
+				if (mod === "p") {
+					path = resolve(this.cwd(), path);
+				} else if (mod === "h") {
+					path = dirname(path);
+				} else if (mod === "t") {
+					path = basename(path);
+				} else if (mod === "r") {
+					path = path.slice(0, path.length - extname(path).length);
+				} else if (mod === "e") {
+					path = extname(path).slice(1);
+				}
+			}
+			return path;
+		});
+		return failed ? undefined : out === arg ? out : normalize(out);
 	}
 
 	private quit(bang: boolean): void {
@@ -5648,7 +5683,7 @@ export class Editor {
 		if (bang) {
 			after = after.slice(1);
 		}
-		const arg = after.trim();
+		let arg = after.trim();
 
 		if (!name) {
 			if (arg) {
@@ -5719,6 +5754,13 @@ export class Editor {
 		const command = COMMANDS.find(
 			([full, min]) => name.length >= min && full.startsWith(name),
 		)?.[0];
+		if (command && FILE_COMMANDS.has(command) && !(command === "edit" && arg === "#")) {
+			const expanded = this.expandFile(arg);
+			if (expanded === undefined) {
+				return;
+			}
+			arg = expanded;
+		}
 		switch (command) {
 			case "write":
 				this.write(arg, bang);

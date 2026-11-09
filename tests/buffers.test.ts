@@ -159,3 +159,21 @@ test("tabs showing the same file share its text", () => {
 	assert.deepEqual(dim.lines, ["a2", "a3"]);
 	assert.equal(dim.tabLabels().every((tab) => tab.modified), true);
 });
+
+test("% and # in a file name stand for the current and previous file, with :h, :t, :r, and :e", () => {
+	const {dim, written} = editor();
+	dim.feedKeys(":e src/c.txt<CR>:w %:r.bak<CR>");
+	assert.deepEqual(written, ["src/c.bak"]);
+	dim.feedKeys(":e %:h/../b.txt<CR>");
+	assert.equal(dim.filename, "b.txt");
+	dim.feedKeys(":vsplit #<CR>");
+	assert.equal(dim.filename, "src/c.txt");
+	dim.feedKeys("x:e %<CR>");
+	assert.match(dim.message?.text ?? "", /E37/);
+	dim.feedKeys(":e! %<CR>");
+	assert.deepEqual(dim.lines, ["c1"]);
+	dim.feedKeys(":w \\%<CR>");
+	assert.equal(written.at(-1), "%");
+	dim.feedKeys(":tabnew<CR>:e %<CR>");
+	assert.match(dim.message?.text ?? "", /E499/);
+});
