@@ -169,6 +169,18 @@ test("dot repeats the last change", () => {
 	check("x", "ofoo<Esc>.", "x\nfoo\nfoo");
 });
 
+test("dot repeats a visual change on the same amount of text", () => {
+	check("a\nb\nc", "Vj>.", "    a\n    b\nc");
+	check("a\nb\nc\nd", "Vj>jj.", "  a\n  b\n  c\n  d");
+	check("    a\n    b", "Vj<.", "a\nb");
+	check("abcdef", "vld.", "ef");
+	check("abc def ghi", "vlUw.", "ABc DEf ghi");
+	check("abc def", "vlcX<Esc>w.", "Xc Xf");
+	check("a\nb\nc\nd", "VjJj.", "a b\nc d");
+	check("abcd\nefgh\nijkl\nmnop", "lvjd.", "akl\nmnop");
+	check("a b", "vy.", "a b");
+});
+
 test("visual mode", () => {
 	check("foo bar baz", "wvlld", "foo  baz");
 	check("foo bar baz", "wviwd", "foo  baz");

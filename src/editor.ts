@@ -369,6 +369,12 @@ interface Motion {
 	move(from: Pos, count: number | undefined, operator: boolean): Pos | null;
 }
 
+interface VisualShape {
+	linewise: boolean;
+	lines: number;
+	col: number;
+}
+
 interface Parsed {
 	run(): void;
 	repeatable?: boolean;
@@ -832,7 +838,7 @@ export class Editor {
 		bodyStart: 0,
 	};
 
-	private dot: {register?: string; count?: number; body: string[]} | undefined;
+	private dot: {register?: string; count?: number; body: string[]; select?: VisualShape} | undefined;
 	private dotRecording: string[] | undefined;
 	private dotReplaying = 0;
 	private replaying = 0;
@@ -4351,8 +4357,11 @@ export class Editor {
 		if (count !== undefined) {
 			this.dot.count = count;
 		}
-		const {register, body} = this.dot;
-		const repeat = this.dot.count;
+		const {register, body, select} = this.dot;
+		const repeat = select ? undefined : this.dot.count;
+		if (select) {
+			this.selectShape(select);
+		}
 		const keys = [
 			...(register ? ['"', register] : []),
 			...(repeat !== undefined ? [...String(repeat)] : []),
@@ -5468,11 +5477,36 @@ export class Editor {
 			this.pending = [];
 			throw error;
 		}
+		const keys = this.pending;
 		this.pending = [];
 		if (parsed) {
+			const select = this.visualShape();
 			parsed.run();
 			this.afterCommand();
+			if (parsed.repeatable && !this.dotReplaying) {
+				this.dot = {body: keys, select};
+				if (this.mode === "insert" || this.mode === "replace") {
+					this.dotRecording = this.dot.body;
+				}
+			}
 		}
+	}
+
+	private visualShape(): VisualShape {
+		const [start, end] = before(this.anchor, this.cursor) ? [this.anchor, this.cursor] : [this.cursor, this.anchor];
+		const lines = end.line - start.line;
+		if (this.mode === "visual-line") {
+			return {linewise: true, lines, col: 0};
+		}
+		return {linewise: false, lines, col: lines ? end.col : end.col - start.col};
+	}
+
+	private selectShape(shape: VisualShape): void {
+		const line = Math.min(this.last, this.cursor.line + shape.lines);
+		this.mode = shape.linewise ? "visual-line" : "visual";
+		this.anchor = {...this.cursor};
+		const col = shape.lines || shape.linewise ? shape.col : this.cursor.col + shape.col;
+		this.cursor = {line, col: Math.max(0, Math.min(col, this.lines[line].length - 1))};
 	}
 
 	private parseVisual(k: KeyReader): Parsed | null {
@@ -5490,6 +5524,7 @@ export class Editor {
 			key += k.next();
 		}
 		const operate = (operator: string, linewise = false): Parsed => ({
+			repeatable: operator !== "y" && operator !== "zf",
 			run: () => {
 				let range = this.visualRange();
 				this.exitVisual();
@@ -5594,6 +5629,7 @@ export class Editor {
 			case ">":
 			case "<":
 				return {
+					repeatable: true,
 					run: () => {
 						const range = this.visualRange();
 						this.exitVisual();
@@ -5609,6 +5645,7 @@ export class Editor {
 			case "J":
 			case "gJ":
 				return {
+					repeatable: true,
 					run: () => {
 						const range = this.visualRange();
 						this.exitVisual();
@@ -5627,6 +5664,7 @@ export class Editor {
 					return null;
 				}
 				return {
+					repeatable: true,
 					run: () => {
 						const range = this.visualRange();
 						this.exitVisual();
