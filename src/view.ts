@@ -14,6 +14,7 @@ const MIN_MAP_PANE = 50;
 const MAX_CONTEXT = 3;
 const MIN_EDIT_WIDTH = 20;
 const RULER_WIDTH = 18;
+const SHOWCMD_WIDTH = 11;
 
 const STYLE = `
 	html, body { margin: 0; padding: 0; }
@@ -345,7 +346,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const position = element("span", "position");
 	const percent = element("span", "");
 	const cmdBranch = element("span", "branch");
-	const cmd = element("div", "cmd", left, cmdBranch, showcmd, element("span", "ruler", position, percent));
+	const rulerBox = element("span", "ruler", position, percent);
+	const cmd = element("div", "cmd", left, cmdBranch, showcmd, rulerBox);
 	const root = element("div", "dim", main, cmd);
 	root.style.setProperty("position", "relative");
 	setStyle(pickerBox, "display", "none");
@@ -1198,10 +1200,23 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
+		const branch = split || editor.picker ? "" : editor.gitBranch ?? "";
+		let showBranch = true;
+		let showRuler = !split;
+		let showKeys = true;
 		if (message) {
-			const room = Math.max(1, Math.floor(window.innerWidth) - (split ? 11 : 29));
-			const text = message.text.length > room
-				? `<${message.text.slice(message.text.length - room + 1)}`
+			const width = Math.max(1, Math.floor(window.innerWidth));
+			const room = (): number => width - (showKeys ? SHOWCMD_WIDTH : 0) - (showRuler ? RULER_WIDTH : 0) - (showBranch && branch ? branch.length + 2 : 0);
+			for (const drop of [() => (showBranch = false), () => (showRuler = false), () => (showKeys = false)]) {
+				if (message.text.length <= room()) {
+					break;
+				}
+				drop();
+			}
+			const fit = Math.max(1, room());
+			const half = Math.floor((fit - 3) / 2);
+			const text = message.text.length > fit
+				? `${message.text.slice(0, fit - 3 - half)}...${message.text.slice(message.text.length - half)}`
 				: message.text;
 			nodes.push(span(text, message.error ? "error" : ""));
 			key = `${message.error ? "!" : "m"}${text}`;
@@ -1227,7 +1242,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const pending = editor.treeFocused ? (editor.tree?.pending ?? []) : editor.pending;
 		setText(showcmd, pending.join("").slice(-10));
-		setText(cmdBranch, split || editor.picker ? "" : editor.gitBranch ?? "");
+		setText(cmdBranch, showBranch ? branch : "");
+		setStyle(showcmd, "display", showKeys ? "block" : "none");
+		setStyle(rulerBox, "display", showRuler ? "flex" : "none");
+		setStyle(cmdBranch, "display", showBranch && branch ? "block" : "none");
 		if (split) {
 			setText(position, "");
 			setText(percent, "");
