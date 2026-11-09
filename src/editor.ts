@@ -85,6 +85,7 @@ export interface Options {
 	wrap: boolean;
 	stickyscroll: boolean;
 	minimap: boolean;
+	hidden: boolean;
 }
 
 const OPEN_ALL_LEVEL = 99;
@@ -129,6 +130,8 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 	stickyscroll: "stickyscroll",
 	sticky: "stickyscroll",
 	minimap: "minimap",
+	hidden: "hidden",
+	hid: "hidden",
 };
 
 const COMMANDS: Array<[string, number]> = [
@@ -164,6 +167,29 @@ const COMMANDS: Array<[string, number]> = [
 	["close", 3],
 	["resize", 3],
 	["vertical", 4],
+	["buffers", 7],
+	["files", 5],
+	["ls", 2],
+	["bnext", 2],
+	["bprevious", 2],
+	["bNext", 2],
+	["bdelete", 2],
+	["bfirst", 2],
+	["brewind", 2],
+	["blast", 2],
+	["buffer", 1],
+	["tabnew", 6],
+	["tabedit", 4],
+	["tabclose", 4],
+	["tabonly", 4],
+	["tabnext", 4],
+	["tabprevious", 4],
+	["tabNext", 4],
+	["tabfirst", 6],
+	["tabrewind", 4],
+	["tablast", 4],
+	["tabmove", 4],
+	["tabs", 4],
 ];
 
 const WINDOW_FIELDS = [
@@ -182,6 +208,7 @@ const WINDOW_FIELDS = [
 	"expanded",
 	"lastVisual",
 	"openFoldAtCursor",
+	"alternate",
 ] as const;
 
 const BUFFER_FIELDS = [
@@ -293,6 +320,25 @@ interface EditorWindow {
 	id: number;
 	state: Record<string, unknown>;
 	buffer: Record<string, unknown>;
+}
+
+interface Tab {
+	windows: EditorWindow[];
+	layout: Layout;
+	current: number;
+	previous: Place;
+}
+
+export interface TabLabel {
+	name: string;
+	modified: boolean;
+	current: boolean;
+}
+
+interface BufferPlace {
+	cursor: Pos;
+	top: number;
+	left: number;
 }
 
 interface Place {
@@ -412,7 +458,7 @@ class KeyReader {
 }
 
 export function parseKeys(text: string): string[] {
-	return (text.match(/<[A-Za-z0-9-]+>|<C-\]>|[\s\S]/gu) ?? []).map((key) =>
+	return (text.match(/<[A-Za-z0-9-]+>|<C-\]>|<C-\^>|[\s\S]/gu) ?? []).map((key) =>
 		key.toLowerCase() === "<lt>" ? "<" : key,
 	);
 }
@@ -662,6 +708,7 @@ export class Editor {
 		wrap: true,
 		stickyscroll: true,
 		minimap: false,
+		hidden: true,
 	};
 	picker: Picker | undefined;
 	popup: string | undefined;
@@ -682,8 +729,13 @@ export class Editor {
 	currentWindow = 1;
 	private shown = 1;
 	private windowCounter = 1;
-	private windows: EditorWindow[] = [{id: 1, state: {}, buffer: {}}];
+	private windows: EditorWindow[] = [{id: 1, state: {}, buffer: {number: 1}}];
 	private windowLayout: Layout = {window: 1};
+	private buffers: Array<Record<string, unknown>> = [this.windows[0].buffer];
+	private bufferCounter = 1;
+	private tabs: Tab[] = [{windows: this.windows, layout: this.windowLayout, current: 1, previous: this.previous}];
+	tabIndex = 0;
+	private alternate: number | undefined;
 	private area = {width: 80, height: 24};
 	gitBranch: string | undefined;
 	gitStatus = new Map<string, string>();
@@ -953,7 +1005,7 @@ export class Editor {
 		if (this.filename && resolve(this.cwd(), this.filename) === path) {
 			return true;
 		}
-		if (this.modified && !this.bufferShared()) {
+		if (this.modified && !this.options.hidden && !this.bufferShared()) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
@@ -1138,11 +1190,7 @@ export class Editor {
 		if (!this.windows.some((window) => window.id === id)) {
 			return;
 		}
-		if (this.mode === "visual" || this.mode === "visual-line") {
-			this.exitVisual();
-		} else if (this.mode === "insert" || this.mode === "replace") {
-			this.feed("<Esc>");
-		}
+		this.leaveMode();
 		if (id !== this.currentWindow || this.focus !== "editor") {
 			this.previous = {focus: this.focus, window: this.currentWindow};
 		}
@@ -1154,6 +1202,14 @@ export class Editor {
 		}
 		if (this.tree) {
 			this.tree.zoomed = false;
+		}
+	}
+
+	private leaveMode(): void {
+		if (this.mode === "visual" || this.mode === "visual-line") {
+			this.exitVisual();
+		} else if (this.mode === "insert" || this.mode === "replace") {
+			this.feed("<Esc>");
 		}
 	}
 
@@ -1196,34 +1252,371 @@ export class Editor {
 		}
 	}
 
+	private allWindows(): EditorWindow[] {
+		return this.tabs.flatMap((tab, index) => (index === this.tabIndex ? this.windows : tab.windows));
+	}
+
 	private bufferShared(): boolean {
 		const {buffer} = this.windowById(this.shown);
-		return this.windows.some((window) => window.id !== this.shown && window.buffer === buffer);
+		return this.allWindows().some((window) => window.id !== this.shown && window.buffer === buffer);
 	}
 
 	private bufferFor(path: string): Record<string, unknown> | undefined {
 		const {buffer} = this.windowById(this.shown);
 		const full = resolve(this.cwd(), path);
-		return this.windows.find((window) =>
-			window.buffer !== buffer &&
-			typeof window.buffer.filename === "string" &&
-			resolve(this.cwd(), window.buffer.filename) === full
-		)?.buffer;
+		return this.buffers.find((other) =>
+			other !== buffer &&
+			typeof other.filename === "string" &&
+			resolve(this.cwd(), other.filename) === full
+		);
 	}
 
 	private useBuffer(buffer: Record<string, unknown>): void {
 		this.saveWindow();
-		this.windowById(this.shown).buffer = buffer;
+		const window = this.windowById(this.shown);
+		const old = window.buffer;
+		if (old === buffer) {
+			return;
+		}
+		old.place = {cursor: {...this.cursor}, top: this.top, left: this.left} satisfies BufferPlace;
+		window.buffer = buffer;
 		const fields = this.fields();
 		for (const name of BUFFER_FIELDS) {
 			fields[name] = buffer[name];
 		}
+		const place = buffer.place as BufferPlace | undefined;
+		this.cursor = place ? {...place.cursor} : {line: 0, col: 0};
+		this.anchor = {...this.cursor};
+		this.top = place?.top ?? 0;
+		this.left = place?.left ?? 0;
+		this.expanded = [];
+		this.alternate = old.number as number;
+		this.clampCursor();
+		this.prune();
+		if (this.filename !== undefined) {
+			this.remember(this.filename);
+		}
+	}
+
+	private prune(): void {
+		this.saveWindow();
+		const shown = new Set(this.allWindows().map((window) => window.buffer));
+		this.buffers = this.buffers.filter((buffer) =>
+			shown.has(buffer) || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
+	}
+
+	private withBuffer<T>(buffer: Record<string, unknown>, run: () => T): T {
+		this.saveWindow();
+		const window = this.windowById(this.shown);
+		if (window.buffer === buffer) {
+			return run();
+		}
+		const {state, buffer: old} = window;
+		window.state = {...state};
+		window.buffer = buffer;
+		this.loadWindow(this.shown);
+		try {
+			return run();
+		} finally {
+			this.saveWindow();
+			window.state = state;
+			window.buffer = old;
+			this.loadWindow(this.shown);
+		}
+	}
+
+	private bufferChanged(buffer: Record<string, unknown>): boolean {
+		return buffer.version !== buffer.savedVersion;
+	}
+
+	private bufferName(buffer: Record<string, unknown>): string {
+		return (buffer.filename as string | undefined) ?? "[No Name]";
+	}
+
+	private bufferByNumber(number: number | undefined): Record<string, unknown> | undefined {
+		return this.buffers.find((buffer) => buffer.number === number);
+	}
+
+	private findBuffer(arg: string): Record<string, unknown> | undefined {
+		this.saveWindow();
+		if (/^\d+$/.test(arg)) {
+			const found = this.bufferByNumber(Number(arg));
+			if (!found) {
+				this.error(`E86: Buffer ${arg} does not exist`);
+			}
+			return found;
+		}
+		if (arg === "#") {
+			const found = this.bufferByNumber(this.alternate);
+			if (!found) {
+				this.error("E23: No alternate file");
+			}
+			return found;
+		}
+		if (arg === "%") {
+			return this.windowById(this.shown).buffer;
+		}
+		const full = resolve(this.cwd(), arg);
+		const named = this.buffers.filter((buffer) => typeof buffer.filename === "string");
+		const exact = named.filter((buffer) => resolve(this.cwd(), buffer.filename as string) === full);
+		const matches = exact.length ? exact : named.filter((buffer) => (buffer.filename as string).includes(arg));
+		if (matches.length > 1) {
+			this.error(`E93: More than one match for ${arg}`);
+			return undefined;
+		}
+		if (!matches.length) {
+			this.error(`E94: No matching buffer for ${arg}`);
+		}
+		return matches[0];
+	}
+
+	private switchBuffer(buffer: Record<string, unknown>, bang: boolean): boolean {
+		this.saveWindow();
+		if (buffer === this.windowById(this.shown).buffer) {
+			return true;
+		}
+		if (!bang && !this.options.hidden && this.modified && !this.bufferShared()) {
+			this.error("E37: No write since last change (add ! to override)");
+			return false;
+		}
+		this.setJump();
+		this.useBuffer(buffer);
+		this.info(`"${this.bufferName(buffer)}" ${this.lines.length}L`);
+		return true;
+	}
+
+	private stepBuffer(by: number, bang: boolean): void {
+		this.saveWindow();
+		const at = this.buffers.indexOf(this.windowById(this.shown).buffer);
+		const count = this.buffers.length;
+		this.switchBuffer(this.buffers[(((at + by) % count) + count) % count], bang);
+	}
+
+	private deleteBuffer(arg: string, bang: boolean): void {
+		const buffer = arg ? this.findBuffer(arg) : this.windowById(this.shown).buffer;
+		if (!buffer) {
+			return;
+		}
+		this.saveWindow();
+		if (!bang && this.bufferChanged(buffer)) {
+			this.error(`E89: No write since last change for buffer ${buffer.number} (add ! to override)`);
+			return;
+		}
+		const rest = this.buffers.filter((other) => other !== buffer);
+		const replacement = this.bufferByNumber(this.alternate) !== buffer && this.bufferByNumber(this.alternate)
+			|| rest.at(-1)
+			|| this.blankBuffer();
+		this.buffers = this.buffers.filter((other) => other !== buffer);
+		for (const window of this.allWindows()) {
+			if (window.buffer === buffer && window.id !== this.shown) {
+				window.buffer = replacement;
+				window.state.cursor = {line: 0, col: 0};
+				window.state.top = 0;
+			}
+		}
+		if (this.windowById(this.shown).buffer === buffer) {
+			this.useBuffer(replacement);
+			this.alternate = undefined;
+		}
+		if (!this.buffers.includes(replacement)) {
+			this.buffers.push(replacement);
+		}
+	}
+
+	bufferList(): Array<{number: number; name: string; modified: boolean; current: boolean; alternate: boolean; shown: boolean}> {
+		this.saveWindow();
+		const current = this.windowById(this.shown).buffer;
+		const shown = new Set(this.allWindows().map((window) => window.buffer));
+		return this.buffers.map((buffer) => ({
+			number: buffer.number as number,
+			name: this.bufferName(buffer),
+			modified: this.bufferChanged(buffer),
+			current: buffer === current,
+			alternate: buffer.number === this.alternate,
+			shown: shown.has(buffer),
+		}));
+	}
+
+	private listBuffers(): void {
+		const rows = this.bufferList().map((buffer) => {
+			const flags = `${buffer.current ? "%" : buffer.alternate ? "#" : " "}${buffer.shown ? "a" : "h"} ${buffer.modified ? "+" : " "}`;
+			return `${String(buffer.number).padStart(3)} ${flags} "${buffer.name}"`;
+		});
+		this.popup = ["```", ...rows, "```"].join("\n");
+	}
+
+	private openBufferPicker(): void {
+		this.saveWindow();
+		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
+		const rank = new Map(this.recent.map((path, index) => [path, index]));
+		const items = this.buffers
+			.filter((buffer) => typeof buffer.filename === "string")
+			.map((buffer, index) => {
+				const path = buffer.filename as string;
+				const full = resolve(this.cwd(), path);
+				const order = full === current ? Infinity : rank.get(full) ?? MAX_RECENT + index;
+				return {item: {label: path, path}, order};
+			});
+		items.sort((a, b) => a.order - b.order);
+		this.openPicker("Buffers", items.map(({item}) => item));
+	}
+
+	get tabCount(): number {
+		return this.tabs.length;
+	}
+
+	tabLabels(): TabLabel[] {
+		this.saveWindow();
+		return this.tabs.map((tab, index) => {
+			const windows = index === this.tabIndex ? this.windows : tab.windows;
+			const current = windows.find((window) => window.id === (index === this.tabIndex ? this.currentWindow : tab.current)) ?? windows[0];
+			const name = current.buffer.filename as string | undefined;
+			return {
+				name: name === undefined ? "[No Name]" : name.split("/").at(-1) || name,
+				modified: windows.some((window) => this.bufferChanged(window.buffer)),
+				current: index === this.tabIndex,
+			};
+		});
+	}
+
+	private stashTab(): void {
+		this.saveWindow();
+		this.tabs[this.tabIndex] = {windows: this.windows, layout: this.windowLayout, current: this.currentWindow, previous: this.previous};
+	}
+
+	private loadTab(index: number): void {
+		const tab = this.tabs[index];
+		this.tabIndex = index;
+		this.windows = tab.windows;
+		this.windowLayout = tab.layout;
+		this.previous = tab.previous;
+		this.loadWindow(tab.current);
+		this.currentWindow = tab.current;
+		this.focus = "editor";
+		if (this.filename !== undefined) {
+			this.remember(this.filename);
+		}
+	}
+
+	goTab(index: number): void {
+		const count = this.tabs.length;
+		const to = ((index % count) + count) % count;
+		if (to === this.tabIndex) {
+			this.focus = "editor";
+			return;
+		}
+		this.leaveMode();
+		this.stashTab();
+		this.loadTab(to);
+	}
+
+	private newTab(path?: string, window?: EditorWindow): void {
+		this.leaveMode();
+		this.stashTab();
+		if (!window) {
+			const from = this.windowById(this.currentWindow);
+			const id = ++this.windowCounter;
+			const start = {line: 0, col: 0};
+			window = {id, state: {...from.state, cursor: start, anchor: start, top: 0, left: 0, jumps: [], expanded: [], alternate: undefined}, buffer: this.blankBuffer()};
+		}
+		this.tabs.splice(this.tabIndex + 1, 0, {windows: [window], layout: {window: window.id}, current: window.id, previous: {focus: "editor", window: window.id}});
+		this.loadTab(this.tabIndex + 1);
+		if (path) {
+			this.edit(path, false);
+		}
+	}
+
+	private windowToTab(): void {
+		if (this.windows.length < 2) {
+			this.error("Already only one pane");
+			return;
+		}
+		this.show(this.currentWindow);
+		this.saveWindow();
+		const window = this.windowById(this.currentWindow);
+		const order = this.windowIds();
+		const at = order.indexOf(window.id);
+		const next = order[at > 0 ? at - 1 : 1];
+		this.windows = this.windows.filter((other) => other !== window);
+		this.windowLayout = removeWindow(this.windowLayout, window.id)!;
+		equalize(this.windowLayout);
+		this.loadWindow(next);
+		this.currentWindow = next;
+		this.previous = {focus: "editor", window: next};
+		this.newTab(undefined, window);
+	}
+
+	private tabUnsaved(index: number): boolean {
+		this.saveWindow();
+		const windows = index === this.tabIndex ? this.windows : this.tabs[index].windows;
+		const elsewhere = new Set(this.tabs.flatMap((tab, other) => (other === index ? [] : other === this.tabIndex ? this.windows : tab.windows)).map((window) => window.buffer));
+		return windows.some((window) => this.bufferChanged(window.buffer) && !elsewhere.has(window.buffer));
+	}
+
+	private closeTab(force: boolean): boolean {
+		if (this.tabs.length < 2) {
+			this.error("E784: Cannot close last tab page");
+			return false;
+		}
+		if (!force && !this.options.hidden && this.tabUnsaved(this.tabIndex)) {
+			this.error("E445: Other window contains changes");
+			return false;
+		}
+		this.leaveMode();
+		this.stashTab();
+		const index = this.tabIndex;
+		this.tabs.splice(index, 1);
+		this.loadTab(Math.min(index, this.tabs.length - 1));
+		this.prune();
+		return true;
+	}
+
+	private onlyTab(force: boolean): void {
+		this.stashTab();
+		const keep = this.tabs.filter((tab, index) =>
+			index === this.tabIndex || (!force && !this.options.hidden && this.tabUnsaved(index)));
+		const current = this.tabs[this.tabIndex];
+		this.tabs = keep;
+		this.tabIndex = keep.indexOf(current);
+		this.prune();
+		if (keep.length > 1) {
+			this.error("E445: Other window contains changes");
+		}
+	}
+
+	private moveTab(arg: string): void {
+		const count = this.tabs.length;
+		const relative = /^[+-]/.test(arg);
+		const number = arg === "" ? count : arg === "+" || arg === "-" ? Number(`${arg}1`) : Number(arg);
+		if (!Number.isInteger(number)) {
+			this.error(`E475: Invalid argument: ${arg}`);
+			return;
+		}
+		const to = Math.max(0, Math.min(count - 1, relative ? this.tabIndex + number : number === 0 ? 0 : number - 1));
+		this.stashTab();
+		const [tab] = this.tabs.splice(this.tabIndex, 1);
+		this.tabs.splice(to, 0, tab);
+		this.tabIndex = to;
+	}
+
+	private listTabs(): void {
+		const rows: string[] = [];
+		this.stashTab();
+		this.tabs.forEach((tab, index) => {
+			rows.push(`Tab page ${index + 1}`);
+			for (const window of tab.windows) {
+				const mark = index === this.tabIndex && window.id === this.currentWindow ? ">" : " ";
+				rows.push(`${mark} ${this.bufferChanged(window.buffer) ? "+" : " "} ${this.bufferName(window.buffer)}`);
+			}
+		});
+		this.popup = ["```", ...rows, "```"].join("\n");
 	}
 
 	private blankBuffer(): Record<string, unknown> {
 		const folds = new Folds();
 		folds.enabled = this.options.foldenable;
-		return {
+		const buffer: Record<string, unknown> = {
+			number: ++this.bufferCounter,
 			lines: [""],
 			filename: undefined,
 			filetype: "",
@@ -1251,18 +1644,22 @@ export class Editor {
 			marks: new Map(),
 			revisionCounter: ++revisions,
 		};
+		this.buffers.push(buffer);
+		return buffer;
 	}
 
-	private changedWindows(): number[] {
+	private changedBuffers(): Array<Record<string, unknown>> {
 		this.saveWindow();
-		const seen = new Set<Record<string, unknown>>();
-		return this.windows.filter(({buffer}) => {
-			if (seen.has(buffer)) {
-				return false;
-			}
-			seen.add(buffer);
-			return buffer.version !== buffer.savedVersion;
-		}).map((window) => window.id);
+		return this.buffers.filter((buffer) => this.bufferChanged(buffer));
+	}
+
+	private showBuffer(buffer: Record<string, unknown>): void {
+		const window = this.windows.find((each) => each.buffer === buffer);
+		if (window) {
+			this.focusWindow(window.id);
+		} else {
+			this.useBuffer(buffer);
+		}
 	}
 
 	private split(direction: "row" | "column", path?: string, empty = false): void {
@@ -1276,7 +1673,7 @@ export class Editor {
 		const from = this.windowById(this.currentWindow);
 		const id = ++this.windowCounter;
 		const state = empty
-			? {...from.state, cursor: {line: 0, col: 0}, anchor: {line: 0, col: 0}, top: 0, left: 0, jumps: this.jumps.slice(), expanded: []}
+			? {...from.state, cursor: {line: 0, col: 0}, anchor: {line: 0, col: 0}, top: 0, left: 0, jumps: this.jumps.slice(), expanded: [], alternate: undefined}
 			: {...from.state, cursor: {...this.cursor}, anchor: {...this.anchor}, jumps: this.jumps.slice(), expanded: this.expanded.slice()};
 		this.windows.push({id, state, buffer: empty ? this.blankBuffer() : from.buffer});
 		this.windowLayout = insertWindow(this.windowLayout, this.currentWindow, id, direction);
@@ -1293,7 +1690,7 @@ export class Editor {
 			return false;
 		}
 		this.show(this.currentWindow);
-		if (!force && this.modified && !this.bufferShared()) {
+		if (!force && !this.options.hidden && this.modified && !this.bufferShared()) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
@@ -1304,12 +1701,17 @@ export class Editor {
 			? this.previous.window
 			: order[at > 0 ? at - 1 : 1];
 		this.saveWindow();
+		if (force && this.modified && !this.bufferShared()) {
+			const {buffer} = this.windowById(id);
+			this.buffers = this.buffers.filter((other) => other !== buffer);
+		}
 		this.windows = this.windows.filter((window) => window.id !== id);
 		this.windowLayout = removeWindow(this.windowLayout, id)!;
 		equalize(this.windowLayout);
 		this.loadWindow(next);
 		this.currentWindow = next;
 		this.focus = "editor";
+		this.prune();
 		return true;
 	}
 
@@ -1319,7 +1721,7 @@ export class Editor {
 		const current = this.windowById(this.currentWindow);
 		const keep = (window: EditorWindow): boolean =>
 			window === current ||
-			(!force && window.buffer !== current.buffer && window.buffer.version !== window.buffer.savedVersion);
+			(!force && !this.options.hidden && window.buffer !== current.buffer && this.bufferChanged(window.buffer));
 		for (const window of this.windows) {
 			if (!keep(window)) {
 				this.windowLayout = removeWindow(this.windowLayout, window.id)!;
@@ -1331,15 +1733,39 @@ export class Editor {
 			this.closeTree();
 		}
 		this.focusWindow(current.id);
+		this.prune();
 		if (this.windows.length > 1) {
 			this.error("E445: Other window contains changes");
 		}
 	}
 
+	private quit(bang: boolean): void {
+		if (this.windows.length > 1) {
+			this.closeWindow(bang);
+			return;
+		}
+		if (this.tabs.length > 1) {
+			this.closeTab(bang);
+			return;
+		}
+		if (this.modified && !bang) {
+			this.error("E37: No write since last change (add ! to override)");
+			return;
+		}
+		const other = bang ? undefined : this.changedBuffers()[0];
+		if (other) {
+			this.error(`E162: No write since last change for buffer "${this.bufferName(other)}"`);
+			return;
+		}
+		this.host.quit();
+	}
+
 	private writeAll(bang: boolean): boolean {
-		for (const id of this.changedWindows()) {
-			if (!this.withWindow(id, () => this.write("", bang))) {
-				this.focusWindow(id);
+		for (const buffer of this.changedBuffers()) {
+			if (!this.withBuffer(buffer, () => this.write("", bang))) {
+				const message = this.message;
+				this.showBuffer(buffer);
+				this.message = message;
 				return false;
 			}
 		}
@@ -1491,6 +1917,9 @@ export class Editor {
 			case "<C-n>":
 				this.split("column", undefined, true);
 				return;
+			case "T":
+				this.windowToTab();
+				return;
 			case "o":
 			case "<C-o>":
 				this.onlyWindow(false);
@@ -1598,13 +2027,9 @@ export class Editor {
 			const other = this.bufferFor(path);
 			if (other) {
 				this.useBuffer(other);
-				this.top = 0;
-				this.left = 0;
-				this.cursor = {line: 0, col: 0};
-				this.remember(path);
 				return;
 			}
-			if (this.bufferShared()) {
+			if (this.bufferShared() || this.filename !== undefined || this.modified) {
 				this.useBuffer(this.blankBuffer());
 			}
 		}
@@ -2443,7 +2868,7 @@ export class Editor {
 			return false;
 		}
 		if (path !== undefined && path !== this.filename) {
-			if (this.modified && !this.bufferShared()) {
+			if (this.modified && !this.options.hidden && !this.bufferShared()) {
 				this.error(`E37: No write since last change (save to go to ${path})`);
 				return false;
 			}
@@ -3170,6 +3595,24 @@ export class Editor {
 				return {run: () => this.expandSelection()};
 			case "<Space>f":
 				return {run: () => this.openFilePicker()};
+			case "<Space>b":
+				return {run: () => this.openBufferPicker()};
+			case "gt":
+			case "<C-PageDown>":
+				return {run: () => this.goTab(count === undefined ? this.tabIndex + 1 : count - 1)};
+			case "gT":
+			case "<C-PageUp>":
+				return {run: () => this.goTab(this.tabIndex - n)};
+			case "<C-^>":
+			case "<C-6>":
+				return {
+					run: () => {
+						const buffer = this.findBuffer(count === undefined ? "#" : String(count));
+						if (buffer) {
+							this.switchBuffer(buffer, false);
+						}
+					},
+				};
 			case "<Space>/":
 				return {run: () => this.openSearch("")};
 			case "<Space>t":
@@ -5286,22 +5729,17 @@ export class Editor {
 				}
 				return;
 			case "quit":
-				if (this.windows.length > 1) {
-					this.closeWindow(bang);
-					return;
-				}
-				if (this.modified && !bang) {
-					this.error("E37: No write since last change (add ! to override)");
-					return;
-				}
-				this.host.quit();
+				this.quit(bang);
 				return;
 			case "qall":
 			case "quitall": {
-				const changed = this.changedWindows();
-				if (changed.length && !bang) {
-					this.focusWindow(changed[0]);
-					this.error(`E162: No write since last change for buffer "${this.filename ?? "[No Name]"}"`);
+				const changed = this.changedBuffers()[0];
+				if (changed && !bang) {
+					const window = this.windows.find((each) => each.buffer === changed);
+					if (window) {
+						this.focusWindow(window.id);
+					}
+					this.error(`E162: No write since last change for buffer "${this.bufferName(changed)}"`);
 					return;
 				}
 				this.host.quit();
@@ -5311,11 +5749,7 @@ export class Editor {
 			case "xit":
 			case "exit":
 				if ((command !== "wq" && !this.modified) || this.write(arg, bang)) {
-					if (this.windows.length > 1) {
-						this.closeWindow(true);
-					} else {
-						this.host.quit();
-					}
+					this.quit(bang);
 				}
 				return;
 			case "wqall":
@@ -5359,7 +5793,77 @@ export class Editor {
 				this.closeWindow(bang);
 				return;
 			case "edit":
+				if (arg === "#") {
+					const buffer = this.findBuffer(arg);
+					if (buffer) {
+						this.switchBuffer(buffer, bang);
+					}
+					return;
+				}
 				this.edit(arg, bang);
+				return;
+			case "buffers":
+			case "files":
+			case "ls":
+				this.listBuffers();
+				return;
+			case "buffer": {
+				const buffer = arg ? this.findBuffer(arg) : undefined;
+				if (buffer) {
+					this.switchBuffer(buffer, bang);
+				}
+				return;
+			}
+			case "bnext":
+				this.stepBuffer(Number(arg) || 1, bang);
+				return;
+			case "bprevious":
+			case "bNext":
+				this.stepBuffer(-(Number(arg) || 1), bang);
+				return;
+			case "bfirst":
+			case "brewind":
+				this.switchBuffer(this.buffers[0], bang);
+				return;
+			case "blast":
+				this.switchBuffer(this.buffers[this.buffers.length - 1], bang);
+				return;
+			case "bdelete":
+				this.deleteBuffer(arg, bang);
+				return;
+			case "tabnew":
+			case "tabedit":
+				this.newTab(arg || undefined);
+				return;
+			case "tabclose":
+				this.closeTab(bang);
+				return;
+			case "tabonly":
+				this.onlyTab(bang);
+				return;
+			case "tabnext":
+				if (arg) {
+					this.goTab(Number(arg) - 1);
+				} else {
+					this.goTab(this.tabIndex + 1);
+				}
+				return;
+			case "tabprevious":
+			case "tabNext":
+				this.goTab(this.tabIndex - (Number(arg) || 1));
+				return;
+			case "tabfirst":
+			case "tabrewind":
+				this.goTab(0);
+				return;
+			case "tablast":
+				this.goTab(this.tabs.length - 1);
+				return;
+			case "tabmove":
+				this.moveTab(arg);
+				return;
+			case "tabs":
+				this.listTabs();
 				return;
 			case "set":
 				this.set(arg);
@@ -5475,7 +5979,7 @@ export class Editor {
 			this.open(path);
 			return;
 		}
-		if (this.modified && !bang && (path === this.filename || !this.bufferShared())) {
+		if (this.modified && !bang && (path === this.filename || (!this.options.hidden && !this.bufferShared()))) {
 			this.error("E37: No write since last change (add ! to override)");
 			return;
 		}

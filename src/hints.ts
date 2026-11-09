@@ -1,6 +1,7 @@
 export const HINTS: Record<string, Array<[string, string]>> = {
 	" ": [
 		["f", "find a file"],
+		["b", "open buffers"],
 		["/", "search all files"],
 		["g", "git"],
 		["t", "terminal"],
@@ -11,6 +12,8 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["g", "first line"],
 		["d", "go to definition"],
 		["r", "find references"],
+		["t", "next tab"],
+		["T", "previous tab"],
 		["j", "down a screen row"],
 		["k", "up a screen row"],
 		["e", "back to word end"],
@@ -66,6 +69,7 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["p", "last pane"],
 		["c", "close pane"],
 		["o", "close other panes"],
+		["T", "move pane to a new tab"],
 		["+", "taller (- shorter)"],
 		[">", "wider (< narrower)"],
 		["=", "even sizes"],

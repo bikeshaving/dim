@@ -76,6 +76,9 @@ const STYLE = `
 	.picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 	.picker .prompt { flex: none; white-space: pre; overflow: hidden; border-bottom: 1px solid #585858; }
 	.picker .list { flex: 1; min-height: 0; overflow: hidden; }
+	.tabline { flex: none; height: 1lh; display: flex; white-space: pre; overflow: hidden; background-color: #262626; }
+	.tabline .tab { font-weight: lighter; }
+	.tabline .tab.current { font-weight: normal; background-color: Canvas; }
 	.windows { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 	.window { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
 	.window.separated { border-left: 1px solid #585858; }
@@ -334,7 +337,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	const termStatus = element("div", "status");
 	const termPane = element("div", "pane term", termStatus);
 	setStyle(termPane, "display", "none");
-	const editPane = element("div", "pane edit", windowArea, coverStatus, termPane);
+	const tabLine = element("div", "tabline");
+	const editPane = element("div", "pane edit", tabLine, windowArea, coverStatus, termPane);
 	const main = element("div", "main", treePane, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
@@ -368,6 +372,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let resizingPane: {id: number; axis: "width" | "height"; origin: number} | undefined;
 	let resizingTerminal = false;
 	let areaHeight = 0;
+	let areaTop = 0;
+	let tabsKey: string | undefined;
 	let pickerFirst = 0;
 	let leftKey: string | undefined;
 
@@ -458,7 +464,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		editor.terminalShownRows = termHeight;
 		setStyle(termPane, "display", terminal ? "flex" : "none");
 		setStyle(termPane, "height", `${termHeight}lh`);
-		areaHeight = Math.max(1, height - 1 - termHeight);
+		areaTop = editor.tabCount > 1 ? 1 : 0;
+		setStyle(tabLine, "display", areaTop ? "flex" : "none");
+		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
@@ -506,8 +514,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			placed.push(target);
 		}
 		if (!covered) {
-			editor.setTreeHeight(statusShown ? areaHeight - 1 : areaHeight);
-			treeRowElements = rowsOf(treeRows, treeRowElements, split ? areaHeight - 1 : 0);
+			const treeHeight = areaHeight + areaTop;
+			editor.setTreeHeight(statusShown ? treeHeight - 1 : treeHeight);
+			treeRowElements = rowsOf(treeRows, treeRowElements, split ? treeHeight - 1 : 0);
 		}
 		pane = panes.get(editor.currentWindow) ?? placed[0];
 		return placed;
@@ -922,7 +931,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				? {line: at.line, column: displayCol(editor.lines[at.line], at.col, editor.options.tabstop)}
 				: undefined;
 		}
-		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - pane.rect.y));
+		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - areaTop - pane.rect.y));
 		const column = x - layoutWidth - pane.rect.x - editor.gutterWidth() + editor.left;
 		return {line: pane.rowLines[row] ?? editor.last, column: Math.max(0, column)};
 	}
@@ -1141,6 +1150,25 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const info = editor.ruler();
 		setText(pane.position, info.position);
 		setText(pane.percent, info.percent);
+	}
+
+	function renderTabs(): void {
+		if (!areaTop) {
+			tabsKey = undefined;
+			return;
+		}
+		const labels = editor.tabLabels();
+		const key = JSON.stringify(labels);
+		if (key === tabsKey) {
+			return;
+		}
+		tabsKey = key;
+		tabLine.replaceChildren(...labels.map((label, index) => {
+			const node = element("span", label.current ? "tab current" : "tab");
+			node.textContent = ` ${index + 1} ${label.name}${label.modified ? " +" : ""} `;
+			node.dataset.index = String(index);
+			return node;
+		}));
 	}
 
 	function renderCmd(): void {
@@ -1621,6 +1649,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			renderTree();
 		}
 		renderTerminal();
+		renderTabs();
 		renderCmd();
 		renderPicker(editor.picker);
 		renderHints();
@@ -1724,25 +1753,32 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 			return;
 		}
+		const tab = (event.target as Element | null)?.closest?.(".tab") as HTMLElement | null | undefined;
+		if (tab) {
+			editor.goTab(Number(tab.dataset.index));
+			render();
+			return;
+		}
 		const target = paneAt(event);
 		if (!target) {
 			return;
 		}
 		const {rect} = target;
 		const local = x - layoutWidth;
+		const y = row - areaTop;
 		if (rect.x > 0 && local === rect.x - 1) {
 			const left = [...panes.values()].find((other) =>
-				other.rect.x + other.rect.width + 1 === rect.x && other.rect.y <= row && row < other.rect.y + other.rect.height);
+				other.rect.x + other.rect.width + 1 === rect.x && other.rect.y <= y && y < other.rect.y + other.rect.height);
 			if (left) {
 				resizingPane = {id: left.id, axis: "width", origin: left.rect.x};
 			}
 			return;
 		}
-		if (editor.terminal?.open && row === rect.y + rect.height - 1 && rect.y + rect.height === areaHeight) {
+		if (editor.terminal?.open && y === rect.y + rect.height - 1 && rect.y + rect.height === areaHeight) {
 			resizingTerminal = true;
 			return;
 		}
-		if (editor.windowCount > 1 && row === rect.y + rect.height - 1 && rect.y + rect.height < areaHeight) {
+		if (editor.windowCount > 1 && y === rect.y + rect.height - 1 && rect.y + rect.height < areaHeight) {
 			resizingPane = {id: target.id, axis: "height", origin: rect.y};
 			return;
 		}
@@ -1761,7 +1797,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			jumpFromMap(event);
 			return;
 		}
-		if (row - target.rect.y < target.rowElements.length) {
+		if (y - target.rect.y < target.rowElements.length) {
 			const at = pointer(event);
 			if (at && event.detail >= 2) {
 				editor.selectAt(at.line, at.column, event.detail);
@@ -1784,7 +1820,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			return;
 		}
 		if (resizingPane) {
-			const at = resizingPane.axis === "width" ? Math.floor(event.clientX) - layoutWidth : Math.floor(event.clientY) + 1;
+			const at = resizingPane.axis === "width" ? Math.floor(event.clientX) - layoutWidth : Math.floor(event.clientY) - areaTop + 1;
 			editor.resizeWindow(resizingPane.id, resizingPane.axis, at - resizingPane.origin);
 			render();
 			return;

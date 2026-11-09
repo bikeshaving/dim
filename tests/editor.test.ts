@@ -487,9 +487,9 @@ test("gd opens another file and <C-o> returns to the first", async () => {
 	assert.equal(editor.cursor.line, 1);
 });
 
-test("gd will not leave a file with unsaved changes", async () => {
+test("with nohidden, gd will not leave a file with unsaved changes", async () => {
 	const {editor} = lspEditor({"a.ts": "one\n", "b.ts": "x\n"}, async () => [{path: "b.ts", line: 0, col: 0}]);
-	editor.feedKeys("x");
+	editor.feedKeys(":set nohidden<CR>x");
 	editor.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
 	assert.equal(editor.filename, "a.ts");

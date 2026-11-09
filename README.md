@@ -117,8 +117,9 @@ mouse, and the wheel scrolls the pane under the mouse.
 `:q` and `<C-w>q` close the current pane, and quit Dim only when it's the
 last one. `:close` and `<C-w>c` close a pane but never quit. `:only` and
 `<C-w>o` close the other panes and the tree. A pane with unsaved changes
-won't close unless another pane shows the same file, or you add `!`.
-`:qa` quits everything, and `:wqa` or `:xa` saves every changed file first.
+can close, because its file stays open as a buffer (see below). `:q!` closes
+the pane and throws its changes away. `:qa` quits everything, and `:wqa` or
+`:xa` saves every changed file first.
 
 `<C-w>+` and `<C-w>-` make a pane taller or shorter, and `<C-w>>` and
 `<C-w><` make it wider or narrower, by one line or column or by a count
@@ -128,6 +129,35 @@ height, `:resize +3` and `:resize -3` change it, and `:vertical resize`
 does the same for the width. You can also drag the border between two panes
 or a pane's status line. As in vim, a split or a close makes the panes even
 again.
+
+## Buffers
+
+Every file you open stays open as a buffer until you close it, even when no
+pane shows it. Leaving a file with unsaved changes is fine: the changes wait
+in its buffer, and Dim won't quit until you save or drop them. `:set
+nohidden` brings back vim's old rule, where you can't leave a changed file.
+
+`:ls` lists the buffers. `%` marks the one you're in, `#` the one you were in
+before, `a` the ones a pane shows, `h` the hidden ones, and `+` the ones with
+unsaved changes. `<Space>b` lists them in the finder, most recent first.
+`:b 2` or `:b name` goes to a buffer by number or by part of its name, and
+`:bn` and `:bp` go to the next and previous one. `<C-^>` and `:e #` go back
+to the last buffer, so pressing it again goes back and forth. A buffer
+remembers where its cursor was. `:bd` closes a buffer and shows another one
+in its panes. It won't close a buffer with unsaved changes unless you add
+`!`.
+
+## Tabs
+
+A tab holds its own set of panes. `:tabnew [file]` or `:tabe file` opens
+one, and `<C-w>T` moves the current pane into a new tab. `gt` and `gT` (or
+`<C-PageDown>` and `<C-PageUp>`) go to the next and previous tab, and `3gt`
+goes to the third. When there's more than one tab, a line at the top lists
+them, with `+` on tabs with unsaved changes, and a click on a tab goes to
+it. `:q` in a tab's last pane closes the tab, and so does `:tabclose`.
+`:tabonly` closes the others, `:tabmove 0` moves the current tab first, and
+`:tabs` lists every tab and its panes. Tabs share the buffers, the tree,
+and the terminal.
 
 ## Git
 
@@ -282,7 +312,7 @@ tree. Binary files and files over 4 MB show none.
 
 ## Not yet
 
-- Blockwise visual mode (`<C-v>`), buffers, and tabs.
+- Blockwise visual mode (`<C-v>`).
 - `d/pattern` and other searches after an operator.
 - The tree's file menu (`m`: add, move, delete) and `cd`.
 - Code inside HTML `<script>` and `<style>` isn't highlighted.

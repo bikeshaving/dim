@@ -92,10 +92,10 @@ test("go previews, O opens everything, X closes everything", () => {
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 });
 
-test("a modified buffer isn't replaced", () => {
+test("with nohidden, a modified buffer isn't replaced", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
-	editor.feedKeys("x:Tree<CR>jo");
+	editor.feedKeys(":set nohidden<CR>x:Tree<CR>jo");
 	assert.equal(editor.filename, "README.md");
 	assert.equal(editor.message?.text, "E37: No write since last change (add ! to override)");
 });

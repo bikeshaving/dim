@@ -114,9 +114,9 @@ test("Esc closes the finder without moving, and keys don't reach the buffer", ()
 	assert.equal(dim.lines.length, 2);
 });
 
-test("the finder keeps unsaved changes safe", () => {
+test("with nohidden, the finder keeps unsaved changes safe", () => {
 	const dim = editor();
-	dim.feedKeys("x f");
+	dim.feedKeys(":set nohidden<CR>x f");
 	dim.feedKeys("b<CR>");
 	assert.equal(dim.filename, "a.ts");
 	assert.equal(dim.message?.text.startsWith("E37"), true);

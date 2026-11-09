@@ -98,9 +98,9 @@ test("editing another file in one window leaves the other window alone", () => {
 	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
 });
 
-test(":q closes the window, and only refuses when its changes would be lost", () => {
+test("with nohidden, :q closes the window, and only refuses when its changes would be lost", () => {
 	const {dim, quits} = editor();
-	dim.feedKeys(":vsplit b.txt<CR>x:q<CR>");
+	dim.feedKeys(":set nohidden<CR>:vsplit b.txt<CR>x:q<CR>");
 	assert.equal(dim.windowCount, 2);
 	assert.match(dim.message?.text ?? "", /E37/);
 	dim.feedKeys("u<C-w>vx:q<CR>");
@@ -114,9 +114,9 @@ test(":q closes the window, and only refuses when its changes would be lost", ()
 	assert.equal(quits.length, 1);
 });
 
-test(":only closes the other windows unless they hold changes", () => {
+test("with nohidden, :only closes the other windows unless they hold changes", () => {
 	const {dim} = editor();
-	dim.feedKeys(":vsplit b.txt<CR>x<C-w>l:split<CR><C-w>o");
+	dim.feedKeys(":set nohidden<CR>:vsplit b.txt<CR>x<C-w>l:split<CR><C-w>o");
 	assert.equal(dim.windowCount, 2);
 	assert.match(dim.message?.text ?? "", /E445/);
 	dim.feedKeys(":only!<CR>");
