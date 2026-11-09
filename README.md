@@ -156,10 +156,10 @@ When you scroll into a function or block, the lines that opened it stay pinned
 at the top of the pane, in faint text. Click one to go there. They take at
 most three rows; when there are more, you see the outermost and the two
 innermost, with `··· N more` after the outermost marking the ones left out. When it
-has to shrink, the inner lines go first and the outermost goes last. The
-header counts as `scrolloff`: the cursor always keeps room above it for the
-lines of its own blocks, and can sit right under them, so closing a fold whose first line is in the header leaves that line
-where it was. `:set nosticky` turns
+has to shrink, the inner lines go first and the outermost goes last. In files
+with syntax highlighting, the header takes the place of `scrolloff` at the
+top: the cursor always keeps three rows above it, filled by the header or by
+code, so it stays on the same row while you scroll up. `:set nosticky` turns
 this off.
 
 `:set minimap` shows the whole file beside the text as a small picture, with

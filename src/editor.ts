@@ -2107,7 +2107,7 @@ export class Editor {
 			this.keepWant = true;
 			this.clampCursor();
 		} else {
-			if (this.cursor.line < this.moveRows(this.top, this.lineMargin(this.top, this.cursor.line, scrolloff))) {
+			if (this.cursor.line < this.moveRows(this.top, this.topMargin(scrolloff))) {
 				this.top = Math.min(this.top, this.highestTop(this.cursor.line, scrolloff));
 			}
 			if (this.cursor.line > this.moveRows(this.top, height - 1 - scrolloff)) {
@@ -2147,38 +2147,20 @@ export class Editor {
 		return {lines: [], skipped: 0};
 	}
 
-	private stickyNeed(line: number): number {
+	private topMargin(scrolloff: number): number {
 		if (!this.options.stickyscroll || !this.syntax || !this.filetype) {
-			return 0;
+			return scrolloff;
 		}
 		this.parsed.setFiletype(this.filetype);
-		this.parsed.update(this.lines, this.revision);
-		return Math.min(MAX_STICKY, this.parsed.contextLines(line).length);
-	}
-
-	private lineMargin(top: number, line: number, scrolloff: number): number {
-		const header = top === 0 ? 0 : this.stickyLines(top).lines.length;
-		return Math.max(header, this.stickyNeed(line)) || scrolloff;
+		return this.parsed.parses ? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2)) : scrolloff;
 	}
 
 	private highestTop(line: number, scrolloff: number): number {
-		let top = this.rowStart(line);
-		for (let rows = 0; top > 0 && rows < this.lineMargin(top, line, scrolloff); rows++) {
-			top = this.moveRows(top, -1);
-		}
-		return top;
+		return this.moveRows(line, -this.topMargin(scrolloff));
 	}
 
 	private firstUnder(top: number, scrolloff: number): number {
-		if (top === 0) {
-			return 0;
-		}
-		for (let rows = 0; ; rows++) {
-			const line = this.moveRows(top, rows);
-			if (rows >= this.lineMargin(top, line, scrolloff) || this.rowEnd(line) >= this.last) {
-				return line;
-			}
-		}
+		return top === 0 ? 0 : this.moveRows(top, this.topMargin(scrolloff));
 	}
 
 	get scrolledLast(): boolean {

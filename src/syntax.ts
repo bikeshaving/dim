@@ -166,6 +166,10 @@ export class Syntax {
 	private input = new LinesInput();
 	private version = -1;
 
+	get parses(): boolean {
+		return this.parser !== undefined;
+	}
+
 	setFiletype(filetype: string): void {
 		if (filetype === this.filetype) {
 			return;
