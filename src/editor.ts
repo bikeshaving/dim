@@ -206,7 +206,7 @@ const WINDOW_FIELDS = [
 	"want",
 	"keepWant",
 	"scrolled",
-	"linesOnScreen",
+	"skip",
 	"jumps",
 	"jumpIndex",
 	"expanded",
@@ -600,6 +600,40 @@ export function charWidth(
 	return isWide(code) ? 2 : 1;
 }
 
+export function wrapText(text: string, width: number, tabstop: number): number[] {
+	const starts = [0];
+	let rowStart = 0;
+	let breakAt = -1;
+	let breakColumn = 0;
+	let column = 0;
+	for (let i = 0; i < text.length; i++) {
+		const size = charWidth(text, i, column, tabstop);
+		while (size > 0 && column + size > rowStart + width && i > starts[starts.length - 1]) {
+			if (breakAt > starts[starts.length - 1]) {
+				starts.push(breakAt);
+				rowStart = breakColumn;
+			} else {
+				starts.push(i);
+				rowStart = column;
+			}
+			breakAt = -1;
+		}
+		column += size;
+		if (text[i] === " " || text[i] === "\t") {
+			breakAt = i + 1;
+			breakColumn = column;
+		}
+	}
+	return starts;
+}
+
+export interface ScreenRow {
+	line: number;
+	part: number;
+	from: number;
+	to: number;
+}
+
 export function displayCol(text: string, col: number, tabstop: number): number {
 	let column = 0;
 	for (let i = 0; i < col && i < text.length; i++) {
@@ -718,8 +752,9 @@ export class Editor {
 	popup: string | undefined;
 	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
-	screenMove: ((sign: number, count: number) => Pos | null) | undefined;
-	linesOnScreen: number | undefined;
+	skip = 0;
+	private wrapCache = new Map<string, number[]>();
+	private screenGoal: {line: number; col: number; offset: number} | undefined;
 	foldmethod: "syntax" | "indent" | "manual" = "syntax";
 	clipboard = "unnamedplus";
 	parsed = new Syntax();
@@ -1853,7 +1888,7 @@ export class Editor {
 		if (!here) {
 			return;
 		}
-		const row = here.y + Math.min(here.height - 1, Math.max(0, this.rowCount(this.top, this.cursor.line)));
+		const row = here.y + Math.min(here.height - 1, Math.max(0, this.cursorRow()));
 		const col = here.x + Math.min(here.width - 1, Math.max(0, this.gutterWidth() + this.cursorColumn() - this.left));
 		const target = rects.find((rect) => dx
 			? (dx > 0 ? rect.x === here.x + here.width + 1 : rect.x + rect.width + 1 === here.x) && rect.y <= row && row < rect.y + rect.height
@@ -2470,6 +2505,7 @@ export class Editor {
 
 	scrollLines(count: number): void {
 		this.top = this.moveRows(this.top, count);
+		this.skip = 0;
 		this.scrolled = true;
 		this.fixView();
 	}
@@ -2560,31 +2596,18 @@ export class Editor {
 	private fixView(): void {
 		const height = Math.max(1, this.height);
 		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
-		const last = this.last;
-		this.top = this.rowStart(Math.max(0, Math.min(last, this.top)));
+		this.top = this.rowStart(Math.max(0, Math.min(this.last, this.top)));
+		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
 		if (this.scrolled) {
-			const min = this.firstUnder(this.top, scrolloff);
-			const max = this.rowEnd(this.moveRows(this.top, height - 1)) >= last
-				? this.rowStart(last)
-				: this.moveRows(this.top, height - 1 - scrolloff);
-			if (this.cursor.line < min) {
-				this.cursor = {line: min, col: this.cursor.col};
-			} else if (this.cursor.line > max) {
-				this.cursor = {line: max, col: this.cursor.col};
-			}
-			this.cursor.col = this.wantCol(this.cursor.line);
+			const {screen, low, high} = this.cursorRows(scrolloff);
+			const target = screen[Math.max(low, Math.min(high, this.cursorRow()))];
+			const text = this.lines[target.line];
+			const end = target.to < text.length ? target.to - 1 : Math.max(0, text.length - 1);
+			this.cursor = {line: target.line, col: Math.max(target.from, Math.min(end, this.wantCol(target.line)))};
 			this.keepWant = true;
 			this.clampCursor();
 		} else {
-			if (this.cursor.line < this.moveRows(this.top, this.topMargin(scrolloff))) {
-				this.top = Math.min(this.top, this.highestTop(this.cursor.line, scrolloff));
-			}
-			if (this.cursor.line > this.moveRows(this.top, height - 1 - scrolloff)) {
-				this.top = Math.max(
-					this.moveRows(this.cursor.line, 1 - height),
-					Math.min(this.moveRows(this.cursor.line, 1 - height + scrolloff), this.moveRows(last, 1 - height)),
-				);
-			}
+			this.scrollToCursor(scrolloff);
 		}
 		if (this.options.wrap) {
 			this.left = 0;
@@ -2600,6 +2623,166 @@ export class Editor {
 		}
 	}
 
+	private scrollToCursor(scrolloff: number): void {
+		const height = Math.max(1, this.height);
+		const {line} = this.cursor;
+		const part = this.partOf(line, this.cursor.col);
+		const size = this.lineHeight(line);
+		const end = size > height ? part : size - 1;
+		let bottom = this.rowsBetween(this.top, line) - this.skip + end + this.rowsAfter(line, scrolloff);
+		while (bottom > height - 1 && this.top < line) {
+			bottom -= this.lineHeight(this.top) - this.skip;
+			this.top = this.nextRow(this.top);
+			this.skip = 0;
+		}
+		const margin = this.topMargin(scrolloff);
+		if (this.cursorRow() < margin && (this.top > 0 || this.skip > 0)) {
+			let top = this.topAbove(line, part, margin, false);
+			if (this.rowsBetween(top, line) + end > height - 1) {
+				top = this.topAbove(line, part, margin, true);
+			}
+			if (top < this.top || this.skip > 0) {
+				this.top = top;
+				this.skip = 0;
+			}
+		}
+		if (this.top === line) {
+			const row = part - this.skip;
+			if (row > height - 1) {
+				this.skip = part - (height - 1);
+			} else if (row < 0) {
+				this.skip = part;
+			}
+		}
+	}
+
+	private rowsAfter(line: number, limit: number): number {
+		let rows = 0;
+		for (let next = this.nextRow(line); next <= this.last && rows < limit; next = this.nextRow(next)) {
+			rows += this.lineHeight(next);
+		}
+		return Math.min(rows, limit);
+	}
+
+	private cursorRows(scrolloff: number): {screen: ScreenRow[]; low: number; high: number} {
+		const screen = this.screenRows();
+		const content = Math.max(1, screen.filter((row) => row.line <= this.last).length);
+		const final = screen[content - 1];
+		const ends = final.line === this.rowStart(this.last) && final.part === this.lineHeight(final.line) - 1;
+		const low = this.top === 0 && this.skip === 0 ? 0 : Math.min(this.topMargin(scrolloff), content - 1);
+		const high = Math.max(low, ends ? content - 1 : Math.min(content - 1, this.height - 1 - scrolloff));
+		return {screen, low, high};
+	}
+
+	private topAbove(line: number, part: number, want: number, atMost: boolean): number {
+		let top = this.rowStart(line);
+		let rows = part;
+		while (top > 0 && rows < want) {
+			const previous = this.rowStart(top - 1);
+			const size = this.lineHeight(previous);
+			if (atMost && rows + size > want) {
+				break;
+			}
+			top = previous;
+			rows += size;
+		}
+		return top;
+	}
+
+	private lastTop(): number {
+		const last = this.rowStart(this.last);
+		return this.topAbove(last, 0, Math.max(0, this.height - this.lineHeight(last)), true);
+	}
+
+	wrapStarts(line: number): number[] {
+		const text = this.lines[line];
+		if (!this.options.wrap || text === undefined || this.isFoldMarker(line)) {
+			return [0];
+		}
+		const width = this.textWidth();
+		const {tabstop} = this.options;
+		const key = `${width}\u0000${tabstop}\u0000${text}`;
+		let starts = this.wrapCache.get(key);
+		if (!starts) {
+			starts = wrapText(text, width, tabstop);
+			if (this.wrapCache.size > 4096) {
+				this.wrapCache.clear();
+			}
+			this.wrapCache.set(key, starts);
+		}
+		return starts;
+	}
+
+	lineHeight(line: number): number {
+		return line > this.last ? 1 : this.wrapStarts(line).length;
+	}
+
+	partOf(line: number, col: number): number {
+		const starts = this.wrapStarts(line);
+		let part = 0;
+		while (part + 1 < starts.length && starts[part + 1] <= col) {
+			part++;
+		}
+		return part;
+	}
+
+	private rowsBetween(from: number, to: number): number {
+		if (to < from) {
+			return -this.rowsBetween(to, from);
+		}
+		if (!this.options.wrap) {
+			return this.rowCount(from, to);
+		}
+		let rows = 0;
+		for (let line = from; line < to && line <= this.last; line = this.nextRow(line)) {
+			rows += this.lineHeight(line);
+		}
+		return rows;
+	}
+
+	cursorRow(): number {
+		const {line, col} = this.cursor;
+		return this.rowsBetween(this.top, this.rowStart(line)) - this.skip + this.partOf(line, col);
+	}
+
+	screenRows(): ScreenRow[] {
+		const rows: ScreenRow[] = [];
+		const height = Math.max(1, this.height);
+		let line = this.top;
+		let part = this.skip;
+		while (rows.length < height) {
+			if (line > this.last) {
+				rows.push({line, part: 0, from: 0, to: 0});
+				line++;
+				continue;
+			}
+			const starts = this.wrapStarts(line);
+			const length = this.lines[line].length;
+			for (; part < starts.length && rows.length < height; part++) {
+				rows.push({line, part, from: starts[part], to: starts[part + 1] ?? length});
+			}
+			part = 0;
+			line = this.nextRow(line);
+		}
+		return rows;
+	}
+
+	private lineAtRow(top: number, row: number): number {
+		let rows = row;
+		for (let line = top; line <= this.last; line = this.nextRow(line)) {
+			const size = this.lineHeight(line);
+			if (rows < size) {
+				return line;
+			}
+			rows -= size;
+		}
+		return this.last + 1;
+	}
+
+	header(): {lines: number[]; skipped: number} {
+		return this.skip ? {lines: [], skipped: 0} : this.stickyLines(this.top, Math.min(MAX_STICKY, this.cursorRow()));
+	}
+
 	stickyLines(top = this.top, room = MAX_STICKY): {lines: number[]; skipped: number} {
 		if (!this.options.stickyscroll || !this.syntax || !this.filetype || top <= 0 || room <= 0) {
 			return {lines: [], skipped: 0};
@@ -2607,7 +2790,7 @@ export class Editor {
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revision);
 		for (let rows = Math.min(room, MAX_STICKY); rows > 0; rows--) {
-			const all = this.parsed.contextLines(this.moveRows(top, rows));
+			const all = this.parsed.contextLines(this.lineAtRow(top, rows));
 			if (all.length >= rows) {
 				const lines = all.length > rows ? [all[0], ...all.slice(all.length - rows + 1)] : all;
 				return {lines, skipped: all.length - lines.length};
@@ -2624,24 +2807,50 @@ export class Editor {
 		return this.parsed.parses ? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2)) : scrolloff;
 	}
 
-	private highestTop(line: number, scrolloff: number): number {
-		return this.moveRows(line, -this.topMargin(scrolloff));
-	}
-
-	private firstUnder(top: number, scrolloff: number): number {
-		return top === 0 ? 0 : this.moveRows(top, this.topMargin(scrolloff));
-	}
-
-	get scrolledLast(): boolean {
-		return this.scrolled;
+	private screenStep(p: Pos, sign: number, count: number): Pos | null {
+		const {tabstop} = this.options;
+		let line = p.line;
+		let part = this.partOf(line, p.col);
+		const here = this.lines[line];
+		const goal = this.screenGoal;
+		const offset = goal && goal.line === p.line && goal.col === p.col
+			? goal.offset
+			: displayCol(here, p.col, tabstop) - displayCol(here, this.wrapStarts(line)[part], tabstop);
+		let moved = false;
+		for (let i = 0; i < count; i++) {
+			if (sign > 0) {
+				if (part + 1 < this.wrapStarts(line).length) {
+					part++;
+				} else if (this.rowEnd(line) < this.last) {
+					line = this.nextRow(line);
+					part = 0;
+				} else {
+					break;
+				}
+			} else if (part > 0) {
+				part--;
+			} else if (this.rowStart(line) > 0) {
+				line = this.rowStart(this.rowStart(line) - 1);
+				part = this.wrapStarts(line).length - 1;
+			} else {
+				break;
+			}
+			moved = true;
+		}
+		if (!moved) {
+			return null;
+		}
+		const text = this.lines[line];
+		const starts = this.wrapStarts(line);
+		const base = displayCol(text, starts[part], tabstop);
+		const end = part + 1 < starts.length ? starts[part + 1] - 1 : Math.max(0, text.length - 1);
+		const col = Math.max(starts[part], Math.min(end, colFromDisplay(text, base + offset, tabstop)));
+		this.screenGoal = {line, col, offset};
+		return {line, col};
 	}
 
 	setTop(line: number): void {
 		this.top = line;
-	}
-
-	placeCursor(line: number): void {
-		this.cursor = {line, col: this.wantCol(line)};
 	}
 
 	private wantCol(line: number): number {
@@ -3544,8 +3753,8 @@ export class Editor {
 						if (sign > 0 ? this.rowEnd(this.cursor.line) >= this.last : this.rowStart(this.cursor.line) <= 0) {
 							return;
 						}
-						const maxTop = this.moveRows(this.last, 1 - this.height);
-						this.top = Math.min(maxTop, this.moveRows(this.top, sign * amount));
+						this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * amount));
+						this.skip = 0;
 						const line = this.moveRows(this.cursor.line, sign * amount);
 						this.cursor = {line, col: firstNonBlank(this.lines[line])};
 						this.scrolled = true;
@@ -3558,9 +3767,9 @@ export class Editor {
 				return {
 					run: () => {
 						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
-						const maxTop = this.moveRows(this.last, 1 - this.height);
 						const page = Math.max(1, this.height - 2) * n;
-						this.top = Math.min(maxTop, this.moveRows(this.top, sign * page));
+						this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * page));
+						this.skip = 0;
 						this.scrolled = true;
 						this.keepWant = false;
 					},
@@ -3569,6 +3778,7 @@ export class Editor {
 				return {
 					run: () => {
 						this.top = this.moveRows(this.top, n);
+						this.skip = 0;
 						this.scrolled = true;
 					},
 				};
@@ -3576,6 +3786,7 @@ export class Editor {
 				return {
 					run: () => {
 						this.top = this.moveRows(this.top, -n);
+						this.skip = 0;
 						this.scrolled = true;
 					},
 				};
@@ -3592,13 +3803,15 @@ export class Editor {
 							this.options.scrolloff,
 							Math.floor((this.height - 1) / 2),
 						);
+						const size = this.lineHeight(this.rowStart(line));
 						if (key === "zz" || key === "z.") {
-							this.top = this.moveRows(line, -Math.floor((this.height - 1) / 2));
+							this.top = this.topAbove(line, 0, Math.floor((this.height - size) / 2), true);
 						} else if (key === "zt" || key === "z<CR>") {
-							this.top = this.highestTop(line, scrolloff);
+							this.top = this.topAbove(line, 0, this.topMargin(scrolloff), false);
 						} else {
-							this.top = this.moveRows(line, 1 - this.height + scrolloff);
+							this.top = this.topAbove(line, 0, Math.max(0, this.height - size - scrolloff), true);
 						}
+						this.skip = 0;
 						if (key.length > 2 || key === "z." || key === "z-") {
 							this.cursor.col = firstNonBlank(this.lines[line]);
 						}
@@ -4263,7 +4476,7 @@ export class Editor {
 				const sign = key === "gj" ? 1 : -1;
 				return {
 					kind: "exclusive",
-					move: (p, c, op) => (this.screenMove ? this.screenMove(sign, c ?? 1) : vertical(sign).move(p, c, op)),
+					move: (p, c, op) => (this.options.wrap ? this.screenStep(p, sign, c ?? 1) : vertical(sign).move(p, c, op)),
 				};
 			}
 			case "+":
@@ -4399,14 +4612,16 @@ export class Editor {
 					jump: true,
 					move: (_p, c) => {
 						const scrolloff = Math.min(this.options.scrolloff, Math.floor((this.height - 1) / 2));
-						const bottom = this.moveRows(this.top, (this.linesOnScreen ?? this.height) - 1);
+						const {screen, low, high} = this.cursorRows(scrolloff);
+						const shown = screen.filter((row) => row.line <= this.last);
+						const bottom = screen[this.cursorRows(0).high].line;
 						let line: number;
 						if (key === "H") {
-							line = Math.max(this.firstUnder(this.top, scrolloff), this.moveRows(this.top, (c ?? 1) - 1));
+							line = Math.max(screen[low].line, this.moveRows(this.top, (c ?? 1) - 1));
 						} else if (key === "L") {
-							line = this.moveRows(bottom, -Math.max((c ?? 1) - 1, this.rowEnd(bottom) >= this.last ? 0 : scrolloff));
+							line = c === undefined ? screen[high].line : this.moveRows(bottom, 1 - c);
 						} else {
-							line = this.moveRows(this.top, Math.floor(this.rowCount(this.top, bottom) / 2));
+							line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? this.top;
 						}
 						line = Math.max(this.top, Math.min(bottom, line));
 						return {line, col: firstNonBlank(this.lines[line])};

@@ -1,6 +1,6 @@
 import type {TermDOM} from "@b9g/termdom";
 
-import {charWidth, displayCol, type Editor, isImagePath, type Pos, type WindowRect} from "./editor.ts";
+import {charWidth, displayCol, type Editor, isImagePath, type ScreenRow, type WindowRect} from "./editor.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -11,7 +11,6 @@ const PICKER_WIDTH = 60;
 const TERMINAL_SHARE = 0.4;
 const MAP_WIDTH = 10;
 const MIN_MAP_PANE = 50;
-const MAX_CONTEXT = 3;
 const MIN_EDIT_WIDTH = 20;
 const RULER_WIDTH = 18;
 const SHOWCMD_WIDTH = 11;
@@ -35,11 +34,6 @@ const STYLE = `
 	.row.folded { font-weight: lighter; }
 	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
-	.rows.wrap .row {
-		display: flex; height: auto; min-height: 1lh;
-		white-space: break-spaces; overflow-wrap: anywhere;
-	}
-	.rows.wrap .nr { flex: none; }
 	.nr { color: #808080; }
 	.nr.current { color: #d7af00; }
 	.status {
@@ -245,6 +239,14 @@ interface RowText {
 	columns: number;
 }
 
+interface Segment {
+	element: HTMLElement;
+	row: RowText;
+	from: number;
+	to: number;
+	last: boolean;
+}
+
 export function mountView(term: TermDOM, editor: Editor): () => void {
 	const {document, window} = term;
 	const {CSS, Highlight, StaticRange} = window;
@@ -364,7 +366,6 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	let treeRowElements: HTMLElement[] = [];
 	let caret: {node: Node; offset: number} | undefined;
-	let screenGoal: {line: number; col: number; x: number} | undefined;
 	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
 	const rowMarks = new Map<HTMLElement, {node: Text; key: string; ranges: Array<[Highlight, StaticRange]>}>();
 	let layoutWidth = 0;
@@ -399,8 +400,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		rows: HTMLElement;
 		rowElements: HTMLElement[];
 		rowState: WeakMap<HTMLElement, {key: string; row: RowText | undefined}>;
-		rowLines: number[];
-		rowsTop: number;
+		screen: ScreenRow[];
+		rowKeys: string[];
 		context: HTMLElement;
 		contextKey: string;
 		minimap: HTMLCanvasElement;
@@ -430,7 +431,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const box = element("div", "window", body, status);
 		windowArea.append(box);
 		return {
-			id, box, body, rows, rowElements: [], rowState: new WeakMap(), rowLines: [], rowsTop: 0,
+			id, box, body, rows, rowElements: [], rowState: new WeakMap(), screen: [], rowKeys: [],
 			context, contextKey: "", minimap, mapKey: "", status, name, position, percent, branch,
 			rect: {id, x: 0, y: 0, width: 1, height: 1}, height: 1,
 		};
@@ -682,20 +683,20 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	function renderBuffer(paneHeight: number): void {
 		const gutter = editor.gutterWidth();
 		const top = editor.top;
-		pane.rowLines.length = 0;
-		for (let index = 0, line = top; index < paneHeight; index++) {
-			pane.rowLines.push(line);
-			line = line > editor.last ? line + 1 : editor.nextRow(line);
-		}
-		const bottom = Math.min(editor.last, pane.rowLines[paneHeight - 1]);
-		const rows = new Map<number, RowText>();
+		const screen = editor.screenRows();
+		pane.screen = screen;
+		const bottom = Math.min(editor.last, screen[screen.length - 1]?.line ?? top);
+		const rows = new Map<number, Segment[]>();
 		const markerRows = new Map<number, {row: RowText; indent: number; marks: Mark[]}>();
-		const marks = new Map<number, Mark[]>();
-		shiftRows(top);
+		const marks = new Map<Segment, Mark[]>();
+		const built = new Map<number, {out: string; offsets: number[]; columns: number}>();
+		shiftRows(screen);
 		const width = editor.textWidth();
 		const {tabstop} = editor.options;
+		const blank = gutter ? {text: " ".repeat(gutter - 1), className: "nr", sign: " ", signClass: "sign"} : undefined;
 		pane.rowElements.forEach((rowElement, index) => {
-			const line = pane.rowLines[index];
+			const at = screen[index] ?? {line: editor.last + 1, part: 0, from: 0, to: 0};
+			const {line} = at;
 			if (line > editor.last) {
 				setMarks(rowElement, undefined, []);
 				if (pane.rowState.get(rowElement)?.key !== "~") {
@@ -705,16 +706,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				}
 				return;
 			}
-			const label = gutterLabel(line, gutter);
+			const label = at.part ? blank : gutterLabel(line, gutter);
 			if (editor.isFoldMarker(line)) {
 				const shown = editor.foldPreview(line);
 				const suffix = editor.foldText(line);
 				const {out, offsets} = bufferRow(shown);
-				const code = out.trimEnd();
+				const whole = out.trimEnd();
+				const room = Math.max(0, width - suffix.length - 1);
+				const code = suffix && whole.length > room ? whole.slice(0, room) : whole;
 				const text = suffix ? `${code} ${suffix}` : code || " ";
 				const source = editor.lines[shown];
 				const indent = Math.min(code.length, offsets[source.length - source.trimStart().length] ?? 0);
-				const blank = gutter ? {text: " ".repeat(gutter - 1), className: "nr", sign: " ", signClass: "sign"} : undefined;
 				const key = `marker\u0000${gutter}\u0000${shown}\u0000${text}`;
 				const state = pane.rowState.get(rowElement);
 				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, blank, text, [], text.length, state?.row);
@@ -732,34 +734,53 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				markerRows.set(line, {row, indent, marks});
 				return;
 			}
-			const key = `${line}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${editor.lines[line]}`;
+			const source = editor.lines[line];
+			const last = at.to >= source.length;
+			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			setClass(rowElement, "row");
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
-				const {out, offsets, columns} = bufferRow(line);
-				row = fillRow(rowElement, label, out, offsets, columns, state?.row);
+				let whole = built.get(line);
+				if (!whole) {
+					whole = bufferRow(line);
+					built.set(line, whole);
+				}
+				const start = whole.offsets[at.from] ?? 0;
+				const end = last ? whole.out.length : whole.offsets[at.to];
+				const offsets = whole.offsets.slice(at.from, at.to + 1).map((offset) => offset - start);
+				row = fillRow(rowElement, label, whole.out.slice(start, end), offsets, whole.columns, state?.row);
 				pane.rowState.set(rowElement, {key, row});
 			}
-			rows.set(line, row);
+			const segment = {element: rowElement, row, from: at.from, to: at.to, last};
+			const list = rows.get(line);
+			if (list) {
+				list.push(segment);
+			} else {
+				rows.set(line, [segment]);
+			}
 		});
 
-		const offsetOf = (row: RowText, col: number): number => {
-			return col >= row.offsets.length ? row.text.data.length : row.offsets[col];
+		const offsetOf = (segment: Segment, col: number): number => {
+			const local = col - segment.from;
+			const {row} = segment;
+			return local < 0 ? 0 : local >= row.offsets.length ? row.text.data.length : row.offsets[local];
 		};
 
 		const mark = (name: string, line: number, from: number, to: number) => {
-			const row = rows.get(line);
-			if (!row) {
-				return;
+			for (const segment of rows.get(line) ?? []) {
+				const start = Math.max(from, segment.from);
+				const end = segment.last ? to : Math.min(to, segment.to);
+				if (end <= start) {
+					continue;
+				}
+				let list = marks.get(segment);
+				if (!list) {
+					list = [];
+					marks.set(segment, list);
+				}
+				list.push([name, offsetOf(segment, start), Math.min(segment.row.text.data.length, offsetOf(segment, end))]);
 			}
-			const length = row.text.data.length;
-			let list = marks.get(line);
-			if (!list) {
-				list = [];
-				marks.set(line, list);
-			}
-			list.push([name, offsetOf(row, from), Math.min(length, offsetOf(row, to))]);
 		};
 
 		if (editor.syntax && editor.filetype) {
@@ -830,13 +851,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
 			return line - 1 >= from && line - 1 <= to;
 		};
-		pane.rowElements.forEach((rowElement, index) => {
-			const line = pane.rowLines[index];
-			const row = rows.get(line);
-			if (row) {
-				setMarks(rowElement, row.text, marks.get(line) ?? []);
-				return;
+		for (const segments of rows.values()) {
+			for (const segment of segments) {
+				setMarks(segment.element, segment.row.text, marks.get(segment) ?? []);
 			}
+		}
+		pane.rowElements.forEach((rowElement, index) => {
+			const line = screen[index]?.line ?? -1;
 			const marker = markerRows.get(line);
 			if (marker) {
 				const {length} = marker.row.text.data;
@@ -849,145 +870,36 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			if (marker) {
 				caret = {node: marker.row.text, offset: Math.max(0, Math.min(marker.indent, editor.markerColumn() - editor.left))};
 			}
-			const row = rows.get(editor.cursor.line);
-			if (row) {
-				const {col} = editor.cursor;
+			const {col} = editor.cursor;
+			const segment = rows.get(editor.cursor.line)?.find((each) => col >= each.from && (each.last || col < each.to));
+			if (segment) {
 				const source = editor.lines[editor.cursor.line];
-				const length = row.text.data.length;
-				let offset = offsetOf(row, col);
+				const length = segment.row.text.data.length;
+				let offset = offsetOf(segment, col);
 				const insert = editor.mode === "insert" || editor.mode === "replace";
 				if (!insert && source[col] === "\t") {
-					offset = Math.min(length - 1, (row.offsets[col + 1] ?? offset + 1) - 1);
+					offset = Math.min(length - 1, offsetOf(segment, col + 1) - 1);
 				}
-				caret = {node: row.text, offset: Math.min(offset, length)};
+				caret = {node: segment.row.text, offset: Math.max(0, Math.min(offset, length))};
 			}
 		}
-	}
-
-	function fitWrappedRows(paneHeight: number): void {
-		editor.linesOnScreen = undefined;
-		if (!editor.options.wrap) {
-			return;
-		}
-		const width = editor.textWidth();
-		for (let tries = 0; tries < 8; tries++) {
-			const wrapped = pane.rowElements.some((rowElement) => (pane.rowState.get(rowElement)?.row?.columns ?? 0) >= width);
-			if (!wrapped) {
-				return;
-			}
-			const paneBottom = pane.rows.getBoundingClientRect().bottom;
-			const scrolled = pane.rows.scrollTop;
-			const bottoms = pane.rowElements.map((rowElement) => rowElement.getBoundingClientRect().bottom + scrolled);
-			const fits = bottoms.filter((bottom) => bottom <= paneBottom).length;
-			editor.linesOnScreen = Math.max(1, fits);
-			const {line} = editor.cursor;
-			const scrolloff = Math.min(editor.options.scrolloff, Math.floor((paneHeight - 1) / 2));
-			const wanted = pane.rowLines.indexOf(Math.min(editor.moveRows(line, scrolloff), pane.rowLines[pane.rowLines.length - 1]));
-			const at = wanted >= 0 ? wanted : pane.rowLines.indexOf(line);
-			if (at < 0 || bottoms[at] <= paneBottom || editor.top === line) {
-				return;
-			}
-			if (editor.scrolledLast) {
-				const last = pane.rowLines[Math.max(0, fits - 1)];
-				editor.placeCursor(Math.max(editor.top, editor.moveRows(last, -scrolloff)));
-			} else {
-				const overflow = bottoms[at] - paneBottom;
-				const top = pane.rows.getBoundingClientRect().top;
-				const drop = bottoms.findIndex((bottom) => bottom - top >= overflow);
-				const next = pane.rowLines[Math.max(0, drop) + 1] ?? line;
-				editor.setTop(Math.min(next, line));
-			}
-			renderBuffer(paneHeight);
-		}
-	}
-
-	function positionOf(node: Node | null, offset: number): Pos | null {
-		const element = node instanceof window.Element ? node : node?.parentElement;
-		const rowElement = element?.closest(".row") as HTMLElement | null | undefined;
-		const index = rowElement ? pane.rowElements.indexOf(rowElement) : -1;
-		if (index < 0) {
-			return null;
-		}
-		const line = pane.rowLines[index];
-		if (line > editor.last) {
-			return {line: editor.last, col: Math.max(0, editor.lines[editor.last].length - 1)};
-		}
-		const row = pane.rowState.get(rowElement!)?.row;
-		if (!row || row.text !== node || !row.offsets.length) {
-			return {line, col: 0};
-		}
-		let col = 0;
-		while (col + 1 < row.offsets.length && row.offsets[col + 1] <= offset) {
-			col++;
-		}
-		return {line, col};
 	}
 
 	function pointer(event: MouseEvent): {line: number; column: number} | undefined {
 		const y = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
-		if (editor.options.wrap) {
-			const found = document.caretPositionFromPoint(x, y);
-			const at = found && positionOf(found.offsetNode, found.offset);
-			return at
-				? {line: at.line, column: displayCol(editor.lines[at.line], at.col, editor.options.tabstop)}
-				: undefined;
-		}
 		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - areaTop - pane.rect.y));
-		const column = x - layoutWidth - pane.rect.x - editor.gutterWidth() + editor.left;
-		return {line: pane.rowLines[row] ?? editor.last, column: Math.max(0, column)};
+		const at = pane.screen[row];
+		const line = at && at.line <= editor.last ? at.line : editor.last;
+		const start = at && at.line <= editor.last ? displayCol(editor.lines[line], at.from, editor.options.tabstop) : 0;
+		const column = x - layoutWidth - pane.rect.x - editor.gutterWidth() + editor.left + start;
+		return {line, column: Math.max(0, column)};
 	}
 
-	editor.screenMove = (sign, count) => {
-		render();
-		const selection = document.getSelection();
-		if (!selection?.rangeCount) {
-			return null;
-		}
-		const caretRect = (): DOMRect => selection.getRangeAt(0).getBoundingClientRect();
-		const {line, col} = editor.cursor;
-		if (screenGoal?.line !== line || screenGoal.col !== col) {
-			screenGoal = {line, col, x: caretRect().left};
-		}
-		const {x} = screenGoal;
-		for (let i = 0; i < count; i++) {
-			selection.modify("move", sign > 0 ? "forward" : "backward", "line");
-		}
-		let at = positionOf(selection.focusNode, selection.focusOffset);
-		if (!at) {
-			return null;
-		}
-		const found = document.caretPositionFromPoint(x, caretRect().top);
-		const exact = found && positionOf(found.offsetNode, found.offset);
-		if (exact?.line === at.line) {
-			at = exact;
-		}
-		at.col = Math.min(at.col, Math.max(0, editor.lines[at.line].length - 1));
-		screenGoal = {...at, x};
-		return at;
-	};
-
-	function revealCaret(): void {
-		let offset = 0;
-		const row = pane.rowState.get(pane.rowElements[0])?.row;
-		if (
-			editor.options.wrap && caret && row && caret.node === row.text &&
-			editor.top === editor.cursor.line && row.columns >= editor.textWidth()
-		) {
-			const range = document.createRange();
-			range.setStart(caret.node, caret.offset);
-			range.collapse(true);
-			const box = pane.rows.getBoundingClientRect();
-			const below = range.getBoundingClientRect().bottom + pane.rows.scrollTop - box.bottom;
-			offset = Math.max(0, Math.ceil(below));
-		}
-		if (pane.rows.scrollTop !== offset) {
-			pane.rows.scrollTop = offset;
-		}
-	}
-
-	function shiftRows(top: number): void {
-		const delta = editor.rowCount(pane.rowsTop, top);
+	function shiftRows(screen: ScreenRow[]): void {
+		const keys = screen.map((row) => `${row.line}:${row.part}`);
+		const ahead = pane.rowKeys.indexOf(keys[0]);
+		const delta = ahead > 0 ? ahead : -Math.max(0, keys.indexOf(pane.rowKeys[0] ?? ""));
 		const count = pane.rowElements.length;
 		if (delta > 0 && delta < count) {
 			const moved = pane.rowElements.splice(0, delta);
@@ -998,7 +910,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			pane.rows.prepend(...moved);
 			pane.rowElements.unshift(...moved);
 		}
-		pane.rowsTop = top;
+		pane.rowKeys = keys;
 	}
 
 	function renderIntro(): void {
@@ -1288,9 +1200,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	function renderContext(): void {
-		const cursorRow = pane.rowLines.indexOf(editor.cursor.line);
-		const room = pane.rows.scrollTop ? 0 : cursorRow < 0 ? MAX_CONTEXT : Math.min(MAX_CONTEXT, cursorRow);
-		const {lines: visible, skipped} = editor.stickyLines(editor.top, room);
+		const {lines: visible, skipped} = editor.header();
 		const marked = skipped && visible.length >= 2 ? 0 : -1;
 		const gutter = editor.gutterWidth();
 		const key = visible.map((line) => `${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`).join("\u0001") +
@@ -1331,7 +1241,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const height = paneHeight * 2;
 		const notes = editor.fileDiagnostics;
-		const lastRow = pane.rowLines[Math.min(pane.rowLines.length - 1, (editor.linesOnScreen ?? pane.rowLines.length) - 1)] ?? editor.top;
+		const lastRow = pane.screen.filter((row) => row.line <= editor.last).at(-1)?.line ?? editor.top;
 		const key = `${height}\u0000${editor.revision}\u0000${editor.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.cursor.line}`;
 		if (key === pane.mapKey) {
 			return;
@@ -1651,8 +1561,6 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				pane = target;
 				editor.withWindow(target.id, () => {
 					renderBuffer(target.height);
-					fitWrappedRows(target.height);
-					revealCaret();
 					renderContext();
 					renderMinimap(target.height);
 				});
