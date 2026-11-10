@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {extname, isAbsolute, join, relative, resolve} from "node:path";
+import {delimiter, extname, isAbsolute, join, relative, resolve} from "node:path";
 
 import {TermDOM} from "@b9g/termdom";
 
+import {Agent} from "./acp.ts";
 import {Editor} from "./editor.ts";
 import {Git} from "./git.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
@@ -32,6 +33,7 @@ const term = new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
 let render = (): void => {};
 const lsp = new Lsp();
+const agents: Agent[] = [];
 const git = new Git(() => process.cwd());
 
 const editor = new Editor({
@@ -120,6 +122,11 @@ const editor = new Editor({
 		}));
 	},
 	hasLanguageServer: (path) => lsp.has(path),
+	agent(client) {
+		const agent = new Agent(agentCommand(), process.cwd(), client);
+		agents.push(agent);
+		return agent;
+	},
 	hover: (path, text, line, col) => lsp.hover(path, text, line, col),
 	symbols: (path, text) => lsp.symbols(path, text),
 	startLanguageServer: (path, text) => lsp.start(path, text),
@@ -144,6 +151,19 @@ if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else if (args[0]) {
 	editor.open(args[0]);
+}
+
+function agentCommand(): string[] {
+	if (process.env.DIM_AGENT) {
+		return process.env.DIM_AGENT.split(/\s+/).filter(Boolean);
+	}
+	const dirs = [join(process.cwd(), "node_modules", ".bin"), ...(process.env.PATH ?? "").split(delimiter)];
+	for (const dir of dirs) {
+		if (dir && existsSync(join(dir, "claude-agent-acp"))) {
+			return [join(dir, "claude-agent-acp")];
+		}
+	}
+	return ["npx", "-y", "@agentclientprotocol/claude-agent-acp"];
 }
 
 function shownEdits(current: string, files: FileEdit[]): FileEdit[] {
@@ -198,7 +218,12 @@ function isDirectory(path: string): boolean {
 	}
 }
 
-process.on("exit", () => lsp.stop());
+process.on("exit", () => {
+	lsp.stop();
+	for (const agent of agents) {
+		agent.stop();
+	}
+});
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.filename;
 	editor.setDiagnostics(current === undefined ? path : shownPath(current, path), items);

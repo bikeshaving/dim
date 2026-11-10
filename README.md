@@ -277,6 +277,20 @@ or nothing at all:
   message at the bottom when the cursor is on that line. `]d` and `[d` go to
   the next and previous one, and `<Space>d` lists them all.
 
+## Agent
+
+`<Space>a` or `:Agent {message}` asks a coding agent, over the Agent Client
+Protocol. Dim runs `claude-agent-acp` from `node_modules/.bin` or your `PATH`,
+or `npx -y @agentclientprotocol/claude-agent-acp` without it; set `DIM_AGENT`
+to run another agent. The message goes with a link to the current file, and
+from a visual selection, `:'<,'>Agent` sends the selected lines too.
+
+The conversation shows in an `[Agent]` pane on the right, with a line for each
+step the agent takes. The agent reads files through Dim, so it sees unsaved
+changes, and its edits go into Dim's buffers, saved, so `u` undoes them. When
+it asks permission, Dim lists the choices in the finder; closing the list
+refuses. `:AgentStop` stops it.
+
 ## Terminal
 
 `<Space>t` opens your shell in a panel below the file, and `:term [command]`

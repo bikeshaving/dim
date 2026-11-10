@@ -7,6 +7,7 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["t", "terminal"],
 		["s", "symbols in this file"],
 		["d", "errors and warnings"],
+		["a", "ask the agent"],
 	],
 	g: [
 		["g", "first line"],

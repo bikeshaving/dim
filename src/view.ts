@@ -1052,7 +1052,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	function renderStatus(): void {
 		setClass(pane.status, editor.focus === "editor" && pane.id === editor.currentWindow ? "status current" : "status");
-		const name = `${editor.filename ?? "[No Name]"}${editor.modified ? " [+]" : ""}`;
+		const name = `${editor.displayName}${editor.modified ? " [+]" : ""}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH ? RULER_WIDTH : 0;
 		const branch = editor.gitBranch && width >= name.length + editor.gitBranch.length + 2 + ruler ? editor.gitBranch : "";
@@ -1595,7 +1595,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			}
 			document.getSelection()?.collapse(target.node, target.offset);
 		}
-		const name = editor.filename ?? "[No Name]";
+		const name = editor.displayName;
 		const title = `${name}${editor.modified ? " +" : ""} - DIM`;
 		if (document.title !== title) {
 			document.title = title;

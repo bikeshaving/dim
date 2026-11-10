@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {fileURLToPath} from "node:url";
+
+import {Agent} from "../src/acp.ts";
+import {Editor, type Host} from "../src/editor.ts";
+
+const FAKE = fileURLToPath(new URL("fake-acp.mjs", import.meta.url));
+
+async function until(check: () => boolean): Promise<void> {
+	for (let i = 0; i < 200 && !check(); i++) {
+		await new Promise((done) => setTimeout(done, 10));
+	}
+	assert.ok(check(), "timed out waiting");
+}
+
+function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record<string, string>} {
+	const written: Record<string, string> = {};
+	const agents: Agent[] = [];
+	const host: Host = {
+		read: (path) => (path === "a.txt" ? "quiet words\n" : undefined),
+		write: (path, text) => {
+			written[path] = text;
+		},
+		exists: () => true,
+		quit: () => {},
+		cwd: () => "/p",
+		agent: (client) => {
+			const agent = new Agent([process.execPath, FAKE], process.cwd(), client);
+			agents.push(agent);
+			return agent;
+		},
+	};
+	t.after(() => {
+		for (const agent of agents) {
+			agent.stop();
+		}
+	});
+	const dim = new Editor(host);
+	dim.setSize(80, 23);
+	dim.open("a.txt");
+	return {dim, written};
+}
+
+test(":Agent sends the prompt, and the agent reads unsaved text and writes through Dim once allowed", async (t) => {
+	const {dim, written} = editor(t);
+	dim.feedKeys("x:Agent make it loud<CR>");
+	assert.equal(dim.windowCount, 2);
+	await until(() => dim.picker !== undefined);
+	assert.equal(dim.picker?.title, "Allow? Edit a.txt");
+	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), ["Allow", "Reject"]);
+	dim.feedKeys("<CR>");
+	await until(() => dim.message?.text === "The agent is done");
+	assert.deepEqual(dim.lines, ["UIET WORDS"]);
+	assert.equal(written["a.txt"], "UIET WORDS\n");
+	assert.equal(dim.modified, false);
+	dim.feedKeys("u");
+	assert.deepEqual(dim.lines, ["uiet words"]);
+	dim.feedKeys("<C-w>l");
+	assert.deepEqual(dim.lines, ["## You", "", "make it loud", "", "## Agent", "", "I'll make it loud.", "", "- ● Edit a.txt", "", "Done.", "Bye."]);
+	dim.feedKeys(":w<CR>");
+	assert.match(dim.message?.text ?? "", /E382/);
+});
+
+test("closing the permission list refuses, and the agent reports the step as failed", async (t) => {
+	const {dim, written} = editor(t);
+	dim.feedKeys(":Agent make it loud<CR>");
+	await until(() => dim.picker !== undefined);
+	dim.feedKeys("<Esc>");
+	await until(() => dim.message?.text === "The agent is done");
+	assert.deepEqual(dim.lines, ["quiet words"]);
+	assert.deepEqual(written, {});
+	dim.feedKeys("<C-w>l");
+	assert.equal(dim.lines.at(-1), "- ✗ Edit a.txt");
+});

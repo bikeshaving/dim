@@ -1,10 +1,12 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
+import {pathToFileURL} from "node:url";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {diffLines, type Hunk, hunkPatch, type Sign, signs} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
+import type {AgentClient, AgentUpdate, PermissionChoice, PromptPart} from "./acp.ts";
 import type {SearchHit} from "./git.ts";
 import type {CodeAction, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
@@ -39,6 +41,7 @@ export interface Host {
 	format?(path: string, text: string, lines: [number, number] | undefined, options: FormatOptions): Promise<TextEdit[]>;
 	codeActions?(path: string, text: string, line: number, col: number): Promise<CodeAction[]>;
 	hasLanguageServer?(path: string): boolean;
+	agent?(client: AgentClient): AgentHandle;
 	redraw?(): void;
 	listFiles?(): string[];
 	imageData?(path: string): string | undefined;
@@ -50,6 +53,12 @@ export interface Host {
 	shell?: string;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
 	git?: GitHost;
+}
+
+export interface AgentHandle {
+	prompt(parts: PromptPart[]): Promise<string>;
+	cancel(): void;
+	stop(): void;
 }
 
 export interface GitHost {
@@ -820,6 +829,11 @@ export class Editor {
 	popup: string | undefined;
 	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
+	private agentHandle: AgentHandle | undefined;
+	private agentBusy = false;
+	private agentTail: "start" | "text" | "tool" = "start";
+	private agentTools = new Map<string, {line: number; title: string; status: string}>();
+	private pickerClosed: (() => void) | undefined;
 	skip = 0;
 	private wrapCache = new Map<string, number[]>();
 	private screenGoal: {line: number; col: number; offset: number} | undefined;
@@ -1410,7 +1424,7 @@ export class Editor {
 		this.saveWindow();
 		const shown = new Set(this.allWindows().map((window) => window.buffer));
 		this.buffers = this.buffers.filter((buffer) =>
-			shown.has(buffer) || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
+			shown.has(buffer) || buffer.agent === true || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
 	}
 
 	private withBuffer<T>(buffer: Record<string, unknown>, run: () => T): T {
@@ -1437,8 +1451,12 @@ export class Editor {
 		return buffer.version !== buffer.savedVersion;
 	}
 
+	get displayName(): string {
+		return this.bufferName(this.windowById(this.shown).buffer);
+	}
+
 	private bufferName(buffer: Record<string, unknown>): string {
-		return (buffer.filename as string | undefined) ?? "[No Name]";
+		return (buffer.filename as string | undefined) ?? (buffer.agent ? "[Agent]" : "[No Name]");
 	}
 
 	private bufferByNumber(number: number | undefined): Record<string, unknown> | undefined {
@@ -3222,9 +3240,13 @@ export class Editor {
 		}
 		if (action === "close") {
 			this.picker = undefined;
+			const closed = this.pickerClosed;
+			this.pickerClosed = undefined;
+			closed?.();
 		} else if (action) {
 			const item = picker.current!;
 			this.picker = undefined;
+			this.pickerClosed = undefined;
 			this.focusPane("editor");
 			if (action !== "pick") {
 				this.split(action === "pick-beside" ? "row" : "column");
@@ -3414,6 +3436,247 @@ export class Editor {
 				})));
 			},
 		);
+	}
+
+	private askAgent(text: string, range: [number, number] | undefined): void {
+		const {host} = this;
+		if (!host.agent) {
+			this.error("This Dim can't run an agent");
+			return;
+		}
+		if (!text) {
+			this.showAgent();
+			return;
+		}
+		if (this.agentBusy) {
+			this.error("The agent is still working; :AgentStop stops it");
+			return;
+		}
+		const parts: PromptPart[] = [{type: "text", text}];
+		const here = this.windowById(this.shown).buffer;
+		if (this.filename !== undefined && !here.agent) {
+			const path = resolve(this.cwd(), this.filename);
+			parts.push({type: "resource_link", uri: pathToFileURL(path).href, name: this.filename});
+			if (range) {
+				const lines = this.lines.slice(range[0], range[1] + 1).join("\n");
+				parts.push({type: "text", text: `Lines ${range[0] + 1}-${range[1] + 1} of ${this.filename}:\n\`\`\`\n${lines}\n\`\`\``});
+			}
+		}
+		const log = this.agentLogBuffer();
+		const empty = this.withBuffer(log, () => this.lines.length === 1 && this.lines[0] === "");
+		this.appendLog([...(empty ? [] : [""]), "## You", "", ...text.split("\n"), "", "## Agent"], true);
+		this.agentTail = "start";
+		this.agentTools.clear();
+		this.showAgent();
+		this.agentHandle ??= host.agent(this.agentClient());
+		this.agentBusy = true;
+		const waiting = {text: "The agent is working...", error: false};
+		this.message = waiting;
+		const done = (show: () => void): void => {
+			this.agentBusy = false;
+			if (this.message === waiting || this.message?.text.startsWith("The agent")) {
+				this.message = undefined;
+			}
+			show();
+			host.redraw?.();
+		};
+		this.agentHandle.prompt(parts).then(
+			(stop) => done(() => {
+				if (stop === "cancelled") {
+					this.appendLog(["", "(stopped)"]);
+				} else if (stop !== "end_turn") {
+					this.appendLog(["", `(stopped: ${stop})`]);
+				}
+				this.info("The agent is done");
+			}),
+			(error: Error) => done(() => this.error(`Agent: ${error.message}`)),
+		);
+	}
+
+	private agentLogBuffer(): Record<string, unknown> {
+		let log = this.buffers.find((buffer) => buffer.agent);
+		if (!log) {
+			log = this.blankBuffer();
+			log.agent = true;
+			log.filetype = "markdown";
+		}
+		return log;
+	}
+
+	private showAgent(): void {
+		const log = this.agentLogBuffer();
+		const showing = this.windows.find((window) => window.buffer === log);
+		if (showing) {
+			return;
+		}
+		const old = this.currentWindow;
+		this.split("row");
+		if (this.currentWindow === old) {
+			this.useBuffer(log);
+			return;
+		}
+		this.withWindow(old, () => {
+			this.useBuffer(log);
+			this.cursor = {line: this.last, col: 0};
+		});
+	}
+
+	private appendLog(lines: string[], join = false): void {
+		this.changeLog((log) => {
+			if (join && log.length === 1 && log[0] === "") {
+				log.splice(0, 1, ...lines);
+			} else {
+				log.push(...lines);
+			}
+		});
+	}
+
+	private changeLog(change: (lines: string[]) => void): void {
+		const log = this.agentLogBuffer();
+		this.saveWindow();
+		const following = this.windows
+			.filter((window) => window.buffer === log)
+			.filter((window) => this.withWindow(window.id, () => this.cursor.line >= this.last - 1))
+			.map((window) => window.id);
+		this.withBuffer(log, () => {
+			change(this.lines);
+			this.revisionCounter = ++revisions;
+		});
+		for (const id of following) {
+			this.withWindow(id, () => {
+				this.cursor = {line: this.last, col: 0};
+				this.fixView();
+			});
+		}
+	}
+
+	private agentClient(): AgentClient {
+		return {
+			read: (path) => this.agentRead(path),
+			write: (path, content) => this.agentWrite(path, content),
+			permit: (title, choices) => this.agentPermit(title, choices),
+			update: (update) => {
+				this.agentUpdate(update);
+				this.host.redraw?.();
+			},
+			exit: (reason) => {
+				this.agentHandle = undefined;
+				if (this.agentBusy) {
+					this.agentBusy = false;
+					this.error(`Agent: ${reason}`);
+				}
+				this.host.redraw?.();
+			},
+		};
+	}
+
+	private shownName(path: string): string {
+		const near = relative(this.cwd(), path);
+		return near.startsWith("..") || isAbsolute(near) ? path : near;
+	}
+
+	private bufferAt(path: string): Record<string, unknown> | undefined {
+		return this.isCurrentFile(path) ? this.windowById(this.shown).buffer : this.bufferFor(path);
+	}
+
+	private agentRead(path: string): string | undefined {
+		this.saveWindow();
+		const buffer = this.bufferAt(path);
+		if (buffer) {
+			return this.withBuffer(buffer, () => this.text());
+		}
+		return this.host.read(path);
+	}
+
+	private agentWrite(path: string, content: string): void {
+		const name = this.shownName(path);
+		this.saveWindow();
+		const buffer = this.bufferAt(name) ?? this.loadBuffer(name)!;
+		this.withBuffer(buffer, () => {
+			const text = content.replaceAll("\r\n", "\n");
+			const eol = text.endsWith("\n");
+			const next = (eol ? text.slice(0, -1) : text).split("\n");
+			if (next.length !== this.lines.length || next.some((line, index) => line !== this.lines[index])) {
+				this.closeChange();
+				this.change();
+				this.lines = next;
+				this.closeChange();
+				this.clampCursor();
+			}
+			this.eol = eol;
+			this.host.write(name, this.text());
+			this.savedVersion = this.version;
+			this.host.startLanguageServer?.(name, this.lines.join("\n"));
+		});
+		this.fixView();
+	}
+
+	private agentPermit(title: string, choices: PermissionChoice[]): Promise<string | undefined> {
+		return new Promise((answer) => {
+			const reject = choices.find((choice) => choice.kind === "reject_once");
+			this.openPicker(`Allow? ${title}`, choices.map((choice) => ({
+				label: choice.name,
+				run: () => answer(choice.id),
+			})));
+			this.pickerClosed = () => answer(reject?.id);
+			this.host.redraw?.();
+		});
+	}
+
+	private agentUpdate(update: AgentUpdate): void {
+		const marks: Record<string, string> = {pending: "○", in_progress: "◐", completed: "●", failed: "✗"};
+		switch (update.kind) {
+			case "text": {
+				const [first, ...rest] = update.text.split("\n");
+				const tail = this.agentTail;
+				this.changeLog((log) => {
+					if (tail === "text") {
+						log[log.length - 1] += first;
+					} else {
+						log.push("", first);
+					}
+					log.push(...rest);
+				});
+				this.agentTail = "text";
+				return;
+			}
+			case "thought":
+				this.message = {text: "The agent is thinking...", error: false};
+				return;
+			case "plan": {
+				const now = update.entries.find((entry) => entry.status === "in_progress");
+				if (now) {
+					this.message = {text: `The agent is working: ${now.content}`, error: false};
+				}
+				return;
+			}
+			case "tool": {
+				const known = this.agentTools.get(update.id);
+				const title = update.title ?? known?.title ?? "tool";
+				const status = update.status ?? known?.status ?? "pending";
+				const row = `- ${marks[status] ?? "○"} ${title}`;
+				if (known) {
+					known.title = title;
+					known.status = status;
+					this.changeLog((log) => {
+						log[known.line] = row;
+					});
+					return;
+				}
+				const tail = this.agentTail;
+				let line = 0;
+				this.changeLog((log) => {
+					if (tail !== "tool") {
+						log.push("");
+					}
+					log.push(row);
+					line = log.length - 1;
+				});
+				this.agentTools.set(update.id, {line, title, status});
+				this.agentTail = "tool";
+				return;
+			}
+		}
 	}
 
 	private startRename(): void {
@@ -4141,6 +4404,8 @@ export class Editor {
 				return {repeatable: key === "<Space>gr", run: () => this.gitCommand(key.slice(-1))};
 			case "<Space>s":
 				return {run: () => this.showSymbols()};
+			case "<Space>a":
+				return {run: () => this.startCmdline(":", "Agent ")};
 			case "<Space>d":
 				return {run: () => this.showDiagnostics()};
 			case "gr":
@@ -6267,6 +6532,19 @@ export class Editor {
 			this.runGit(arg);
 			return;
 		}
+		if (name === "Agent") {
+			this.askAgent(arg.trim(), range);
+			return;
+		}
+		if (name === "AgentStop") {
+			if (this.agentBusy) {
+				this.agentHandle?.cancel();
+				this.info("Stopping the agent...");
+			} else {
+				this.info("The agent isn't working on anything");
+			}
+			return;
+		}
 		if (name === "Rename") {
 			this.renameSymbol(arg.trim());
 			return;
@@ -6524,6 +6802,10 @@ export class Editor {
 	}
 
 	private write(arg: string, bang: boolean): boolean {
+		if (!arg && this.windowById(this.shown).buffer.agent) {
+			this.error("E382: The agent's log isn't a file; :w {file} saves a copy");
+			return false;
+		}
 		const path = arg || this.filename;
 		if (!path) {
 			this.error("E32: No file name");
