@@ -283,10 +283,6 @@ export class Picker {
 				this.cursor = 0;
 				this.filter();
 				return undefined;
-			case "<C-t>":
-				this.tree = !this.tree;
-				this.filter();
-				return undefined;
 			case "<C-w>": {
 				const start = this.query.slice(0, this.cursor).search(/\S*\s*$/);
 				this.query = this.query.slice(0, start) + this.query.slice(this.cursor);

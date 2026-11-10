@@ -826,7 +826,6 @@ export class Editor {
 		hidden: true,
 	};
 	picker: Picker | undefined;
-	pickerAway = false;
 	popup: string | undefined;
 	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
@@ -934,6 +933,7 @@ export class Editor {
 
 	tree: FileTree | undefined;
 	treeOpen = false;
+	private findOpenedTree = false;
 	focus: Focus = "editor";
 	filetype = "";
 	syntax = true;
@@ -948,10 +948,6 @@ export class Editor {
 
 	get revision(): number {
 		return this.revisionCounter;
-	}
-
-	get pickerFocused(): boolean {
-		return this.picker !== undefined && !this.pickerAway;
 	}
 
 	get treeFocused(): boolean {
@@ -984,6 +980,10 @@ export class Editor {
 
 	closeTree(): void {
 		this.treeOpen = false;
+		this.findOpenedTree = false;
+		if (this.tree?.finder) {
+			this.tree.stopFind();
+		}
 		this.focusPane("editor");
 		if (this.tree) {
 			this.tree.zoomed = false;
@@ -1028,7 +1028,7 @@ export class Editor {
 	private treeKey(key: string): void {
 		const tree = this.tree!;
 		const waiting = tree.pending.length > 0;
-		this.treeAction(tree.key(key));
+		this.treeAction(tree.typing ? tree.findKey(key) : tree.key(key));
 		if (!waiting && (key === "r" || key === "R")) {
 			this.refreshGitStatus();
 		}
@@ -1049,16 +1049,31 @@ export class Editor {
 			case "open":
 				if (action.split) {
 					this.split(action.split, this.displayPath(action.path));
-					if (action.stay) {
+					this.foundFile(action.path);
+					if (action.stay && this.treeOpen) {
 						this.focusPane("tree");
 					}
 					return;
 				}
-				if (this.openPath(action.path) && !action.stay) {
-					this.focusPane("editor");
-					if (this.tree) {
-						this.tree.zoomed = false;
+				if (this.tree?.finder) {
+					this.setJump();
+				}
+				if (this.openPath(action.path)) {
+					this.foundFile(action.path);
+					if (!action.stay) {
+						this.focusPane("editor");
+						if (this.tree) {
+							this.tree.zoomed = false;
+						}
 					}
+				}
+				return;
+			case "find":
+				this.findInTree();
+				return;
+			case "stop-find":
+				if (this.findOpenedTree) {
+					this.closeTree();
 				}
 				return;
 			case "close":
@@ -1076,13 +1091,29 @@ export class Editor {
 		}
 	}
 
-	private treeSearchKey(key: string, count: number | undefined): void {
-		const tree = this.tree!;
-		if (key === "/") {
-			this.startCmdline("/");
-			this.cmdlineCount = count;
+	private foundFile(path: string): void {
+		const tree = this.tree;
+		if (!tree?.finder) {
 			return;
 		}
+		tree.stopFind();
+		tree.reveal(path);
+		if (this.findOpenedTree) {
+			this.closeTree();
+		}
+	}
+
+	focusTreeFind(): void {
+		if (this.tree?.finder) {
+			this.tree.typing = true;
+			this.focusPane("tree");
+		} else {
+			this.findInTree();
+		}
+	}
+
+	private treeSearchKey(key: string, count: number | undefined): void {
+		const tree = this.tree!;
 		if (key === "*" || key === "#") {
 			const node = tree.selected();
 			if (!node) {
@@ -1987,8 +2018,6 @@ export class Editor {
 			: (dy > 0 ? rect.y === here.y + here.height : rect.y + rect.height === here.y) && rect.x <= col && col <= rect.x + rect.width);
 		if (target) {
 			this.focusWindow(target.id);
-		} else if (dx < 0 && this.picker?.tree) {
-			this.pickerAway = false;
 		} else if (dx < 0 && this.treeOpen && this.tree) {
 			this.focusPane("tree");
 		} else if (dy > 0 && this.terminal?.open) {
@@ -2466,7 +2495,7 @@ export class Editor {
 		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
 			return;
 		}
-		if (this.pickerFocused) {
+		if (this.picker) {
 			this.pickerKey(key);
 			this.settleFolds();
 			this.clampCursor();
@@ -3218,10 +3247,9 @@ export class Editor {
 		return true;
 	}
 
-	openPicker(title: string, items: PickerItem[], tree = false): void {
+	openPicker(title: string, items: PickerItem[]): void {
 		this.pending = [];
-		this.picker = new Picker(title, items, tree);
-		this.pickerAway = false;
+		this.picker = new Picker(title, items);
 	}
 
 	clickPicker(index: number, clicks: number): void {
@@ -3234,12 +3262,8 @@ export class Editor {
 		}
 	}
 
-	pickerKey(key: string): void {
+	private pickerKey(key: string): void {
 		const picker = this.picker!;
-		if (picker.tree && key === "<C-l>") {
-			this.pickerAway = true;
-			return;
-		}
 		const query = picker.query;
 		const action = picker.key(key);
 		if (picker.live && picker.query !== query && !action) {
@@ -3279,10 +3303,19 @@ export class Editor {
 		this.recent = [full, ...this.recent.filter((other) => other !== full)].slice(0, MAX_RECENT);
 	}
 
-	private openFilePicker(): void {
+	private findInTree(): void {
 		if (!this.host.listFiles) {
 			this.error("This Dim can't list files");
 			return;
+		}
+		const wasOpen = this.treeOpen;
+		this.openTree();
+		const tree = this.tree;
+		if (!tree || !this.treeOpen) {
+			return;
+		}
+		if (!wasOpen) {
+			this.findOpenedTree = true;
 		}
 		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
 		const rank = new Map(this.recent.map((path, index) => [path, index]));
@@ -3291,10 +3324,10 @@ export class Editor {
 			const recent = full === current ? undefined : rank.get(full);
 			const boost = full === current ? -RECENT_BOOST : recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
 			const order = full === current ? Infinity : recent ?? MAX_RECENT + index;
-			return {item: {label: path, path, boost}, order};
+			return {item: {label: relative(tree.root, full), path: full, boost}, order};
 		});
 		items.sort((a, b) => a.order - b.order);
-		this.openPicker("Files", items.map(({item}) => item), true);
+		tree.startFind(items.filter(({item}) => !item.label.startsWith("..") && !isAbsolute(item.label)).map(({item}) => item));
 	}
 
 	private expandSelection(): void {
@@ -4385,7 +4418,7 @@ export class Editor {
 			case "<M-o>":
 				return {run: () => this.expandSelection()};
 			case "<Space>f":
-				return {run: () => this.openFilePicker()};
+				return {run: () => this.findInTree()};
 			case "<Space>b":
 				return {run: () => this.openBufferPicker()};
 			case "gt":
@@ -6529,7 +6562,7 @@ export class Editor {
 		}
 
 		if (name === "Files") {
-			this.openFilePicker();
+			this.findInTree();
 			return;
 		}
 		if (name === "Grep" || name === "Search") {

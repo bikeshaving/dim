@@ -75,27 +75,30 @@ command, or a whole insert) compose into one undo step.
 
 ## Finding files
 
-`<Space>f` or `:Files` opens a fuzzy finder in the sidebar over your project's
-files, using git's list when there is one, and the edit pane previews the
-selection. Your file comes back when you close it. Type to narrow the list.
-`<C-n>` and `<C-p>`, the arrows, or the wheel move, Enter or a double-click
-opens, and Esc closes. Capital letters in what you type match exactly.
+The file tree has a search box at the top. `/` in the tree, or `<Space>f`
+or `:Files` anywhere, puts you in it, opening the tree if it was closed.
+It searches your project's files, using git's list when there is one, and
+your file stays in view the whole time. Capital letters in what you type
+match exactly.
+
+As you type, the tree shows only the matching files, under their folders,
+and sorts itself: the folder holding the best match moves to the top, and
+so on down, so the best match is always first and the cursor starts on it.
+Matched letters are highlighted. Folders with only one folder inside show
+as one row, like `lib/deep/`.
 
 Words separated by spaces each have to match, in any order and without
 sharing letters, so `editor src` finds `src/editor.ts`. Each word matches
 where it fits best: at the start of words, in a run, and in the file name
-rather than its folders. Folders are gray and the file name stays bright.
-Files you opened recently come first, and the file you're in comes last.
+rather than its folders. Files you opened recently come first, and the file
+you're in comes last.
 
-The files show as a tree, each under its folders. As you type, the tree
-sorts itself: the folder holding the best match moves to the top, and so on
-down, so the best match is always first. Folders with only one folder inside
-show as one row, like `lib/deep/`. `<C-t>` switches between the tree and a
-flat list.
-
-The tree finder stays in the sidebar and leaves your file in view. `<C-l>`
-moves to your file and keeps the finder open; `<C-w>h` or a click goes back
-to it.
+In the search box, `<C-n>` and `<C-p>` or the arrows move between files,
+Enter opens one, `<C-v>` opens it beside your file, and `<C-x>` below.
+`<Tab>` moves into the results, where the tree's own keys work, and `/` goes
+back to the search. `<C-l>` goes to your file and keeps the search, and
+`<C-w>h` comes back. Esc puts the tree back as it was, and closes it if the
+search opened it. After you open a file, the tree shows it in place.
 
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
@@ -336,11 +339,9 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 `q` or `<C-n>` closes it. Double-click opens; a click on a folder's arrow toggles it.
 Drag the border to resize the sidebar.
 
-`/` searches the names in the tree the way it searches a file, with the same
-pattern rules and highlights. `n` and `N` repeat it, `*` and `#` find the
-next row with the same name, and counts work as usual. The tree and the
-file share the last pattern, so `n` in the file repeats a search made in the
-tree. `?` shows the tree's help, so search backward with `N`.
+`/` searches for a file (see "Finding files"). `n` and `N` repeat the
+file's last search in the tree's names, `*` and `#` find the next row with
+the same name, and counts work as usual.
 
 Files and folders with uncommitted changes are colored: new ones green,
 changed ones yellow. Each file shows its number of lines, faint, at the right edge of the

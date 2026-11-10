@@ -30,6 +30,7 @@ function host(): Host & {files: Map<string, string>} {
 		exists: (path) => files.has(path),
 		quit: () => {},
 		cwd: () => "/p",
+		listFiles: () => [...files.keys()].filter((path) => !path.includes("/.")).map((path) => path.slice(3)),
 		isDirectory: (path) => dirs.has(path.startsWith("/") ? path : `/p/${path}`.replace(/\/$/, "")),
 		list(path) {
 			if (!dirs.has(path)) {
@@ -170,30 +171,81 @@ test("Ctrl-n still moves down in visual mode", () => {
 	assert.deepEqual(editor.lines, ["c"]);
 });
 
-test("/ searches names in the tree, and n and N repeat it", () => {
+test("<Space>f opens the tree with a search, and the tree sorts itself to show the best match first", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>O/\\.ts<CR>");
-	assert.equal(editor.focus, "tree");
+	editor.open("package.json");
+	editor.feedKeys(" f");
+	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.tree!.typing, true);
+	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+	editor.feedKeys("ats");
+	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts"]);
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
-	editor.feedKeys("n");
+	assert.deepEqual(editor.tree!.selected()?.positions, [0, 2, 3]);
+	editor.feedKeys("<Down>");
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
-	editor.feedKeys("n");
+	editor.feedKeys("<CR>");
+	assert.equal(editor.filename, "src/main.ts");
+	assert.equal(editor.treeOpen, false);
+	assert.deepEqual(editor.lines, ["main"]);
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.filename, "package.json");
+});
+
+test("recent files come first, and the file you're in comes last", () => {
+	const editor = new Editor(host());
+	editor.open("src/main.ts");
+	editor.open("README.md");
+	editor.feedKeys(" f.");
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "package.json", "README.md"]);
+});
+
+test("Esc leaves the search, and closes the tree when the search opened it", () => {
+	const editor = new Editor(host());
+	editor.open("README.md");
+	editor.feedKeys(" fdd<Esc>");
+	assert.equal(editor.treeOpen, false);
+	assert.deepEqual(editor.lines, ["# Hi"]);
+	editor.feedKeys(":Tree<CR>/main<Esc>");
+	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.tree!.finder, undefined);
+	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+});
+
+test("Tab goes from the search into the tree, where tree keys work, and / goes back", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":Tree<CR>/ts<Tab>");
+	assert.equal(editor.tree!.typing, false);
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts"]);
+	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	editor.feedKeys("jj");
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
-	assert.equal(editor.message?.text, "search hit BOTTOM, continuing at TOP");
-	editor.feedKeys("N");
-	assert.equal(editor.tree!.selected()?.name, "main.ts");
-	editor.feedKeys("/^p<CR>");
-	assert.equal(editor.tree!.selected()?.name, "package.json");
-	editor.feedKeys("/nothing<CR>");
-	assert.equal(editor.message?.text, "E486: Pattern not found: nothing");
-	assert.equal(editor.tree!.selected()?.name, "package.json");
+	editor.feedKeys("/x");
+	assert.equal(editor.tree!.finder?.query, "tsx");
+	editor.feedKeys("<BS><C-l>");
+	assert.equal(editor.focus, "editor");
+	editor.feedKeys("<C-w>h");
+	assert.equal(editor.tree!.typing, true);
+	editor.feedKeys("<Down><CR>");
+	assert.equal(editor.filename, "src/util/a.ts");
+	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.tree!.finder, undefined);
+	assert.equal(editor.tree!.selected()?.name, "a.ts");
+});
+
+test("with nohidden, the search keeps unsaved changes safe", () => {
+	const editor = new Editor(host());
+	editor.open("README.md");
+	editor.feedKeys(":set nohidden<CR>x fmain<CR>");
+	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.message?.text.startsWith("E37"), true);
 });
 
 test("* finds the next row with the same name, and the pattern carries to the editor", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":Tree<CR>Gk*");
 	assert.equal(editor.tree!.selected()?.name, "package.json");
-	editor.feedKeys("/README<CR>o");
+	editor.feedKeys("/README<CR>");
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("/Hi<CR>");
 	assert.deepEqual(editor.cursor, {line: 0, col: 2});

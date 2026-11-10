@@ -1,5 +1,7 @@
 import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
 
+import {Picker, type PickerItem} from "./picker.ts";
+
 export interface Entry {
 	name: string;
 	directory: boolean;
@@ -10,6 +12,7 @@ export interface TreeNode {
 	name: string;
 	directory: boolean;
 	depth: number;
+	positions?: number[];
 }
 
 export type TreeRow =
@@ -24,6 +27,8 @@ export type TreeAction =
 	| {type: "close"}
 	| {type: "cmdline"}
 	| {type: "search"; key: string; count: number | undefined}
+	| {type: "find"}
+	| {type: "stop-find"}
 	| {type: "window"; key: string};
 
 export interface RowText {
@@ -46,7 +51,8 @@ const HELP = [
 	'" u: root up   U: up, keep open',
 	'" r: refresh   R: refresh all',
 	'" I: hidden files  F: files',
-	'" /: search  n N: next  * #: name',
+	'" /: find a file  Tab: to the tree',
+	'" n N: next  * #: name',
 	'" A: zoom      q, Ctrl-n: close',
 	'" Ctrl-w w: other window',
 ];
@@ -67,6 +73,8 @@ export class FileTree {
 	pending: string[] = [];
 	rows: TreeRow[] = [];
 	error: string | undefined;
+	finder: Picker | undefined;
+	typing = false;
 
 	private list: (path: string) => Entry[];
 	private cache = new Map<string, Entry[]>();
@@ -96,7 +104,7 @@ export class FileTree {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);
 				if (node.directory) {
-					const arrow = this.expanded.has(node.path) ? "▾ " : "▸ ";
+					const arrow = this.finding || this.expanded.has(node.path) ? "▾ " : "▸ ";
 					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory"};
 				}
 				return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: ""};
@@ -133,9 +141,86 @@ export class FileTree {
 		return row?.kind === "node" ? row.node : undefined;
 	}
 
+	get finding(): boolean {
+		return this.finder !== undefined && this.finder.query.trim() !== "";
+	}
+
+	startFind(items: PickerItem[]): void {
+		this.finder = new Picker("Files", items, true);
+		this.typing = true;
+		this.rebuild();
+	}
+
+	stopFind(): void {
+		this.finder = undefined;
+		this.typing = false;
+		this.rebuild();
+	}
+
+	findKey(key: string): TreeAction | undefined {
+		const finder = this.finder!;
+		let action: TreeAction | undefined;
+		switch (key) {
+			case "<Esc>":
+			case "<C-c>":
+			case "<C-g>":
+				this.stopFind();
+				return {type: "stop-find"};
+			case "<CR>":
+				action = this.activate(false);
+				break;
+			case "<C-v>":
+				action = this.activate(false, "row");
+				break;
+			case "<C-x>":
+			case "<C-s>":
+				action = this.activate(false, "column");
+				break;
+			case "<Down>":
+			case "<C-n>":
+			case "<C-j>":
+				this.step(1);
+				break;
+			case "<Up>":
+			case "<C-p>":
+			case "<C-k>":
+			case "<S-Tab>":
+				this.step(-1);
+				break;
+			case "<PageDown>":
+				this.step(10);
+				break;
+			case "<PageUp>":
+				this.step(-10);
+				break;
+			case "<Tab>":
+				this.typing = false;
+				break;
+			case "<C-l>":
+				return {type: "window", key: "l"};
+			default: {
+				const query = finder.query;
+				finder.key(key);
+				if (finder.query !== query) {
+					this.rebuild();
+					if (this.finding) {
+						this.cursor = this.rows.findIndex((row) => row.kind === "node" && !row.node.directory);
+					}
+				}
+			}
+		}
+		this.fixView();
+		return action;
+	}
+
 	key(key: string): TreeAction | undefined {
 		if (key === "<Esc>" || key === "<C-c>") {
+			const waiting = this.pending.length > 0;
 			this.pending = [];
+			if (!waiting && this.finder) {
+				this.stopFind();
+				return {type: "stop-find"};
+			}
 			return undefined;
 		}
 		this.pending.push(key);
@@ -250,7 +335,11 @@ export class FileTree {
 			? HELP.map((text) => ({kind: "help", text}))
 			: [{kind: "help", text: '" Press ? for help'}];
 		rows.push({kind: "blank"}, {kind: "up"}, {kind: "root"});
-		this.walk(this.root, 0, rows);
+		if (this.finding) {
+			this.found(rows);
+		} else {
+			this.walk(this.root, 0, rows);
+		}
 		this.rows = rows;
 		if (selectedPath !== undefined) {
 			const index = this.indexOf(selectedPath);
@@ -259,6 +348,43 @@ export class FileTree {
 			this.cursor = rows.findIndex((row) => row.kind === previous.kind);
 		}
 		this.fixView();
+	}
+
+	private found(rows: TreeRow[]): void {
+		const finder = this.finder!;
+		for (const row of finder.rows) {
+			const match = finder.matches[row.best];
+			const label = match.item.label;
+			const directory = row.match === undefined;
+			const name = directory ? row.name.slice(0, -1) : row.name;
+			const positions = match.positions.filter((at) => at >= row.from && at < row.from + name.length).map((at) => at - row.from);
+			rows.push({
+				kind: "node",
+				node: {
+					path: directory ? join(this.root, label.slice(0, row.from + name.length)) : match.item.path ?? join(this.root, label),
+					name,
+					directory,
+					depth: row.depth,
+					positions,
+				},
+			});
+		}
+	}
+
+	private step(delta: number): void {
+		if (!this.finding) {
+			this.cursor += delta;
+			return;
+		}
+		const files = this.rows.flatMap((row, index) => (row.kind === "node" && !row.node.directory ? [index] : []));
+		const at = files.findIndex((index) => index >= this.cursor);
+		const here = at < 0 ? files.length - 1 : files[at] === this.cursor ? at : delta > 0 ? at - 1 : at;
+		const next = Math.abs(delta) === 1
+			? (here + delta + files.length) % files.length
+			: Math.max(0, Math.min(files.length - 1, here + delta));
+		if (files.length) {
+			this.cursor = files[next];
+		}
 	}
 
 	private currentScrolloff(): number {
@@ -468,6 +594,11 @@ export class FileTree {
 			case ":":
 				return {type: "cmdline"};
 			case "/":
+				if (this.finder) {
+					this.typing = true;
+					return undefined;
+				}
+				return {type: "find"};
 			case "n":
 			case "N":
 			case "*":
@@ -490,7 +621,7 @@ export class FileTree {
 			return undefined;
 		}
 		if (row.node.directory) {
-			if (!split) {
+			if (!split && !this.finding) {
 				this.toggle(row.node);
 			}
 			return undefined;
