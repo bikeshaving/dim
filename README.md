@@ -93,6 +93,10 @@ down, so the best match is always first. Folders with only one folder inside
 show as one row, like `lib/deep/`. `<C-t>` switches between the tree and a
 flat list.
 
+The tree finder stays in the sidebar and leaves your file in view. `<C-l>`
+moves to your file and keeps the finder open; `<C-w>h` or a click goes back
+to it.
+
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 

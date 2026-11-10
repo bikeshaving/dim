@@ -173,3 +173,18 @@ test("a tree finder groups matches under their folders, the best folder first, a
 	assert.deepEqual(shown(), ["src/lib/deep/", "  tree.ts"]);
 	assert.deepEqual(picker.rows.map((row) => row.from), [0, 13]);
 });
+
+test("<C-l> leaves the file finder open and goes to the file, and <C-w>h comes back to the search", () => {
+	const dim = editor();
+	dim.setSize(80, 23);
+	dim.feedKeys(" fb<C-l>");
+	assert.equal(dim.picker?.query, "b");
+	assert.equal(dim.pickerFocused, false);
+	dim.feedKeys("dd");
+	assert.deepEqual(dim.lines, ["two"]);
+	dim.feedKeys("<C-w>h");
+	assert.equal(dim.pickerFocused, true);
+	dim.feedKeys("<CR>");
+	assert.equal(dim.filename, "b.ts");
+	assert.equal(dim.picker, undefined);
+});

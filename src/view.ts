@@ -461,7 +461,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const height = Math.max(3, Math.floor(window.innerHeight));
 		const tree = editor.treeOpen ? editor.tree : undefined;
 		const {picker} = editor;
-		const covered = picker !== undefined || editor.viewing !== undefined;
+		const covered = (picker !== undefined && !picker.tree) || editor.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
 		const terminal = editor.terminal?.open ? editor.terminal : undefined;
 		const termHeight = terminal ? Math.max(4, Math.min(height - 6, editor.terminalRows ?? Math.floor(height * TERMINAL_SHARE))) : 0;
@@ -473,7 +473,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
 		const zoomed = !picker && tree?.zoomed === true;
-		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
+		const wanted = picker && !picker.tree ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
 		const treeWidth = zoomed ? width - 1 : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
 		treeTextWidth = treeWidth - 1;
 		setStyle(treeRows, "display", picker ? "none" : "block");
@@ -1372,10 +1372,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			renderPickerList(picker, height, width);
 		}
 		setText(treeStatus, `${picker.title} ${picker.matches.length}/${picker.items.length}`);
-		setClass(treeStatus, "status current");
-		setText(coverName, picker.current?.path ?? "");
-		renderPreview(picker.current);
-		caret = {node: pickerQuery.firstChild as Text, offset: picker.cursor};
+		setClass(treeStatus, editor.pickerFocused ? "status current" : "status");
+		if (picker.tree) {
+			setStyle(pickerPreview, "display", "none");
+			previewPath = undefined;
+		} else {
+			setText(coverName, picker.current?.path ?? "");
+			renderPreview(picker.current);
+		}
+		if (editor.pickerFocused) {
+			caret = {node: pickerQuery.firstChild as Text, offset: picker.cursor};
+		}
 	}
 
 	function renderPickerTree(picker: Picker, height: number): void {
@@ -1448,7 +1455,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let hintTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function renderHints(): void {
-		const blocked = editor.picker || editor.treeFocused || editor.terminalFocused || editor.mode === "insert" || editor.mode === "replace" || editor.mode === "cmdline";
+		const blocked = editor.pickerFocused || editor.treeFocused || editor.terminalFocused || editor.mode === "insert" || editor.mode === "replace" || editor.mode === "cmdline";
 		const prefix = blocked ? undefined : hintPrefix(editor.pending);
 		if (prefix !== hintWaiting) {
 			hintWaiting = prefix;
@@ -1592,9 +1599,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const placed = layout();
 		const current = pane;
 		caret = undefined;
-		if (editor.picker || editor.viewing) {
+		if ((editor.picker && !editor.picker.tree) || editor.viewing) {
 			showImage(editor.viewing);
-		} else if (editor.untouched && editor.mode === "normal" && !editor.treeOpen && placed.length === 1) {
+		} else if (editor.untouched && editor.mode === "normal" && !editor.treeOpen && !editor.picker && placed.length === 1) {
 			renderIntro();
 		} else {
 			for (const target of [...placed.filter((other) => other !== current), current]) {
@@ -1621,7 +1628,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		renderHints();
 		renderPopup();
 		tellServer();
-		setClass(root, editor.picker ? "dim cmdline" : `dim ${editor.mode}`);
+		setClass(root, editor.pickerFocused ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (embed && editor.terminalFocused && editor.mode !== "cmdline") {
 			if (document.activeElement !== embed) {
@@ -1643,7 +1650,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	}
 
 	document.addEventListener("keydown", (event) => {
-		if (event.ctrlKey && event.key === "l") {
+		if (event.ctrlKey && event.key === "l" && !editor.pickerFocused) {
 			for (const each of panes.values()) {
 				each.rowState = new WeakMap();
 			}
@@ -1699,7 +1706,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		event.preventDefault();
 		const row = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
-		if (editor.picker) {
+		if (editor.picker && (x < layoutWidth || !editor.picker.tree)) {
+			editor.pickerAway = false;
 			const item = (event.target as Element | null)?.closest?.(".item") as HTMLElement | null | undefined;
 			const index = item && item.parentElement === pickerList ? [...pickerList.children].indexOf(item) : -1;
 			if (index >= 0) {
@@ -1710,6 +1718,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				render();
 			}
 			return;
+		}
+		if (editor.picker) {
+			editor.pickerAway = true;
 		}
 		if (treePane.style.getPropertyValue("display") !== "none" && x === layoutWidth - 1) {
 			resizingSidebar = true;
@@ -1823,8 +1834,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			return;
 		}
 		event.preventDefault();
-		if (editor.picker) {
-			editor.feed(event.deltaY > 0 ? "<Down>" : "<Up>");
+		if (editor.picker && (Math.floor(event.clientX) < layoutWidth || !editor.picker.tree)) {
+			editor.pickerKey(event.deltaY > 0 ? "<Down>" : "<Up>");
 			render();
 			return;
 		}

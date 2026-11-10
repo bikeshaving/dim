@@ -826,6 +826,7 @@ export class Editor {
 		hidden: true,
 	};
 	picker: Picker | undefined;
+	pickerAway = false;
 	popup: string | undefined;
 	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
@@ -947,6 +948,10 @@ export class Editor {
 
 	get revision(): number {
 		return this.revisionCounter;
+	}
+
+	get pickerFocused(): boolean {
+		return this.picker !== undefined && !this.pickerAway;
 	}
 
 	get treeFocused(): boolean {
@@ -1452,7 +1457,7 @@ export class Editor {
 	}
 
 	get displayName(): string {
-		return this.bufferName(this.windowById(this.shown).buffer);
+		return this.filename ?? (this.windowById(this.shown).buffer.agent ? "[Agent]" : "[No Name]");
 	}
 
 	private bufferName(buffer: Record<string, unknown>): string {
@@ -1982,6 +1987,8 @@ export class Editor {
 			: (dy > 0 ? rect.y === here.y + here.height : rect.y + rect.height === here.y) && rect.x <= col && col <= rect.x + rect.width);
 		if (target) {
 			this.focusWindow(target.id);
+		} else if (dx < 0 && this.picker?.tree) {
+			this.pickerAway = false;
 		} else if (dx < 0 && this.treeOpen && this.tree) {
 			this.focusPane("tree");
 		} else if (dy > 0 && this.terminal?.open) {
@@ -2459,7 +2466,7 @@ export class Editor {
 		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
 			return;
 		}
-		if (this.picker) {
+		if (this.pickerFocused) {
 			this.pickerKey(key);
 			this.settleFolds();
 			this.clampCursor();
@@ -3214,6 +3221,7 @@ export class Editor {
 	openPicker(title: string, items: PickerItem[], tree = false): void {
 		this.pending = [];
 		this.picker = new Picker(title, items, tree);
+		this.pickerAway = false;
 	}
 
 	clickPicker(index: number, clicks: number): void {
@@ -3226,8 +3234,12 @@ export class Editor {
 		}
 	}
 
-	private pickerKey(key: string): void {
+	pickerKey(key: string): void {
 		const picker = this.picker!;
+		if (picker.tree && key === "<C-l>") {
+			this.pickerAway = true;
+			return;
+		}
 		const query = picker.query;
 		const action = picker.key(key);
 		if (picker.live && picker.query !== query && !action) {
