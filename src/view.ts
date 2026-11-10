@@ -378,6 +378,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let areaTop = 0;
 	let tabsKey: string | undefined;
 	let pickerFirst = 0;
+	let pickerRowMatches: Array<number | undefined> | undefined;
 	let leftKey: string | undefined;
 
 	function rowsOf(container: HTMLElement, rows: HTMLElement[], count: number): HTMLElement[] {
@@ -1365,8 +1366,52 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const height = Math.max(1, Math.floor(box.height));
 		const width = Math.max(1, Math.floor(box.width));
 		setText(pickerQuery, `${picker.query} `);
+		if (picker.tree) {
+			renderPickerTree(picker, height);
+		} else {
+			renderPickerList(picker, height, width);
+		}
+		setText(treeStatus, `${picker.title} ${picker.matches.length}/${picker.items.length}`);
+		setClass(treeStatus, "status current");
+		setText(coverName, picker.current?.path ?? "");
+		renderPreview(picker.current);
+		caret = {node: pickerQuery.firstChild as Text, offset: picker.cursor};
+	}
+
+	function renderPickerTree(picker: Picker, height: number): void {
+		const at = picker.rows.findIndex((row) => row.match === picker.selected);
+		const first = Math.max(0, Math.min(at - Math.floor(height / 2), picker.rows.length - height));
+		const rowMatches: Array<number | undefined> = [];
+		pickerRowMatches = rowMatches;
+		rowsIn(pickerList, height).forEach((element, index) => {
+			const row = picker.rows[first + index];
+			rowMatches.push(row?.match);
+			if (!row) {
+				setClass(element, "item");
+				fillItem(element, " ", []);
+				return;
+			}
+			const match = row.match === undefined ? undefined : picker.matches[row.match];
+			setClass(element, row.match !== undefined && row.match === picker.selected ? "item selected" : "item");
+			const indent = "  ".repeat(row.depth);
+			const lead = indent.length + 2;
+			const text = `${indent}${match ? "  " : "▾ "}${row.name}`;
+			const marks: Mark[] = match ? [] : [["directory", 0, text.length]];
+			const positions = picker.matches[row.best]?.positions ?? [];
+			for (const position of positions) {
+				const offset = position - row.from;
+				if (offset >= 0 && offset < row.name.length) {
+					marks.push(["match", lead + offset, lead + offset + 1]);
+				}
+			}
+			fillItem(element, `${text} `, marks);
+		});
+	}
+
+	function renderPickerList(picker: Picker, height: number, width: number): void {
 		const first = Math.max(0, Math.min(picker.selected - Math.floor(height / 2), picker.matches.length - height));
 		pickerFirst = first;
+		pickerRowMatches = undefined;
 		rowsIn(pickerList, height).forEach((row, index) => {
 			const match = picker.matches[first + index];
 			if (!match) {
@@ -1396,11 +1441,6 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				],
 			);
 		});
-		setText(treeStatus, `${picker.title} ${picker.matches.length}/${picker.items.length}`);
-		setClass(treeStatus, "status current");
-		setText(coverName, picker.current?.path ?? "");
-		renderPreview(picker.current);
-		caret = {node: pickerQuery.firstChild as Text, offset: picker.cursor};
 	}
 
 	let hintShown: string | undefined;
@@ -1663,7 +1703,10 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const item = (event.target as Element | null)?.closest?.(".item") as HTMLElement | null | undefined;
 			const index = item && item.parentElement === pickerList ? [...pickerList.children].indexOf(item) : -1;
 			if (index >= 0) {
-				editor.clickPicker(pickerFirst + index, event.detail);
+				const match = pickerRowMatches ? pickerRowMatches[index] : pickerFirst + index;
+				if (match !== undefined) {
+					editor.clickPicker(match, event.detail);
+				}
 				render();
 			}
 			return;

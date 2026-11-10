@@ -123,6 +123,73 @@ export function matchWords(query: string, text: string): {score: number; positio
 	return {score, positions: [...positions].sort((a, b) => a - b)};
 }
 
+export interface PickerRow {
+	depth: number;
+	name: string;
+	from: number;
+	match?: number;
+	best: number;
+}
+
+interface Branch {
+	name: string;
+	from: number;
+	score: number;
+	order: number;
+	children: Map<string, Branch>;
+	match?: PickerMatch;
+}
+
+function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerRow[]} {
+	const top: Branch = {name: "", from: 0, score: -Infinity, order: 0, children: new Map()};
+	matches.forEach((match, order) => {
+		const parts = match.item.label.split("/");
+		let branch = top;
+		let from = 0;
+		parts.forEach((part, index) => {
+			const leaf = index === parts.length - 1;
+			const key = leaf ? `\u0000${part}` : part;
+			let next = branch.children.get(key);
+			if (!next) {
+				next = {name: part, from, score: match.score, order, children: new Map()};
+				branch.children.set(key, next);
+			}
+			next.score = Math.max(next.score, match.score);
+			if (leaf) {
+				next.match = match;
+			}
+			from += part.length + 1;
+			branch = next;
+		});
+	});
+	const ordered: PickerMatch[] = [];
+	const rows: PickerRow[] = [];
+	const walk = (branch: Branch, depth: number): void => {
+		const children = [...branch.children.values()].sort((a, b) => b.score - a.score || a.order - b.order);
+		for (let child of children) {
+			if (child.match) {
+				rows.push({depth, name: child.name, from: child.from, match: ordered.length, best: ordered.length});
+				ordered.push(child.match);
+				continue;
+			}
+			let name = child.name;
+			const from = child.from;
+			while (child.children.size === 1) {
+				const only = [...child.children.values()][0];
+				if (only.match) {
+					break;
+				}
+				name += `/${only.name}`;
+				child = only;
+			}
+			rows.push({depth, name: `${name}/`, from, best: ordered.length});
+			walk(child, depth + 1);
+		}
+	};
+	walk(top, 0);
+	return {matches: ordered, rows};
+}
+
 export class Picker {
 	readonly title: string;
 	items: PickerItem[];
@@ -131,10 +198,13 @@ export class Picker {
 	cursor = 0;
 	selected = 0;
 	matches: PickerMatch[] = [];
+	tree = false;
+	rows: PickerRow[] = [];
 
-	constructor(title: string, items: PickerItem[]) {
+	constructor(title: string, items: PickerItem[], tree = false) {
 		this.title = title;
 		this.items = items;
+		this.tree = tree;
 		this.filter();
 	}
 
@@ -213,6 +283,10 @@ export class Picker {
 				this.cursor = 0;
 				this.filter();
 				return undefined;
+			case "<C-t>":
+				this.tree = !this.tree;
+				this.filter();
+				return undefined;
 			case "<C-w>": {
 				const start = this.query.slice(0, this.cursor).search(/\S*\s*$/);
 				this.query = this.query.slice(0, start) + this.query.slice(this.cursor);
@@ -251,8 +325,17 @@ export class Picker {
 		}
 		if (query) {
 			matches.sort((a, b) => b.score - a.score);
+		} else if (this.tree) {
+			matches.forEach((match, index) => {
+				match.score = -index;
+			});
 		}
-		this.matches = matches;
+		if (this.tree) {
+			({matches: this.matches, rows: this.rows} = arrange(matches));
+		} else {
+			this.matches = matches;
+			this.rows = [];
+		}
 		this.selected = 0;
 	}
 }

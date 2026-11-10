@@ -3211,9 +3211,9 @@ export class Editor {
 		return true;
 	}
 
-	openPicker(title: string, items: PickerItem[]): void {
+	openPicker(title: string, items: PickerItem[], tree = false): void {
 		this.pending = [];
-		this.picker = new Picker(title, items);
+		this.picker = new Picker(title, items, tree);
 	}
 
 	clickPicker(index: number, clicks: number): void {
@@ -3282,7 +3282,7 @@ export class Editor {
 			return {item: {label: path, path, boost}, order};
 		});
 		items.sort((a, b) => a.order - b.order);
-		this.openPicker("Files", items.map(({item}) => item));
+		this.openPicker("Files", items.map(({item}) => item), true);
 	}
 
 	private expandSelection(): void {

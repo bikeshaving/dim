@@ -87,6 +87,12 @@ where it fits best: at the start of words, in a run, and in the file name
 rather than its folders. Folders are gray and the file name stays bright.
 Files you opened recently come first, and the file you're in comes last.
 
+The files show as a tree, each under its folders. As you type, the tree
+sorts itself: the folder holding the best match moves to the top, and so on
+down, so the best match is always first. Folders with only one folder inside
+show as one row, like `lib/deep/`. `<C-t>` switches between the tree and a
+flat list.
+
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 

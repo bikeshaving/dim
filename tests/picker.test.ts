@@ -157,3 +157,19 @@ test("each word uses its own letters", () => {
 	picker.insert("internal painter");
 	assert.equal(picker.current?.label, "src/internal/painter.ts");
 });
+
+test("a tree finder groups matches under their folders, the best folder first, and moves in that order", () => {
+	const labels = ["README.md", "src/view.ts", "src/editor.ts", "tests/editor.test.ts", "src/lib/deep/tree.ts"];
+	const picker = new Picker("Files", labels.map((label) => ({label, path: label})), true);
+	const shown = (): string[] => picker.rows.map((row) => `${"  ".repeat(row.depth)}${row.name}`);
+	assert.deepEqual(shown(), ["README.md", "src/", "  view.ts", "  editor.ts", "  lib/deep/", "    tree.ts", "tests/", "  editor.test.ts"]);
+	picker.insert("edit");
+	assert.deepEqual(shown(), ["src/", "  editor.ts", "tests/", "  editor.test.ts"]);
+	assert.equal(picker.current?.label, "src/editor.ts");
+	picker.key("<Down>");
+	assert.equal(picker.current?.label, "tests/editor.test.ts");
+	picker.key("<C-u>");
+	picker.insert("tree");
+	assert.deepEqual(shown(), ["src/lib/deep/", "  tree.ts"]);
+	assert.deepEqual(picker.rows.map((row) => row.from), [0, 13]);
+});
