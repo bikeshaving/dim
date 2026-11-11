@@ -603,6 +603,20 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	assert.equal(editor.tree?.finder?.title, "References");
 });
 
+test("a list in the tree follows the root up and down", async () => {
+	const {editor} = lspEditor({"src/a.ts": "one\ntwo\n", "b.ts": "one\n"}, async () => []);
+	editor.host.references = async () => [{path: "src/a.ts", line: 1, col: 0}, {path: "b.ts", line: 0, col: 0}];
+	editor.feedKeys("gr");
+	await new Promise((done) => setImmediate(done));
+	const before = shown(editor);
+	assert.deepEqual(before, ["▾ src/", "▾ a.ts", "2  two", "▾ b.ts", "1  one"]);
+	editor.tree!.setRoot("/src");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two"]);
+	editor.feedKeys("<Tab>u");
+	assert.equal(editor.tree!.root, "/");
+	assert.deepEqual(shown(editor), before);
+});
+
 test("gO lists symbols", async () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\n"}, async () => []);
 	editor.host.symbols = async () => [{name: "two", kind: "function", line: 1, col: 0}];

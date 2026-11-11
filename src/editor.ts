@@ -2461,7 +2461,7 @@ export class Editor {
 				if (this.tree !== tree || tree.finder !== picker || picker.query !== query) {
 					return;
 				}
-				tree.setItems(this.treeItems(tree, hits.map((hit) => {
+				tree.setItems(this.treeItems(hits.map((hit) => {
 					const prefix = `${hit.line + 1}  `;
 					return {
 						label: prefix + hit.text.trim(),
@@ -3356,22 +3356,12 @@ export class Editor {
 		if (!wasOpen) {
 			this.findOpenedTree = true;
 		}
-		tree.startFind(title, this.treeItems(tree, items), options);
+		tree.startFind(title, this.treeItems(items), options);
 		return tree;
 	}
 
-	private treeItems(tree: FileTree, items: PickerItem[]): PickerItem[] {
-		return items.flatMap((item) => {
-			if (item.path === undefined) {
-				return [];
-			}
-			const full = resolve(this.cwd(), item.path);
-			const rel = relative(tree.root, full);
-			if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-				return [];
-			}
-			return [item.line === undefined ? {...item, label: rel, path: full} : {...item, group: rel, path: full}];
-		});
+	private treeItems(items: PickerItem[]): PickerItem[] {
+		return items.flatMap((item) => (item.path === undefined ? [] : [{...item, path: resolve(this.cwd(), item.path)}]));
 	}
 
 	private expandSelection(): void {

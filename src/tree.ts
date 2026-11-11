@@ -89,6 +89,8 @@ export class FileTree {
 	keep = false;
 
 	private list: (path: string) => Entry[];
+	private listed: PickerItem[] = [];
+	private placedRoot: string | undefined;
 	private cache = new Map<string, Entry[]>();
 
 	constructor(root: string, list: (path: string) => Entry[]) {
@@ -174,10 +176,25 @@ export class FileTree {
 	}
 
 	setItems(items: PickerItem[]): void {
-		this.finder?.setItems(items);
+		this.listed = items;
+		this.place();
 		this.rebuild();
 		this.toBest();
 		this.fixView();
+	}
+
+	private place(): void {
+		this.placedRoot = this.root;
+		this.finder?.setItems(this.listed.flatMap((item) => {
+			if (item.path === undefined) {
+				return [item];
+			}
+			const rel = relative(this.root, item.path);
+			if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+				return [];
+			}
+			return [item.line === undefined ? {...item, label: rel} : {...item, group: rel}];
+		}));
 	}
 
 	private toBest(): void {
@@ -193,6 +210,7 @@ export class FileTree {
 
 	stopFind(): void {
 		this.finder = undefined;
+		this.listed = [];
 		this.typing = false;
 		this.browse = false;
 		this.keep = false;
@@ -374,6 +392,9 @@ export class FileTree {
 		const rows: TreeRow[] = this.help
 			? HELP.map((text) => ({kind: "help", text}))
 			: [{kind: "help", text: '" Press ? for help'}];
+		if (this.finder && this.placedRoot !== this.root) {
+			this.place();
+		}
 		rows.push({kind: "blank"}, {kind: "up"}, {kind: "root"});
 		if (this.finding) {
 			this.found(rows);
