@@ -20,19 +20,19 @@ function editor(): Editor {
 	return made;
 }
 
-test("<Space>t opens a shell, hides it, and shows it again", () => {
+test("<C-t> opens a shell, hides it, and shows it again", () => {
 	const dim = editor();
-	dim.feedKeys(" t");
+	dim.feedKeys("<C-t>");
 	assert.deepEqual(dim.terminal, {command: "/bin/zsh", run: 1, open: true});
 	assert.equal(dim.focus, "terminal");
-	dim.feedKeys(" t");
+	dim.feedKeys("<C-t>");
 	assert.equal(dim.terminal.open, true);
 	dim.feedKeys("<C-w>k");
 	assert.equal(dim.focus, "editor");
-	dim.feedKeys(" t");
+	dim.feedKeys("<C-t>");
 	assert.equal(dim.terminal?.open, false);
 	assert.equal(dim.focus, "editor");
-	dim.feedKeys(" t");
+	dim.feedKeys("<C-t>");
 	assert.equal(dim.terminal?.run, 1);
 	assert.equal(dim.terminal?.open, true);
 });
@@ -69,7 +69,7 @@ test("<C-w> moves between the tree, the file and the terminal", () => {
 
 test("<C-w>+, <C-w>-, :resize and <C-w>= set the terminal's height", () => {
 	const dim = editor();
-	dim.feedKeys(" t");
+	dim.feedKeys("<C-t>");
 	dim.terminalShownRows = 9;
 	dim.feedKeys("<C-w>+");
 	assert.equal(dim.terminalRows, 10);

@@ -171,10 +171,10 @@ test("Ctrl-n still moves down in visual mode", () => {
 	assert.deepEqual(editor.lines, ["c"]);
 });
 
-test("<Space>f opens the tree with a search, and the tree sorts itself to show the best match first", () => {
+test("<C-p> opens the tree with a search, and the tree sorts itself to show the best match first", () => {
 	const editor = new Editor(host());
 	editor.open("package.json");
-	editor.feedKeys(" f");
+	editor.feedKeys("<C-p>");
 	assert.equal(editor.treeOpen, true);
 	assert.equal(editor.tree!.typing, true);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
@@ -196,14 +196,14 @@ test("recent files come first, and the file you're in comes last", () => {
 	const editor = new Editor(host());
 	editor.open("src/main.ts");
 	editor.open("README.md");
-	editor.feedKeys(" f.");
+	editor.feedKeys("<C-p>.");
 	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "package.json", "README.md"]);
 });
 
 test("Esc leaves the search, and closes the tree when the search opened it", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
-	editor.feedKeys(" fdd<Esc>");
+	editor.feedKeys("<C-p>dd<Esc>");
 	assert.equal(editor.treeOpen, false);
 	assert.deepEqual(editor.lines, ["# Hi"]);
 	editor.feedKeys(":Tree<CR>/main<Esc>");
@@ -236,7 +236,7 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 test("with nohidden, the search keeps unsaved changes safe", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
-	editor.feedKeys(":set nohidden<CR>x fmain<CR>");
+	editor.feedKeys(":set nohidden<CR>x<C-p>main<CR>");
 	assert.equal(editor.filename, "README.md");
 	assert.equal(editor.message?.text.startsWith("E37"), true);
 });

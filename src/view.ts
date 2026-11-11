@@ -462,7 +462,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const height = Math.max(3, Math.floor(window.innerHeight));
 		const tree = editor.treeOpen ? editor.tree : undefined;
 		const {picker} = editor;
-		const covered = picker !== undefined || editor.viewing !== undefined;
+		const covered = picker?.items.some((item) => item.path !== undefined) === true || editor.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
 		const terminal = editor.terminal?.open ? editor.terminal : undefined;
 		const termHeight = terminal ? Math.max(4, Math.min(height - 6, editor.terminalRows ?? Math.floor(height * TERMINAL_SHARE))) : 0;
@@ -999,10 +999,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		});
 		const finder = tree.finder;
 		if (finder) {
-			setText(treeQuery, `${finder.query} `);
-			setMarks(treeQuery, treeQuery.firstChild as Text, []);
+			const title = `${finder.title}: `;
+			setText(treeQuery, `${title}${finder.query} `);
+			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, title.length]]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
-				caret = {node: treeQuery.firstChild as Text, offset: finder.cursor};
+				caret = {node: treeQuery.firstChild as Text, offset: title.length + finder.cursor};
 			}
 		} else {
 			const hint = "/ finds a file";
@@ -1010,7 +1011,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, hint.length]]);
 		}
 		setClass(treeStatus, editor.treeFocused ? "status current" : "status");
-		setText(treeStatus, tree.root);
+		setText(treeStatus, tree.finding && finder ? `${finder.title} ${finder.matches.length}/${finder.items.length}` : tree.root);
 	}
 
 	let embed: HTMLElement | undefined;
@@ -1570,7 +1571,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const placed = layout();
 		const current = pane;
 		caret = undefined;
-		if (editor.picker || editor.viewing) {
+		if (editor.picker?.items.some((item) => item.path !== undefined) || editor.viewing) {
 			showImage(editor.viewing);
 		} else if (editor.untouched && editor.mode === "normal" && !editor.treeOpen && placed.length === 1) {
 			renderIntro();

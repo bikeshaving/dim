@@ -1,14 +1,4 @@
 export const HINTS: Record<string, Array<[string, string]>> = {
-	" ": [
-		["f", "find a file"],
-		["b", "open buffers"],
-		["/", "search all files"],
-		["g", "git"],
-		["t", "terminal"],
-		["s", "symbols in this file"],
-		["d", "errors and warnings"],
-		["a", "ask the agent"],
-	],
 	g: [
 		["g", "first line"],
 		["d", "go to definition"],
@@ -18,6 +8,9 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["r", "find references"],
 		["a", "fixes and actions"],
 		["q", "format"],
+		["O", "symbols in this file"],
+		["!", "errors and warnings"],
+		["b", "open buffers"],
 		["t", "next tab"],
 		["T", "previous tab"],
 		["j", "down a screen row"],
@@ -46,12 +39,13 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["t", "line to top"],
 		["b", "line to bottom"],
 	],
-	" g": [
+	"<C-g>": [
 		["s", "changed files"],
-		["p", "show this change"],
 		["a", "stage this change"],
 		["r", "undo this change"],
+		["p", "show this change"],
 		["b", "who changed this line"],
+		["<C-g>", "file info"],
 	],
 	"[": [
 		["z", "start of fold"],

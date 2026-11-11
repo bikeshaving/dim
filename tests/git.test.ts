@@ -127,22 +127,22 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 	assert.equal(editor.gitSign(2), "change");
 });
 
-test("<Space>g shows, undoes and stages one change", () => {
+test("<C-g> shows, undoes and stages one change", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
-	editor.feedKeys("j gp");
+	editor.feedKeys("j<C-g>p");
 	assert.equal(editor.popup, "```diff\n-b\n+B\n```");
-	editor.feedKeys("<Esc> ga");
+	editor.feedKeys("<Esc><C-g>a");
 	assert.deepEqual(staged, ["diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n"]);
-	editor.feedKeys(" gr");
+	editor.feedKeys("<C-g>r");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
 	assert.equal(editor.gitSign(1), undefined);
 	editor.feedKeys("u");
 	assert.deepEqual(editor.lines, ["a", "B", "c"]);
-	editor.feedKeys(" gb");
+	editor.feedKeys("<C-g>b");
 	assert.equal(editor.message?.text, "abc Dim: first");
 });
 
-test("<Space>/ searches as you type and picks a line", async () => {
+test("<C-s> searches as you type, shows lines under their files, and picks one", async () => {
 	const queries: string[] = [];
 	const host: Host = {
 		read: (path) => (path === "b.ts" ? "x\nconst thing = 1\n" : "a\n"),
@@ -157,12 +157,12 @@ test("<Space>/ searches as you type and picks a line", async () => {
 	};
 	const editor = new Editor(host);
 	editor.setSize(80, 23);
-	editor.feedKeys(" /thi");
-	assert.equal(editor.picker?.title, "Search");
+	editor.feedKeys("<C-s>thi");
+	assert.equal(editor.tree?.finder?.title, "Search");
 	await new Promise((done) => setTimeout(done, 100));
 	assert.deepEqual(queries, ["thi"]);
-	assert.equal(editor.picker?.matches[0].item.label, "b.ts:2: const thing = 1");
-	assert.deepEqual(editor.picker?.matches[0].positions, [14, 15, 16]);
+	assert.equal(editor.tree?.finder?.matches[0].item.label, "2  const thing = 1");
+	assert.deepEqual(editor.tree?.selected()?.positions, [9, 10, 11]);
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "b.ts");
 	assert.deepEqual(editor.cursor, {line: 1, col: 6});

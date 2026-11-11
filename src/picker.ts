@@ -2,6 +2,7 @@ export interface PickerItem {
 	label: string;
 	detail?: string;
 	path?: string;
+	group?: string;
 	line?: number;
 	col?: number;
 	matchFrom?: number;
@@ -127,36 +128,47 @@ export interface PickerRow {
 	depth: number;
 	name: string;
 	from: number;
+	path: string;
 	match?: number;
+	file?: boolean;
 	best: number;
 }
 
 interface Branch {
 	name: string;
 	from: number;
+	path: string;
 	score: number;
 	order: number;
 	children: Map<string, Branch>;
+	file?: boolean;
 	match?: PickerMatch;
 }
 
 function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerRow[]} {
-	const top: Branch = {name: "", from: 0, score: -Infinity, order: 0, children: new Map()};
+	const top: Branch = {name: "", from: 0, path: "", score: -Infinity, order: 0, children: new Map()};
 	matches.forEach((match, order) => {
-		const parts = match.item.label.split("/");
+		const {group, label} = match.item;
+		const parts = group === undefined ? label.split("/") : [...group.split("/"), label];
 		let branch = top;
-		let from = 0;
+		let from = group === undefined ? 0 : -Infinity;
 		parts.forEach((part, index) => {
 			const leaf = index === parts.length - 1;
-			const key = leaf ? `\u0000${part}` : part;
+			if (leaf && group !== undefined) {
+				from = 0;
+			}
+			const key = leaf ? `\u0000${group === undefined ? part : order}` : part;
 			let next = branch.children.get(key);
 			if (!next) {
-				next = {name: part, from, score: match.score, order, children: new Map()};
+				const path = leaf && group !== undefined ? group : branch.path ? `${branch.path}/${part}` : part;
+				next = {name: part, from, path, score: match.score, order, children: new Map()};
 				branch.children.set(key, next);
 			}
 			next.score = Math.max(next.score, match.score);
 			if (leaf) {
 				next.match = match;
+			} else if (group !== undefined && index === parts.length - 2) {
+				next.file = true;
 			}
 			from += part.length + 1;
 			branch = next;
@@ -168,21 +180,26 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 		const children = [...branch.children.values()].sort((a, b) => b.score - a.score || a.order - b.order);
 		for (let child of children) {
 			if (child.match) {
-				rows.push({depth, name: child.name, from: child.from, match: ordered.length, best: ordered.length});
+				rows.push({depth, name: child.name, from: child.from, path: child.path, match: ordered.length, best: ordered.length});
 				ordered.push(child.match);
+				continue;
+			}
+			if (child.file) {
+				rows.push({depth, name: child.name, from: child.from, path: child.path, file: true, best: ordered.length});
+				walk(child, depth + 1);
 				continue;
 			}
 			let name = child.name;
 			const from = child.from;
 			while (child.children.size === 1) {
 				const only = [...child.children.values()][0];
-				if (only.match) {
+				if (only.match || only.file) {
 					break;
 				}
 				name += `/${only.name}`;
 				child = only;
 			}
-			rows.push({depth, name: `${name}/`, from, best: ordered.length});
+			rows.push({depth, name: `${name}/`, from, path: child.path, best: ordered.length});
 			walk(child, depth + 1);
 		}
 	};

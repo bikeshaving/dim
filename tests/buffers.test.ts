@@ -97,11 +97,13 @@ test(":bd removes a buffer and shows another, but not when it has unsaved change
 	assert.equal(dim.filename, undefined);
 });
 
-test("<Space>b lists the open buffers, the current one last", () => {
+const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) => (row.kind === "node" ? [dim.tree!.rowText(row).text.trim()] : []));
+
+test("gb lists the open buffers in the tree, the current one last", () => {
 	const {dim} = editor();
-	dim.feedKeys(":e b.txt<CR>:e src/c.txt<CR> b");
-	assert.equal(dim.picker?.title, "Buffers");
-	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), ["b.txt", "a.txt", "src/c.txt"]);
+	dim.feedKeys(":e b.txt<CR>:e src/c.txt<CR>gb");
+	assert.equal(dim.tree?.finder?.title, "Buffers");
+	assert.deepEqual(shown(dim), ["b.txt", "a.txt", "▾ src/", "c.txt"]);
 	dim.feedKeys("<CR>");
 	assert.equal(dim.filename, "b.txt");
 });

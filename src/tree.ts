@@ -13,6 +13,16 @@ export interface TreeNode {
 	directory: boolean;
 	depth: number;
 	positions?: number[];
+	group?: boolean;
+	line?: number;
+	col?: number;
+	detail?: string;
+}
+
+export interface FindOptions {
+	browse?: boolean;
+	keep?: boolean;
+	live?: boolean;
 }
 
 export type TreeRow =
@@ -23,7 +33,7 @@ export type TreeRow =
 	| {kind: "node"; node: TreeNode};
 
 export type TreeAction =
-	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"}
+	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"; line?: number; col?: number}
 	| {type: "close"}
 	| {type: "cmdline"}
 	| {type: "search"; key: string; count: number | undefined}
@@ -75,6 +85,8 @@ export class FileTree {
 	error: string | undefined;
 	finder: Picker | undefined;
 	typing = false;
+	browse = false;
+	keep = false;
 
 	private list: (path: string) => Entry[];
 	private cache = new Map<string, Entry[]>();
@@ -103,11 +115,18 @@ export class FileTree {
 			case "node": {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);
+				const detail = node.detail ? `  ${node.detail}` : "";
+				if (node.group) {
+					return {text: `${indent}▾ ${node.name}`, name: indent.length + 2, kind: ""};
+				}
+				if (node.line !== undefined) {
+					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: ""};
+				}
 				if (node.directory) {
 					const arrow = this.finding || this.expanded.has(node.path) ? "▾ " : "▸ ";
 					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory"};
 				}
-				return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: ""};
+				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: ""};
 			}
 		}
 	}
@@ -142,18 +161,41 @@ export class FileTree {
 	}
 
 	get finding(): boolean {
-		return this.finder !== undefined && this.finder.query.trim() !== "";
+		return this.finder !== undefined && (!this.browse || this.finder.query.trim() !== "");
 	}
 
-	startFind(items: PickerItem[]): void {
-		this.finder = new Picker("Files", items, true);
+	startFind(title: string, items: PickerItem[], options: FindOptions = {}): void {
+		this.finder = new Picker(title, [], true);
+		this.finder.live = options.live === true;
+		this.browse = options.browse === true;
+		this.keep = options.keep === true;
 		this.typing = true;
+		this.setItems(items);
+	}
+
+	setItems(items: PickerItem[]): void {
+		this.finder?.setItems(items);
 		this.rebuild();
+		this.toBest();
+		this.fixView();
+	}
+
+	private toBest(): void {
+		if (this.finding) {
+			const index = this.rows.findIndex((row) => this.isResult(row));
+			this.cursor = index >= 0 ? index : this.rootIndex();
+		}
+	}
+
+	private isResult(row: TreeRow | undefined): boolean {
+		return row?.kind === "node" && !row.node.directory && !row.node.group;
 	}
 
 	stopFind(): void {
 		this.finder = undefined;
 		this.typing = false;
+		this.browse = false;
+		this.keep = false;
 		this.rebuild();
 	}
 
@@ -203,9 +245,7 @@ export class FileTree {
 				finder.key(key);
 				if (finder.query !== query) {
 					this.rebuild();
-					if (this.finding) {
-						this.cursor = this.rows.findIndex((row) => row.kind === "node" && !row.node.directory);
-					}
+					this.toBest();
 				}
 			}
 		}
@@ -354,18 +394,23 @@ export class FileTree {
 		const finder = this.finder!;
 		for (const row of finder.rows) {
 			const match = finder.matches[row.best];
-			const label = match.item.label;
-			const directory = row.match === undefined;
+			const result = row.match !== undefined;
+			const directory = !result && !row.file;
 			const name = directory ? row.name.slice(0, -1) : row.name;
 			const positions = match.positions.filter((at) => at >= row.from && at < row.from + name.length).map((at) => at - row.from);
+			const item = match.item;
 			rows.push({
 				kind: "node",
 				node: {
-					path: directory ? join(this.root, label.slice(0, row.from + name.length)) : match.item.path ?? join(this.root, label),
+					path: result ? item.path ?? join(this.root, row.path) : join(this.root, row.path),
 					name,
 					directory,
 					depth: row.depth,
 					positions,
+					group: row.file,
+					line: result ? item.line : undefined,
+					col: result ? item.col : undefined,
+					detail: result ? item.detail : undefined,
 				},
 			});
 		}
@@ -376,7 +421,7 @@ export class FileTree {
 			this.cursor += delta;
 			return;
 		}
-		const files = this.rows.flatMap((row, index) => (row.kind === "node" && !row.node.directory ? [index] : []));
+		const files = this.rows.flatMap((row, index) => (this.isResult(row) ? [index] : []));
 		const at = files.findIndex((index) => index >= this.cursor);
 		const here = at < 0 ? files.length - 1 : files[at] === this.cursor ? at : delta > 0 ? at - 1 : at;
 		const next = Math.abs(delta) === 1
@@ -454,9 +499,10 @@ export class FileTree {
 					this.cursor += n;
 				}
 				return undefined;
+			case "<C-p>":
+				return {type: "find"};
 			case "k":
 			case "<Up>":
-			case "<C-p>":
 			case "<C-k>":
 				if (command === "<C-k>") {
 					this.sibling(-n);
@@ -619,6 +665,9 @@ export class FileTree {
 		}
 		if (row?.kind !== "node") {
 			return undefined;
+		}
+		if (row.node.line !== undefined) {
+			return {type: "open", path: row.node.path, stay, split, line: row.node.line, col: row.node.col};
 		}
 		if (row.node.directory) {
 			if (!split && !this.finding) {

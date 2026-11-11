@@ -75,8 +75,8 @@ command, or a whole insert) compose into one undo step.
 
 ## Finding files
 
-The file tree has a search box at the top. `/` in the tree, or `<Space>f`
-or `:Files` anywhere, puts you in it, opening the tree if it was closed.
+The file tree has a search box at the top. `/` in the tree, or `<C-p>` or
+`:Files` anywhere, puts you in it, opening the tree if it was closed.
 It searches your project's files, using git's list when there is one, and
 your file stays in view the whole time. Capital letters in what you type
 match exactly.
@@ -103,15 +103,24 @@ search opened it. After you open a file, the tree shows it in place.
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 
-`<Space>/` or `:Grep [text]` searches the text of every file as you type,
-with `git grep` when there is a repository and by reading the files when
-there isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest
-matches come first. Start a word with `'` to match it exactly, as in fzf.
-Enter goes to the line. Each result's `path:line:` is gray, so the matching
-text stands out.
+`<C-s>` or `:Grep [text]` searches the text of every file as you type, with
+`git grep` when there is a repository and by reading the files when there
+isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest matches
+come first. Start a word with `'` to match it exactly, as in fzf.
 
-In either one, `<C-v>` opens the pick in a new pane beside the current one,
-and `<C-x>` or `<C-s>` opens it below.
+## Lists in the tree
+
+Every list of places shows in the tree, in the same way: the search
+results, references (`gr`), symbols (`gO`), errors (`g!`), open buffers
+(`gb`), and changed files (`<C-g>s`). Each line sits under its file, and each
+file under its folders, sorted so the best match is on top. The box at the
+top of the tree names the list and filters it as you type. The file you're
+editing stays in view.
+
+The keys are the same as for finding a file. Enter goes to the place,
+`<C-v>` opens it beside your file, and `<C-x>` or `<C-s>` below. Lists of
+lines stay open after you pick one, so `<C-w>h` takes you back to go through
+the rest, and Esc closes them. Lists of files close once you open one.
 
 ## Panes
 
@@ -152,7 +161,7 @@ nohidden` brings back vim's old rule, where you can't leave a changed file.
 
 `:ls` lists the buffers. `%` marks the one you're in, `#` the one you were in
 before, `a` the ones a pane shows, `h` the hidden ones, and `+` the ones with
-unsaved changes. `<Space>b` lists them in the finder, most recent first.
+unsaved changes. `gb` lists them in the tree, most recent first.
 `:b 2` or `:b name` goes to a buffer by number or by part of its name, and
 `:bn` and `:bp` go to the next and previous one. `<C-^>` and `:e #` go back
 to the last buffer, so pressing it again goes back and forth. In a file
@@ -184,13 +193,14 @@ a red line where lines were deleted. `]c` and `[c` go to the next and
 previous change. The marks sit in the gutter, so they need line numbers on.
 The branch shows at the bottom right.
 
-`<Space>g` then:
+`<C-g>` then:
 
 - `p` shows the change under the cursor as a diff.
 - `a` stages that change alone.
 - `r` undoes it in the buffer (`u` brings it back).
 - `b` shows who last changed the line, and when.
-- `s` opens the changed files in the finder.
+- `s` lists the changed files in the tree.
+- `<C-g>` shows the file name and position, which `<C-g>` alone does in vim.
 
 `:Git args` runs any git command, such as `:Git commit -m "Fix it"` or
 `:Git log --oneline`. Short output shows on the command line and long output
@@ -222,7 +232,7 @@ red. Click or drag it to move.
 
 ## Key hints
 
-Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<Space>`,
+Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<C-g>`,
 and after a moment a box lists what can come next.
 
 ## Wrapping
@@ -274,7 +284,7 @@ or nothing at all:
   definition, for servers that don't know declarations), `gy` to the type, and
   `gi` to the implementation. `<C-o>` and `<C-i>` go back and forward through
   your jumps, across files.
-- `gr` lists every reference in the finder, with a preview of each.
+- `gr` lists every reference in the tree, each line under its file.
 - `cr` renames the word under the cursor. It opens `:Rename old` on the command
   line for you to change. Other files it changes stay open and unsaved, so
   `:wa` saves them and `u` in each undoes it.
@@ -285,14 +295,14 @@ or nothing at all:
   text at 79 columns, like vim.
 - `K` shows the docs for the word under the cursor in a popup, with any error
   on that line. Any key closes it.
-- `<Space>s` lists the symbols in this file.
+- `gO` lists the symbols in this file.
 - Errors and warnings are underlined, with the line number colored and the
   message at the bottom when the cursor is on that line. `]d` and `[d` go to
-  the next and previous one, and `<Space>d` lists them all.
+  the next and previous one, and `g!` lists them all.
 
 ## Agent
 
-`<Space>a` or `:Agent {message}` asks a coding agent, over the Agent Client
+`<C-q>` or `:Agent {message}` asks a coding agent, over the Agent Client
 Protocol. Dim runs `claude-agent-acp` from `node_modules/.bin` or your `PATH`,
 or `npx -y @agentclientprotocol/claude-agent-acp` without it; set `DIM_AGENT`
 to run another agent. The message goes with a link to the current file, and
@@ -301,12 +311,12 @@ from a visual selection, `:'<,'>Agent` sends the selected lines too.
 The conversation shows in an `[Agent]` pane on the right, with a line for each
 step the agent takes. The agent reads files through Dim, so it sees unsaved
 changes, and its edits go into Dim's buffers, saved, so `u` undoes them. When
-it asks permission, Dim lists the choices in the finder; closing the list
+it asks permission, Dim lists the choices in the sidebar; closing the list
 refuses. `:AgentStop` stops it.
 
 ## Terminal
 
-`<Space>t` opens your shell in a panel below the file, and `:term [command]`
+`<C-t>` opens your shell in a panel below the file, and `:term [command]`
 runs a command there instead, such as `:term npm test`. It's a real terminal,
 from TermDOM's `<embed type="application/x-pty">`, so full-screen programs
 like `vim` and `top` work, along with the mouse and scrollback.
@@ -319,7 +329,7 @@ The panel sits below every pane, and `<C-w>s`, `<C-w>v`, and the other pane
 keys work from it. Drag the status line just above it to make it taller or
 shorter. From inside it, `<C-w>+`, `<C-w>-`, `<C-w>_`, and `:resize` change
 its height, and `<C-w>=` puts it back to 40% of the screen.
-`<Space>t` in the file hides and shows the panel without stopping the
+`<C-t>` in the file hides and shows the panel without stopping the
 program. When the program ends, its last screen stays until you press a key.
 
 ## File tree

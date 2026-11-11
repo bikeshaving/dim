@@ -11,7 +11,7 @@ import type {SearchHit} from "./git.ts";
 import type {CodeAction, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {detectFiletype, FILETYPES, Syntax} from "./syntax.ts";
-import {type Entry, FileTree, type TreeAction} from "./tree.ts";
+import {type Entry, FileTree, type FindOptions, type TreeAction} from "./tree.ts";
 
 export interface Pos {
 	line: number;
@@ -959,11 +959,7 @@ export class Editor {
 	}
 
 	openTree(dir?: string, fresh = false): void {
-		const list = this.host.list?.bind(this.host);
-		if (!list) {
-			this.error("The file tree needs a host that can list folders");
-			return;
-		}
+		const list = this.host.list?.bind(this.host) ?? ((): Entry[] => []);
 		const root = dir ? resolve(this.cwd(), dir) : (this.tree?.root ?? this.cwd());
 		if (!this.tree || fresh) {
 			this.tree = new FileTree(root, list);
@@ -1028,7 +1024,16 @@ export class Editor {
 	private treeKey(key: string): void {
 		const tree = this.tree!;
 		const waiting = tree.pending.length > 0;
+		if (!waiting && !tree.typing && (key === "<C-s>" || key === "<C-t>" || key === "<C-q>")) {
+			this.focusPane("editor");
+			this.feed(key);
+			return;
+		}
+		const query = tree.finder?.query;
 		this.treeAction(tree.typing ? tree.findKey(key) : tree.key(key));
+		if (tree.finder?.live && tree.finder.query !== query) {
+			this.runSearch();
+		}
 		if (!waiting && (key === "r" || key === "R")) {
 			this.refreshGitStatus();
 		}
@@ -1047,6 +1052,21 @@ export class Editor {
 		}
 		switch (action.type) {
 			case "open":
+				if (action.line !== undefined) {
+					this.focusPane("editor");
+					if (action.split) {
+						this.split(action.split);
+					}
+					this.setJump();
+					if (this.goTo(this.displayPath(action.path), action.line, action.col ?? 0)) {
+						this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+					}
+					this.foundFile(action.path);
+					if (action.stay && this.treeOpen) {
+						this.focusPane("tree");
+					}
+					return;
+				}
 				if (action.split) {
 					this.split(action.split, this.displayPath(action.path));
 					this.foundFile(action.path);
@@ -1093,7 +1113,7 @@ export class Editor {
 
 	private foundFile(path: string): void {
 		const tree = this.tree;
-		if (!tree?.finder) {
+		if (!tree?.finder || tree.keep) {
 			return;
 		}
 		tree.stopFind();
@@ -1620,7 +1640,7 @@ export class Editor {
 				return {item: {label: path, path}, order};
 			});
 		items.sort((a, b) => a.order - b.order);
-		this.openPicker("Buffers", items.map(({item}) => item));
+		this.showInTree("Buffers", items.map(({item}) => item));
 	}
 
 	get tabCount(): number {
@@ -2409,7 +2429,7 @@ export class Editor {
 			this.info("Nothing has changed");
 			return;
 		}
-		this.openPicker("Changes", items);
+		this.showInTree("Changes", items);
 	}
 
 	private openSearch(query: string): void {
@@ -2417,41 +2437,40 @@ export class Editor {
 			this.error("This Dim can't search files");
 			return;
 		}
-		this.openPicker("Search", []);
-		this.picker!.live = true;
-		this.picker!.insert(query);
+		const tree = this.showInTree("Search", [], {keep: true, live: true});
+		tree?.finder?.insert(query);
 		this.runSearch();
 	}
 
 	private runSearch(): void {
-		const picker = this.picker;
+		const tree = this.tree;
+		const picker = tree?.finder;
 		clearTimeout(this.searchTimer);
 		this.stopSearch?.();
 		this.stopSearch = undefined;
-		if (!picker?.live || !this.host.search) {
+		if (!tree || !picker?.live || !this.host.search) {
 			return;
 		}
 		const query = picker.query;
 		if (!query.trim()) {
-			picker.setItems([]);
+			tree.setItems([]);
 			return;
 		}
 		this.searchTimer = setTimeout(() => {
 			this.stopSearch = this.host.search!(query, (hits) => {
-				if (this.picker !== picker || picker.query !== query) {
+				if (this.tree !== tree || tree.finder !== picker || picker.query !== query) {
 					return;
 				}
-				picker.setItems(hits.map((hit) => {
-					const text = hit.text.trimStart();
-					const prefix = `${hit.path}:${hit.line + 1}: `;
+				tree.setItems(this.treeItems(tree, hits.map((hit) => {
+					const prefix = `${hit.line + 1}  `;
 					return {
-						label: prefix + text.trimEnd(),
+						label: prefix + hit.text.trim(),
 						matchFrom: prefix.length,
 						path: hit.path,
 						line: hit.line,
 						col: hit.col,
 					};
-				}));
+				})));
 				this.host.redraw?.();
 			});
 		}, SEARCH_DELAY);
@@ -2542,6 +2561,12 @@ export class Editor {
 		text = text.replace(/\r\n?/g, "\n");
 		if (this.picker) {
 			this.picker.insert(text.split("\n")[0]);
+			return;
+		}
+		if (this.mode === "normal" && this.treeFocused && this.tree?.typing) {
+			for (const key of [...text.split("\n")[0]]) {
+				this.treeKey(key);
+			}
 			return;
 		}
 		if (this.mode === "cmdline") {
@@ -3308,15 +3333,6 @@ export class Editor {
 			this.error("This Dim can't list files");
 			return;
 		}
-		const wasOpen = this.treeOpen;
-		this.openTree();
-		const tree = this.tree;
-		if (!tree || !this.treeOpen) {
-			return;
-		}
-		if (!wasOpen) {
-			this.findOpenedTree = true;
-		}
 		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
 		const rank = new Map(this.recent.map((path, index) => [path, index]));
 		const items = this.host.listFiles().map((path, index) => {
@@ -3324,10 +3340,38 @@ export class Editor {
 			const recent = full === current ? undefined : rank.get(full);
 			const boost = full === current ? -RECENT_BOOST : recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
 			const order = full === current ? Infinity : recent ?? MAX_RECENT + index;
-			return {item: {label: relative(tree.root, full), path: full, boost}, order};
+			return {item: {label: path, path: full, boost}, order};
 		});
 		items.sort((a, b) => a.order - b.order);
-		tree.startFind(items.filter(({item}) => !item.label.startsWith("..") && !isAbsolute(item.label)).map(({item}) => item));
+		this.showInTree("Files", items.map(({item}) => item), {browse: true});
+	}
+
+	private showInTree(title: string, items: PickerItem[], options: FindOptions = {}): FileTree | undefined {
+		const wasOpen = this.treeOpen;
+		this.openTree();
+		const tree = this.tree;
+		if (!tree || !this.treeOpen) {
+			return undefined;
+		}
+		if (!wasOpen) {
+			this.findOpenedTree = true;
+		}
+		tree.startFind(title, this.treeItems(tree, items), options);
+		return tree;
+	}
+
+	private treeItems(tree: FileTree, items: PickerItem[]): PickerItem[] {
+		return items.flatMap((item) => {
+			if (item.path === undefined) {
+				return [];
+			}
+			const full = resolve(this.cwd(), item.path);
+			const rel = relative(tree.root, full);
+			if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+				return [];
+			}
+			return [item.line === undefined ? {...item, label: rel, path: full} : {...item, group: rel, path: full}];
+		});
 	}
 
 	private expandSelection(): void {
@@ -3473,12 +3517,12 @@ export class Editor {
 					}
 					return (lines[at] ?? "").trim();
 				};
-				this.openPicker("References", locations.map((location) => ({
-					label: `${location.path}:${location.line + 1}  ${source(location.path, location.line)}`,
+				this.showInTree("References", locations.map((location) => ({
+					label: `${location.line + 1}  ${source(location.path, location.line)}`,
 					path: location.path,
 					line: location.line,
 					col: location.col,
-				})));
+				})), {keep: true});
 			},
 		);
 	}
@@ -3928,12 +3972,12 @@ export class Editor {
 					this.error("No symbols found");
 					return;
 				}
-				this.openPicker("Symbols", symbols.map((symbol) => ({
-					label: `${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
+				this.showInTree("Symbols", symbols.map((symbol) => ({
+					label: `${symbol.line + 1}  ${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
 					path: filename,
 					line: symbol.line,
 					col: symbol.col,
-				})));
+				})), {keep: true});
 			},
 		);
 	}
@@ -3943,7 +3987,7 @@ export class Editor {
 		for (const [path, list] of this.diagnostics) {
 			for (const note of list) {
 				items.push({
-					label: `${note.severity} ${path}:${note.line + 1}  ${note.message.split("\n")[0]}`,
+					label: `${note.line + 1}  ${note.severity}: ${note.message.split("\n")[0]}`,
 					path,
 					line: note.line,
 					col: note.col,
@@ -3951,7 +3995,7 @@ export class Editor {
 			}
 		}
 		if (items.length) {
-			this.openPicker("Errors", items);
+			this.showInTree("Errors", items, {keep: true});
 			return;
 		}
 		if (this.filename !== undefined) {
@@ -4135,13 +4179,8 @@ export class Editor {
 		const count = parsedCount.count;
 		this.lastParse = {register, count, bodyStart: k.i - 1};
 		const n = count ?? 1;
-		if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
+		if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]" || key === "<C-g>") {
 			key += k.next();
-		} else if (key === " ") {
-			key = `<Space>${k.next()}`;
-			if (key === "<Space>g") {
-				key += k.next();
-			}
 		}
 
 		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf", "gq"].includes(key)) {
@@ -4150,6 +4189,9 @@ export class Editor {
 
 		if (key === "<C-n>") {
 			return {run: () => this.ex("TreeToggle")};
+		}
+		if (key === "<C-p>") {
+			return {run: () => this.findInTree()};
 		}
 
 		if (MARKER_KEYS.has(key) && this.isFoldMarker(this.cursor.line)) {
@@ -4417,9 +4459,7 @@ export class Editor {
 				return {run: () => this.foldCommand(key, n)};
 			case "<M-o>":
 				return {run: () => this.expandSelection()};
-			case "<Space>f":
-				return {run: () => this.findInTree()};
-			case "<Space>b":
+			case "gb":
 				return {run: () => this.openBufferPicker()};
 			case "gt":
 			case "<C-PageDown>":
@@ -4437,21 +4477,21 @@ export class Editor {
 						}
 					},
 				};
-			case "<Space>/":
+			case "<C-s>":
 				return {run: () => this.openSearch("")};
-			case "<Space>t":
+			case "<C-t>":
 				return {run: () => this.toggleTerminal()};
-			case "<Space>gs":
-			case "<Space>gb":
-			case "<Space>gp":
-			case "<Space>gr":
-			case "<Space>ga":
-				return {repeatable: key === "<Space>gr", run: () => this.gitCommand(key.slice(-1))};
-			case "<Space>s":
+			case "<C-g>s":
+			case "<C-g>b":
+			case "<C-g>p":
+			case "<C-g>r":
+			case "<C-g>a":
+				return {repeatable: key === "<C-g>r", run: () => this.gitCommand(key.slice(-1))};
+			case "gO":
 				return {run: () => this.showSymbols()};
-			case "<Space>a":
+			case "<C-q>":
 				return {run: () => this.startCmdline(":", "Agent ")};
-			case "<Space>d":
+			case "g!":
 				return {run: () => this.showDiagnostics()};
 			case "gr":
 				return {run: () => this.findReferences()};
@@ -4488,7 +4528,7 @@ export class Editor {
 				return {run: () => this.ex("x")};
 			case "ZQ":
 				return {run: () => this.ex("q!")};
-			case "<C-g>":
+			case "<C-g><C-g>":
 				return {
 					run: () => {
 						const name = this.filename ?? "[No Name]";

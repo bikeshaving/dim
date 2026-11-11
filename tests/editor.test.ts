@@ -589,20 +589,24 @@ test("K includes the errors on the line", async () => {
 	assert.equal(editor.popup, "**error:** bad");
 });
 
-test("gr lists references in the finder and Enter goes there", async () => {
+const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) => (row.kind === "node" ? [dim.tree!.rowText(row).text.trim()] : []));
+
+test("gr lists references in the tree, under their file, and Enter goes there", async () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
 	editor.host.references = async () => [{path: "a.ts", line: 2, col: 1}, {path: "a.ts", line: 1, col: 0}];
 	editor.feedKeys("gr");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.picker?.matches[0].item.label, "a.ts:3  three");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+	assert.equal(editor.focus, "editor");
+	assert.equal(editor.tree?.finder?.title, "References");
 });
 
-test("<Space>s lists symbols", async () => {
+test("gO lists symbols", async () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\n"}, async () => []);
 	editor.host.symbols = async () => [{name: "two", kind: "function", line: 1, col: 0}];
-	editor.feedKeys(" s");
+	editor.feedKeys("gO");
 	await new Promise((done) => setImmediate(done));
 	editor.feedKeys("<CR>");
 	assert.equal(editor.cursor.line, 1);
@@ -627,12 +631,12 @@ test("]d and [d go through errors and wrap", () => {
 	assert.equal(editor.fileDiagnostics.length, 0);
 });
 
-test("<Space>d lists errors from every file", () => {
+test("g! lists errors from every file", () => {
 	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
 	editor.setDiagnostics("a.ts", [{line: 0, col: 0, endLine: 0, endCol: 1, severity: "error", message: "first\nmore"}]);
 	editor.setDiagnostics("b.ts", [{line: 4, col: 0, endLine: 4, endCol: 1, severity: "warning", message: "second"}]);
-	editor.feedKeys(" d");
-	assert.deepEqual(editor.picker?.items.map((item) => item.label), ["error a.ts:1  first", "warning b.ts:5  second"]);
+	editor.feedKeys("g!");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "1  error: first", "▾ b.ts", "5  warning: second"]);
 });
 
 test("<M-o> grows a selection by syntax and <M-i> steps back", () => {
