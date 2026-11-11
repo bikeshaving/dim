@@ -999,7 +999,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		});
 		const finder = tree.finder;
 		if (finder) {
-			const title = `${finder.title}: `;
+			const title = tree.browse ? "" : `${finder.title}: `;
 			setText(treeQuery, `${title}${finder.query} `);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, title.length]]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
@@ -1600,7 +1600,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		renderHints();
 		renderPopup();
 		tellServer();
-		setClass(root, editor.picker ? "dim cmdline" : `dim ${editor.mode}`);
+		const typing = editor.picker || (editor.treeFocused && editor.tree?.typing);
+		setClass(root, typing ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (embed && editor.terminalFocused && editor.mode !== "cmdline") {
 			if (document.activeElement !== embed) {
