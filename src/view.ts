@@ -28,7 +28,8 @@ const STYLE = `
 	.pane.edit { flex: 1; }
 	.pane.term { flex: none; }
 	.pane.term embed { flex: 1; min-height: 0; width: 100%; }
-	.pane.tree { border-right: 1px solid #585858; }
+	.divider { flex: none; width: 1ch; border-left: 1px solid #585858; }
+	.windows > .divider { position: absolute; }
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
@@ -77,7 +78,6 @@ const STYLE = `
 	.tabline .tab.current { font-weight: normal; background-color: Canvas; }
 	.windows { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 	.window { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
-	.window.separated { border-left: 1px solid #585858; }
 	.edit-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 	.edit-body .rows { min-width: 0; }
 	.minimap { flex: none; width: 10ch; }
@@ -344,7 +344,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	setStyle(termPane, "display", "none");
 	const tabLine = element("div", "tabline");
 	const editPane = element("div", "pane edit", tabLine, windowArea, coverStatus, termPane);
-	const main = element("div", "main", treePane, editPane);
+	const sideDivider = element("div", "divider");
+	const main = element("div", "main", treePane, sideDivider, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
 	const position = element("span", "position");
@@ -370,12 +371,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let caret: {node: Node; offset: number} | undefined;
 	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
 	const rowMarks = new Map<HTMLElement, {node: Text; key: string; ranges: Array<[Highlight, StaticRange]>}>();
-	let layoutWidth = 0;
 	let sidebarWidth = TREE_WIDTH;
-	let resizingSidebar = false;
 	let treeTextWidth = TREE_WIDTH - 1;
-	let resizingPane: {id: number; axis: "width" | "height"; origin: number} | undefined;
-	let resizingTerminal = false;
+	let drag: ((event: MouseEvent) => void) | undefined;
 	let areaHeight = 0;
 	let areaTop = 0;
 	let tabsKey: string | undefined;
@@ -398,6 +396,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	interface Pane {
 		id: number;
 		box: HTMLElement;
+		divider: HTMLElement;
 		body: HTMLElement;
 		rows: HTMLElement;
 		rowElements: HTMLElement[];
@@ -417,6 +416,16 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		height: number;
 	}
 
+	function press(target: HTMLElement, handler: (event: MouseEvent) => void): void {
+		target.addEventListener("mousedown", (event) => {
+			if (editor.picker && !pickerBox.contains(event.target as Node)) {
+				return;
+			}
+			handler(event);
+			render();
+		});
+	}
+
 	function makePane(id: number): Pane {
 		const rows = element("div", "rows");
 		const name = element("span", "name");
@@ -431,12 +440,66 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(minimap, "display", "none");
 		const body = element("div", "edit-body", rows, minimap, context);
 		const box = element("div", "window", body, status);
-		windowArea.append(box);
-		return {
-			id, box, body, rows, rowElements: [], rowState: new WeakMap(), screen: [], rowKeys: [],
+		const divider = element("div", "divider");
+		windowArea.append(box, divider);
+		const made: Pane = {
+			id, box, divider, body, rows, rowElements: [], rowState: new WeakMap(), screen: [], rowKeys: [],
 			context, contextKey: "", minimap, mapKey: "", status, name, position, percent, branch,
 			rect: {id, x: 0, y: 0, width: 1, height: 1}, height: 1,
 		};
+		const focus = (): void => {
+			if (id !== editor.currentWindow || editor.focus !== "editor") {
+				editor.focusWindow(id);
+			}
+			pane = made;
+		};
+		press(divider, () => {
+			drag = (event) => {
+				editor.moveEdge(id, "left", Math.floor(event.clientX - divider.getBoundingClientRect().left));
+			};
+		});
+		press(status, () => {
+			const moved = (event: MouseEvent): number => Math.floor(event.clientY - status.getBoundingClientRect().top);
+			if (editor.hasEdge(id, "bottom")) {
+				drag = (event) => {
+					editor.moveEdge(id, "bottom", moved(event));
+				};
+			} else if (editor.terminal?.open) {
+				drag = (event) => {
+					editor.terminalRows = editor.terminalShownRows - moved(event);
+				};
+			} else {
+				focus();
+			}
+		});
+		press(rows, (event) => {
+			focus();
+			const at = pointer(event);
+			if (event.detail >= 2) {
+				editor.selectAt(at.line, at.column, event.detail);
+			} else {
+				editor.click(at.line, at.column);
+			}
+			if (event.button === 0) {
+				drag = (moved) => {
+					const to = pointer(moved);
+					editor.drag(to.line, to.column);
+				};
+			}
+		});
+		press(context, (event) => {
+			focus();
+			const row = (event.target as Element).closest?.(".ctx") as HTMLElement | null | undefined;
+			if (row) {
+				editor.click(Number(row.dataset.line), 0);
+			}
+		});
+		press(minimap, (event) => {
+			focus();
+			jumpFromMap(event);
+			drag = jumpFromMap;
+		});
+		return made;
 	}
 
 	const panes = new Map<number, Pane>();
@@ -449,6 +512,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			setMarks(old, undefined, []);
 		}
 		gone.box.remove();
+		gone.divider.remove();
 		panes.delete(gone.id);
 	}
 
@@ -475,17 +539,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
-		const treeWidth = zoomed ? width - 1 : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
+		const treeWidth = zoomed ? width : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
 		treeTextWidth = treeWidth - 1;
 		setStyle(treeRows, "display", picker ? "none" : "block");
 		setStyle(treeQuery, "display", picker ? "none" : "block");
 		setStyle(pickerBox, "display", picker ? "flex" : "none");
 		setStyle(treePane, "display", split ? "flex" : "none");
-		setStyle(treePane, "width", `${treeWidth}ch`);
+		setStyle(treePane, "width", `${treeTextWidth}ch`);
+		setStyle(sideDivider, "display", split ? "block" : "none");
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
 		setStyle(coverStatus, "display", covered && statusShown ? "flex" : "none");
-		layoutWidth = split ? treeWidth + 1 : 0;
-		const rects = editor.windowRects(Math.max(1, width - layoutWidth), areaHeight);
+		const rects = editor.windowRects(Math.max(1, width - (split ? treeWidth : 0)), areaHeight);
 		const ids = new Set(rects.map((rect) => rect.id));
 		for (const old of [...panes.values()]) {
 			if (!ids.has(old.id)) {
@@ -499,15 +563,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				target = makePane(rect.id);
 				panes.set(rect.id, target);
 			}
-			const edge = rect.x > 0 ? 1 : 0;
 			target.rect = rect;
 			target.height = Math.max(1, rect.height - (statusShown ? 1 : 0));
-			setClass(target.box, edge ? "window separated" : "window");
 			setStyle(target.box, "display", covered ? "none" : "flex");
-			setStyle(target.box, "left", `${rect.x - edge}ch`);
+			setStyle(target.box, "left", `${rect.x}ch`);
 			setStyle(target.box, "top", `${rect.y}lh`);
-			setStyle(target.box, "width", `${rect.width + edge}ch`);
+			setStyle(target.box, "width", `${rect.width}ch`);
 			setStyle(target.box, "height", `${rect.height}lh`);
+			setStyle(target.divider, "display", rect.x > 0 && !covered ? "block" : "none");
+			setStyle(target.divider, "left", `${rect.x - 1}ch`);
+			setStyle(target.divider, "top", `${rect.y}lh`);
+			setStyle(target.divider, "height", `${rect.height}lh`);
 			setStyle(target.status, "display", statusShown ? "flex" : "none");
 			setClass(target.rows, editor.options.wrap ? "rows wrap" : "rows");
 			const mapWidth = editor.options.minimap && !covered && !zoomed && rect.width >= MIN_MAP_PANE ? MAP_WIDTH : 0;
@@ -888,14 +954,15 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 	}
 
-	function pointer(event: MouseEvent): {line: number; column: number} | undefined {
+	function pointer(event: MouseEvent): {line: number; column: number} {
 		const y = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
-		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - areaTop - pane.rect.y));
+		const box = pane.rows.getBoundingClientRect();
+		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - Math.floor(box.top)));
 		const at = pane.screen[row];
 		const line = at && at.line <= editor.last ? at.line : editor.last;
 		const start = at && at.line <= editor.last ? displayCol(editor.lines[line], at.from, editor.options.tabstop) : 0;
-		const column = x - layoutWidth - pane.rect.x - editor.gutterWidth() + editor.left + start;
+		const column = x - Math.floor(box.left) - editor.gutterWidth() + editor.left + start;
 		return {line, column: Math.max(0, column)};
 	}
 
@@ -1658,144 +1725,71 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		render();
 	});
 
-	let dragging = false;
-	let draggingMap = false;
-
 	function jumpFromMap(event: MouseEvent): void {
 		const box = pane.minimap.getBoundingClientRect();
 		const scale = Math.max(1, editor.lines.length / (box.height * 2));
 		const y = Math.max(0, Math.min(box.height - 1, event.clientY - box.top));
 		editor.click(Math.min(editor.last, Math.floor(y * 2 * scale)), 0);
 		editor.feed("zz");
-		render();
 	}
 
 	main.addEventListener("mousedown", (event) => {
-		if (termPane.contains(event.target as Node)) {
-			editor.focusPane("terminal");
-			render();
-			return;
+		if (!termPane.contains(event.target as Node)) {
+			event.preventDefault();
 		}
-		event.preventDefault();
-		const row = Math.floor(event.clientY);
-		const x = Math.floor(event.clientX);
-		if (editor.picker) {
-			const item = (event.target as Element | null)?.closest?.(".item") as HTMLElement | null | undefined;
-			const index = item && item.parentElement === pickerList ? [...pickerList.children].indexOf(item) : -1;
-			if (index >= 0) {
-				editor.clickPicker(pickerFirst + index, event.detail);
-				render();
-			}
-			return;
-		}
-		if (treePane.style.getPropertyValue("display") !== "none" && x === layoutWidth - 1) {
-			resizingSidebar = true;
-			return;
-		}
-		if (editor.treeOpen && x < layoutWidth) {
-			if (row === 0) {
-				editor.focusTreeFind();
-				render();
-			} else if (row - 1 < treeRowElements.length) {
-				editor.clickTree(row - 1, x, event.detail);
-				render();
-			}
-			return;
-		}
-		const tab = (event.target as Element | null)?.closest?.(".tab") as HTMLElement | null | undefined;
-		if (tab) {
-			editor.goTab(Number(tab.dataset.index));
-			render();
-			return;
-		}
-		const target = paneAt(event);
-		if (!target) {
-			return;
-		}
-		const {rect} = target;
-		const local = x - layoutWidth;
-		const y = row - areaTop;
-		if (rect.x > 0 && local === rect.x - 1) {
-			const left = [...panes.values()].find((other) =>
-				other.rect.x + other.rect.width + 1 === rect.x && other.rect.y <= y && y < other.rect.y + other.rect.height);
-			if (left) {
-				resizingPane = {id: left.id, axis: "width", origin: left.rect.x};
-			}
-			return;
-		}
-		if (editor.terminal?.open && y === rect.y + rect.height - 1 && rect.y + rect.height === areaHeight) {
-			resizingTerminal = true;
-			return;
-		}
-		if (editor.windowCount > 1 && y === rect.y + rect.height - 1 && rect.y + rect.height < areaHeight) {
-			resizingPane = {id: target.id, axis: "height", origin: rect.y};
-			return;
-		}
-		if (target.id !== editor.currentWindow || editor.focus !== "editor") {
-			editor.focusWindow(target.id);
-		}
-		pane = target;
-		const contextRow = (event.target as Element | null)?.closest?.(".ctx") as HTMLElement | null | undefined;
-		if (contextRow) {
-			editor.click(Number(contextRow.dataset.line), 0);
-			render();
-			return;
-		}
-		if (event.target === target.minimap) {
-			draggingMap = true;
-			jumpFromMap(event);
-			return;
-		}
-		if (y - target.rect.y < target.rowElements.length) {
-			const at = pointer(event);
-			if (at && event.detail >= 2) {
-				editor.selectAt(at.line, at.column, event.detail);
-			} else if (at) {
-				editor.click(at.line, at.column);
-			}
-			dragging = event.button === 0;
-		}
+	});
+
+	termPane.addEventListener("mousedown", () => {
+		editor.focusPane("terminal");
 		render();
 	});
 
+	press(pickerList, (event) => {
+		const item = (event.target as Element).closest?.(".item") as HTMLElement | null | undefined;
+		const index = item && item.parentElement === pickerList ? [...pickerList.children].indexOf(item) : -1;
+		if (index >= 0) {
+			editor.clickPicker(pickerFirst + index, event.detail);
+		}
+	});
+
+	press(treeQuery, () => {
+		editor.focusTreeFind();
+	});
+
+	press(treeRows, (event) => {
+		const row = (event.target as Element).closest?.(".row") as HTMLElement | null | undefined;
+		const index = row ? treeRowElements.indexOf(row) : -1;
+		if (index >= 0) {
+			editor.clickTree(index, Math.floor(event.clientX - row!.getBoundingClientRect().left), event.detail);
+		}
+	});
+
+	press(sideDivider, () => {
+		drag = (event) => {
+			const width = Math.floor(event.clientX - treePane.getBoundingClientRect().left) + 1;
+			sidebarWidth = Math.max(10, Math.min(Math.floor(window.innerWidth) - MIN_EDIT_WIDTH, width));
+		};
+	});
+
+	press(tabLine, (event) => {
+		const tab = (event.target as Element).closest?.(".tab") as HTMLElement | null | undefined;
+		if (tab) {
+			editor.goTab(Number(tab.dataset.index));
+		}
+	});
+
 	document.addEventListener("mousemove", (event) => {
-		if (draggingMap) {
-			jumpFromMap(event);
-			return;
+		if (!(event.buttons & 1)) {
+			drag = undefined;
 		}
-		if (resizingTerminal) {
-			editor.terminalRows = Math.floor(window.innerHeight) - 2 - Math.floor(event.clientY);
-			render();
-			return;
-		}
-		if (resizingPane) {
-			const at = resizingPane.axis === "width" ? Math.floor(event.clientX) - layoutWidth : Math.floor(event.clientY) - areaTop + 1;
-			editor.resizeWindow(resizingPane.id, resizingPane.axis, at - resizingPane.origin);
-			render();
-			return;
-		}
-		if (resizingSidebar) {
-			sidebarWidth = Math.max(10, Math.min(Math.floor(window.innerWidth) - MIN_EDIT_WIDTH, Math.floor(event.clientX)));
-			render();
-			return;
-		}
-		if (!dragging || !(event.buttons & 1)) {
-			dragging = false;
-			return;
-		}
-		const at = pointer(event);
-		if (at) {
-			editor.drag(at.line, at.column);
+		if (drag) {
+			drag(event);
 			render();
 		}
 	});
 
 	document.addEventListener("mouseup", () => {
-		resizingSidebar = false;
-		resizingPane = undefined;
-		resizingTerminal = false;
-		draggingMap = false;
-		dragging = false;
+		drag = undefined;
 	});
 
 	document.addEventListener("wheel", (event) => {
@@ -1810,7 +1804,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 		const lines = Math.sign(event.deltaY) * 3;
 		const target = paneAt(event);
-		if (editor.treeOpen && Math.floor(event.clientX) < layoutWidth) {
+		if (treePane.contains(event.target as Node)) {
 			editor.scrollTree(lines);
 		} else if (target) {
 			editor.withWindow(target.id, () => editor.scrollLines(lines));

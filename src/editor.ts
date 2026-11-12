@@ -1335,6 +1335,47 @@ export class Editor {
 		node.weights = sizes;
 	}
 
+	private edge(id: number, side: "left" | "bottom"): {node: Split; index: number} | undefined {
+		const split = side === "left" ? "row" : "column";
+		let found: {node: Split; index: number} | undefined;
+		const walk = (node: Layout): boolean => {
+			if ("window" in node) {
+				return node.window === id;
+			}
+			for (let index = 0; index < node.children.length; index++) {
+				if (walk(node.children[index])) {
+					const before = side === "left" ? index - 1 : index;
+					if (!found && node.split === split && before >= 0 && before < node.children.length - 1) {
+						found = {node, index: before};
+					}
+					return true;
+				}
+			}
+			return false;
+		};
+		walk(this.windowLayout);
+		return found;
+	}
+
+	hasEdge(id: number, side: "left" | "bottom"): boolean {
+		return this.edge(id, side) !== undefined;
+	}
+
+	moveEdge(id: number, side: "left" | "bottom", by: number): void {
+		this.windowRects(this.area.width, this.area.height);
+		const found = this.edge(id, side);
+		if (!found) {
+			return;
+		}
+		const {node, index} = found;
+		const min = node.split === "row" ? 1 : 2;
+		const sizes = shares(node.weights ?? node.children.map(() => 1), node.room ?? 1, min);
+		const delta = Math.max(min - sizes[index], Math.min(sizes[index + 1] - min, Math.round(by)));
+		sizes[index] += delta;
+		sizes[index + 1] -= delta;
+		node.weights = sizes;
+	}
+
 	private resizeCurrent(axis: "width" | "height", size: number): void {
 		if (this.terminalFocused && axis === "height") {
 			this.terminalRows = Math.max(1, Math.min(10000, Math.round(size)));
