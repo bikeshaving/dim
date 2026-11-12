@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {delimiter, extname, isAbsolute, join, relative, resolve} from "node:path";

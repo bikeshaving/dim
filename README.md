@@ -3,14 +3,14 @@
 A vim clone written with [TermDOM](https://termdom.org).
 
 ```sh
-npm install
-node src/main.ts [file]
-npm test
-npm run typecheck
+bun install
+bun src/main.ts [file]
+bun test
+bun run typecheck
 ```
 
-Dim uses the TermDOM checkout next to it (`../termdom`). Escape arrives as its
-own key there; in the published 0.2.5 it can merge with the key after it.
+Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
+0.2.5 it can merge with the key after it.
 
 ## Layout
 
