@@ -48,23 +48,23 @@ export interface RowText {
 }
 
 const HELP = [
-	'" Dim file tree (? hides this)',
-	'" o, Enter: open file or folder',
-	'" go: open file, stay here',
-	'" s, i: open beside, open below',
-	'" O: open folder and all below',
-	'" x: close parent folder',
-	'" X: close all folders below',
-	'" p: parent    P: root',
-	'" K: first     J: last child',
-	'" C: make this the root',
-	'" u: root up   U: up, keep open',
-	'" r: refresh   R: refresh all',
-	'" I: hidden files  F: files',
-	'" /: find a file  Tab: to the tree',
-	'" n N: next  * #: name',
-	'" A: zoom      q, Ctrl-n: close',
-	'" Ctrl-w w: other window',
+	'Dim file tree (? hides this)',
+	'o, Enter: open file or folder',
+	'go: open file, stay here',
+	's, i: open beside, open below',
+	'O: open folder and all below',
+	'x: close parent folder',
+	'X: close all folders below',
+	'p: parent    P: root',
+	'K: first     J: last child',
+	'C: make this the root',
+	'u: root up   U: up, keep open',
+	'r: refresh   R: refresh all',
+	'I: hidden files  F: files',
+	'/: find a file  Tab: to the tree',
+	'n N: next  * #: name',
+	'A: zoom      q, Ctrl-n: close',
+	'Ctrl-w w: other window',
 ];
 
 const MAX_RECURSIVE_OPEN = 500;
@@ -390,12 +390,12 @@ export class FileTree {
 		const previous = this.rows[this.cursor];
 		const selectedPath = previous?.kind === "node" ? previous.node.path : undefined;
 		const rows: TreeRow[] = this.help
-			? HELP.map((text) => ({kind: "help", text}))
-			: [{kind: "help", text: '" Press ? for help'}];
+			? [...HELP.map((text): TreeRow => ({kind: "help", text})), {kind: "blank"}]
+			: [];
 		if (this.finder && this.placedRoot !== this.root) {
 			this.place();
 		}
-		rows.push({kind: "blank"}, {kind: "up"}, {kind: "root"});
+		rows.push({kind: "up"}, {kind: "root"});
 		if (this.finding) {
 			this.found(rows);
 		} else {
@@ -406,7 +406,8 @@ export class FileTree {
 			const index = this.indexOf(selectedPath);
 			this.cursor = index >= 0 ? index : this.rootIndex();
 		} else if (previous && previous.kind !== "help") {
-			this.cursor = rows.findIndex((row) => row.kind === previous.kind);
+			const index = rows.findIndex((row) => row.kind === previous.kind);
+			this.cursor = index >= 0 ? index : this.rootIndex();
 		}
 		this.fixView();
 	}

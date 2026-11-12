@@ -999,14 +999,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		});
 		const finder = tree.finder;
 		if (finder) {
-			const title = tree.browse ? "" : `${finder.title}: `;
+			const title = tree.browse ? "/" : `${finder.title}: `;
 			setText(treeQuery, `${title}${finder.query} `);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, title.length]]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
 				caret = {node: treeQuery.firstChild as Text, offset: title.length + finder.cursor};
 			}
 		} else {
-			const hint = "/ finds a file";
+			const hint = tree.help ? "/ finds a file" : "/ finds a file · ? shows help";
 			setText(treeQuery, hint);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, hint.length]]);
 		}
