@@ -75,8 +75,9 @@ command, or a whole insert) compose into one undo step.
 
 ## Finding files
 
-The file tree has a search box at the top. `/` in the tree, or `<C-p>` or
-`:Files` anywhere, puts you in it, opening the tree if it was closed.
+The file tree has a box at the top. `/` in the tree, or `<C-p>` anywhere,
+puts you in it, opening the tree if it was closed. `:files [text]` does the
+same search from the command line and leaves you in the results.
 It searches your project's files, using git's list when there is one, and
 your file stays in view the whole time. Capital letters in what you type
 match exactly.
@@ -95,15 +96,15 @@ you're in comes last.
 
 In the search box, `<C-n>` and `<C-p>` or the arrows move between files,
 Enter opens one, `<C-v>` opens it beside your file, and `<C-x>` below.
-`<Tab>` moves into the results, where the tree's own keys work, and `/` goes
-back to the search. `<C-l>` goes to your file and keeps the search, and
+`<Tab>` moves into the results, where the tree's own keys work, and `/` or
+`<Tab>` goes back to the box. `<C-l>` goes to your file and keeps the search, and
 `<C-w>h` comes back. Esc puts the tree back as it was, and closes it if the
 search opened it. After you open a file, the tree shows it in place.
 
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 
-`<C-s>` or `:Grep [text]` searches the text of every file as you type, with
+`<C-s>` or `:grep [text]` searches the text of every file as you type, with
 `git grep` when there is a repository and by reading the files when there
 isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest matches
 come first. Start a word with `'` to match it exactly, as in fzf.
@@ -113,9 +114,19 @@ come first. Start a word with `'` to match it exactly, as in fzf.
 Every list of places shows in the tree, in the same way: the search
 results, references (`gr`), symbols (`gO`), errors (`g!`), open buffers
 (`gb`), and changed files (`<C-g>s`). Each line sits under its file, and each
-file under its folders, sorted so the best match is on top. The box at the
-top of the tree names the list and filters it as you type. The file you're
+file under its folders, sorted so the best match is on top. The file you're
 editing stays in view.
+
+The box at the top of the tree holds the command that made the list, the
+same text you would type on the command line: `/text` for files,
+`:grep text`, `:refs` for the word under the cursor or `:refs name` for a
+word in this file, `:symbols`, `:errors`, `:buffers`, and `:changes`. Text
+after `:symbols`, `:errors`, `:buffers`, or `:changes` narrows the list.
+
+A command leaves you in the list, where `j`, `k`, and Enter work. `/` or
+`<Tab>` moves into the box, and all of it can be edited: change the text to
+narrow the list as you type, or change the command and press Enter to run
+it and show another list.
 
 The keys are the same as for finding a file. Enter goes to the place,
 `<C-v>` opens it beside your file, and `<C-x>` or `<C-s>` below. Lists of
@@ -202,9 +213,16 @@ The branch shows at the bottom right.
 - `s` lists the changed files in the tree.
 - `<C-g>` shows the file name and position, which `<C-g>` alone does in vim.
 
-`:Git args` runs any git command, such as `:Git commit -m "Fix it"` or
-`:Git log --oneline`. Short output shows on the command line and long output
-in a popup. `:Git` alone shows a short status. `commit` needs `-m`, since
+`:review [branch]` compares with where your branch left another one instead
+of with what's staged, so the gutter, `]c`, `<C-g>p`, the tree's marks, and
+`:changes` all show what the branch changes: a pull request, as its reviewer
+sees it. With no name it picks the remote's main branch. The bottom line
+shows `main...yours` while it's on, staging is off, and `:review off` ends
+it.
+
+`:git args` runs any git command, such as `:git commit -m "Fix it"` or
+`:git log --oneline`. Short output shows on the command line and long output
+in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
 ## Selecting by syntax
@@ -220,7 +238,9 @@ When you scroll into a function or block, the lines that opened it stay pinned
 at the top of the pane, in faint text. Click one to go there. They take at
 most three rows; when there are more, you see the outermost and the two
 innermost, with `··· N more` after the outermost marking the ones left out. When it
-has to shrink, the inner lines go first and the outermost goes last. In files
+has to shrink, the inner lines go first and the outermost goes last. A pinned
+line lets go as its block's closing line reaches it, and the rows above it
+stay as they are. In files
 with syntax highlighting, the header takes the place of `scrolloff` at the
 top: the cursor always keeps three rows above it, filled by the header or by
 code, so it stays on the same row while you scroll up. `:set nosticky` turns
@@ -284,14 +304,14 @@ or nothing at all:
   definition, for servers that don't know declarations), `gy` to the type, and
   `gi` to the implementation. `<C-o>` and `<C-i>` go back and forward through
   your jumps, across files.
-- `gr` lists every reference in the tree, each line under its file.
-- `cr` renames the word under the cursor. It opens `:Rename old` on the command
+- `gr` or `:refs` lists every reference in the tree, each line under its file.
+- `cr` renames the word under the cursor. It opens `:rename old` on the command
   line for you to change. Other files it changes stay open and unsaved, so
   `:wa` saves them and `u` in each undoes it.
 - `ga` lists the fixes and other actions the server offers here, its
   preferred fix first.
 - `gq{motion}`, `gqq`, and visual `gq` format those lines with the server.
-  `:Format` formats the whole file. In a file with no server, `gq` wraps the
+  `:format` formats the whole file. In a file with no server, `gq` wraps the
   text at 79 columns, like vim.
 - `K` shows the docs for the word under the cursor in a popup, with any error
   on that line. Any key closes it.
@@ -302,7 +322,7 @@ or nothing at all:
 
 ## Agent
 
-`<C-q>` or `:Agent {message}` asks a coding agent, over the Agent Client
+`<C-q>` or `:agent {message}` asks a coding agent, over the Agent Client
 Protocol. Dim runs `claude-agent-acp` from `node_modules/.bin` or your `PATH`,
 or `npx -y @agentclientprotocol/claude-agent-acp` without it; set `DIM_AGENT`
 to run another agent. The message goes with a link to the current file, and
@@ -312,7 +332,7 @@ The conversation shows in an `[Agent]` pane on the right, with a line for each
 step the agent takes. The agent reads files through Dim, so it sees unsaved
 changes, and its edits go into Dim's buffers, saved, so `u` undoes them. When
 it asks permission, Dim lists the choices in the sidebar; closing the list
-refuses. `:AgentStop` stops it.
+refuses. `:agentstop` stops it.
 
 ## Terminal
 
@@ -334,9 +354,9 @@ program. When the program ends, its last screen stays until you press a key.
 
 ## File tree
 
-`<C-n>` shows and hides it. `dim somedir`, `:e somedir`, or `:Tree` opens
-it. `:TreeToggle`, `:TreeFocus`, `:TreeClose`, `:TreeFind` (show the current
-file), `:TreeCWD`, and `:TreeRefresh` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
+`<C-n>` shows and hides it. `dim somedir`, `:e somedir`, or `:tree` opens
+it. `:treetoggle`, `:treefocus`, `:treeclose`, `:treefind` (show the current
+file), `:treecwd`, and `:treerefresh` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
 and the panes.
 
 In the tree: `o` or Enter opens a file or folder, `go` opens a file but stays

@@ -359,6 +359,11 @@ test("syntax folds nest, and a fold is kept when a line above changes", () => {
 	assert.equal(editor.folds.closedAt(3)?.from, 2);
 });
 
+test("a parameter's multi-line type folds up to its closing line", () => {
+	const editor = typed("function f(message: {\n  a: 1;\n  b: 2;\n  c: 3;\n}): void {\n  x;\n}", "jzc", "typescript");
+	assert.equal(editor.folds.closedAt(1)?.to, 3);
+});
+
 test("syntax folds cover objects, arrays and comments, and python bodies", () => {
 	assert.equal(typed("const a = [\n  1,\n  2,\n];", "zc").folds.closedAt(1)?.to, 2);
 	assert.equal(typed("/* one\n two\n three */\nx", "zc").folds.closedAt(2)?.to, 2);
@@ -420,17 +425,31 @@ test("the count row shows the fold's first non-empty line, and opening it lands 
 	assert.equal(editor.cursor.line, 2);
 });
 
-test("the header shows every block above the first line under it, even at a block's closing line", () => {
+test("the header gives a row back as a block's closing line arrives, and its other rows stay put", () => {
 	const body = Array.from({length: 30}, (_, i) => `      call${i}();`);
 	const text = [...Array.from({length: 20}, (_, i) => `const v${i} = ${i};`), "export class A {", "  method() {", "    if (x) {", ...body, "    }", "  }", "}"].join("\n");
 	const editor = typed(text, "", "typescript");
-	for (let top = 21; top <= 54; top++) {
-		editor.setTop(top);
-		const {lines, skipped} = editor.stickyLines();
-		const below = editor.moveRows(top, lines.length);
-		const wanted = editor.parsed.contextLines(below);
-		assert.equal(lines.length + skipped, wanted.length, `top ${top}`);
+	const at = (top: number): number[] => {
+		const {lines, skipped} = editor.stickyLines(top);
+		assert.equal(skipped, 0, `top ${top}`);
+		return lines;
+	};
+	for (let top = 20; top <= 56; top++) {
+		assert.deepEqual(at(top), [20, 21, 22].slice(0, at(top).length), `top ${top}`);
 	}
+	assert.deepEqual([20, 21, 22, 49, 50, 51, 52, 53, 54, 55].map((top) => at(top).length), [0, 3, 3, 3, 3, 2, 2, 1, 1, 0]);
+});
+
+test("a full header turns by one block at a time through closing lines", () => {
+	const open = ["a {", "  b {", "    c {", "      d {", "        e {"].map((line) => line.replace(/(\w) \{/, "if ($1) {"));
+	const body = Array.from({length: 10}, (_, i) => `          call${i}();`);
+	const text = [...open, ...body, "        }", "      }", "    }", "  }", "}", "end();"].join("\n");
+	const editor = typed(text, "", "typescript");
+	const seen = [1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((top) => {
+		const {lines, skipped} = editor.stickyLines(top);
+		return `${lines.join(" ")}+${skipped}`;
+	});
+	assert.deepEqual(seen, ["0 2 3+1", "0 3 4+2", "0 3 4+2", "0 3 4+2", "0 3 4+2", "0 2 3+1", "0 1 2+0", "0 1+0", "0 1+0", "0+0", "0+0", "+0"]);
 });
 
 test("a shrunken header keeps the outermost line, and the cursor keeps room for its own blocks", () => {

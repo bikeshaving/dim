@@ -113,26 +113,25 @@ const STYLE = `
 	::highlight(dim-diff-add) { color: #5faf5f; }
 	::highlight(dim-diff-delete) { color: #ff5f5f; }
 
-	::highlight(dim-comment) { color: #80a0ff; }
-	::highlight(dim-constant) { color: #ff87af; }
-	::highlight(dim-special-syntax) { color: #ffaf5f; }
-	::highlight(dim-identifier) { color: #5fffff; }
-	::highlight(dim-statement) { color: #ffff5f; }
-	::highlight(dim-preproc) { color: #d787ff; }
-	::highlight(dim-type) { color: #87ff87; }
-	::highlight(dim-title) { color: #ff87ff; font-weight: bold; }
+	::highlight(dim-comment) { color: #5f87af; }
+	::highlight(dim-constant) { color: #afaf87; }
+	::highlight(dim-special-syntax) { color: #d7af87; }
+	::highlight(dim-identifier) { color: #87afd7; }
+	::highlight(dim-statement) { font-weight: bold; }
+	::highlight(dim-preproc) { color: #af87af; }
+	::highlight(dim-type) { color: #87afaf; }
+	::highlight(dim-title) { color: #d7af5f; font-weight: bold; }
 	::highlight(dim-underlined) { color: #87afff; text-decoration-line: underline; }
 	::highlight(dim-error) { background-color: #d70000; color: white; }
 
 	@media (prefers-color-scheme: light) {
-		::highlight(dim-comment) { color: #3a5fcd; }
-		::highlight(dim-constant) { color: #d70000; }
+		::highlight(dim-comment) { color: #4f6fa5; }
+		::highlight(dim-constant) { color: #5f5f00; }
 		::highlight(dim-special-syntax) { color: #af5f00; }
-		::highlight(dim-identifier) { color: #008787; }
-		::highlight(dim-statement) { color: #875f00; }
-		::highlight(dim-preproc) { color: #8700af; }
-		::highlight(dim-type) { color: #008700; }
-		::highlight(dim-title) { color: #af00af; }
+		::highlight(dim-identifier) { color: #005f87; }
+		::highlight(dim-preproc) { color: #875f87; }
+		::highlight(dim-type) { color: #005f5f; }
+		::highlight(dim-title) { color: #875f00; }
 		::highlight(dim-underlined) { color: #5f00d7; }
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
@@ -222,7 +221,7 @@ const INTRO = [
 	"",
 	"type  :q<Enter>         to exit",
 	"type  :e file<Enter>    to open a file",
-	"type  :Tree<Enter>      to browse files",
+	"type  :tree<Enter>      to browse files",
 ];
 
 type Mark = [name: string, start: number, end: number];
@@ -537,7 +536,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(tabLine, "display", areaTop ? "flex" : "none");
 		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
-		const zoomed = !picker && tree?.zoomed === true;
+		const idle = editor.untouched && editor.treeFocused && editor.windowCount === 1;
+		const zoomed = !picker && tree !== undefined && (tree.zoomed || idle);
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
 		const treeWidth = zoomed ? width : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
 		treeTextWidth = treeWidth - 1;
@@ -1025,7 +1025,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				return;
 			}
 			const info = tree.rowText(row);
-			const lines = row.kind === "node" && !row.node.directory ? editor.host.lineCount?.(row.node.path) : undefined;
+			const lines = row.kind === "node" && !row.node.directory && row.node.line === undefined ? editor.host.lineCount?.(row.node.path) : undefined;
 			const count = lines === undefined ? "" : String(lines);
 			const pad = treeTextWidth - info.text.length - count.length;
 			const shown = count && pad >= 2 ? `${" ".repeat(pad - 1)}${count}` : "";
@@ -1066,11 +1066,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		});
 		const finder = tree.finder;
 		if (finder) {
-			const title = tree.browse ? "/" : `${finder.title}: `;
-			setText(treeQuery, `${title}${finder.query} `);
-			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, title.length]]);
+			const command = /^(?:\/|:\S*\s?)?/.exec(tree.field)![0];
+			setText(treeQuery, `${tree.field} `);
+			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, command.length]]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
-				caret = {node: treeQuery.firstChild as Text, offset: title.length + finder.cursor};
+				caret = {node: treeQuery.firstChild as Text, offset: tree.fieldCursor};
 			}
 		} else {
 			const hint = tree.help ? "/ finds a file" : "/ finds a file · ? shows help";

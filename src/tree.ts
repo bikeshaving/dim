@@ -1,6 +1,6 @@
 import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
 
-import {Picker, type PickerItem} from "./picker.ts";
+import {Picker, editText, type PickerItem} from "./picker.ts";
 
 export interface Entry {
 	name: string;
@@ -23,6 +23,8 @@ export interface FindOptions {
 	browse?: boolean;
 	keep?: boolean;
 	live?: boolean;
+	typing?: boolean;
+	fixed?: boolean;
 }
 
 export type TreeRow =
@@ -39,6 +41,7 @@ export type TreeAction =
 	| {type: "search"; key: string; count: number | undefined}
 	| {type: "find"}
 	| {type: "stop-find"}
+	| {type: "run"; text: string}
 	| {type: "window"; key: string};
 
 export interface RowText {
@@ -69,6 +72,22 @@ const HELP = [
 
 const MAX_RECURSIVE_OPEN = 500;
 
+const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
+
+// The tree's field holds the command that made its list: "/text" for
+// files, or ":name text" as on the command line.
+export function parseField(text: string): {name: string; arg: string} {
+	if (text.startsWith("/")) {
+		return {name: "files", arg: text.slice(1)};
+	}
+	const match = /^:\s*([a-zA-Z]+)(?:\s(.*))?$/.exec(text);
+	if (!match) {
+		return {name: "", arg: ""};
+	}
+	const name = match[1].toLowerCase();
+	return {name: ALIASES[name] ?? name, arg: match[2] ?? ""};
+}
+
 export class FileTree {
 	root: string;
 	expanded = new Set<string>();
@@ -84,11 +103,16 @@ export class FileTree {
 	rows: TreeRow[] = [];
 	error: string | undefined;
 	finder: Picker | undefined;
+	field = "";
+	fieldCursor = 0;
 	typing = false;
 	browse = false;
 	keep = false;
+	name = "";
+	fixed = false;
 
 	private list: (path: string) => Entry[];
+	private shown = "";
 	private listed: PickerItem[] = [];
 	private placedRoot: string | undefined;
 	private cache = new Map<string, Entry[]>();
@@ -166,13 +190,45 @@ export class FileTree {
 		return this.finder !== undefined && (!this.browse || this.finder.query.trim() !== "");
 	}
 
-	startFind(title: string, items: PickerItem[], options: FindOptions = {}): void {
-		this.finder = new Picker(title, [], true);
+	// With fixed, the command's text names the list (the word :refs asked
+	// about); otherwise it narrows the list.
+	startFind(command: string, items: PickerItem[], options: FindOptions = {}): void {
+		const {name, arg} = parseField(command);
+		this.finder = new Picker(`:${name}`, [], true);
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
 		this.keep = options.keep === true;
-		this.typing = true;
+		this.fixed = options.fixed === true;
+		this.name = name;
+		this.shown = arg;
+		this.field = command;
+		this.fieldCursor = command.length;
+		this.typing = false;
+		if (!this.fixed) {
+			this.finder.setQuery(arg);
+		}
 		this.setItems(items);
+		if (options.typing) {
+			this.focusField();
+		}
+	}
+
+	focusField(): void {
+		if (!this.finder) {
+			return;
+		}
+		this.typing = true;
+		if (!this.fixed && /^:[a-zA-Z]+$/.test(this.field)) {
+			this.field += " ";
+		}
+		this.fieldCursor = this.field.length;
+	}
+
+	// The field no longer says what the list is: Enter runs it instead
+	// of opening a row.
+	get stale(): boolean {
+		const {name, arg} = parseField(this.field);
+		return name !== this.name || (this.fixed && arg.trim() !== this.shown.trim());
 	}
 
 	setItems(items: PickerItem[]): void {
@@ -211,9 +267,13 @@ export class FileTree {
 	stopFind(): void {
 		this.finder = undefined;
 		this.listed = [];
+		this.field = "";
+		this.fieldCursor = 0;
+		this.name = "";
 		this.typing = false;
 		this.browse = false;
 		this.keep = false;
+		this.fixed = false;
 		this.rebuild();
 	}
 
@@ -227,6 +287,13 @@ export class FileTree {
 				this.stopFind();
 				return {type: "stop-find"};
 			case "<CR>":
+				if (!this.field.trim()) {
+					this.stopFind();
+					return {type: "stop-find"};
+				}
+				if (this.stale) {
+					return {type: "run", text: this.field};
+				}
 				action = this.activate(false);
 				break;
 			case "<C-v>":
@@ -259,9 +326,19 @@ export class FileTree {
 			case "<C-l>":
 				return {type: "window", key: "l"};
 			default: {
-				const query = finder.query;
-				finder.key(key);
-				if (finder.query !== query) {
+				if (!this.field && (key === "<BS>" || key === "<C-h>")) {
+					this.stopFind();
+					return {type: "stop-find"};
+				}
+				const edited = editText(this.field, this.fieldCursor, key);
+				if (!edited) {
+					break;
+				}
+				this.field = edited.text;
+				this.fieldCursor = edited.cursor;
+				const {name, arg} = parseField(this.field);
+				if (name === this.name && !this.fixed && arg !== finder.query) {
+					finder.setQuery(arg);
 					this.rebuild();
 					this.toBest();
 				}
@@ -662,11 +739,12 @@ export class FileTree {
 			case ":":
 				return {type: "cmdline"};
 			case "/":
+			case "<Tab>":
 				if (this.finder) {
-					this.typing = true;
+					this.focusField();
 					return undefined;
 				}
-				return {type: "find"};
+				return command === "/" ? {type: "find"} : undefined;
 			case "n":
 			case "N":
 			case "*":

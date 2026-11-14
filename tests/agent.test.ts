@@ -42,7 +42,7 @@ function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record
 	return {dim, written};
 }
 
-test(":Agent sends the prompt, and the agent reads unsaved text and writes through Dim once allowed", async (t) => {
+test(":agent sends the prompt, and the agent reads unsaved text and writes through Dim once allowed", async (t) => {
 	const {dim, written} = editor(t);
 	dim.feedKeys("x:Agent make it loud<CR>");
 	assert.equal(dim.windowCount, 2);
@@ -64,7 +64,7 @@ test(":Agent sends the prompt, and the agent reads unsaved text and writes throu
 
 test("closing the permission list refuses, and the agent reports the step as failed", async (t) => {
 	const {dim, written} = editor(t);
-	dim.feedKeys(":Agent make it loud<CR>");
+	dim.feedKeys(":agent make it loud<CR>");
 	await until(() => dim.picker !== undefined);
 	dim.feedKeys("<Esc>");
 	await until(() => dim.message?.text === "The agent is done");

@@ -71,7 +71,7 @@ test("cr asks for a new name, then renames in this file and in others, which sta
 	const {dim} = editor();
 	dim.feedKeys("wcr");
 	assert.equal(dim.mode, "cmdline");
-	assert.equal(dim.cmdline?.text, "Rename old");
+	assert.equal(dim.cmdline?.text, "rename old");
 	dim.feedKeys("<C-w>fresh<CR>");
 	await settle();
 	assert.deepEqual(dim.lines, ["const fresh = 1;", "fresh;"]);
@@ -101,7 +101,7 @@ test("gq formats with the server when there is one, and wraps text when there is
 	dim.feedKeys("gqj");
 	await settle();
 	assert.deepEqual(dim.lines, ["// tidy", "const old = 1;", "old;"]);
-	dim.feedKeys(":Format<CR>");
+	dim.feedKeys(":format<CR>");
 	await settle();
 	assert.deepEqual(formats.map((each) => (each as unknown[])[0]), [[0, 1], undefined]);
 	dim.feedKeys(":e notes.txt<CR>gqq");
@@ -109,6 +109,6 @@ test("gq formats with the server when there is one, and wraps text when there is
 		"one two three four five six seven eight nine ten eleven twelve thirteen",
 		"fourteen fifteen sixteen",
 	]);
-	dim.feedKeys(":Format<CR>");
+	dim.feedKeys(":format<CR>");
 	assert.match(dim.message?.text ?? "", /No language server/);
 });

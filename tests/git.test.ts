@@ -53,6 +53,44 @@ test("Git reads the staged text, the branch and the status", () => {
 	}
 });
 
+test("reviewing compares with where the branch left another, not with the index", () => {
+	const {dir, git, run} = repo();
+	try {
+		run("checkout", "-q", "-b", "feature");
+		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
+		writeFileSync(join(dir, "b.txt"), "new\n");
+		run("add", ".");
+		run("commit", "-q", "-m", "second");
+		run("checkout", "-q", "main");
+		writeFileSync(join(dir, "c.txt"), "elsewhere\n");
+		run("add", ".");
+		run("commit", "-q", "-m", "on main");
+		run("checkout", "-q", "feature");
+		writeFileSync(join(dir, "d.txt"), "untracked\n");
+		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
+		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
+
+		assert.equal(git.review(), "main");
+		assert.equal(git.reviewing(), "main");
+		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
+		assert.equal(git.base("b.txt"), undefined);
+		assert.deepEqual([...git.status()].sort(), [[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"], [join(dir, "d.txt"), "??"]]);
+		assert.match(git.stage("a.txt", () => "") ?? "", /review off/);
+		assert.throws(() => git.review("nowhere"), /Can't compare with nowhere/);
+
+		const later = new Git(() => dir);
+		assert.equal(later.base("a.txt"), "one\ntwo\nthree\n");
+		assert.equal(later.reviewing(), "main");
+
+		git.stopReview();
+		assert.equal(new Git(() => dir).reviewing(), undefined);
+		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
+		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});
+
 test("staging one change leaves the others unstaged", () => {
 	const {dir, git, run} = repo();
 	try {
@@ -158,7 +196,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	const editor = new Editor(host);
 	editor.setSize(80, 23);
 	editor.feedKeys("<C-s>thi");
-	assert.equal(editor.tree?.finder?.title, "Search");
+	assert.equal(editor.tree?.field, ":grep thi");
 	await new Promise((done) => setTimeout(done, 100));
 	assert.deepEqual(queries, ["thi"]);
 	assert.equal(editor.tree?.finder?.matches[0].item.label, "2  const thing = 1");

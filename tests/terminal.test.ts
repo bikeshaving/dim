@@ -49,7 +49,7 @@ test(":term runs a command, and any key closes it after it exits", () => {
 
 test("<C-w> moves between the tree, the file and the terminal", () => {
 	const dim = editor();
-	dim.feedKeys(":Tree<CR>");
+	dim.feedKeys(":tree<CR>");
 	dim.feedKeys("<C-w>l:term<CR>");
 	assert.equal(dim.focus, "terminal");
 	dim.feedKeys("<C-w>w");
@@ -85,7 +85,7 @@ test("<C-w>+, <C-w>-, :resize and <C-w>= set the terminal's height", () => {
 
 test("<C-w>h from the terminal goes to the tree", () => {
 	const dim = editor();
-	dim.feedKeys(":Tree<CR><C-w>l:term<CR>");
+	dim.feedKeys(":tree<CR><C-w>l:term<CR>");
 	assert.equal(dim.focus, "terminal");
 	dim.feedKeys("<C-w>h");
 	assert.equal(dim.focus, "tree");

@@ -1,5 +1,5 @@
 import {type ChildProcess, execFileSync, spawn} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {readFileSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 
 export interface SearchHit {
@@ -40,6 +40,8 @@ export class Git {
 	private roots = new Map<string, string | undefined>();
 	private search: ChildProcess | undefined;
 	private cwd: () => string;
+	private reviewed: {name: string; commit: string} | undefined;
+	private restored = false;
 
 	constructor(cwd: () => string) {
 		this.cwd = cwd;
@@ -70,10 +72,88 @@ export class Git {
 			return undefined;
 		}
 		try {
-			return git(place.root, ["show", `:${place.name}`]);
+			this.restore();
+			return git(place.root, ["show", `${this.reviewed?.commit ?? ""}:${place.name}`]);
 		} catch {
 			return undefined;
 		}
+	}
+
+	// While reviewing, the base of every comparison is where this branch
+	// left the named one, not the index.
+	review(name?: string): string | undefined {
+		const root = this.root();
+		if (!root) {
+			throw new Error("Not in a git repository");
+		}
+		this.restored = true;
+		for (const ref of name ? [name] : this.mainBranches(root)) {
+			try {
+				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
+				this.reviewed = {name: ref.replace(/^origin\//, ""), commit};
+				this.remember(root, `${this.branch()}\n${ref}\n`);
+				return this.reviewed.name;
+			} catch {
+				continue;
+			}
+		}
+		throw new Error(name ? `Can't compare with ${name}` : "Can't tell which branch to compare with; name one");
+	}
+
+	stopReview(): void {
+		const root = this.root();
+		this.restored = true;
+		this.reviewed = undefined;
+		if (root) {
+			this.remember(root, undefined);
+		}
+	}
+
+	reviewing(): string | undefined {
+		this.restore();
+		return this.reviewed?.name;
+	}
+
+	// The review is kept in the repository, for the branch it was started
+	// on, so it's still on the next time Dim opens there.
+	private remember(root: string, text: string | undefined): void {
+		try {
+			const file = resolve(root, git(root, ["rev-parse", "--git-path", "dim-review"]).trim());
+			if (text === undefined) {
+				rmSync(file, {force: true});
+			} else {
+				writeFileSync(file, text);
+			}
+		} catch {
+			// The review still holds for this run.
+		}
+	}
+
+	private restore(): void {
+		const root = this.restored ? undefined : this.root();
+		this.restored = true;
+		if (!root) {
+			return;
+		}
+		try {
+			const file = resolve(root, git(root, ["rev-parse", "--git-path", "dim-review"]).trim());
+			const [branch, ref] = readFileSync(file, "utf8").split("\n");
+			if (branch === this.branch()) {
+				this.review(ref);
+			}
+		} catch {
+			// Nothing was being reviewed.
+		}
+	}
+
+	private mainBranches(root: string): string[] {
+		const refs: string[] = [];
+		try {
+			refs.push(git(root, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).trim());
+		} catch {
+			// No remote head is recorded.
+		}
+		return [...refs, "origin/main", "origin/master", "main", "master"];
 	}
 
 	branch(): string | undefined {
@@ -101,6 +181,16 @@ export class Git {
 		let text: string;
 		try {
 			text = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+			this.restore();
+			if (this.reviewed) {
+				// Everything that differs from the base, committed or not,
+				// in the codes status uses for unstaged changes.
+				const changed = git(root, ["diff", "--name-status", "--no-renames", "-z", this.reviewed.commit]).split("\0");
+				for (let i = 0; i + 1 < changed.length; i += 2) {
+					out.set(join(root, changed[i + 1]), changed[i] === "A" ? "??" : ` ${changed[i][0]}`);
+				}
+				text = text.split("\0").filter((entry) => entry.startsWith("??")).join("\0");
+			}
 		} catch {
 			return out;
 		}
@@ -123,6 +213,9 @@ export class Git {
 		const place = this.locate(path);
 		if (!place) {
 			return `${path} isn't in a git repository`;
+		}
+		if (this.reviewed) {
+			return ":review off first; a change can't be staged against another branch";
 		}
 		try {
 			git(place.root, ["apply", "--cached", "--unidiff-zero", "-"], patch(place.name));

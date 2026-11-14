@@ -99,9 +99,13 @@ function check(editor: Editor): void {
 		assert.ok(lines[i] > lines[i - 1], "header lines go down the file");
 	}
 	if (lines.length) {
-		const all = editor.parsed.contextLines(rows[lines.length].line);
-		assert.equal(lines[0], all[0], "the header keeps the outermost block");
-		assert.equal(lines.length + skipped, all.length, "the header counts every block above the first line below it");
+		const first = rows[lines.length].line;
+		const all = editor.parsed.contextRanges(first);
+		const onward = all.filter((block) => block.end > first).length;
+		const count = lines.length + skipped;
+		assert.equal(lines[0], all[0].from, "the header keeps the outermost block");
+		assert.ok(count >= onward && count <= all.length, "the header counts the blocks around the first line below it");
+		assert.ok(!skipped || count === all.length, "a header that skips blocks counts every block around the first line below it");
 	}
 }
 

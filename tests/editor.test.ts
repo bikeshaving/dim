@@ -600,7 +600,26 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
 	assert.equal(editor.focus, "editor");
-	assert.equal(editor.tree?.finder?.title, "References");
+	assert.equal(editor.tree?.field, ":refs one");
+});
+
+test(":refs with a name asks about that word, and :refs alone about the cursor's", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo one\n"}, async () => []);
+	const asked: number[][] = [];
+	editor.host.references = async (_path, _text, line, col) => {
+		asked.push([line, col]);
+		return [{path: "a.ts", line, col}];
+	};
+	editor.feedKeys(":refs two<CR>");
+	await new Promise((done) => setImmediate(done));
+	assert.deepEqual(asked, [[1, 0]]);
+	assert.equal(editor.tree?.field, ":refs two");
+	editor.feedKeys("<Esc><C-w>l:Refs<CR>");
+	await new Promise((done) => setImmediate(done));
+	assert.deepEqual(asked, [[1, 0], [0, 0]]);
+	assert.equal(editor.tree?.field, ":refs one");
+	editor.feedKeys("<Esc><C-w>l:Refs three<CR>");
+	assert.equal(editor.message?.text, "three isn't in this file");
 });
 
 test("a list in the tree follows the root up and down", async () => {
@@ -612,9 +631,29 @@ test("a list in the tree follows the root up and down", async () => {
 	assert.deepEqual(before, ["▾ src/", "▾ a.ts", "2  two", "▾ b.ts", "1  one"]);
 	editor.tree!.setRoot("/src");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two"]);
-	editor.feedKeys("<Tab>u");
+	editor.feedKeys("u");
 	assert.equal(editor.tree!.root, "/");
 	assert.deepEqual(shown(editor), before);
+});
+
+test("the tree's field holds the command, and editing it there runs another", async () => {
+	const {editor} = lspEditor({"a.ts": "one\ntwo\n", "b.ts": "one\n"}, async () => []);
+	editor.host.symbols = async () => [{name: "one", kind: "function", line: 0, col: 0}, {name: "two", kind: "function", line: 1, col: 0}];
+	editor.feedKeys(":symbols tw<CR>");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(editor.tree?.field, ":symbols tw");
+	assert.equal(editor.tree?.typing, false);
+	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
+	editor.feedKeys("/<BS><BS>");
+	assert.equal(editor.tree?.field, ":symbols ");
+	assert.equal(shown(editor).length, 3);
+	editor.feedKeys(":e b.ts<CR>");
+	editor.feedKeys("<C-w>h/<C-u>:buffers a<CR>");
+	assert.equal(editor.tree?.field, ":buffers a");
+	assert.equal(editor.tree?.typing, false);
+	assert.deepEqual(shown(editor), ["a.ts"]);
+	editor.feedKeys("<CR>");
+	assert.equal(editor.filename, "a.ts");
 });
 
 test("gO lists symbols", async () => {

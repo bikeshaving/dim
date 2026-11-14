@@ -57,7 +57,7 @@ function labels(editor: Editor): string[] {
 
 test("the tree lists folders first and hides dotfiles", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>");
+	editor.feedKeys(":tree<CR>");
 	assert.equal(editor.treeOpen, true);
 	assert.equal(editor.focus, "tree");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
@@ -67,7 +67,7 @@ test("the tree lists folders first and hides dotfiles", () => {
 
 test("o opens folders and files", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>");
+	editor.feedKeys(":tree<CR>");
 	assert.equal(editor.tree!.selected()?.name, "src");
 	editor.feedKeys("o");
 	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
@@ -84,7 +84,7 @@ test("o opens folders and files", () => {
 
 test("go previews, O opens everything, X closes everything", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>O");
+	editor.feedKeys(":tree<CR>O");
 	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "package.json", "README.md"]);
 	editor.feedKeys("jjgo");
 	assert.equal(editor.filename, "src/util/a.ts");
@@ -103,7 +103,7 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 
 test("C, u and the up row change the root", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>C");
+	editor.feedKeys(":tree<CR>C");
 	assert.equal(editor.tree!.root, "/p/src");
 	editor.feedKeys("u");
 	assert.equal(editor.tree!.root, "/p");
@@ -114,7 +114,7 @@ test("C, u and the up row change the root", () => {
 
 test("p, K and J move around the tree", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>ojJ");
+	editor.feedKeys(":tree<CR>ojJ");
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("K");
 	assert.equal(editor.tree!.selected()?.name, "util");
@@ -125,17 +125,17 @@ test("p, K and J move around the tree", () => {
 test("TreeFind reveals the current file", () => {
 	const editor = new Editor(host());
 	editor.open("src/util/a.ts");
-	editor.feedKeys(":TreeFind<CR>");
+	editor.feedKeys(":treefind<CR>");
 	assert.equal(editor.tree!.selected()?.path, "/p/src/util/a.ts");
 });
 
 test("toggling, closing and quitting the tree", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":TreeToggle<CR>");
+	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(editor.treeOpen, true);
 	editor.feedKeys(":q<CR>");
 	assert.equal(editor.treeOpen, false);
-	editor.feedKeys(":TreeToggle<CR>q");
+	editor.feedKeys(":treetoggle<CR>q");
 	assert.equal(editor.treeOpen, false);
 	editor.feedKeys(":e src<CR>");
 	assert.equal(editor.treeOpen, true);
@@ -144,7 +144,7 @@ test("toggling, closing and quitting the tree", () => {
 
 test("double-clicking a file opens it", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>");
+	editor.feedKeys(":tree<CR>");
 	const row = editor.tree!.rows.findIndex((r) => r.kind === "node" && r.node.name === "README.md");
 	editor.clickTree(row, 3, 2);
 	assert.equal(editor.filename, "README.md");
@@ -206,7 +206,7 @@ test("Esc leaves the search, and closes the tree when the search opened it", () 
 	editor.feedKeys("<C-p>dd<Esc>");
 	assert.equal(editor.treeOpen, false);
 	assert.deepEqual(editor.lines, ["# Hi"]);
-	editor.feedKeys(":Tree<CR>/main<Esc>");
+	editor.feedKeys(":tree<CR>/main<Esc>");
 	assert.equal(editor.treeOpen, true);
 	assert.equal(editor.tree!.finder, undefined);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
@@ -214,7 +214,7 @@ test("Esc leaves the search, and closes the tree when the search opened it", () 
 
 test("Tab goes from the search into the tree, where tree keys work, and / goes back", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>/ts<Tab>");
+	editor.feedKeys(":tree<CR>/ts<Tab>");
 	assert.equal(editor.tree!.typing, false);
 	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts"]);
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
@@ -243,7 +243,7 @@ test("with nohidden, the search keeps unsaved changes safe", () => {
 
 test("* finds the next row with the same name, and the pattern carries to the editor", () => {
 	const editor = new Editor(host());
-	editor.feedKeys(":Tree<CR>Gk*");
+	editor.feedKeys(":tree<CR>Gk*");
 	assert.equal(editor.tree!.selected()?.name, "package.json");
 	editor.feedKeys("/README<CR>");
 	assert.equal(editor.focus, "editor");
@@ -255,7 +255,7 @@ test("* finds the next row with the same name, and the pattern carries to the ed
 test("s opens a file beside the current one, and gi opens one below and stays in the tree", () => {
 	const editor = new Editor(host());
 	editor.open("package.json");
-	editor.feedKeys(":Tree<CR>ojjgi");
+	editor.feedKeys(":tree<CR>ojjgi");
 	assert.equal(editor.windowCount, 2);
 	assert.equal(editor.focus, "tree");
 	assert.equal(editor.filename, "src/main.ts");

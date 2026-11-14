@@ -207,6 +207,36 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 	return {matches: ordered, rows};
 }
 
+export function editText(text: string, cursor: number, key: string): {text: string; cursor: number} | undefined {
+	switch (key) {
+		case "<Left>":
+		case "<C-b>":
+			return {text, cursor: Math.max(0, cursor - 1)};
+		case "<Right>":
+		case "<C-f>":
+			return {text, cursor: Math.min(text.length, cursor + 1)};
+		case "<Home>":
+		case "<C-a>":
+			return {text, cursor: 0};
+		case "<End>":
+		case "<C-e>":
+			return {text, cursor: text.length};
+		case "<BS>":
+		case "<C-h>":
+			return cursor > 0 ? {text: text.slice(0, cursor - 1) + text.slice(cursor), cursor: cursor - 1} : {text, cursor};
+		case "<C-u>":
+			return {text: text.slice(cursor), cursor: 0};
+		case "<C-w>": {
+			const start = text.slice(0, cursor).search(/\S*\s*$/);
+			return {text: text.slice(0, start) + text.slice(cursor), cursor: start};
+		}
+	}
+	if (!key.startsWith("<") || key.length === 1) {
+		return {text: text.slice(0, cursor) + key + text.slice(cursor), cursor: cursor + key.length};
+	}
+	return undefined;
+}
+
 export class Picker {
 	readonly title: string;
 	items: PickerItem[];
@@ -271,47 +301,25 @@ export class Picker {
 			case "<PageUp>":
 				this.move(-10);
 				return undefined;
-			case "<Left>":
-			case "<C-b>":
-				this.cursor = Math.max(0, this.cursor - 1);
-				return undefined;
-			case "<Right>":
-			case "<C-f>":
-				this.cursor = Math.min(this.query.length, this.cursor + 1);
-				return undefined;
-			case "<Home>":
-			case "<C-a>":
-				this.cursor = 0;
-				return undefined;
-			case "<End>":
-			case "<C-e>":
-				this.cursor = this.query.length;
-				return undefined;
-			case "<BS>":
-			case "<C-h>":
-				if (this.cursor > 0) {
-					this.query = this.query.slice(0, this.cursor - 1) + this.query.slice(this.cursor);
-					this.cursor--;
-					this.filter();
-				}
-				return undefined;
-			case "<C-u>":
-				this.query = this.query.slice(this.cursor);
-				this.cursor = 0;
+		}
+		const edited = editText(this.query, this.cursor, key);
+		if (edited) {
+			const changed = edited.text !== this.query;
+			this.query = edited.text;
+			this.cursor = edited.cursor;
+			if (changed) {
 				this.filter();
-				return undefined;
-			case "<C-w>": {
-				const start = this.query.slice(0, this.cursor).search(/\S*\s*$/);
-				this.query = this.query.slice(0, start) + this.query.slice(this.cursor);
-				this.cursor = start;
-				this.filter();
-				return undefined;
 			}
 		}
-		if (!key.startsWith("<") || key.length === 1) {
-			this.insert(key);
-		}
 		return undefined;
+	}
+
+	setQuery(query: string): void {
+		if (query !== this.query) {
+			this.query = query;
+			this.cursor = query.length;
+			this.filter();
+		}
 	}
 
 	private move(by: number): void {

@@ -36,14 +36,7 @@ const highlighter = tagHighlighter([
 	{tag: [tags.link, tags.url], class: "underlined"},
 	{tag: [tags.keyword, tags.self, tags.tagName], class: "statement"},
 	{tag: [tags.typeName, tags.className, tags.namespace, tags.attributeName], class: "type"},
-	{
-		tag: [
-			tags.function(tags.definition(tags.variableName)),
-			tags.function(tags.variableName),
-			tags.function(tags.propertyName),
-		],
-		class: "identifier",
-	},
+	{tag: tags.function(tags.definition(tags.variableName)), class: "identifier"},
 	{
 		tag: [tags.meta, tags.processingInstruction, tags.documentMeta, tags.annotation],
 		class: "preproc",
@@ -295,7 +288,9 @@ export class Syntax {
 		};
 		const first = charAt(node.from);
 		const comment = node.name.includes("Comment") && first === "/";
-		if (!comment && !"{[(<:".includes(first)) {
+		// A colon opens a Python body. Elsewhere it starts a type, whose
+		// own brackets fold and leave their closing line showing.
+		if (!comment && (first === ":" ? node.name !== "Body" : !"{[(<".includes(first))) {
 			return undefined;
 		}
 		const from = this.position(node.from).line;
@@ -311,19 +306,26 @@ export class Syntax {
 		return to > from ? {from, to, comment, closer} : undefined;
 	}
 
-	contextLines(line: number): number[] {
+	// The blocks around a line, outermost first: each one's first line and
+	// its last, which is its closing line when it has one.
+	contextRanges(line: number): Array<{from: number; end: number}> {
 		if (!this.tree || line >= this.input.starts.length) {
 			return [];
 		}
-		const found = new Set<number>();
+		const found = new Map<number, number>();
 		let node: SyntaxNode | null = this.tree.resolveInner(this.input.starts[line], 1);
 		for (; node; node = node.parent) {
 			const range = this.foldable(node);
-			if (range && !range.comment && range.from < line && range.to + (range.closer ? 1 : 0) >= line) {
-				found.add(range.from);
+			const end = range ? range.to + (range.closer ? 1 : 0) : -1;
+			if (range && !range.comment && range.from < line && end >= line) {
+				found.set(range.from, Math.max(end, found.get(range.from) ?? -1));
 			}
 		}
-		return [...found].sort((a, b) => a - b);
+		return [...found].map(([from, end]) => ({from, end})).sort((a, b) => a.from - b.from);
+	}
+
+	contextLines(line: number): number[] {
+		return this.contextRanges(line).map((range) => range.from);
 	}
 
 	foldRanges(): Array<{from: number; to: number; closer: boolean}> {

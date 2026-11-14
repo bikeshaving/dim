@@ -68,6 +68,9 @@ export interface GitHost {
 	stage(path: string, patch: (name: string) => string): string | undefined;
 	blame(path: string, line: number): string;
 	run(args: string[]): {output: string; ok: boolean};
+	review?(name?: string): string | undefined;
+	stopReview?(): void;
+	reviewing?(): string | undefined;
 }
 
 export type Focus = "editor" | "tree" | "terminal";
@@ -180,8 +183,6 @@ const COMMANDS: Array<[string, number]> = [
 	["close", 3],
 	["resize", 3],
 	["vertical", 4],
-	["buffers", 7],
-	["files", 5],
 	["ls", 2],
 	["bnext", 2],
 	["bprevious", 2],
@@ -262,6 +263,10 @@ let revisions = 0;
 const MAX_STICKY = 3;
 const MAX_RECENT = 50;
 const RECENT_BOOST = 6;
+
+function listCommand(name: string, query: string): string {
+	return query ? `:${name} ${query}` : `:${name}`;
+}
 
 function insertWindow(node: Layout, target: number, id: number, split: "row" | "column"): Layout {
 	if ("window" in node) {
@@ -1091,6 +1096,15 @@ export class Editor {
 			case "find":
 				this.findInTree();
 				return;
+			case "run":
+				if (action.text.startsWith("/")) {
+					this.findInTree(action.text.slice(1), false);
+				} else if (action.text.startsWith(":")) {
+					this.ex(action.text.slice(1));
+				} else {
+					this.error("Start with / to find a file, or : for a command");
+				}
+				return;
 			case "stop-find":
 				if (this.findOpenedTree) {
 					this.closeTree();
@@ -1125,7 +1139,7 @@ export class Editor {
 
 	focusTreeFind(): void {
 		if (this.tree?.finder) {
-			this.tree.typing = true;
+			this.tree.focusField();
 			this.focusPane("tree");
 		} else {
 			this.findInTree();
@@ -1668,7 +1682,7 @@ export class Editor {
 		this.popup = ["```", ...rows, "```"].join("\n");
 	}
 
-	private openBufferPicker(): void {
+	private openBufferPicker(query = ""): void {
 		this.saveWindow();
 		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
 		const rank = new Map(this.recent.map((path, index) => [path, index]));
@@ -1681,7 +1695,7 @@ export class Editor {
 				return {item: {label: path, path}, order};
 			});
 		items.sort((a, b) => a.order - b.order);
-		this.showInTree("Buffers", items.map(({item}) => item));
+		this.showInTree(listCommand("buffers", query), items.map(({item}) => item));
 	}
 
 	get tabCount(): number {
@@ -2318,14 +2332,49 @@ export class Editor {
 		if (!git) {
 			return;
 		}
-		this.gitBranch = git.branch();
+		const branch = git.branch();
+		const reviewing = git.reviewing?.();
+		this.gitBranch = branch && reviewing ? `${reviewing}...${branch}` : branch;
 		this.gitStatus = git.status();
 		this.gitCache = undefined;
-		let base = this.filename === undefined ? undefined : git.base(this.filename);
+		this.gitBase = this.baseLines(this.filename);
+	}
+
+	private baseLines(path: unknown): string[] | undefined {
+		let base = typeof path === "string" ? this.host.git?.base(path) : undefined;
 		if (base?.includes("\r\n")) {
 			base = base.replaceAll("\r\n", "\n");
 		}
-		this.gitBase = base === undefined ? undefined : (base.endsWith("\n") ? base.slice(0, -1) : base).split("\n");
+		return base === undefined ? undefined : (base.endsWith("\n") ? base.slice(0, -1) : base).split("\n");
+	}
+
+	private review(arg: string): void {
+		const {git} = this.host;
+		if (!git?.review || !git.stopReview) {
+			this.error("Git isn't available here");
+			return;
+		}
+		if (arg === "off") {
+			git.stopReview();
+		} else {
+			try {
+				git.review(arg || undefined);
+			} catch (error) {
+				this.error((error as Error).message);
+				return;
+			}
+		}
+		for (const buffer of this.buffers) {
+			buffer.gitBase = this.baseLines(buffer.filename);
+			buffer.gitCache = undefined;
+		}
+		this.refreshGit();
+		this.tree?.refreshAll();
+		if (arg === "off") {
+			this.info("Comparing with what's staged again");
+		} else {
+			this.openChangedFiles();
+		}
 	}
 
 	gitChanged(path: string): string | undefined {
@@ -2449,7 +2498,7 @@ export class Editor {
 		}
 	}
 
-	private openChangedFiles(): void {
+	private openChangedFiles(query = ""): void {
 		const {git} = this.host;
 		if (!git) {
 			this.error("Git isn't available here");
@@ -2470,7 +2519,7 @@ export class Editor {
 			this.info("Nothing has changed");
 			return;
 		}
-		this.showInTree("Changes", items);
+		this.showInTree(listCommand("changes", query), items, {keep: git.reviewing?.() !== undefined});
 	}
 
 	private openSearch(query: string): void {
@@ -2478,8 +2527,7 @@ export class Editor {
 			this.error("This Dim can't search files");
 			return;
 		}
-		const tree = this.showInTree("Search", [], {keep: true, live: true});
-		tree?.finder?.insert(query);
+		this.showInTree(`:grep ${query}`, [], {keep: true, live: true, typing: !query.trim()});
 		this.runSearch();
 	}
 
@@ -2979,14 +3027,40 @@ export class Editor {
 		}
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revision);
-		for (let rows = Math.min(room, MAX_STICKY); rows > 0; rows--) {
-			const all = this.parsed.contextLines(this.lineAtRow(top, rows));
-			if (all.length >= rows) {
-				const lines = all.length > rows ? [all[0], ...all.slice(all.length - rows + 1)] : all;
-				return {lines, skipped: all.length - lines.length};
+		// Each row of the header covers a line, or a closed fold, and holds a
+		// block only while the block goes on past it. So the header grows by
+		// a row as a block's first line slides under it, and gives the row
+		// back as the closing line arrives, without its other rows changing.
+		const limit = Math.min(room, MAX_STICKY);
+		let rows = 0;
+		let around: Array<{from: number; end: number}> = [];
+		for (; rows < limit; rows++) {
+			const line = this.lineAtRow(top, rows);
+			const next = this.nextRow(line);
+			const blocks = this.parsed.contextRanges(line).filter((block) => block.end >= next);
+			if (blocks.length <= rows) {
+				break;
 			}
+			around = blocks;
 		}
-		return {lines: [], skipped: 0};
+		if (!rows) {
+			return {lines: [], skipped: 0};
+		}
+		// A full header can have more blocks than rows, counting one whose
+		// first line it covers, and then leaves out the middle ones. One
+		// with a row to spare has only let go of blocks that end on the
+		// first line below it.
+		const below = this.lineAtRow(top, rows);
+		if (rows === limit) {
+			const held = new Set(around.map((block) => block.from));
+			around.push(...this.parsed.contextRanges(below).filter((block) => !held.has(block.from)));
+			around.sort((a, b) => a.from - b.from);
+		} else {
+			around.length = rows;
+		}
+		const all = around.map((block) => block.from);
+		const lines = all.length > rows ? [all[0], ...all.slice(all.length - rows + 1)] : all;
+		return {lines, skipped: all.length - lines.length};
 	}
 
 	private topMargin(scrolloff: number): number {
@@ -3369,7 +3443,7 @@ export class Editor {
 		this.recent = [full, ...this.recent.filter((other) => other !== full)].slice(0, MAX_RECENT);
 	}
 
-	private findInTree(): void {
+	private findInTree(query = "", typing = true): void {
 		if (!this.host.listFiles) {
 			this.error("This Dim can't list files");
 			return;
@@ -3384,10 +3458,10 @@ export class Editor {
 			return {item: {label: path, path: full, boost}, order};
 		});
 		items.sort((a, b) => a.order - b.order);
-		this.showInTree("Files", items.map(({item}) => item), {browse: true});
+		this.showInTree(`/${query}`, items.map(({item}) => item), {browse: true, typing});
 	}
 
-	private showInTree(title: string, items: PickerItem[], options: FindOptions = {}): FileTree | undefined {
+	private showInTree(command: string, items: PickerItem[], options: FindOptions = {}): FileTree | undefined {
 		const wasOpen = this.treeOpen;
 		this.openTree();
 		const tree = this.tree;
@@ -3397,7 +3471,7 @@ export class Editor {
 		if (!wasOpen) {
 			this.findOpenedTree = true;
 		}
-		tree.startFind(title, this.treeItems(items), options);
+		tree.startFind(command, this.treeItems(items), options);
 		return tree;
 	}
 
@@ -3524,9 +3598,21 @@ export class Editor {
 		);
 	}
 
-	private findReferences(): void {
+	private findReferences(name = ""): void {
 		const {host} = this;
-		const {line, col} = this.cursor;
+		let at: Pos | undefined = this.cursor;
+		if (name) {
+			const word = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
+			const found = this.lines.findIndex((text) => word.test(text));
+			at = found < 0 ? undefined : {line: found, col: this.lines[found].search(word)};
+		} else {
+			name = this.wordUnderCursor(this.cursor)?.text ?? "";
+		}
+		if (!at) {
+			this.error(`${name} isn't in this file`);
+			return;
+		}
+		const {line, col} = at;
 		this.askServer(
 			"Looking for references...",
 			host.references && ((path) => host.references!(path, this.lines.join("\n"), line, col)),
@@ -3548,12 +3634,12 @@ export class Editor {
 					}
 					return (lines[at] ?? "").trim();
 				};
-				this.showInTree("References", locations.map((location) => ({
+				this.showInTree(name ? `:refs ${name}` : ":refs", locations.map((location) => ({
 					label: `${location.line + 1}  ${source(location.path, location.line)}`,
 					path: location.path,
 					line: location.line,
 					col: location.col,
-				})), {keep: true});
+				})), {keep: true, fixed: true});
 			},
 		);
 	}
@@ -3569,7 +3655,7 @@ export class Editor {
 			return;
 		}
 		if (this.agentBusy) {
-			this.error("The agent is still working; :AgentStop stops it");
+			this.error("The agent is still working; :agentstop stops it");
 			return;
 		}
 		const parts: PromptPart[] = [{type: "text", text}];
@@ -3809,7 +3895,7 @@ export class Editor {
 		if (this.cursor.col < word.start || this.cursor.col >= word.start + word.text.length || charClass(text[this.cursor.col], false) !== 2) {
 			this.cursor.col = word.start;
 		}
-		this.startCmdline(":", `Rename ${word.text}`);
+		this.startCmdline(":", `rename ${word.text}`);
 	}
 
 	private renameSymbol(name: string): void {
@@ -3993,7 +4079,7 @@ export class Editor {
 		);
 	}
 
-	private showSymbols(): void {
+	private showSymbols(query = ""): void {
 		const {host, filename} = this;
 		this.askServer(
 			"Looking for symbols...",
@@ -4003,7 +4089,7 @@ export class Editor {
 					this.error("No symbols found");
 					return;
 				}
-				this.showInTree("Symbols", symbols.map((symbol) => ({
+				this.showInTree(listCommand("symbols", query), symbols.map((symbol) => ({
 					label: `${symbol.line + 1}  ${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
 					path: filename,
 					line: symbol.line,
@@ -4013,7 +4099,7 @@ export class Editor {
 		);
 	}
 
-	private showDiagnostics(): void {
+	private showDiagnostics(query = ""): void {
 		const items: PickerItem[] = [];
 		for (const [path, list] of this.diagnostics) {
 			for (const note of list) {
@@ -4026,7 +4112,7 @@ export class Editor {
 			}
 		}
 		if (items.length) {
-			this.showInTree("Errors", items, {keep: true});
+			this.showInTree(listCommand("errors", query), items, {keep: true});
 			return;
 		}
 		if (this.filename !== undefined) {
@@ -4521,7 +4607,7 @@ export class Editor {
 			case "gO":
 				return {run: () => this.showSymbols()};
 			case "<C-q>":
-				return {run: () => this.startCmdline(":", "Agent ")};
+				return {run: () => this.startCmdline(":", "agent ")};
 			case "g!":
 				return {run: () => this.showDiagnostics()};
 			case "gr":
@@ -6632,11 +6718,14 @@ export class Editor {
 			return;
 		}
 
-		if (name === "Files") {
-			this.findInTree();
+		// Dim's own commands are lower-case like the rest; the capitalised
+		// spellings they had as plugins still work.
+		const own = name.toLowerCase();
+		if (own === "files") {
+			this.findInTree(arg, false);
 			return;
 		}
-		if (name === "Grep" || name === "Search") {
+		if (own === "grep" || own === "search") {
 			this.openSearch(arg);
 			return;
 		}
@@ -6644,15 +6733,15 @@ export class Editor {
 			this.openTerminal(arg);
 			return;
 		}
-		if (name === "Git") {
+		if (own === "git") {
 			this.runGit(arg);
 			return;
 		}
-		if (name === "Agent") {
+		if (own === "agent") {
 			this.askAgent(arg.trim(), range);
 			return;
 		}
-		if (name === "AgentStop") {
+		if (own === "agentstop") {
 			if (this.agentBusy) {
 				this.agentHandle?.cancel();
 				this.info("Stopping the agent...");
@@ -6661,16 +6750,40 @@ export class Editor {
 			}
 			return;
 		}
-		if (name === "Rename") {
+		if (own === "refs" || own === "references") {
+			this.findReferences(arg.trim());
+			return;
+		}
+		if (own === "symbols") {
+			this.showSymbols(arg);
+			return;
+		}
+		if (own === "errors") {
+			this.showDiagnostics(arg);
+			return;
+		}
+		if (own === "buffers") {
+			this.openBufferPicker(arg);
+			return;
+		}
+		if (own === "review") {
+			this.review(arg.trim());
+			return;
+		}
+		if (own === "changes") {
+			this.openChangedFiles(arg);
+			return;
+		}
+		if (own === "rename") {
 			this.renameSymbol(arg.trim());
 			return;
 		}
-		if (name === "Format") {
+		if (own === "format") {
 			this.formatLines(undefined);
 			return;
 		}
-		if (/^Tree(Toggle|Focus|Close|CWD|Refresh|Find)?$/.test(name)) {
-			this.treeCommand(name, arg);
+		if (/^tree(toggle|focus|close|cwd|refresh|find)?$/.test(own)) {
+			this.treeCommand(own, arg);
 			return;
 		}
 		if ("syntax".startsWith(name) && name.length >= 2) {
@@ -6785,8 +6898,6 @@ export class Editor {
 				}
 				this.edit(arg, bang);
 				return;
-			case "buffers":
-			case "files":
 			case "ls":
 				this.listBuffers();
 				return;
@@ -6998,35 +7109,35 @@ export class Editor {
 
 	private treeCommand(name: string, arg: string): void {
 		switch (name) {
-			case "Tree":
+			case "tree":
 				this.openTree(arg || this.cwd(), true);
 				return;
-			case "TreeToggle":
+			case "treetoggle":
 				if (this.treeOpen) {
 					this.closeTree();
 				} else {
 					this.openTree(arg || undefined);
 				}
 				return;
-			case "TreeFocus":
+			case "treefocus":
 				if (this.treeOpen) {
 					this.focusPane("tree");
 				} else {
 					this.openTree();
 				}
 				return;
-			case "TreeClose":
+			case "treeclose":
 				this.closeTree();
 				return;
-			case "TreeCWD":
+			case "treecwd":
 				this.openTree(this.cwd());
 				return;
-			case "TreeRefresh":
+			case "treerefresh":
 				this.refreshGitStatus();
 				this.tree?.refreshAll();
 				this.takeTreeError();
 				return;
-			case "TreeFind": {
+			case "treefind": {
 				if (!this.filename) {
 					this.error("No file to find in the tree");
 					return;
