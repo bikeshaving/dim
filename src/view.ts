@@ -1,9 +1,10 @@
 import type {TermDOM} from "@b9g/termdom";
 
-import {charWidth, displayCol, type Editor, isImagePath, type ScreenRow, type WindowRect} from "./editor.ts";
+import {type Editor, isImagePath, type WindowRect} from "./editor.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
+import {charWidth, displayCol, type ScreenRow} from "./text.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
@@ -536,8 +537,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		setStyle(tabLine, "display", areaTop ? "flex" : "none");
 		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
 		const statusShown = split || terminal !== undefined || editor.windowCount > 1;
-		const idle = editor.untouched && editor.treeFocused && editor.windowCount === 1;
-		const zoomed = !picker && tree !== undefined && (tree.zoomed || idle);
+		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker ? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45))) : sidebarWidth;
 		const treeWidth = zoomed ? width : Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
 		treeTextWidth = treeWidth - 1;
@@ -749,7 +749,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		return {text, offsets, columns};
 	}
 
-	function renderBuffer(paneHeight: number): void {
+	function renderBuffer(): void {
 		const gutter = editor.gutterWidth();
 		const top = editor.top;
 		const screen = editor.screenRows();
@@ -1646,7 +1646,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			for (const target of [...placed.filter((other) => other !== current), current]) {
 				pane = target;
 				editor.withWindow(target.id, () => {
-					renderBuffer(target.height);
+					renderBuffer();
 					renderContext();
 					renderMinimap(target.height);
 				});

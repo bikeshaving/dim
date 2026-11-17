@@ -6,8 +6,6 @@ export interface Fold {
 	closer?: boolean;
 }
 
-const b = 1;
-
 export interface LineChange {
 	first: number;
 	oldLast: number;

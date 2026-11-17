@@ -20,7 +20,7 @@ export const GROUPS = [
 	"error",
 ] as const;
 
-export type Group = (typeof GROUPS)[number];
+type Group = (typeof GROUPS)[number];
 
 export interface Span {
 	line: number;

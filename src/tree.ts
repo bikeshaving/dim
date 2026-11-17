@@ -76,7 +76,7 @@ const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
 
 // The tree's field holds the command that made its list: "/text" for
 // files, or ":name text" as on the command line.
-export function parseField(text: string): {name: string; arg: string} {
+function parseField(text: string): {name: string; arg: string} {
 	if (text.startsWith("/")) {
 		return {name: "files", arg: text.slice(1)};
 	}

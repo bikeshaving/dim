@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
-import {Editor, type Host, lineEdit, replay} from "../src/editor.ts";
+import {Editor, type Host} from "../src/editor.ts";
+import {lineEdit, replay} from "../src/text.ts";
 
 const host: Host = {read: () => undefined, write() {}, exists: () => false, quit() {}};
 

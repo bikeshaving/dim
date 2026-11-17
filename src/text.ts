@@ -1,0 +1,377 @@
+import {Edit} from "@b9g/revise/edit.js";
+
+import type {TextEdit} from "./lsp.ts";
+
+export interface Pos {
+	line: number;
+	col: number;
+}
+
+export interface LoggedEdit {
+	time: number;
+	edit: Edit;
+}
+
+export function replay(initial: string, edits: Iterable<LoggedEdit>): string {
+	let text = initial;
+	for (const {edit} of edits) {
+		text = edit.apply(text);
+	}
+	return text;
+}
+
+function offsetOf(lines: string[], pos: Pos): number {
+	let offset = 0;
+	for (let i = 0; i < pos.line && i < lines.length; i++) {
+		offset += lines[i].length + 1;
+	}
+	return offset + Math.min(pos.col, lines[pos.line]?.length ?? 0);
+}
+
+export function lineEdit(before: string[], after: string[], hint?: Pos): Edit | undefined {
+	let prefix = 0;
+	while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) {
+		prefix++;
+	}
+	if (prefix === before.length && prefix === after.length) {
+		return undefined;
+	}
+	let suffix = 0;
+	while (
+		suffix < Math.min(before.length, after.length) - prefix &&
+		before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+	) {
+		suffix++;
+	}
+	const low = Math.max(0, prefix - 1);
+	const beforeWindow = before.slice(low, Math.min(before.length, before.length - suffix + 1)).join("\n");
+	const afterWindow = after.slice(low, Math.min(after.length, after.length - suffix + 1)).join("\n");
+	if (beforeWindow === afterWindow) {
+		return undefined;
+	}
+	let start = 0;
+	for (let i = 0; i < low; i++) {
+		start += before[i].length + 1;
+	}
+	let length = before.length - 1;
+	for (const line of before) {
+		length += line.length;
+	}
+	const startHint = hint === undefined
+		? undefined
+		: Math.max(0, Math.min(beforeWindow.length, offsetOf(before, hint) - start));
+	const parts = Edit.diff(beforeWindow, afterWindow, startHint).parts;
+	const shifted = parts.slice(0, -1).map((part, i) => (i % 3 === 0 ? (part as number) + start : part));
+	shifted.push(length);
+	return new Edit(shifted);
+}
+
+export function isChar(key: string): boolean {
+	return [...key].length === 1;
+}
+
+export function charClass(ch: string | undefined, big: boolean): number {
+	if (ch === undefined || /\s/.test(ch)) {
+		return 0;
+	}
+	if (big) {
+		return 1;
+	}
+	return /[\p{L}\p{N}_]/u.test(ch) ? 2 : 1;
+}
+
+export function leading(text: string): string {
+	return /^\s*/.exec(text)![0];
+}
+
+export function detectIndent(lines: string[]): {expandtab: boolean; shiftwidth: number} | undefined {
+	let tabs = 0;
+	let spaces = 0;
+	let previous: number | undefined = 0;
+	const steps = new Map<number, number>();
+	for (const line of lines.slice(0, 2000)) {
+		if (line.trim() === "") {
+			continue;
+		}
+		const indent = leading(line);
+		if (indent.startsWith("\t")) {
+			tabs++;
+			previous = undefined;
+			continue;
+		}
+		if (indent.includes("\t") || line[indent.length] === "*") {
+			previous = undefined;
+			continue;
+		}
+		if (indent.length > 1) {
+			spaces++;
+		}
+		if (previous !== undefined) {
+			const step = Math.abs(indent.length - previous);
+			if (step >= 2 && step <= 8) {
+				steps.set(step, (steps.get(step) ?? 0) + 1);
+			}
+		}
+		previous = indent.length;
+	}
+	if (tabs > spaces) {
+		return {expandtab: false, shiftwidth: 0};
+	}
+	let best: number | undefined;
+	for (const [step, count] of steps) {
+		const most = best === undefined ? 0 : steps.get(best)!;
+		if (count > most || (count === most && step < best!)) {
+			best = step;
+		}
+	}
+	return spaces && best ? {expandtab: true, shiftwidth: best} : undefined;
+}
+
+export function spanWhitespace(from: number, to: number, tabstop: number, expandtab: boolean): string {
+	if (expandtab) {
+		return " ".repeat(to - from);
+	}
+	let out = "";
+	let column = from;
+	while (column + tabstop - (column % tabstop) <= to) {
+		out += "\t";
+		column += tabstop - (column % tabstop);
+	}
+	return out + " ".repeat(to - column);
+}
+
+export function firstNonBlank(text: string): number {
+	const match = /\S/.exec(text);
+	return match ? match.index : Math.max(0, text.length - 1);
+}
+
+export function applyTextEdits(lines: string[], edits: TextEdit[]): string[] {
+	const text = lines.join("\n");
+	const starts: number[] = [];
+	let total = 0;
+	for (const line of lines) {
+		starts.push(total);
+		total += line.length + 1;
+	}
+	const offset = (line: number, col: number): number =>
+		line >= lines.length ? text.length : starts[line] + Math.min(col, lines[line].length);
+	const sorted = edits
+		.map((edit, index) => ({from: offset(edit.line, edit.col), to: offset(edit.endLine, edit.endCol), text: edit.text, index}))
+		.sort((a, b) => b.from - a.from || b.index - a.index);
+	let out = text;
+	for (const edit of sorted) {
+		out = out.slice(0, edit.from) + edit.text.replaceAll("\r\n", "\n") + out.slice(edit.to);
+	}
+	const result = out.split("\n");
+	if (result.length > 1 && result[result.length - 1] === "" && lines[lines.length - 1] !== "") {
+		result.pop();
+	}
+	return result;
+}
+
+export function wrapParagraphs(lines: string[], width: number): string[] {
+	const out: string[] = [];
+	let words: string[] = [];
+	let indent = "";
+	const flush = (): void => {
+		let row = "";
+		for (const word of words) {
+			if (row && indent.length + row.length + 1 + word.length > width) {
+				out.push(indent + row);
+				row = word;
+			} else {
+				row = row ? `${row} ${word}` : word;
+			}
+		}
+		if (row) {
+			out.push(indent + row);
+		}
+		words = [];
+	};
+	for (const line of lines) {
+		if (!line.trim()) {
+			flush();
+			out.push("");
+			continue;
+		}
+		if (!words.length) {
+			indent = /^\s*/.exec(line)![0];
+		}
+		words.push(...line.trim().split(/\s+/));
+	}
+	flush();
+	return out;
+}
+
+export function before(a: Pos, b: Pos): boolean {
+	return a.line < b.line || (a.line === b.line && a.col < b.col);
+}
+
+export function toggleCase(text: string): string {
+	return [...text]
+		.map((ch) => {
+			const upper = ch.toUpperCase();
+			return ch === upper ? ch.toLowerCase() : upper;
+		})
+		.join("");
+}
+
+function isWide(code: number): boolean {
+	return (
+		(code >= 0x1100 && code <= 0x115f) ||
+		(code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
+		(code >= 0xac00 && code <= 0xd7a3) ||
+		(code >= 0xf900 && code <= 0xfaff) ||
+		(code >= 0xfe30 && code <= 0xfe4f) ||
+		(code >= 0xff00 && code <= 0xff60) ||
+		(code >= 0xffe0 && code <= 0xffe6)
+	);
+}
+
+export function charWidth(
+	text: string,
+	i: number,
+	column: number,
+	tabstop: number,
+): number {
+	const code = text.charCodeAt(i);
+	if (code === 9) {
+		return tabstop - (column % tabstop);
+	}
+	if (code < 0x20 || code === 0x7f) {
+		return 2;
+	}
+	if (code >= 0xdc00 && code <= 0xdfff) {
+		return 0;
+	}
+	if (code >= 0xd800 && code <= 0xdbff) {
+		return 2;
+	}
+	if ((code >= 0x300 && code <= 0x36f) || code === 0x200d || code === 0xfe0f) {
+		return 0;
+	}
+	return isWide(code) ? 2 : 1;
+}
+
+export function wrapText(text: string, width: number, tabstop: number): number[] {
+	const starts = [0];
+	let rowStart = 0;
+	let breakAt = -1;
+	let breakColumn = 0;
+	let column = 0;
+	for (let i = 0; i < text.length; i++) {
+		const size = charWidth(text, i, column, tabstop);
+		while (size > 0 && column + size > rowStart + width && i > starts[starts.length - 1]) {
+			if (breakAt > starts[starts.length - 1]) {
+				starts.push(breakAt);
+				rowStart = breakColumn;
+			} else {
+				starts.push(i);
+				rowStart = column;
+			}
+			breakAt = -1;
+		}
+		column += size;
+		if (text[i] === " " || text[i] === "\t") {
+			breakAt = i + 1;
+			breakColumn = column;
+		}
+	}
+	return starts;
+}
+
+export interface ScreenRow {
+	line: number;
+	part: number;
+	from: number;
+	to: number;
+}
+
+export function displayCol(text: string, col: number, tabstop: number): number {
+	let column = 0;
+	for (let i = 0; i < col && i < text.length; i++) {
+		column += charWidth(text, i, column, tabstop);
+	}
+	return column;
+}
+
+export function insideChar(text: string, col: number): boolean {
+	const low = text.charCodeAt(col);
+	const high = text.charCodeAt(col - 1);
+	return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+}
+
+export function charStart(text: string, col: number, count = 1): number {
+	for (let i = 0; i < count && col > 0; i++) {
+		col--;
+		if (insideChar(text, col)) {
+			col--;
+		}
+	}
+	return col;
+}
+
+export function charEnd(text: string, col: number, count = 1): number {
+	for (let i = 0; i < count && col < text.length; i++) {
+		col++;
+		if (insideChar(text, col)) {
+			col++;
+		}
+	}
+	return col;
+}
+
+export function colFromDisplay(text: string, target: number, tabstop: number): number {
+	let column = 0;
+	for (let i = 0; i < text.length; i++) {
+		const width = charWidth(text, i, column, tabstop);
+		if (width > 0 && column + width > target) {
+			return i;
+		}
+		column += width;
+	}
+	return text.length;
+}
+
+export function vimToRegExp(
+	pattern: string,
+	options: {ignorecase: boolean; smartcase: boolean},
+	global = true,
+): RegExp {
+	let source = "";
+	let ignore = options.ignorecase &&
+		!(options.smartcase && /[A-Z]/.test(pattern));
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i];
+		if (ch === "\\" && i + 1 < pattern.length) {
+			const next = pattern[++i];
+			if ("()|+?{}".includes(next)) {
+				source += next;
+			} else if (next === "=") {
+				source += "?";
+			} else if (next === "<" || next === ">") {
+				source += "\\b";
+			} else if (next === "c") {
+				ignore = true;
+			} else if (next === "C") {
+				ignore = false;
+			} else {
+				source += "\\" + next;
+			}
+		} else if ("()|+?{}".includes(ch)) {
+			source += "\\" + ch;
+		} else {
+			source += ch;
+		}
+	}
+	const flags = (global ? "g" : "") + (ignore ? "i" : "");
+	try {
+		return new RegExp(source, `${flags}u`);
+	} catch {
+		return new RegExp(source, flags);
+	}
+}
+
+export function escapeVim(text: string): string {
+	return text.replace(/[\\^$.*[\]~/]/g, "\\$&");
+}

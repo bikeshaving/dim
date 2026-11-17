@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
-import {detectIndent, Editor, type Host} from "../src/editor.ts";
+import {Editor, type Host} from "../src/editor.ts";
+import {detectIndent} from "../src/text.ts";
 
 interface FakeHost extends Host {
 	files: Map<string, string>;
