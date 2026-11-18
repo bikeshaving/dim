@@ -461,6 +461,7 @@ export class Editor {
 	private alternate: number | undefined;
 	private area = {width: 80, height: 24};
 	gitBranch: string | undefined;
+	gitReview: string | undefined;
 	gitStatus = new Map<string, string>();
 	gitBase: string[] | undefined;
 	private gitCache: {revision: number; hunks: Hunk[]; signs: Map<number, Sign>} | undefined;
@@ -1932,6 +1933,7 @@ export class Editor {
 		const branch = git.branch();
 		const reviewing = git.reviewing?.();
 		this.gitBranch = branch && reviewing ? `${reviewing}...${branch}` : branch;
+		this.gitReview = branch && reviewing ? this.gitBranch : undefined;
 		this.gitStatus = git.status();
 		this.gitCache = undefined;
 		this.gitBase = this.baseLines(this.filename);

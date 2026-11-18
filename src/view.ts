@@ -775,7 +775,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				}
 				return;
 			}
-			const label = at.part ? blank : gutterLabel(line, gutter);
+			let label = at.part ? blank : gutterLabel(line, gutter);
+			if (blank && at.part) {
+				const sign = editor.gitSign(line);
+				if (sign === "add" || sign === "change") {
+					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
+				}
+			}
 			if (editor.isFoldMarker(line)) {
 				const shown = editor.foldPreview(line);
 				const suffix = editor.foldText(line);
@@ -1141,7 +1147,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const name = `${editor.displayName}${editor.modified ? " [+]" : ""}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH ? RULER_WIDTH : 0;
-		const branch = editor.gitBranch && width >= name.length + editor.gitBranch.length + 2 + ruler ? editor.gitBranch : "";
+		const shown = editor.gitReview ? undefined : editor.gitBranch;
+		const branch = shown && width >= name.length + shown.length + 2 + ruler ? shown : "";
 		const room = Math.max(1, width - ruler);
 		setText(pane.name, name.length > room ? `<${name.slice(name.length - room + 1)}` : name);
 		setText(pane.branch, branch);
@@ -1198,7 +1205,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = split || editor.picker ? "" : editor.gitBranch ?? "";
+		const branch = editor.picker ? "" : split ? editor.gitReview ?? "" : editor.gitBranch ?? "";
 		let showBranch = true;
 		let showRuler = !split;
 		let showKeys = true;
