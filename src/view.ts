@@ -54,9 +54,9 @@ const STYLE = `
 	.error { background-color: #d70000; color: white; }
 	.note-error { color: #ff5f5f; }
 	.note-warning { color: #d7af00; }
-	.sign-add { color: #5faf5f; }
-	.sign-change { color: #5f87d7; }
+	.sign-add, .sign-change { color: #5faf5f; }
 	.sign-delete, .sign-delete-above { color: #ff5f5f; }
+	.row.ghost, .row.ghost .nr { color: #d75f5f; }
 	.status .branch, .cmd .branch { padding-right: 2ch; }
 	.cmd .branch { color: #808080; }
 	.hints {
@@ -143,9 +143,9 @@ const STYLE = `
 		::highlight(dim-code) { color: #005f87; }
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
-		.sign-add { color: #008700; }
-		.sign-change { color: #005fd7; }
+		.sign-add, .sign-change { color: #008700; }
 		.sign-delete, .sign-delete-above { color: #d70000; }
+		.row.ghost, .row.ghost .nr { color: #af0000; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
 		::highlight(dim-diff-add) { color: #008700; }
@@ -642,7 +642,8 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const severity = notes.some((note) => note.severity === "error")
 			? " note-error"
 			: notes.some((note) => note.severity === "warning") ? " note-warning" : "";
-		const sign = editor.gitSign(line);
+		const found = editor.gitSign(line);
+		const sign = editor.inlineDiff && found?.startsWith("delete") ? undefined : found;
 		return {
 			text: padded,
 			className: `nr${current ? " current" : ""}${severity}`,
@@ -775,8 +776,26 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				}
 				return;
 			}
-			let label = at.part ? blank : gutterLabel(line, gutter);
-			if (blank && at.part) {
+			if (at.ghost !== undefined) {
+				// A deleted line, shown where it was: red, and no part of the buffer.
+				let text = "";
+				for (let i = 0; i < at.ghost.length && text.length < editor.left + width; i++) {
+					text += at.ghost[i] === "\t" ? " ".repeat(tabstop - (text.length % tabstop)) : at.ghost[i];
+				}
+				text = text.slice(editor.left, editor.left + width) || " ";
+				const number = editor.options.number || editor.options.relativenumber ? String((at.ghostLine ?? 0) + 1) : "";
+				const label = blank && {...blank, text: number.padStart(gutter - 1), sign: SIGNS.add, signClass: "sign-delete"};
+				const key = `ghost\u0000${gutter}\u0000${number}\u0000${text}`;
+				const state = pane.rowState.get(rowElement);
+				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, label, text, [], text.length, state?.row);
+				pane.rowState.set(rowElement, {key, row});
+				setClass(rowElement, "row ghost");
+				setMarks(rowElement, undefined, []);
+				return;
+			}
+			const wrapped = at.from > 0;
+			let label = wrapped ? blank : gutterLabel(line, gutter);
+			if (blank && wrapped) {
 				const sign = editor.gitSign(line);
 				if (sign === "add" || sign === "change") {
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};

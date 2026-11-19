@@ -199,22 +199,30 @@ and the terminal.
 ## Git
 
 Inside a git repository, the gutter marks lines that differ from what's
-staged, as you type: a green bar for added lines, blue for changed ones, and
-a red line where lines were deleted. `]c` and `[c` go to the next and
+staged, as you type: a green bar for added or changed lines, and a red line
+where lines were deleted. `]c` and `[c` go to the next and
 previous change. The marks sit in the gutter, so they need line numbers on.
 The branch shows at the bottom right.
 
 `<C-g>` then:
 
-- `p` shows the change under the cursor as a diff.
+- `p` shows deleted lines in place, in red above where they were, and hides
+  them again.
 - `a` stages that change alone.
 - `r` undoes it in the buffer (`u` brings it back).
 - `b` shows who last changed the line, and when.
 - `s` lists the changed files in the tree.
 - `<C-g>` shows the file name and position, which `<C-g>` alone does in vim.
 
+`:diff` shows deleted lines in place too, and picks what the buffer is compared
+with: `:diff` for what's staged, `:diff saved` for the last save, `:diff
+opened` for the file as it was opened, and `:diff 5m` (or `30s`, `2h`) for
+the buffer that long ago. The gutter, `]c` and `<C-g>r` follow the same
+comparison, so `<C-g>r` on a change puts back what was there. `:diff off`
+goes back to gutter marks against what's staged.
+
 `:review [branch]` compares with where your branch left another one instead
-of with what's staged, so the gutter, `]c`, `<C-g>p`, the tree's marks, and
+of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 `:changes` all show what the branch changes: a pull request, as its reviewer
 sees it. With no name it picks the remote's main branch. The bottom line
 shows `main...yours` while it's on, staging is off, and `:review off` ends

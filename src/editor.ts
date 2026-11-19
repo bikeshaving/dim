@@ -282,6 +282,9 @@ const BUFFER_FIELDS = [
 	"dos",
 	"gitBase",
 	"gitCache",
+	"savedMark",
+	"sinceCache",
+	"ghostCache",
 	"marks",
 	"revisionCounter",
 ] as const;
@@ -289,6 +292,15 @@ const BUFFER_FIELDS = [
 let revisions = 0;
 
 const MAX_STICKY = 3;
+// Deleted lines, and where they began in the text they were deleted from.
+interface Ghosts {
+	from: number;
+	lines: string[];
+}
+
+const NO_GHOSTS: Ghosts = {from: 0, lines: []};
+
+export type DiffSince = "git" | "saved" | "opened" | number;
 const MAX_RECENT = 50;
 const RECENT_BOOST = 6;
 
@@ -464,7 +476,14 @@ export class Editor {
 	gitReview: string | undefined;
 	gitStatus = new Map<string, string>();
 	gitBase: string[] | undefined;
-	private gitCache: {revision: number; hunks: Hunk[]; signs: Map<number, Sign>} | undefined;
+	private gitCache: {revision: number; since: DiffSince; hunks: Hunk[]; signs: Map<number, Sign>} | undefined;
+	// What the buffer is compared with: git, or a point in its own history.
+	diffSince: DiffSince = "git";
+	// Whether deleted lines show in place, above where they were.
+	inlineDiff = false;
+	private savedMark = 0;
+	private sinceCache: {index: number; lines: string[]} | undefined;
+	private ghostCache: {diff: object; above: Map<number, Ghosts>; below: Ghosts} | undefined;
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private stopSearch: (() => void) | undefined;
 
@@ -1476,6 +1495,9 @@ export class Editor {
 			dos: false,
 			gitBase: undefined,
 			gitCache: undefined,
+			savedMark: 0,
+			sinceCache: undefined,
+			ghostCache: undefined,
 			marks: new Map(),
 			revisionCounter: ++revisions,
 		};
@@ -1863,6 +1885,8 @@ export class Editor {
 	private resetHistory(): void {
 		this.undoHistory = new EditHistory();
 		this.editLog = [];
+		this.savedMark = 0;
+		this.sinceCache = undefined;
 		this.initialText = this.lines.join("\n");
 		this.stepBase = undefined;
 		this.group = undefined;
@@ -1995,18 +2019,105 @@ export class Editor {
 	}
 
 	gitSign(line: number): Sign | undefined {
-		return this.gitBase ? this.gitDiff().signs.get(line) : undefined;
+		return this.gitDiff().signs.get(line);
+	}
+
+	private markSaved(): void {
+		this.commitStep();
+		this.savedMark = this.editLog.length;
+	}
+
+	// The lines the buffer is compared with. A point in the buffer's own
+	// history is reached by undoing the logged edits made since.
+	private diffBase(): string[] | undefined {
+		const since = this.diffSince;
+		if (since === "git") {
+			return this.gitBase;
+		}
+		const found = typeof since === "number" ? this.editLog.findIndex((logged) => logged.time > since) : -1;
+		const index = since === "saved" ? this.savedMark : since === "opened" ? 0 : found < 0 ? this.editLog.length : found;
+		if (this.sinceCache?.index !== index) {
+			let text = (this.stepBase ?? this.lines).join("\n");
+			for (let i = this.editLog.length - 1; i >= index; i--) {
+				text = this.editLog[i].edit.invert().apply(text);
+			}
+			this.sinceCache = {index, lines: text.split("\n")};
+		}
+		return this.sinceCache.lines;
 	}
 
 	private gitDiff(): {hunks: Hunk[]; signs: Map<number, Sign>} {
-		if (!this.gitBase) {
+		const base = this.diffBase();
+		if (!base) {
 			return {hunks: [], signs: new Map()};
 		}
-		if (this.gitCache?.revision !== this.revisionCounter) {
-			const hunks = diffLines(this.gitBase, this.lines);
-			this.gitCache = {revision: this.revisionCounter, hunks, signs: signs(hunks)};
+		if (this.gitCache?.revision !== this.revisionCounter || this.gitCache.since !== this.diffSince) {
+			const hunks = diffLines(base, this.lines);
+			this.gitCache = {revision: this.revisionCounter, since: this.diffSince, hunks, signs: signs(hunks)};
 		}
 		return this.gitCache;
+	}
+
+	private ghostLines(): {above: Map<number, Ghosts>; below: Ghosts} {
+		const diff = this.gitDiff();
+		if (this.ghostCache?.diff !== diff) {
+			const base = this.diffBase() ?? [];
+			const above = new Map<number, Ghosts>();
+			let below = NO_GHOSTS;
+			for (const hunk of diff.hunks) {
+				if (!hunk.oldCount) {
+					continue;
+				}
+				const old = {from: hunk.oldStart, lines: base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount)};
+				if (hunk.newStart > this.last) {
+					below = old;
+				} else {
+					above.set(hunk.newStart, old);
+				}
+			}
+			this.ghostCache = {diff, above, below};
+		}
+		return this.ghostCache;
+	}
+
+	// The deleted lines shown above a line while changes show in place.
+	ghostsAbove(line: number): Ghosts {
+		if (!this.inlineDiff || line > this.last) {
+			return NO_GHOSTS;
+		}
+		const fold = this.folds.closedAt(line);
+		return fold && line !== fold.from ? NO_GHOSTS : this.ghostLines().above.get(line) ?? NO_GHOSTS;
+	}
+
+	// Lines deleted from the end of the file show under its last line.
+	ghostsBelow(line: number): Ghosts {
+		return this.inlineDiff && line === this.last && !this.folds.closedAt(line) ? this.ghostLines().below : NO_GHOSTS;
+	}
+
+	private showDiff(arg: string): void {
+		const unit = /^(\d+)([smh])$/.exec(arg);
+		if (arg === "off") {
+			this.inlineDiff = false;
+			this.diffSince = "git";
+			this.info("Changes show in the gutter alone again");
+			return;
+		}
+		if (arg === "" || arg === "git") {
+			this.diffSince = "git";
+		} else if (arg === "saved" || arg === "opened") {
+			this.diffSince = arg;
+		} else if (unit) {
+			this.diffSince = Date.now() - Number(unit[1]) * {s: 1000, m: 60_000, h: 3_600_000}[unit[2] as "s" | "m" | "h"];
+		} else {
+			this.error("Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off");
+			return;
+		}
+		this.inlineDiff = true;
+		const what = this.diffSince === "git"
+			? this.host.git?.reviewing?.() ?? "what's staged"
+			: this.diffSince === "saved" ? "the last save" : this.diffSince === "opened" ? "the file as it opened" : `${arg} ago`;
+		const count = this.hunks().length;
+		this.info(`${count} change${count === 1 ? "" : "s"} since ${what}`);
 	}
 
 	private hunkAt(line: number): Hunk | undefined {
@@ -2019,7 +2130,7 @@ export class Editor {
 	private nextHunk(from: Pos, forward: boolean, count: number): Pos | null {
 		const starts = this.hunks().map((hunk) => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart));
 		if (!starts.length) {
-			this.info(this.gitBase ? "No changes in this file" : "This file isn't tracked by git");
+			this.info(this.diffBase() ? "No changes in this file" : "This file isn't tracked by git");
 			return null;
 		}
 		let at = from.line;
@@ -2038,7 +2149,7 @@ export class Editor {
 			this.error("Git isn't available here");
 			return undefined;
 		}
-		if (!this.gitBase) {
+		if (!this.diffBase()) {
 			this.error("This file isn't tracked by git");
 			return undefined;
 		}
@@ -2063,17 +2174,17 @@ export class Editor {
 			}
 			return;
 		}
-		const hunk = this.currentHunk();
-		if (!hunk || !this.gitBase || !git || !this.filename) {
+		if (key === "p") {
+			this.inlineDiff = !this.inlineDiff;
 			return;
 		}
-		const old = this.gitBase.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
+		const hunk = this.currentHunk();
+		const base = this.diffBase();
+		if (!hunk || !base || !git || !this.filename) {
+			return;
+		}
+		const old = base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
 		switch (key) {
-			case "p": {
-				const added = this.lines.slice(hunk.newStart, hunk.newStart + hunk.newCount);
-				this.popup = ["```diff", ...old.map((line) => `-${line}`), ...added.map((line) => `+${line}`), "```"].join("\n");
-				return;
-			}
 			case "r":
 				this.change();
 				this.lines.splice(hunk.newStart, hunk.newCount, ...old);
@@ -2083,7 +2194,10 @@ export class Editor {
 				this.cursor = {line: Math.min(hunk.newStart, this.last), col: 0};
 				return;
 			case "a": {
-				const base = this.gitBase;
+				if (this.diffSince !== "git") {
+					this.error(":diff git first; only a change from what's staged can be staged");
+					return;
+				}
 				const lines = this.lines;
 				const failed = git.stage(this.filename, (name) => hunkPatch(name, base, lines, hunk));
 				if (failed) {
@@ -2437,12 +2551,19 @@ export class Editor {
 		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
 		if (this.scrolled) {
 			const {screen, low, high} = this.cursorRows(scrolloff);
-			const target = screen[Math.max(low, Math.min(high, this.cursorRow()))];
-			const text = this.lines[target.line];
-			const end = target.to < text.length ? target.to - 1 : Math.max(0, text.length - 1);
-			this.cursor = {line: target.line, col: Math.max(target.from, Math.min(end, this.wantCol(target.line)))};
-			this.keepWant = true;
-			this.clampCursor();
+			const row = Math.max(low, Math.min(high, this.cursorRow()));
+			const target = screen.slice(row, high + 1).find((other) => other.ghost === undefined) ??
+				screen.slice(0, row).findLast((other) => other.ghost === undefined);
+			if (target) {
+				const text = this.lines[target.line];
+				const end = target.to < text.length ? target.to - 1 : Math.max(0, text.length - 1);
+				this.cursor = {line: target.line, col: Math.max(target.from, Math.min(end, this.wantCol(target.line)))};
+				this.keepWant = true;
+				this.clampCursor();
+			} else {
+				// Nothing but deleted lines is in view: bring the cursor's line in.
+				this.scrollToCursor(scrolloff);
+			}
 		} else {
 			this.scrollToCursor(scrolloff);
 		}
@@ -2463,7 +2584,7 @@ export class Editor {
 	private scrollToCursor(scrolloff: number): void {
 		const height = Math.max(1, this.height);
 		const {line} = this.cursor;
-		const part = this.partOf(line, this.cursor.col);
+		const part = this.rowIn(line, this.cursor.col);
 		const size = this.lineHeight(line);
 		const end = size > height ? part : size - 1;
 		let bottom = this.rowsBetween(this.top, line) - this.skip + end + this.rowsAfter(line, scrolloff);
@@ -2551,7 +2672,9 @@ export class Editor {
 	}
 
 	lineHeight(line: number): number {
-		return line > this.last ? 1 : this.wrapStarts(line).length;
+		return line > this.last
+			? 1
+			: this.ghostsAbove(line).lines.length + this.wrapStarts(line).length + this.ghostsBelow(line).lines.length;
 	}
 
 	partOf(line: number, col: number): number {
@@ -2563,11 +2686,16 @@ export class Editor {
 		return part;
 	}
 
+	// The row of a column within its line's rows, deleted lines included.
+	private rowIn(line: number, col: number): number {
+		return this.ghostsAbove(line).lines.length + this.partOf(line, col);
+	}
+
 	private rowsBetween(from: number, to: number): number {
 		if (to < from) {
 			return -this.rowsBetween(to, from);
 		}
-		if (!this.options.wrap) {
+		if (!this.options.wrap && !this.inlineDiff) {
 			return this.rowCount(from, to);
 		}
 		let rows = 0;
@@ -2579,7 +2707,7 @@ export class Editor {
 
 	cursorRow(): number {
 		const {line, col} = this.cursor;
-		return this.rowsBetween(this.top, this.rowStart(line)) - this.skip + this.partOf(line, col);
+		return this.rowsBetween(this.top, this.rowStart(line)) - this.skip + this.rowIn(line, col);
 	}
 
 	screenRows(): ScreenRow[] {
@@ -2595,8 +2723,19 @@ export class Editor {
 			}
 			const starts = this.wrapStarts(line);
 			const length = this.lines[line].length;
-			for (; part < starts.length && rows.length < height; part++) {
-				rows.push({line, part, from: starts[part], to: starts[part + 1] ?? length});
+			const above = this.ghostsAbove(line);
+			const below = this.ghostsBelow(line);
+			const size = above.lines.length + starts.length + below.lines.length;
+			for (; part < size && rows.length < height; part++) {
+				const at = part - above.lines.length;
+				if (at < 0) {
+					rows.push({line, part, from: 0, to: 0, ghost: above.lines[part], ghostLine: above.from + part});
+				} else if (at < starts.length) {
+					rows.push({line, part, from: starts[at], to: starts[at + 1] ?? length});
+				} else {
+					const index = at - starts.length;
+					rows.push({line, part, from: length, to: length, ghost: below.lines[index], ghostLine: below.from + index});
+				}
 			}
 			part = 0;
 			line = this.nextRow(line);
@@ -3411,6 +3550,7 @@ export class Editor {
 			this.eol = eol;
 			this.host.write(name, this.text());
 			this.savedVersion = this.version;
+			this.markSaved();
 			this.host.startLanguageServer?.(name, this.lines.join("\n"));
 		});
 		this.fixView();
@@ -6365,6 +6505,10 @@ export class Editor {
 			this.openBufferPicker(arg);
 			return;
 		}
+		if (own === "diff") {
+			this.showDiff(arg.trim());
+			return;
+		}
 		if (own === "review") {
 			this.review(arg.trim());
 			return;
@@ -6654,6 +6798,7 @@ export class Editor {
 		}
 		if (path === this.filename) {
 			this.savedVersion = this.version;
+			this.markSaved();
 		}
 		this.info(`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`);
 		if (path === this.filename) {

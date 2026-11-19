@@ -168,8 +168,10 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 test("<C-g> shows, undoes and stages one change", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
 	editor.feedKeys("j<C-g>p");
-	assert.equal(editor.popup, "```diff\n-b\n+B\n```");
-	editor.feedKeys("<Esc><C-g>a");
+	assert.equal(editor.inlineDiff, true);
+	editor.feedKeys("<C-g>p");
+	assert.equal(editor.inlineDiff, false);
+	editor.feedKeys("<C-g>a");
 	assert.deepEqual(staged, ["diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n"]);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
@@ -178,6 +180,64 @@ test("<C-g> shows, undoes and stages one change", () => {
 	assert.deepEqual(editor.lines, ["a", "B", "c"]);
 	editor.feedKeys("<C-g>b");
 	assert.equal(editor.message?.text, "abc Dim: first");
+});
+
+const shown = (editor: Editor): string[] =>
+	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
+		row.ghost === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.ghost}`);
+
+test(":diff shows deleted lines in place, and the cursor steps over them", () => {
+	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\n");
+	editor.feedKeys(":diff<CR>");
+	assert.deepEqual(shown(editor), ["a", "-b", "B", "c", "-d", "-e"]);
+	assert.equal(editor.message?.text, "2 changes since what's staged");
+	editor.feedKeys("j");
+	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [1, 2]);
+	editor.feedKeys("j");
+	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [2, 3]);
+	editor.feedKeys("gk");
+	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [1, 2]);
+	editor.feedKeys("<C-g>r");
+	assert.deepEqual(shown(editor), ["a", "b", "c", "-d", "-e"]);
+	editor.feedKeys(":diff off<CR>");
+	assert.deepEqual(shown(editor), ["a", "b", "c"]);
+});
+
+test(":diff saved and :diff opened compare with the buffer's own history", () => {
+	const {editor} = gitEditor("a\nb\nc\n", "a\nb\nc\n");
+	editor.feedKeys("ddix<Esc>:w<CR>jdd:diff saved<CR>");
+	assert.deepEqual(editor.lines, ["xb"]);
+	assert.deepEqual(shown(editor), ["xb", "-c"]);
+	assert.equal(editor.message?.text, "1 change since the last save");
+	editor.feedKeys(":diff opened<CR>");
+	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "xb"]);
+	editor.feedKeys("ccnew<Esc>");
+	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
+	editor.feedKeys(":diff 1h<CR>");
+	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
+	editor.feedKeys(":diff<CR>");
+	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
+	editor.feedKeys(":w<CR>:diff saved<CR>");
+	assert.deepEqual(shown(editor), ["new"]);
+});
+
+test("the cursor stays on its own row while deleted lines show, however the view moves", () => {
+	const base = Array.from({length: 120}, (_, i) => `line ${i} ${"word ".repeat(i % 9)}`);
+	const now = base.filter((_, i) => i % 7 > 2).map((line, i) => (i % 5 ? line : `${line} changed`));
+	for (const [start, wrap] of Array.from({length: 6}, (_, i) => [i + 1, i % 2 ? "wrap" : "nowrap"] as const)) {
+		const {editor} = gitEditor(`${base.join("\n")}\n`, `${now.join("\n")}\n`);
+		editor.setSize(30, 12);
+		editor.feedKeys(`:set ${wrap}<CR>:diff<CR>`);
+		let seed: number = start;
+		const keys = ["j", "k", "<C-d>", "<C-u>", "<C-e>", "<C-y>", "gj", "gk", "G", "gg", "zt", "zb", "zz", "]c", "[c", "5j", "dd", "u", "L", "H"];
+		for (let i = 0; i < 600; i++) {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			const key = keys[seed % keys.length];
+			editor.feedKeys(key);
+			const row = editor.screenRows()[editor.cursorRow()];
+			assert.ok(row && row.ghost === undefined && row.line === editor.cursor.line, `${wrap} seed ${start} step ${i} after ${key}`);
+		}
+	}
 });
 
 test("<C-s> searches as you type, shows lines under their files, and picks one", async () => {

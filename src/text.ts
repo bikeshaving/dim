@@ -282,9 +282,14 @@ export function wrapText(text: string, width: number, tabstop: number): number[]
 
 export interface ScreenRow {
 	line: number;
+	// The row within the line's rows, counting deleted lines shown above it.
 	part: number;
 	from: number;
 	to: number;
+	// A deleted line shown in place; it holds no text of the buffer.
+	ghost?: string;
+	// That line's place in the text it was deleted from.
+	ghostLine?: number;
 }
 
 export function displayCol(text: string, col: number, tabstop: number): number {
