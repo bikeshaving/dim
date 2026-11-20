@@ -24,6 +24,8 @@ export const GROUPS = [
 	"title",
 	"underlined",
 	"error",
+	"strong",
+	"emphasis",
 ] as const;
 
 type Group = (typeof GROUPS)[number];
@@ -48,6 +50,8 @@ const highlighter = tagHighlighter([
 		class: "preproc",
 	},
 	{tag: tags.heading, class: "title"},
+	{tag: tags.strong, class: "strong"},
+	{tag: tags.emphasis, class: "emphasis"},
 	{tag: tags.invalid, class: "error"},
 ]);
 

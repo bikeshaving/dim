@@ -59,6 +59,7 @@ const STYLE = `
 	.sign-add, .sign-change { color: #5faf5f; }
 	.sign-delete, .sign-delete-above { color: #ff5f5f; }
 	.row.ghost, .row.ghost .nr { color: #d75f5f; }
+	.row.ghost { font-weight: lighter; }
 	.status .branch, .cmd .branch { padding-right: 2ch; }
 	.cmd .branch { color: #808080; }
 	.hints {
@@ -70,6 +71,16 @@ const STYLE = `
 		position: absolute; z-index: 1; max-width: 72ch; max-height: 60vh; overflow: hidden;
 		border: 1px solid #585858; background-color: Canvas; padding: 0 1ch;
 	}
+	.intro-area {
+		position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+		display: flex; align-items: center; justify-content: center;
+	}
+	.intro {
+		display: flex; flex-direction: column; align-items: center; white-space: pre;
+		padding: 1lh 3ch; color: white;
+		background: linear-gradient(to bottom left, #a88400, black);
+	}
+	.intro .title { text-align: center; margin-bottom: 1lh; }
 	.popup .block { white-space: break-spaces; overflow-wrap: anywhere; min-height: 1lh; }
 	.popup .heading { font-weight: bold; }
 	.picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -109,14 +120,15 @@ const STYLE = `
 	::highlight(dim-note-warning) { color: #d7af00; text-decoration-line: underline; text-decoration-style: wavy; }
 	::highlight(dim-note-info) { text-decoration-line: underline; text-decoration-style: dotted; }
 	::highlight(dim-bold) { font-weight: bold; }
+	::highlight(dim-faint) { font-weight: lighter; }
 	::highlight(dim-code) { color: #87afd7; }
 	::highlight(dim-target) { background-color: #303030; }
 	::highlight(dim-git-new) { color: #5faf5f; }
 	::highlight(dim-git-changed) { color: #d7af00; }
 	::highlight(dim-diff-add) { color: #5faf5f; }
-	::highlight(dim-diff-delete) { color: #ff5f5f; }
+	::highlight(dim-diff-delete) { color: #ff5f5f; font-weight: lighter; }
 
-	::highlight(dim-comment) { color: #5f87af; }
+	::highlight(dim-comment) { color: #5f87af; font-style: italic; }
 	::highlight(dim-constant) { color: #afaf87; }
 	::highlight(dim-special-syntax) { color: #d7af87; }
 	::highlight(dim-identifier) { color: #87afd7; }
@@ -126,6 +138,8 @@ const STYLE = `
 	::highlight(dim-title) { color: #d7af5f; font-weight: bold; }
 	::highlight(dim-underlined) { color: #87afff; text-decoration-line: underline; }
 	::highlight(dim-error) { background-color: #d70000; color: white; }
+	::highlight(dim-strong) { font-weight: bold; }
+	::highlight(dim-emphasis) { font-style: italic; }
 
 	@media (prefers-color-scheme: light) {
 		::highlight(dim-comment) { color: #4f6fa5; }
@@ -220,10 +234,11 @@ export function toVimKey(event: KeyboardEvent): string | undefined {
 }
 
 const INTRO = [
-	"dim - batteries included vim",
+	"dim - batteries included vim 🔦",
 	"",
 	"version 0.0.0",
-	"",
+];
+const INTRO_KEYS = [
 	"type  :q<Enter>         to exit",
 	"type  :e file<Enter>    to open a file",
 	"type  :tree<Enter>      to browse files",
@@ -252,13 +267,18 @@ interface Segment {
 	last: boolean;
 }
 
-export function mountView(term: TermDOM, editor: Editor): () => void {
+// With a signal, the view can be taken down again, for a newer one to
+// be mounted in its place when the code is reloaded.
+export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): () => void {
 	const {document, window} = term;
 	const {CSS, Highlight, StaticRange} = window;
+	const on = <K extends keyof DocumentEventMap>(type: K, handler: (event: DocumentEventMap[K]) => void): void =>
+		document.addEventListener(type, handler, {signal});
 
 	const style = document.createElement("style");
 	style.textContent = STYLE;
 	document.head.append(style);
+	signal?.addEventListener("abort", () => style.remove());
 
 	const highlights = new Map<string, Highlight>();
 	const highlight = (name: string, priority = 0): Highlight => {
@@ -289,6 +309,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("note-warning", 2);
 	highlight("note-error", 2);
 	highlight("bold", 1);
+	highlight("faint", 1);
 	highlight("code", 0);
 	highlight("git-new", 2);
 	highlight("git-changed", 2);
@@ -343,7 +364,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	shownImage.className = "shown-image";
 	const coverName = element("span", "name");
 	const coverStatus = element("div", "status", coverName);
-	const windowArea = element("div", "windows", pickerPreview, shownImage);
+	const introArea = element(
+		"div",
+		"intro-area",
+		element("div", "intro", element("div", "title", document.createTextNode(INTRO.join("\n"))), element("div", "", document.createTextNode(INTRO_KEYS.join("\n")))),
+	);
+	setStyle(introArea, "display", "none");
+	const windowArea = element("div", "windows", pickerPreview, shownImage, introArea);
 	const termStatus = element("div", "status");
 	const termPane = element("div", "pane term", termStatus);
 	setStyle(termPane, "display", "none");
@@ -370,7 +397,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	root.append(hintBox, popupBox);
 	root.spellcheck = false;
 	root.contentEditable = "true";
-	document.body.replaceChildren(root);
+	// A program still running under an earlier view is moved into this
+	// one, since taking its element out of the page would end it.
+	const running = document.querySelector<HTMLElement>("embed");
+	const earlier = [...document.body.childNodes];
+	document.body.append(root);
+	if (running) {
+		termPane.moveBefore(running, termStatus);
+	}
+	for (const node of earlier) {
+		node.remove();
+	}
 
 	let treeRowElements: HTMLElement[] = [];
 	let caret: {node: Node; offset: number} | undefined;
@@ -1036,22 +1073,14 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			pane.rowState.delete(row);
 			setMarks(row, undefined, []);
 		}
-		const top = Math.max(0, Math.floor((pane.rowElements.length - INTRO.length) / 2));
-		const width = Math.max(1, Math.floor(window.innerWidth));
 		pane.rowElements.forEach((row, index) => {
 			if (index === 0) {
 				const text = document.createTextNode(" ");
 				row.replaceChildren(text);
 				caret = {node: text, offset: 0};
-				return;
-			}
-			const line = INTRO[index - top];
-			if (line === undefined) {
+			} else {
 				row.replaceChildren(span("~", "eob"));
-				return;
 			}
-			const pad = Math.max(1, Math.floor((width - line.length) / 2));
-			row.replaceChildren(span("~", "eob"), document.createTextNode(" ".repeat(pad - 1) + line));
 		});
 	}
 
@@ -1087,6 +1116,9 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const marks: Mark[] = [];
 			if (info.kind) {
 				marks.push([info.kind, 0, info.text.length]);
+			}
+			if (info.faint) {
+				marks.push(["faint", 0, info.text.length]);
 			}
 			const changed = row.kind === "node" ? editor.gitChanged(row.node.path) : undefined;
 			if (changed) {
@@ -1132,6 +1164,35 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	let embed: HTMLElement | undefined;
 	let embedRun = 0;
 
+	function watchProgram(created: HTMLElement, run: number): void {
+		const current = (): boolean => editor.terminal?.run === run;
+		created.addEventListener("close", (event) => {
+			if (current()) {
+				editor.terminalExited((event as CloseEvent).code);
+				render();
+			}
+		}, {signal});
+		created.addEventListener("error", (event) => {
+			if (current()) {
+				editor.terminalExited(-1);
+				editor.message = {text: (event as ErrorEvent).message || "The terminal didn't start", error: true};
+				render();
+			}
+		}, {signal});
+		created.addEventListener("titlechange", (event) => {
+			if (current()) {
+				editor.setTerminalTitle(String((event as CustomEvent).detail ?? ""));
+				render();
+			}
+		}, {signal});
+	}
+
+	if (running && editor.terminal) {
+		embed = running;
+		embedRun = editor.terminal.run;
+		watchProgram(running, embedRun);
+	}
+
 	function renderTerminal(): void {
 		const {terminal} = editor;
 		if (embed && (!terminal || terminal.run !== embedRun)) {
@@ -1146,27 +1207,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const created = document.createElement("embed");
 			created.setAttribute("type", "application/x-pty");
 			embedRun = terminal.run;
-			const run = terminal.run;
-			const current = (): boolean => editor.terminal?.run === run;
-			created.addEventListener("close", (event) => {
-				if (current()) {
-					editor.terminalExited((event as CloseEvent).code);
-					render();
-				}
-			});
-			created.addEventListener("error", (event) => {
-				if (current()) {
-					editor.terminalExited(-1);
-					editor.message = {text: (event as ErrorEvent).message || "The terminal didn't start", error: true};
-					render();
-				}
-			});
-			created.addEventListener("titlechange", (event) => {
-				if (current()) {
-					editor.setTerminalTitle(String((event as CustomEvent).detail ?? ""));
-					render();
-				}
-			});
+			watchProgram(created, terminal.run);
 			termPane.prepend(created);
 			created.setAttribute("src", terminal.command);
 			embed = created;
@@ -1574,7 +1615,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		for (const match of source.matchAll(pattern)) {
 			out += source.slice(last, match.index);
 			const inner = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
-			const name = match[1] ? "bold" : match[2] ? "code" : match[3] ? "underlined" : "bold";
+			const name = match[1] ? "bold" : match[2] ? "code" : match[3] ? "underlined" : "emphasis";
 			marks.push([name, out.length, out.length + inner.length]);
 			out += inner;
 			last = match.index + match[0].length;
@@ -1695,9 +1736,12 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		const placed = layout();
 		const current = pane;
 		caret = undefined;
-		if (editor.picker?.items.some((item) => item.path !== undefined) || editor.viewing) {
+		const shown = editor.picker?.items.some((item) => item.path !== undefined) || editor.viewing;
+		const intro = !shown && editor.untouched && editor.mode === "normal" && !editor.treeOpen && placed.length === 1;
+		setStyle(introArea, "display", intro ? "flex" : "none");
+		if (shown) {
 			showImage(editor.viewing);
-		} else if (editor.untouched && editor.mode === "normal" && !editor.treeOpen && placed.length === 1) {
+		} else if (intro) {
 			renderIntro();
 		} else {
 			for (const target of [...placed.filter((other) => other !== current), current]) {
@@ -1746,7 +1790,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 	}
 
-	document.addEventListener("keydown", (event) => {
+	on("keydown", (event) => {
 		if (event.ctrlKey && event.key === "l" && !(editor.treeFocused && editor.tree?.typing)) {
 			for (const each of panes.values()) {
 				each.rowState = new WeakMap();
@@ -1773,7 +1817,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		event.preventDefault();
 	});
 
-	document.addEventListener("paste", (event) => {
+	on("paste", (event) => {
 		if (editor.terminalFocused && editor.mode !== "cmdline") {
 			return;
 		}
@@ -1835,7 +1879,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 	});
 
-	document.addEventListener("mousemove", (event) => {
+	on("mousemove", (event) => {
 		if (!(event.buttons & 1)) {
 			drag = undefined;
 		}
@@ -1845,11 +1889,11 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 	});
 
-	document.addEventListener("mouseup", () => {
+	on("mouseup", () => {
 		drag = undefined;
 	});
 
-	document.addEventListener("wheel", (event) => {
+	on("wheel", (event) => {
 		if (termPane.contains(event.target as Node)) {
 			return;
 		}
@@ -1871,7 +1915,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 
 	window.addEventListener("resize", () => {
 		render();
-	});
+	}, {signal});
 
 	root.focus();
 	render();

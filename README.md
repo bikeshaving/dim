@@ -9,6 +9,12 @@ bun test
 bun run typecheck
 ```
 
+To work on Dim in Dim, `bun run dev [file]` starts it so that saving a source
+file loads the new code into the editor that's running. Buffers, undo history,
+windows, and programs in the terminal pane carry on; the bottom line says
+`Reloaded`. A field newly added to the editor gets its starting value, but a
+change to how something already built is put together needs a restart.
+
 Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
 0.2.5 it can merge with the key after it.
 
@@ -76,13 +82,18 @@ command, or a whole insert) compose into one undo step.
   the character below or above. A line ending in an open bracket indents
   the next, and a closing bracket lines up with the line that opened it.
 - Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`,
-  `"+` copying to the system clipboard, and `"% "# ": "/ ".`), marks that
+  `"+` for the system clipboard, and `"% "# ": "/ ".`), marks that
   stay on their text as it is edited around them, capital marks that name a
   file, and macros (`q`, `@`, `@@`, `Q`).
 - Every yank also goes to the system clipboard, like vim's
   `clipboard=unnamedplus`. Deletes don't, so `x` and `dd` leave it alone.
-  `:set clipboard=` turns this off. The copy travels over OSC 52, so it
-  works over SSH and in tmux with `set-clipboard on`.
+  And `p` puts whatever another program copied last, until dim yanks or
+  deletes something of its own. `:set clipboard=` turns both off, leaving
+  `"+`. The copy travels over OSC 52, so it works over SSH and in tmux
+  with `set-clipboard on`; reading needs `pbpaste`, `wl-paste` or `xclip`
+  on the machine dim runs on.
+- Pasting from the terminal (Cmd-V) replaces a selection, goes in at the
+  cursor in insert mode, and after it otherwise, as `p` does.
 - Search with `/` and `?`, using vim's pattern syntax (`\v`, `\zs`, `\ze`,
   `\{n,m}`, `\@=` and its kin), highlighted, and shown as you type.
 - `:w :q :wq :x :qa :wqa :wa :e :sav :f :sp :vs :new :vnew :ene :on :clo :set

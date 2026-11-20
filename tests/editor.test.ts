@@ -1233,3 +1233,18 @@ test(":s flags: c asks at each match, n counts, e keeps quiet; \\u and \\U chang
 	check("hello world", ":s/\\w\\+/\\u&/g<CR>", "Hello World");
 	check("hello world", ":s/\\(\\w\\+\\) \\(\\w\\+\\)/\\U\\1\\E \\2/<CR>", "HELLO world");
 });
+
+test("pasting over a selection replaces it", () => {
+	const paste = (text: string, keys: string, pasted: string): Editor => {
+		const editor = edit(text, keys);
+		editor.paste(pasted);
+		return editor;
+	};
+	assert.deepEqual(paste("foo bar baz", "wviw", "XY").lines, ["foo XY baz"]);
+	assert.deepEqual(paste("a\nb\nc", "jV", "X\nY\n").lines, ["a", "X", "Y", "c"]);
+	assert.deepEqual(paste("abc\ndef\nghi", "l<C-v>j", "Z").lines, ["aZc", "df", "ghi"]);
+	const editor = paste("foo bar", "yiwwviw", "XY");
+	assert.equal(editor.mode, "normal");
+	editor.feedKeys("P");
+	assert.deepEqual(editor.lines, ["foo XfooY"]);
+});

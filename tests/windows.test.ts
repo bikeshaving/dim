@@ -211,3 +211,26 @@ test("yanks also go to the system clipboard, deletes don't, and :set clipboard= 
 	dim.feedKeys('G"+yy');
 	assert.deepEqual(copied.at(-1), "two\n");
 });
+
+test("p puts what another program copied, until dim yanks or deletes something itself", () => {
+	let system = "outside";
+	const dim = new Editor({read: () => "one\ntwo\n", write: () => {}, exists: () => true, quit: () => {}, copy: (text) => {
+		system = text;
+	}, clipboard: () => system});
+	dim.feedKeys(":e a.txt<CR>p");
+	assert.equal(dim.lines[0], "ooutsidene");
+	dim.feedKeys("x");
+	dim.feedKeys("p");
+	assert.equal(dim.lines[0], "ooutsidnee");
+	system = "line\n";
+	dim.feedKeys("p");
+	assert.deepEqual(dim.lines.slice(0, 2), ["ooutsidnee", "line"]);
+	dim.feedKeys("yiwj");
+	system = "other";
+	dim.feedKeys('"+P');
+	assert.equal(dim.lines[2], "othertwo");
+	dim.feedKeys(":set clipboard=<CR>yiw");
+	system = "again";
+	dim.feedKeys("P");
+	assert.equal(dim.lines[2], "othertwoothertwo");
+});

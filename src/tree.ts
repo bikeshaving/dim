@@ -21,6 +21,10 @@ export interface TreeNode {
 	key?: string;
 	expandable?: boolean;
 	kind?: string;
+	// A file or folder a list leaves out, shown in its folder all the same.
+	rest?: boolean;
+	// The row that stands for all a folder has that its list leaves out.
+	more?: boolean;
 }
 
 // A list with its own shape, as :deps makes: each row finds the rows
@@ -69,6 +73,7 @@ export interface RowText {
 	text: string;
 	name: number;
 	kind: string;
+	faint?: boolean;
 }
 
 const HELP = [
@@ -143,6 +148,8 @@ export class FileTree {
 	private outline: OutlineNode | undefined;
 	private opened = new Set<string>();
 	private below = new Map<string, OutlineNode[]>();
+	// The folders of a list showing what else they hold.
+	private unfolded = new Set<string>();
 
 	constructor(root: string, list: (path: string) => Entry[]) {
 		this.root = root;
@@ -169,6 +176,9 @@ export class FileTree {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);
 				const detail = node.detail ? `  ${node.detail}` : "";
+				if (node.more) {
+					return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: "", faint: true};
+				}
 				if (node.key !== undefined) {
 					const arrow = !node.expandable ? "  " : this.opened.has(node.key) ? "▾ " : "▸ ";
 					return {text: `${indent}${arrow}${node.name}${detail}`, name: indent.length + 2, kind: node.kind ?? ""};
@@ -180,10 +190,10 @@ export class FileTree {
 					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: ""};
 				}
 				if (node.directory) {
-					const arrow = this.finding || this.expanded.has(node.path) ? "▾ " : "▸ ";
-					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory"};
+					const arrow = (this.finding && !node.rest) || this.expanded.has(node.path) ? "▾ " : "▸ ";
+					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory", faint: node.rest};
 				}
-				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: ""};
+				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
 			}
 		}
 	}
@@ -235,6 +245,7 @@ export class FileTree {
 		this.outline = options.outline;
 		this.opened = new Set(options.outline ? [options.outline.id] : []);
 		this.below.clear();
+		this.unfolded.clear();
 		this.field = command;
 		this.fieldCursor = command.length;
 		this.typing = false;
@@ -295,7 +306,7 @@ export class FileTree {
 	}
 
 	private isResult(row: TreeRow | undefined): boolean {
-		return row?.kind === "node" && !row.node.directory && !row.node.group;
+		return row?.kind === "node" && !row.node.directory && !row.node.group && !row.node.rest;
 	}
 
 	stopFind(): void {
@@ -427,7 +438,7 @@ export class FileTree {
 			action = this.activate(false);
 		} else if (
 			selected.kind === "node" &&
-			(selected.node.directory || selected.node.expandable) &&
+			(selected.node.directory || selected.node.expandable) && !selected.node.more &&
 			column >= selected.node.depth * 2 &&
 			column < selected.node.depth * 2 + 2
 		) {
@@ -505,6 +516,7 @@ export class FileTree {
 	rebuild(): void {
 		const previous = this.rows[this.cursor];
 		const selectedPath = previous?.kind === "node" ? previous.node.key ?? previous.node.path : undefined;
+		const rest = previous?.kind === "node" && previous.node.rest === true;
 		const rows: TreeRow[] = this.help
 			? [...HELP.map((text): TreeRow => ({kind: "help", text})), {kind: "blank"}]
 			: [];
@@ -521,8 +533,8 @@ export class FileTree {
 		}
 		this.rows = rows;
 		if (selectedPath !== undefined) {
-			const index = this.indexOf(selectedPath);
-			this.cursor = index >= 0 ? index : this.rootIndex();
+			const index = rest ? rows.findIndex((row) => row.kind === "node" && row.node.rest && row.node.path === selectedPath) : -1;
+			this.cursor = index >= 0 ? index : Math.max(this.indexOf(selectedPath), this.rootIndex());
 		} else if (previous && previous.kind !== "help") {
 			const index = rows.findIndex((row) => row.kind === previous.kind);
 			this.cursor = index >= 0 ? index : this.rootIndex();
@@ -546,30 +558,106 @@ export class FileTree {
 		}
 	}
 
+	// The list as a tree, each folder ending with a row for what else it
+	// holds: the files the list leaves out, and the folders it never enters.
 	private found(rows: TreeRow[]): void {
 		const finder = this.finder!;
-		for (const row of finder.rows) {
-			const match = finder.matches[row.best];
-			const result = row.match !== undefined;
-			const directory = !result && !row.file;
-			const name = directory ? row.name.slice(0, -1) : row.name;
-			const positions = match.positions.filter((at) => at >= row.from && at < row.from + name.length).map((at) => at - row.from);
-			const item = match.item;
-			rows.push({
-				kind: "node",
-				node: {
-					path: result ? item.path ?? join(this.root, row.path) : join(this.root, row.path),
-					name,
-					directory,
-					depth: row.depth,
-					positions,
-					group: row.file,
-					line: result ? item.line : undefined,
-					col: result ? item.col : undefined,
-					detail: result ? item.detail : undefined,
-				},
+		const listed = new Set(finder.matches.map((match) => match.item.path));
+		const others = (dir: string, depth: number, shown: Set<string>): void => {
+			const left = this.children(dir).filter((entry) => {
+				const path = join(dir, entry.name);
+				return entry.directory ? !shown.has(path) : !listed.has(path);
 			});
-		}
+			if (!left.length) {
+				return;
+			}
+			if (!this.unfolded.has(dir)) {
+				rows.push({kind: "node", node: {path: dir, name: `… ${left.length} more`, directory: true, depth, rest: true, more: true}});
+				return;
+			}
+			for (const entry of left) {
+				const node: TreeNode = {path: join(dir, entry.name), name: entry.name, directory: entry.directory, depth, rest: true};
+				rows.push({kind: "node", node});
+				if (node.directory && this.expanded.has(node.path)) {
+					this.walk(node.path, depth + 1, rows, true);
+				}
+			}
+		};
+		// The rows of one folder, from index on; extra is how much deeper
+		// they sit than the list has them, for folders it wrote as one.
+		const level = (index: number, depth: number, extra: number, dir: string): number => {
+			const shown = new Set<string>();
+			while (index < finder.rows.length && finder.rows[index].depth === depth) {
+				const row = finder.rows[index++];
+				const match = finder.matches[row.best];
+				const within = (from: number, length: number): number[] =>
+					match.positions.filter((at) => at >= from && at < from + length).map((at) => at - from);
+				if (row.match !== undefined || row.file) {
+					const item = match.item;
+					const result = row.match !== undefined;
+					rows.push({
+						kind: "node",
+						node: {
+							path: result ? item.path ?? join(this.root, row.path) : join(this.root, row.path),
+							name: row.name,
+							directory: false,
+							depth: depth + extra,
+							positions: within(row.from, row.name.length),
+							group: row.file,
+							line: result ? item.line : undefined,
+							col: result ? item.col : undefined,
+							detail: result ? item.detail : undefined,
+						},
+					});
+					while (index < finder.rows.length && finder.rows[index].depth > depth) {
+						const below = finder.rows[index++];
+						const place = finder.matches[below.match!].item;
+						rows.push({
+							kind: "node",
+							node: {
+								path: place.path ?? join(this.root, below.path), name: below.name, directory: false, depth: below.depth + extra,
+								positions: finder.matches[below.match!].positions.filter((at) => at >= below.from).map((at) => at - below.from),
+								line: place.line, col: place.col, detail: place.detail,
+							},
+						});
+					}
+					continue;
+				}
+				// a/b/ stays one row only while a holds nothing but b.
+				const parts = row.name.slice(0, -1).split("/");
+				const cut: {path: string; depth: number; entered: string}[] = [];
+				let path = dir;
+				let from = row.from;
+				let name: string[] = [];
+				let deeper = extra;
+				parts.forEach((part, at) => {
+					path = join(path, part);
+					name.push(part);
+					const last = at === parts.length - 1;
+					if (at === 0) {
+						shown.add(path);
+					}
+					const alone = !last && this.children(path).every((entry) => entry.directory && entry.name === parts[at + 1]);
+					if (last || !alone) {
+						const joined = name.join("/");
+						rows.push({kind: "node", node: {path, name: joined, directory: true, depth: depth + deeper, positions: within(from, joined.length)}});
+						from += joined.length + 1;
+						name = [];
+						if (!last) {
+							cut.push({path, depth: depth + deeper + 1, entered: join(path, parts[at + 1])});
+							deeper++;
+						}
+					}
+				});
+				index = level(index, depth + 1, deeper, path);
+				for (const each of cut.reverse()) {
+					others(each.path, each.depth, new Set([each.entered]));
+				}
+			}
+			others(dir, depth + extra, shown);
+			return index;
+		};
+		level(0, 0, 0, this.root);
 	}
 
 	private step(delta: number): void {
@@ -622,7 +710,7 @@ export class FileTree {
 		);
 	}
 
-	private walk(dir: string, depth: number, rows: TreeRow[]): void {
+	private walk(dir: string, depth: number, rows: TreeRow[], rest = false): void {
 		if (depth > 64) {
 			return;
 		}
@@ -633,9 +721,12 @@ export class FileTree {
 				directory: entry.directory,
 				depth,
 			};
+			if (rest) {
+				node.rest = true;
+			}
 			rows.push({kind: "node", node});
 			if (node.directory && this.expanded.has(node.path)) {
-				this.walk(node.path, depth + 1, rows);
+				this.walk(node.path, depth + 1, rows, rest);
 			}
 		}
 	}
@@ -712,7 +803,14 @@ export class FileTree {
 				if (node) {
 					const parent = this.parentIndex(this.cursor);
 					const row = this.rows[parent];
-					if (row.kind === "node") {
+					if (node.rest && !(row.kind === "node" && row.node.rest)) {
+						// What a folder of the list shows besides goes back into its row.
+						const dir = row.kind === "node" ? row.node.path : this.root;
+						this.unfolded.delete(dir);
+						this.rebuild();
+						const index = this.rows.findIndex((each) => each.kind === "node" && each.node.more && each.node.path === dir);
+						this.cursor = index >= 0 ? index : parent;
+					} else if (row.kind === "node") {
 						this.expanded.delete(row.node.path);
 						this.opened.delete(row.node.key ?? "");
 						this.cursor = parent;
@@ -833,6 +931,13 @@ export class FileTree {
 		if (row?.kind !== "node") {
 			return undefined;
 		}
+		if (row.node.more) {
+			const at = this.cursor;
+			this.unfolded.add(row.node.path);
+			this.rebuild();
+			this.cursor = at;
+			return undefined;
+		}
 		// A row with rows below opens them; go, s and i open its file instead.
 		if (row.node.expandable && !stay && !split) {
 			this.toggleKey(row.node.key!);
@@ -842,7 +947,7 @@ export class FileTree {
 			return {type: "open", path: row.node.path, stay, split, line: row.node.line, col: row.node.col};
 		}
 		if (row.node.directory) {
-			if (!split && !this.finding) {
+			if (!split && (!this.finding || row.node.rest)) {
 				this.toggle(row.node);
 			}
 			return undefined;

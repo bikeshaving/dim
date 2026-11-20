@@ -65,6 +65,8 @@ export interface Host {
 	exists(path: string): boolean;
 	quit(): void;
 	copy?(text: string): void;
+	// What the system clipboard holds, when that can be read.
+	clipboard?(): string | undefined;
 	lineCount?(path: string): number | undefined;
 	list?(path: string): Entry[];
 	isDirectory?(path: string): boolean;
@@ -477,7 +479,9 @@ const BUFFER_FIELDS = [
 	"revisionCounter",
 ] as const;
 
-let revisions = 0;
+// Counted from the clock, so that code loaded again over a running
+// editor doesn't hand out numbers its buffers have already had.
+let revisions = Date.now();
 
 const MAX_STICKY = 3;
 // Deleted lines, and where they began in the text they were deleted from.
@@ -690,6 +694,9 @@ export class Editor {
 	private screenGoal: {line: number; col: number; offset: number} | undefined;
 	foldmethod: "syntax" | "indent" | "manual" = "syntax";
 	clipboard = "unnamedplus";
+	// The clipboard as last written or read, to tell when another program
+	// has put something new there.
+	private copied: string | undefined = undefined;
 	parsed = new Syntax();
 	folds = new Folds();
 	terminal: Terminal | undefined;
@@ -2968,10 +2975,22 @@ export class Editor {
 			return;
 		}
 		if (this.selecting) {
-			this.exitVisual();
+			// Pasting over a selection replaces it, as P does from a register.
+			this.pending = [];
+			this.registers.set("\u0000", {text: this.mode === "visual-line" ? text.replace(/\n$/, "") : text, linewise: false});
+			for (const key of ['"', "\u0000", "P"]) {
+				this.dispatch(key);
+			}
+			this.registers.delete("\u0000");
+			return;
 		}
-		const end = this.insertText(this.cursor, text);
-		if (this.mode === "insert" || this.mode === "replace") {
+		// Outside insert mode a paste goes after the cursor, as p does, so
+		// that pasting again carries on from the end of the last.
+		const typing = this.mode === "insert" || this.mode === "replace";
+		const line = this.lines[this.cursor.line];
+		const at = typing || !line ? this.cursor : {line: this.cursor.line, col: this.cursor.col + 1};
+		const end = this.insertText(at, text);
+		if (typing) {
 			this.cursor = end;
 		} else {
 			this.cursor = {line: end.line, col: Math.max(0, end.col - 1)};
@@ -3675,7 +3694,7 @@ export class Editor {
 		if (name && name !== '"') {
 			this.registers.set(name, register);
 			if (name === "+" || name === "*") {
-				this.host.copy?.(register.text + (register.linewise ? "\n" : ""));
+				this.copy(register);
 			}
 		}
 		this.registers.set('"', register);
@@ -3684,7 +3703,7 @@ export class Editor {
 				this.registers.set("0", register);
 				if (this.clipboard) {
 					this.registers.set("+", register);
-					this.host.copy?.(register.text + (register.linewise ? "\n" : ""));
+					this.copy(register);
 				}
 			} else if (linewise || text.includes("\n")) {
 				for (let i = 9; i > 1; i--) {
@@ -3700,9 +3719,33 @@ export class Editor {
 		}
 	}
 
+	private copy(register: Register): void {
+		this.copied = register.text + (register.linewise ? "\n" : "");
+		this.host.copy?.(this.copied);
+	}
+
+	// Text copied in another program since the clipboard was last written
+	// or read becomes the + register, and the unnamed one with it.
+	private readClipboard(): void {
+		const text = this.host.clipboard?.();
+		if (!text || text === this.copied) {
+			return;
+		}
+		this.copied = text;
+		const linewise = text.endsWith("\n");
+		const register = {text: linewise ? text.slice(0, -1) : text, linewise};
+		this.registers.set("+", register);
+		if (this.clipboard) {
+			this.registers.set('"', register);
+		}
+	}
+
 	private getRegister(name: string): Register | undefined {
 		if (name === "*") {
 			name = "+";
+		}
+		if (name === "+" || (name === '"' && this.clipboard)) {
+			this.readClipboard();
 		}
 		const fixed = name === "%" ? this.filename
 			: name === "#" ? this.bufferByNumber(this.alternate)?.filename as string | undefined
@@ -8097,10 +8140,10 @@ export class Editor {
 							this.cursor = {line: range.from, col: firstNonBlank(this.lines[range.from])};
 						} else {
 							const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
-							this.insertText(range.start, text);
+							const end = this.insertText(range.start, text);
 							this.cursor = reg.linewise
 								? {line: range.start.line + 1, col: 0}
-								: {line: range.start.line, col: range.start.col + Math.max(0, text.length - 1)};
+								: {line: end.line, col: Math.max(0, end.col - 1)};
 						}
 						if (key === "p") {
 							this.setRegister(undefined, replacedText, range.linewise, "delete");

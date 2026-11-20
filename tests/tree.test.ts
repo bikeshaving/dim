@@ -51,7 +51,7 @@ function host(): Host & {files: Map<string, string>} {
 
 function labels(editor: Editor): string[] {
 	return editor.tree!.rows.flatMap((row) =>
-		row.kind === "node" ? [`${"  ".repeat(row.node.depth)}${row.node.name}${row.node.directory ? "/" : ""}`] : [],
+		row.kind === "node" ? [`${"  ".repeat(row.node.depth)}${row.node.name}${row.node.directory && !row.node.more ? "/" : ""}`] : [],
 	);
 }
 
@@ -179,7 +179,7 @@ test("<C-p> opens the tree with a search, and the tree sorts itself to show the 
 	assert.equal(editor.tree!.typing, true);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("ats");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts"]);
+	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "… 2 more"]);
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
 	assert.deepEqual(editor.tree!.selected()?.positions, [0, 2, 3]);
 	editor.feedKeys("<Down>");
@@ -216,7 +216,7 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>/ts<Tab>");
 	assert.equal(editor.tree!.typing, false);
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts"]);
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "… 2 more"]);
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("jj");
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
@@ -306,4 +306,23 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 	assert.equal(fake.files.has("/p/copy.md"), false);
 	editor.feedKeys(":treemove README.md package.json<CR>");
 	assert.match(editor.message?.text ?? "", /exists/);
+});
+
+test("each folder of a list ends with a row that opens to what the list leaves out", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>/main<Tab>");
+	const tree = editor.tree!;
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  … 1 more", "… 2 more"]);
+	tree.cursor = tree.rows.length - 2;
+	editor.feedKeys("o");
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "… 2 more"]);
+	assert.equal(tree.selected()?.name, "util");
+	assert.equal(tree.selected()?.rest, true);
+	editor.feedKeys("o");
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "… 2 more"]);
+	editor.feedKeys("x");
+	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  … 1 more", "… 2 more"]);
+	assert.equal(tree.selected()?.more, true);
+	editor.feedKeys("Go");
+	assert.deepEqual(labels(editor).slice(-2), ["package.json", "README.md"]);
 });

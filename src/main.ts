@@ -7,10 +7,31 @@ import {delimiter, dirname, extname, isAbsolute, join, relative, resolve} from "
 import {TermDOM} from "@b9g/termdom";
 
 import {Agent} from "./acp.ts";
-import {Editor} from "./editor.ts";
+import {Editor, type Host} from "./editor.ts";
+import {Folds} from "./folds.ts";
 import {Git} from "./git.ts";
+import {adopt, fillFields} from "./hot.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
+import {Picker} from "./picker.ts";
+import {Syntax} from "./syntax.ts";
+import {FileTree} from "./tree.ts";
 import {mountView} from "./view.ts";
+
+// Under bun --hot this file runs again each time a source file changes.
+// What has to outlive that waits here for the next run to pick up.
+interface Kept {
+	term: TermDOM;
+	editor: Editor;
+	lsp: Lsp;
+	agents: Agent[];
+	git: Git;
+	seen: Map<string, number | undefined>;
+	stop: AbortController;
+	watch: ReturnType<typeof setInterval>;
+}
+const hot = globalThis as {dimKept?: Kept};
+const kept = hot.dimKept;
+const stop = new AbortController();
 
 const MAX_COUNTED = 4 << 20;
 const lineCounts = new Map<string, {stamp: string; count: number | undefined}>();
@@ -48,16 +69,16 @@ const IMAGE_TYPES: Record<string, string> = {
 	".bmp": "image/bmp",
 };
 
-const term = new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
+const term = kept?.term ?? new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
 let render = (): void => {};
-const lsp = new Lsp();
-const agents: Agent[] = [];
-const git = new Git(() => process.cwd());
+const lsp = kept?.lsp ?? new Lsp();
+const agents: Agent[] = kept?.agents ?? [];
+const git = kept?.git ?? new Git(() => process.cwd());
 
 // When each open file was last seen to change, to tell when something else
 // writes one.
-const seen = new Map<string, number | undefined>();
+const seen = kept?.seen ?? new Map<string, number | undefined>();
 
 function modified(path: string): number | undefined {
 	try {
@@ -67,7 +88,17 @@ function modified(path: string): number | undefined {
 	}
 }
 
-const editor = new Editor({
+// The program that writes or reads the system clipboard. Over SSH it
+// would be the far machine's clipboard, so there is none.
+function clipboardCommand(write: boolean): string[] | undefined {
+	return process.env.SSH_CONNECTION ? undefined
+		: process.platform === "darwin" ? [write ? "pbcopy" : "pbpaste"]
+		: process.env.WAYLAND_DISPLAY ? (write ? ["wl-copy"] : ["wl-paste", "--no-newline"])
+		: process.env.DISPLAY ? ["xclip", "-selection", "clipboard", ...(write ? [] : ["-o"])]
+		: undefined;
+}
+
+const host: Host = {
 	read(path) {
 		try {
 			return readFileSync(path, "utf8");
@@ -129,7 +160,27 @@ const editor = new Editor({
 		term.window.close();
 	},
 	copy(text) {
+		// OSC 52 reaches the clipboard from anywhere the terminal allows it;
+		// the system's own program covers the terminals that don't.
 		term.window.navigator.clipboard.writeText(text).catch(() => {});
+		const command = clipboardCommand(true);
+		if (command) {
+			const child = spawn(command[0], command.slice(1), {stdio: ["pipe", "ignore", "ignore"]});
+			child.on("error", () => {});
+			child.stdin.on("error", () => {});
+			child.stdin.end(text);
+		}
+	},
+	clipboard() {
+		const command = clipboardCommand(false);
+		if (!command) {
+			return undefined;
+		}
+		try {
+			return execFileSync(command[0], command.slice(1), {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 500});
+		} catch {
+			return undefined;
+		}
 	},
 	async definition(path, text, line, col, kind) {
 		return (await lsp.definition(path, text, line, col, kind)).map((location) => ({
@@ -220,14 +271,28 @@ const editor = new Editor({
 			return undefined;
 		}
 	},
-});
+};
+const editor = kept?.editor ?? new Editor(host);
 
 // The config file is ex commands, one to a line; a line starting with " is a
 // comment.
 const config = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dim", "init");
-const configError = existsSync(config) ? editor.source(config) : undefined;
+const configError = !kept && existsSync(config) ? editor.source(config) : undefined;
 
-if (args[0] && isDirectory(args[0])) {
+if (kept) {
+	// The editor that is running takes on the code just loaded.
+	editor.host = host;
+	for (const moved of adopt([editor, lsp, git, ...agents], [Editor, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent])) {
+		if (moved instanceof Syntax) {
+			// Its tree was made by the parsers loaded before.
+			const {filetype} = moved;
+			moved.filetype = "";
+			moved.setFiletype(filetype);
+		}
+	}
+	fillFields(editor, new Editor(host));
+	editor.message = {text: "Reloaded", error: false};
+} else if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else {
 	// The first file named is the one shown; the rest wait as buffers.
@@ -242,7 +307,7 @@ if (args[0] && isDirectory(args[0])) {
 		}
 	}
 }
-for (const command of commands) {
+for (const command of kept ? [] : commands) {
 	editor.ex(command);
 }
 
@@ -311,12 +376,14 @@ function isDirectory(path: string): boolean {
 	}
 }
 
-process.on("exit", () => {
-	lsp.stop();
-	for (const agent of agents) {
-		agent.stop();
-	}
-});
+if (!kept) {
+	process.on("exit", () => {
+		lsp.stop();
+		for (const agent of agents) {
+			agent.stop();
+		}
+	});
+}
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.filename;
 	editor.setDiagnostics(current === undefined ? path : shownPath(current, path), items);
@@ -329,13 +396,13 @@ term.window.addEventListener("beforeunload", (event) => {
 		editor.feed("<C-c>");
 		render();
 	}
-});
+}, {signal: stop.signal});
 
 if (configError) {
 	editor.message = {text: configError, error: true};
 }
 
-setInterval(() => {
+const watch = setInterval(() => {
 	let changed = false;
 	for (const name of editor.openFiles()) {
 		const path = resolve(name);
@@ -355,8 +422,14 @@ setInterval(() => {
 	if (changed) {
 		render();
 	}
-}, 1000).unref();
+}, 1000);
+watch.unref();
 
-await term.attach();
-await term.document.documentElement.requestFullscreen();
-render = mountView(term, editor);
+if (!kept) {
+	await term.attach();
+	await term.document.documentElement.requestFullscreen();
+}
+kept?.stop.abort();
+clearInterval(kept?.watch);
+render = mountView(term, editor, stop.signal);
+hot.dimKept = {term, editor, lsp, agents, git, seen, stop, watch};
