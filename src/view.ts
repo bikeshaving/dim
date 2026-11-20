@@ -1126,7 +1126,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, hint.length]]);
 		}
 		setClass(treeStatus, editor.treeFocused ? "status current" : "status");
-		setText(treeStatus, tree.finding && finder ? `${finder.title} ${finder.matches.length}/${finder.items.length}` : tree.root);
+		setText(treeStatus, tree.finding && finder ? (finder.items.length ? `${finder.title} ${finder.matches.length}/${finder.items.length}` : finder.title) : tree.root);
 	}
 
 	let embed: HTMLElement | undefined;

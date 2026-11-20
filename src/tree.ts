@@ -17,6 +17,23 @@ export interface TreeNode {
 	line?: number;
 	col?: number;
 	detail?: string;
+	// A row of an outline: its place in it, and whether it has rows below.
+	key?: string;
+	expandable?: boolean;
+	kind?: string;
+}
+
+// A list with its own shape, as :deps makes: each row finds the rows
+// below it when it is first opened.
+export interface OutlineNode {
+	id: string;
+	name: string;
+	detail?: string;
+	kind?: string;
+	path: string;
+	line?: number;
+	col?: number;
+	children?: () => OutlineNode[];
 }
 
 export interface FindOptions {
@@ -25,6 +42,7 @@ export interface FindOptions {
 	live?: boolean;
 	typing?: boolean;
 	fixed?: boolean;
+	outline?: OutlineNode;
 }
 
 export type TreeRow =
@@ -122,6 +140,9 @@ export class FileTree {
 	private listed: PickerItem[] = [];
 	private placedRoot: string | undefined;
 	private cache = new Map<string, Entry[]>();
+	private outline: OutlineNode | undefined;
+	private opened = new Set<string>();
+	private below = new Map<string, OutlineNode[]>();
 
 	constructor(root: string, list: (path: string) => Entry[]) {
 		this.root = root;
@@ -148,6 +169,10 @@ export class FileTree {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);
 				const detail = node.detail ? `  ${node.detail}` : "";
+				if (node.key !== undefined) {
+					const arrow = !node.expandable ? "  " : this.opened.has(node.key) ? "▾ " : "▸ ";
+					return {text: `${indent}${arrow}${node.name}${detail}`, name: indent.length + 2, kind: node.kind ?? ""};
+				}
 				if (node.group) {
 					return {text: `${indent}▾ ${node.name}`, name: indent.length + 2, kind: ""};
 				}
@@ -207,6 +232,9 @@ export class FileTree {
 		this.fixed = options.fixed === true;
 		this.name = name;
 		this.shown = arg;
+		this.outline = options.outline;
+		this.opened = new Set(options.outline ? [options.outline.id] : []);
+		this.below.clear();
 		this.field = command;
 		this.fieldCursor = command.length;
 		this.typing = false;
@@ -272,6 +300,7 @@ export class FileTree {
 
 	stopFind(): void {
 		this.finder = undefined;
+		this.outline = undefined;
 		this.listed = [];
 		this.field = "";
 		this.fieldCursor = 0;
@@ -398,11 +427,15 @@ export class FileTree {
 			action = this.activate(false);
 		} else if (
 			selected.kind === "node" &&
-			selected.node.directory &&
+			(selected.node.directory || selected.node.expandable) &&
 			column >= selected.node.depth * 2 &&
 			column < selected.node.depth * 2 + 2
 		) {
-			this.toggle(selected.node);
+			if (selected.node.key !== undefined) {
+				this.toggleKey(selected.node.key);
+			} else {
+				this.toggle(selected.node);
+			}
 		}
 		this.fixView();
 		return action;
@@ -471,7 +504,7 @@ export class FileTree {
 
 	rebuild(): void {
 		const previous = this.rows[this.cursor];
-		const selectedPath = previous?.kind === "node" ? previous.node.path : undefined;
+		const selectedPath = previous?.kind === "node" ? previous.node.key ?? previous.node.path : undefined;
 		const rows: TreeRow[] = this.help
 			? [...HELP.map((text): TreeRow => ({kind: "help", text})), {kind: "blank"}]
 			: [];
@@ -479,7 +512,9 @@ export class FileTree {
 			this.place();
 		}
 		rows.push({kind: "up"}, {kind: "root"});
-		if (this.finding) {
+		if (this.outline) {
+			this.outlined(this.outline, this.outline.id, 0, rows);
+		} else if (this.finding) {
 			this.found(rows);
 		} else {
 			this.walk(this.root, 0, rows);
@@ -493,6 +528,22 @@ export class FileTree {
 			this.cursor = index >= 0 ? index : this.rootIndex();
 		}
 		this.fixView();
+	}
+
+	private outlined(node: OutlineNode, key: string, depth: number, rows: TreeRow[]): void {
+		const {children, id: _, ...shown} = node;
+		rows.push({kind: "node", node: {...shown, directory: false, depth, key, expandable: children !== undefined}});
+		if (!children || !this.opened.has(key)) {
+			return;
+		}
+		let below = this.below.get(key);
+		if (!below) {
+			below = children();
+			this.below.set(key, below);
+		}
+		for (const child of below) {
+			this.outlined(child, `${key}\u0000${child.id}`, depth + 1, rows);
+		}
 	}
 
 	private found(rows: TreeRow[]): void {
@@ -542,7 +593,7 @@ export class FileTree {
 	}
 
 	private indexOf(path: string): number {
-		return this.rows.findIndex((row) => row.kind === "node" && row.node.path === path);
+		return this.rows.findIndex((row) => row.kind === "node" && (row.node.key ?? row.node.path) === path);
 	}
 
 	private children(dir: string): Entry[] {
@@ -663,6 +714,7 @@ export class FileTree {
 					const row = this.rows[parent];
 					if (row.kind === "node") {
 						this.expanded.delete(row.node.path);
+						this.opened.delete(row.node.key ?? "");
 						this.cursor = parent;
 						this.rebuild();
 					} else {
@@ -781,6 +833,11 @@ export class FileTree {
 		if (row?.kind !== "node") {
 			return undefined;
 		}
+		// A row with rows below opens them; go, s and i open its file instead.
+		if (row.node.expandable && !stay && !split) {
+			this.toggleKey(row.node.key!);
+			return undefined;
+		}
 		if (row.node.line !== undefined) {
 			return {type: "open", path: row.node.path, stay, split, line: row.node.line, col: row.node.col};
 		}
@@ -791,6 +848,13 @@ export class FileTree {
 			return undefined;
 		}
 		return {type: "open", path: row.node.path, stay, split};
+	}
+
+	private toggleKey(key: string): void {
+		if (!this.opened.delete(key)) {
+			this.opened.add(key);
+		}
+		this.rebuild();
 	}
 
 	private toggle(node: TreeNode): void {

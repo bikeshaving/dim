@@ -141,6 +141,16 @@ Enter opens one, `<C-v>` opens it beside your file, and `<C-x>` below.
 `<C-w>h` comes back. Esc puts the tree back as it was, and closes it if the
 search opened it. After you open a file, the tree shows it in place.
 
+`:deps [file]` shows what a JavaScript or TypeScript file imports, and
+`:dependents [file]` shows the files that import it; with no file, they ask
+about the one you're editing. Each file opens (`o` or Enter) to the names that
+cross the import, with a count of their uses, and then to the files one step
+further on. A name opens to the lines that use it, and Enter on a line goes
+there. `go`, `s`, and `i` open a file's row as a file. A file that leads back
+to one above it is marked `(cycle)` and goes no further. Packages and anything
+not found among your files show by the name they're imported by. Uses are
+found by name, so a local variable that shadows an import counts too.
+
 Images show as pictures, in the preview and when you open them. Any key closes
 one.
 

@@ -4,6 +4,7 @@ import {pathToFileURL} from "node:url";
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
+import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {diffLines, type Hunk, hunkPatch, type Sign, signs} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {AgentClient, AgentUpdate, PermissionChoice, PromptPart} from "./acp.ts";
@@ -378,7 +379,7 @@ const COMMANDS: Array<[string, number]> = [
 
 // Dim's own commands, for <Tab> on the command line.
 const OWN_COMMANDS = [
-	"files", "grep", "refs", "symbols", "errors", "buffers", "diff", "review", "changes", "rename", "format", "tree",
+	"files", "grep", "refs", "deps", "dependents", "symbols", "errors", "buffers", "diff", "review", "changes", "rename", "format", "tree",
 	"terminal", "git", "agent", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
 	"abbreviate", "iabbrev", "cnext", "cprevious", "copen", "cclose", "clist",
 ];
@@ -4465,6 +4466,38 @@ export class Editor {
 				}
 			},
 		);
+	}
+
+	// The files a file imports, or the ones that import it, as a tree to
+	// open a step at a time.
+	private showModules(name: string, dependents: boolean): void {
+		const given = name ? this.expandFile(name) : this.filename;
+		if (given === undefined) {
+			if (!name) {
+				this.error("E32: No file name");
+			}
+			return;
+		}
+		const path = this.displayPath(resolve(this.cwd(), given));
+		if (!readsModules(path)) {
+			this.error(`${path} isn't a JavaScript or TypeScript file, the only kinds whose imports can be read so far`);
+			return;
+		}
+		const {host} = this;
+		const current = this.filename;
+		const lines = this.lines;
+		const graph = new ModuleGraph({
+			read: (file) => (file === current ? lines.join("\n") : host.read(file)),
+			exists: (file) => host.exists(file),
+			isDirectory: host.isDirectory && ((file) => host.isDirectory!(file)),
+			listFiles: host.listFiles && (() => host.listFiles!()),
+		});
+		if (!graph.module(path)) {
+			this.error(`E484: Can't open file ${path}`);
+			return;
+		}
+		const command = dependents ? "dependents" : "deps";
+		this.showInTree(`:${command} ${path}`, [], {keep: true, fixed: true, outline: moduleOutline(graph, path, dependents)});
 	}
 
 	private showSymbols(query = ""): void {
@@ -8731,6 +8764,10 @@ export class Editor {
 		}
 		if (own === "refs" || own === "references") {
 			this.findReferences(arg.trim());
+			return;
+		}
+		if (own === "deps" || own === "dependents") {
+			this.showModules(arg.trim(), own === "dependents");
 			return;
 		}
 		if (own === "symbols") {
