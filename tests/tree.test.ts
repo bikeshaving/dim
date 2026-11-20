@@ -266,3 +266,44 @@ test("s opens a file beside the current one, and gi opens one below and stays in
 	const files = editor.windowIds().map((id) => editor.withWindow(id, () => editor.filename));
 	assert.deepEqual(files, ["README.md", "src/main.ts", "package.json"]);
 });
+
+test("m in the tree adds, moves, copies and deletes files, asking on the command line", () => {
+	const fake = host();
+	const full = (path: string): string => (path.startsWith("/") ? path : `/p/${path}`);
+	fake.exists = (path) => fake.files.has(full(path));
+	fake.disk = {
+		mkdir() {},
+		rename(from, to) {
+			fake.files.set(full(to), fake.files.get(full(from))!);
+			fake.files.delete(full(from));
+		},
+		remove(path) {
+			fake.files.delete(full(path));
+		},
+		copy(from, to) {
+			fake.files.set(full(to), fake.files.get(full(from))!);
+		},
+	};
+	const editor = new Editor(fake);
+	editor.feedKeys(":tree<CR>");
+	editor.feedKeys("jjma");
+	assert.equal(editor.mode, "cmdline");
+	assert.equal(editor.cmdline.text, "treeadd ");
+	editor.feedKeys("notes.txt<CR>");
+	assert.equal(fake.files.get("/p/notes.txt"), "");
+	assert.deepEqual(labels(editor), ["src/", "notes.txt", "package.json", "README.md"]);
+	editor.feedKeys("mm");
+	assert.equal(editor.cmdline.text, "treemove notes.txt notes.txt");
+	editor.feedKeys("<BS><BS><BS>md<CR>");
+	assert.deepEqual(labels(editor), ["src/", "notes.md", "package.json", "README.md"]);
+	editor.feedKeys("mc");
+	assert.equal(editor.cmdline.text, "treecopy notes.md notes.md");
+	editor.feedKeys("<C-u>treecopy notes.md copy.md<CR>");
+	assert.equal(fake.files.has("/p/copy.md"), true);
+	editor.feedKeys("md");
+	assert.equal(editor.cmdline.text, "treedelete copy.md");
+	editor.feedKeys("<CR>");
+	assert.equal(fake.files.has("/p/copy.md"), false);
+	editor.feedKeys(":treemove README.md package.json<CR>");
+	assert.match(editor.message?.text ?? "", /exists/);
+});

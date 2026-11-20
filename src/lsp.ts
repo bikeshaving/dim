@@ -37,6 +37,13 @@ export interface CodeAction {
 	run: () => Promise<FileEdit[]>;
 }
 
+export interface Completion {
+	label: string;
+	// What goes into the text; the label unless the server says otherwise.
+	insert: string;
+	detail?: string;
+}
+
 export type LocationKind = "definition" | "declaration" | "typeDefinition" | "implementation";
 
 export interface FormatOptions {
@@ -280,6 +287,52 @@ function toHover(result: unknown): string | undefined {
 	return text || undefined;
 }
 
+const COMPLETION_KINDS = [
+	"", "text", "method", "function", "constructor", "field", "variable", "class", "interface", "module", "property",
+	"unit", "value", "enum", "keyword", "snippet", "color", "file", "reference", "folder", "member", "constant",
+	"struct", "event", "operator", "type",
+];
+
+function toCompletions(result: unknown): Completion[] {
+	const items = (Array.isArray(result) ? result : (result as {items?: unknown[]} | null)?.items ?? []) as Array<{
+		label: string;
+		kind?: number;
+		detail?: string;
+		sortText?: string;
+		insertText?: string;
+		insertTextFormat?: number;
+		textEdit?: {newText: string};
+	}>;
+	return items
+		.slice()
+		.sort((a, b) => ((a.sortText ?? a.label) < (b.sortText ?? b.label) ? -1 : (a.sortText ?? a.label) > (b.sortText ?? b.label) ? 1 : 0))
+		.map((item) => {
+			let insert = item.textEdit?.newText ?? item.insertText ?? item.label;
+			if (item.insertTextFormat === 2) {
+				// A snippet's tab stops are dropped, keeping the text they suggest.
+				insert = insert.replace(/\$\{\d+:([^}]*)\}/g, "$1").replace(/\$\{\d+\}|\$\d+/g, "");
+			}
+			const detail = [COMPLETION_KINDS[item.kind ?? 0], item.detail].filter(Boolean).join("  ");
+			return {label: item.label, insert: insert.split("\n")[0], ...(detail ? {detail} : {})};
+		});
+}
+
+function toSignature(result: unknown): string | undefined {
+	const help = result as {
+		signatures?: Array<{label: string; documentation?: unknown; activeParameter?: number; parameters?: Array<{label: string | [number, number]}>}>;
+		activeSignature?: number;
+		activeParameter?: number;
+	} | null;
+	const signature = help?.signatures?.[help.activeSignature ?? 0];
+	if (!signature) {
+		return undefined;
+	}
+	const parameter = signature.parameters?.[signature.activeParameter ?? help?.activeParameter ?? 0]?.label;
+	const name = typeof parameter === "string" ? parameter : parameter ? signature.label.slice(parameter[0], parameter[1]) : undefined;
+	const docs = toHover({contents: signature.documentation ?? ""});
+	return ["```", signature.label, "```", ...(name ? [`**${name}**`] : []), ...(docs ? [docs] : [])].join("\n");
+}
+
 function toDiagnostics(items: unknown): Diagnostic[] {
 	const severities: Record<number, Diagnostic["severity"]> = {1: "error", 2: "warning"};
 	return (Array.isArray(items) ? items : []).map((item) => ({
@@ -345,6 +398,8 @@ class Client {
 						isPreferredSupport: true,
 					},
 					hover: {contentFormat: ["markdown", "plaintext"]},
+					completion: {completionItem: {snippetSupport: false}},
+					signatureHelp: {signatureInformation: {documentationFormat: ["markdown", "plaintext"], parameterInformation: {labelOffsetSupport: true}}},
 					documentSymbol: {hierarchicalDocumentSymbolSupport: true},
 					publishDiagnostics: {},
 				},
@@ -655,6 +710,14 @@ export class Lsp {
 
 	async hover(file: string, text: string, line: number, col: number): Promise<string | undefined> {
 		return toHover(await this.ask(file, text, "textDocument/hover", {position: {line, character: col}}));
+	}
+
+	async completion(file: string, text: string, line: number, col: number): Promise<Completion[]> {
+		return toCompletions(await this.ask(file, text, "textDocument/completion", {position: {line, character: col}}));
+	}
+
+	async signature(file: string, text: string, line: number, col: number): Promise<string | undefined> {
+		return toSignature(await this.ask(file, text, "textDocument/signatureHelp", {position: {line, character: col}}));
 	}
 
 	async symbols(file: string, text: string): Promise<SymbolEntry[]> {

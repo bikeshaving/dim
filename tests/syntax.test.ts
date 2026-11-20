@@ -148,3 +148,20 @@ test("an empty list of lines, like a binary file's preview, parses as one empty 
 	syntax.update(["let b;"], 3);
 	assert.ok(syntax.spans(0, 0).length > 0);
 });
+
+test("highlights more languages, and the languages inside HTML and Markdown", () => {
+	assert.ok(groups("rust", ["fn main() { let x = 1; } // hi"]).includes("0:fn=statement"));
+	assert.ok(groups("go", ["package main // hi"]).includes("0:// hi=comment"));
+	assert.ok(groups("c", ["int main() { return 0; } // hi"]).includes("0:return=statement"));
+	assert.ok(groups("java", ["class A { } // hi"]).includes("0:class=statement"));
+	assert.ok(groups("yaml", ["a: 1 # hi"]).includes("0:# hi=comment"));
+	assert.ok(groups("xml", ["<a b=\"c\"><!-- hi --></a>"]).includes("0:<!-- hi -->=comment"));
+	assert.equal(detectFiletype("a.rs", ""), "rust");
+	assert.equal(detectFiletype("a.yml", ""), "yaml");
+	const page = groups("html", ["<script>", "const x = 1; // js", "</script>", "<style>", "a { color: red; } /* css */", "</style>"]);
+	assert.ok(page.includes("1:const=statement"));
+	assert.ok(page.includes("1:// js=comment"));
+	assert.ok(page.includes("4:/* css */=comment"));
+	const doc = groups("markdown", ["# Title", "", "```ts", "const x = 1;", "```"]);
+	assert.ok(doc.includes("3:const=statement"));
+});

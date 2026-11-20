@@ -1,13 +1,13 @@
-export function insertWindow(node: Layout, target: number, id: number, split: "row" | "column"): Layout {
+export function insertWindow(node: Layout, target: number, id: number, split: "row" | "column", after = false): Layout {
 	if ("window" in node) {
-		return node.window === target ? {split, children: [{window: id}, node]} : node;
+		return node.window === target ? {split, children: after ? [node, {window: id}] : [{window: id}, node]} : node;
 	}
 	const index = node.children.findIndex((child) => "window" in child && child.window === target);
 	if (index >= 0 && node.split === split) {
-		node.children.splice(index, 0, {window: id});
+		node.children.splice(after ? index + 1 : index, 0, {window: id});
 		return node;
 	}
-	node.children = node.children.map((child) => insertWindow(child, target, id, split));
+	node.children = node.children.map((child) => insertWindow(child, target, id, split, after));
 	return node;
 }
 

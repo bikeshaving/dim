@@ -1,11 +1,17 @@
 import {type ChangedRange, type Input, type Parser, type SyntaxNode, type Tree, TreeFragment} from "@lezer/common";
 import {highlightTree, tagHighlighter, tags} from "@lezer/highlight";
+import {parser as cpp} from "@lezer/cpp";
 import {parser as css} from "@lezer/css";
-import {parser as html} from "@lezer/html";
+import {parser as go} from "@lezer/go";
+import {configureNesting, parser as html} from "@lezer/html";
+import {parser as java} from "@lezer/java";
 import {parser as javascript} from "@lezer/javascript";
 import {parser as json} from "@lezer/json";
-import {parser as markdown} from "@lezer/markdown";
+import {parseCode, parser as markdown} from "@lezer/markdown";
 import {parser as python} from "@lezer/python";
+import {parser as rust} from "@lezer/rust";
+import {parser as xml} from "@lezer/xml";
+import {parser as yaml} from "@lezer/yaml";
 
 export const GROUPS = [
 	"comment",
@@ -45,16 +51,42 @@ const highlighter = tagHighlighter([
 	{tag: tags.invalid, class: "error"},
 ]);
 
+// What a fenced block in Markdown calls its language, where that isn't the filetype.
+const FENCE_NAMES: Record<string, string> = {
+	js: "javascript", jsx: "javascriptreact", ts: "typescript", tsx: "typescriptreact", py: "python", rs: "rust",
+	golang: "go", "c++": "cpp", h: "c", yml: "yaml", md: "markdown", htm: "html", svg: "xml",
+};
+
 const PARSERS: Record<string, () => Parser> = {
 	javascript: () => javascript,
 	javascriptreact: () => javascript.configure({dialect: "jsx"}),
 	typescript: () => javascript.configure({dialect: "ts"}),
 	typescriptreact: () => javascript.configure({dialect: "ts jsx"}),
 	css: () => css,
-	html: () => html,
+	// A page's scripts and styles are read as what they are.
+	html: () => html.configure({
+		wrap: configureNesting([
+			{tag: "script", attrs: (attrs) => !attrs.type || /javascript|module|babel/.test(attrs.type), parser: javascript},
+			{tag: "script", attrs: (attrs) => /typescript/.test(attrs.type ?? ""), parser: javascript.configure({dialect: "ts"})},
+			{tag: "style", parser: css},
+		]),
+	}),
 	json: () => json,
-	markdown: () => markdown,
+	markdown: () => markdown.configure(parseCode({
+		codeParser(info) {
+			const name = info.trim().split(/[\s,{]/)[0].toLowerCase();
+			const filetype = FENCE_NAMES[name] ?? name;
+			return filetype === "markdown" ? null : PARSERS[filetype]?.() ?? null;
+		},
+	})),
 	python: () => python,
+	rust: () => rust,
+	go: () => go,
+	c: () => cpp,
+	cpp: () => cpp,
+	java: () => java,
+	yaml: () => yaml,
+	xml: () => xml,
 };
 
 export const FILETYPES = Object.keys(PARSERS);
@@ -77,6 +109,21 @@ const EXTENSIONS: Record<string, string> = {
 	markdown: "markdown",
 	py: "python",
 	pyi: "python",
+	rs: "rust",
+	go: "go",
+	c: "c",
+	h: "c",
+	cc: "cpp",
+	cpp: "cpp",
+	cxx: "cpp",
+	hpp: "cpp",
+	hh: "cpp",
+	java: "java",
+	yaml: "yaml",
+	yml: "yaml",
+	xml: "xml",
+	svg: "xml",
+	plist: "xml",
 };
 
 export function detectFiletype(filename: string | undefined, firstLine: string): string {

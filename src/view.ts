@@ -4,7 +4,7 @@ import {type Editor, isImagePath, type WindowRect} from "./editor.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
-import {charWidth, displayCol, type ScreenRow} from "./text.ts";
+import {charWidth, colFromDisplay, displayCol, type ScreenRow} from "./text.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
@@ -34,6 +34,8 @@ const STYLE = `
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
+	.row.cursorline { background-color: #303030; }
+	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
 	.nr { color: #808080; }
@@ -146,6 +148,8 @@ const STYLE = `
 		.sign-add, .sign-change { color: #008700; }
 		.sign-delete, .sign-delete-above { color: #d70000; }
 		.row.ghost, .row.ghost .nr { color: #af0000; }
+		.row.cursorline { background-color: #e4e4e4; }
+		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
 		::highlight(dim-diff-add) { color: #008700; }
@@ -279,6 +283,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 	highlight("search", 3);
 	highlight("visual", 4);
 	highlight("target", 0);
+	highlight("column", 0);
 	highlight("match", 5);
 	highlight("note-info", 2);
 	highlight("note-warning", 2);
@@ -832,7 +837,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			const last = at.to >= source.length;
 			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
-			setClass(rowElement, "row");
+			setClass(rowElement, editor.options.cursorline && line === editor.cursor.line && pane.id === editor.currentWindow ? "row cursorline" : "row");
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
 				let whole = built.get(line);
@@ -876,6 +881,18 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 				list.push([name, offsetOf(segment, start), Math.min(segment.row.text.data.length, offsetOf(segment, end))]);
 			}
 		};
+
+		const {colorcolumn} = editor.options;
+		if (colorcolumn > 0) {
+			// The column is marked where text reaches it.
+			for (const line of rows.keys()) {
+				const text = editor.lines[line];
+				const col = colFromDisplay(text, colorcolumn - 1, tabstop);
+				if (col < text.length) {
+					mark("column", line, col, col + 1);
+				}
+			}
+		}
 
 		if (editor.syntax && editor.filetype) {
 			editor.parsed.setFiletype(editor.filetype);
@@ -921,11 +938,17 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 
 		const active = pane.id === editor.currentWindow;
-		if (active && (editor.mode === "visual" || editor.mode === "visual-line")) {
+		if (active && editor.selecting) {
 			const range = editor.visualRange();
+			const block = editor.mode === "visual-block" ? editor.blockSpan() : undefined;
 			for (const line of rows.keys()) {
 				const length = editor.lines[line].length;
-				if (range.linewise) {
+				if (block) {
+					const [from, to] = editor.blockCols(line, block);
+					if (line >= block.from && line <= block.to && to > from) {
+						mark("visual", line, from, to);
+					}
+				} else if (range.linewise) {
 					if (line >= range.from && line <= range.to) {
 						mark("visual", line, 0, length + 1);
 					}
@@ -938,7 +961,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 		}
 
 		const selected = (line: number): boolean => {
-			if (!active || (editor.mode !== "visual" && editor.mode !== "visual-line")) {
+			if (!active || !editor.selecting) {
 				return false;
 			}
 			const range = editor.visualRange();
@@ -1221,6 +1244,7 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 			replace: "-- REPLACE --",
 			visual: "-- VISUAL --",
 			"visual-line": "-- VISUAL LINE --",
+			"visual-block": "-- VISUAL BLOCK --",
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
@@ -1586,6 +1610,13 @@ export function mountView(term: TermDOM, editor: Editor): () => void {
 					for (const piece of popupSyntax.spans(0, code.length - 1)) {
 						marks[piece.line].push([piece.group === "special" ? "special-syntax" : piece.group, piece.from, piece.to]);
 					}
+				}
+				if (language === "menu") {
+					code.forEach((value, index) => {
+						if (value.startsWith(">")) {
+							marks[index].push(["visual", 0, value.length]);
+						}
+					});
 				}
 				if (language === "diff") {
 					code.forEach((value, index) => {

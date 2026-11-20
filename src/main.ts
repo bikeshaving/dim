@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import {execFileSync} from "node:child_process";
-import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {delimiter, extname, isAbsolute, join, relative, resolve} from "node:path";
+import {execFileSync, spawn, spawnSync} from "node:child_process";
+import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {homedir} from "node:os";
+import {delimiter, dirname, extname, isAbsolute, join, relative, resolve} from "node:path";
 
 import {TermDOM} from "@b9g/termdom";
 
@@ -15,9 +16,27 @@ const MAX_COUNTED = 4 << 20;
 const lineCounts = new Map<string, {stamp: string; count: number | undefined}>();
 
 const MAX_FILES = 50000;
-const args = process.argv.slice(2);
+const stateDir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "dim");
+const {version} = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")) as {version: string};
+const given = process.argv.slice(2);
+// +12, +/pattern and -c command run once the first file is open.
+const commands: string[] = [];
+const args: string[] = [];
+for (let i = 0; i < given.length; i++) {
+	if (given[i] === "-c" && given[i + 1] !== undefined) {
+		commands.push(given[++i]);
+	} else if (given[i].startsWith("+")) {
+		commands.push(given[i].slice(1) || "$");
+	} else {
+		args.push(given[i]);
+	}
+}
 if (args[0] === "-h" || args[0] === "--help") {
-	console.log("usage: dim [file]");
+	console.log("usage: dim [+line | +/pattern | -c command] [file ...]");
+	process.exit(0);
+}
+if (args[0] === "-v" || args[0] === "--version") {
+	console.log(`dim ${version}`);
 	process.exit(0);
 }
 
@@ -36,6 +55,18 @@ const lsp = new Lsp();
 const agents: Agent[] = [];
 const git = new Git(() => process.cwd());
 
+// When each open file was last seen to change, to tell when something else
+// writes one.
+const seen = new Map<string, number | undefined>();
+
+function modified(path: string): number | undefined {
+	try {
+		return statSync(path).mtimeMs;
+	} catch {
+		return undefined;
+	}
+}
+
 const editor = new Editor({
 	read(path) {
 		try {
@@ -49,6 +80,7 @@ const editor = new Editor({
 	},
 	write(path, text) {
 		writeFileSync(path, text);
+		seen.set(resolve(path), modified(path));
 	},
 	exists: existsSync,
 	lineCount(path) {
@@ -128,6 +160,8 @@ const editor = new Editor({
 		return agent;
 	},
 	hover: (path, text, line, col) => lsp.hover(path, text, line, col),
+	completion: (path, text, line, col) => lsp.completion(path, text, line, col),
+	signature: (path, text, line, col) => lsp.signature(path, text, line, col),
 	symbols: (path, text) => lsp.symbols(path, text),
 	startLanguageServer: (path, text) => lsp.start(path, text),
 	textChanged: (path, text) => lsp.update(path, text),
@@ -136,6 +170,47 @@ const editor = new Editor({
 	},
 	listFiles,
 	shell: process.env.SHELL,
+	chdir: (path) => process.chdir(path),
+	state: {
+		load(name) {
+			try {
+				return readFileSync(join(stateDir, name), "utf8");
+			} catch {
+				return undefined;
+			}
+		},
+		save(name, text) {
+			const path = join(stateDir, name);
+			mkdirSync(dirname(path), {recursive: true});
+			writeFileSync(path, text);
+		},
+	},
+	disk: {
+		mkdir: (path) => void mkdirSync(path, {recursive: true}),
+		rename: renameSync,
+		remove(path, all) {
+			if (all) {
+				rmSync(path, {recursive: true});
+			} else if (isDirectory(path)) {
+				rmdirSync(path);
+			} else {
+				rmSync(path);
+			}
+		},
+		copy: (from, to) => cpSync(from, to, {recursive: true}),
+	},
+	openExternal(target) {
+		spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], {stdio: "ignore", detached: true}).unref();
+	},
+	home: homedir(),
+	help: join(import.meta.dirname, "..", "README.md"),
+	version,
+	exec(command, input) {
+		const done = spawnSync(process.env.SHELL ?? "/bin/sh", ["-c", command], {input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024});
+		return done.status === 0
+			? {output: done.stdout, ok: true}
+			: {output: done.stderr || done.stdout || done.error?.message || "", ok: false};
+	},
 	search: (query, done) => git.grep(query, listFiles, done),
 	git,
 	imageData(path) {
@@ -147,10 +222,28 @@ const editor = new Editor({
 	},
 });
 
+// The config file is ex commands, one to a line; a line starting with " is a
+// comment.
+const config = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dim", "init");
+const configError = existsSync(config) ? editor.source(config) : undefined;
+
 if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
-} else if (args[0]) {
-	editor.open(args[0]);
+} else {
+	// The first file named is the one shown; the rest wait as buffers.
+	for (const path of args.slice().reverse()) {
+		// file:12 opens the file at that line, as compilers and grep print it.
+		const at = existsSync(path) ? null : /^(.+?):(\d+)(?::\d+)?:?$/.exec(path);
+		if (at && existsSync(at[1])) {
+			editor.open(at[1]);
+			editor.ex(at[2]);
+		} else {
+			editor.open(path);
+		}
+	}
+}
+for (const command of commands) {
+	editor.ex(command);
 }
 
 function agentCommand(): string[] {
@@ -237,6 +330,32 @@ term.window.addEventListener("beforeunload", (event) => {
 		render();
 	}
 });
+
+if (configError) {
+	editor.message = {text: configError, error: true};
+}
+
+setInterval(() => {
+	let changed = false;
+	for (const name of editor.openFiles()) {
+		const path = resolve(name);
+		const now = modified(path);
+		if (!seen.has(path)) {
+			seen.set(path, now);
+		} else if (seen.get(path) !== now) {
+			seen.set(path, now);
+			try {
+				editor.fileChanged(path, readFileSync(path, "utf8"));
+				changed = true;
+			} catch {
+				// The file went away; the buffer keeps what it has.
+			}
+		}
+	}
+	if (changed) {
+		render();
+	}
+}, 1000).unref();
 
 await term.attach();
 await term.document.documentElement.requestFullscreen();

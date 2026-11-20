@@ -167,9 +167,9 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 
 test("<C-g> shows, undoes and stages one change", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
-	editor.feedKeys("j<C-g>p");
+	editor.feedKeys("j<C-g>d");
 	assert.equal(editor.inlineDiff, true);
-	editor.feedKeys("<C-g>p");
+	editor.feedKeys("<C-g>d");
 	assert.equal(editor.inlineDiff, false);
 	editor.feedKeys("<C-g>a");
 	assert.deepEqual(staged, ["diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n"]);

@@ -20,7 +20,35 @@ export function replay(initial: string, edits: Iterable<LoggedEdit>): string {
 	return text;
 }
 
-function offsetOf(lines: string[], pos: Pos): number {
+// Where a place in the text ends up once an edit has been made.
+export function movedOffset(edit: Edit, offset: number): number {
+	let shift = 0;
+	for (const operation of edit.operations()) {
+		if (operation.start > offset) {
+			break;
+		}
+		if (operation.type === "delete") {
+			if (offset < operation.end) {
+				return operation.start + shift;
+			}
+			shift -= operation.end - operation.start;
+		} else if (operation.type === "insert") {
+			shift += operation.value.length;
+		}
+	}
+	return offset + shift;
+}
+
+export function posAt(lines: string[], offset: number): Pos {
+	let line = 0;
+	while (line < lines.length - 1 && offset > lines[line].length) {
+		offset -= lines[line].length + 1;
+		line++;
+	}
+	return {line, col: Math.min(offset, lines[line].length)};
+}
+
+export function offsetOf(lines: string[], pos: Pos): number {
 	let offset = 0;
 	for (let i = 0; i < pos.line && i < lines.length; i++) {
 		offset += lines[i].length + 1;
@@ -338,6 +366,14 @@ export function colFromDisplay(text: string, target: number, tabstop: number): n
 	return text.length;
 }
 
+const CLASSES: Record<string, string> = {
+	a: "[A-Za-z]", A: "[^A-Za-z]", l: "[a-z]", L: "[^a-z]", u: "[A-Z]", U: "[^A-Z]", x: "[0-9A-Fa-f]", X: "[^0-9A-Fa-f]",
+	h: "[A-Za-z_]", H: "[^A-Za-z_]", o: "[0-7]", O: "[^0-7]", e: "\\x1b",
+};
+
+// Turns a vim pattern into a JavaScript one. \v, \V, \m and \M change how
+// much is special from there on; \zs and \ze mark where the match itself
+// starts and ends.
 export function vimToRegExp(
 	pattern: string,
 	options: {ignorecase: boolean; smartcase: boolean},
@@ -345,29 +381,122 @@ export function vimToRegExp(
 ): RegExp {
 	let source = "";
 	let ignore = options.ignorecase &&
-		!(options.smartcase && /[A-Z]/.test(pattern));
+		!(options.smartcase && /[A-Z]/.test(pattern.replace(/\\./g, "")));
+	// 0 very nomagic, 1 nomagic, 2 magic, 3 very magic
+	let magic = 2;
+	let start = -1;
+	let end = -1;
+	// Where the last whole piece began, for the look-around forms that follow one.
+	const groups: number[] = [];
+	let atom = 0;
+	const special = (ch: string): void => {
+		if (ch === "(") {
+			groups.push(source.length);
+			source += "(";
+		} else if (ch === ")") {
+			atom = groups.pop() ?? 0;
+			source += ")";
+		} else if (ch === "=") {
+			source += "?";
+		} else if (ch === "<" || ch === ">") {
+			source += "\\b";
+		} else {
+			source += ch;
+		}
+	};
+	const braces = (from: number): number => {
+		const close = pattern.indexOf("}", from);
+		if (close < 0) {
+			source += "\\{";
+			return from - 1;
+		}
+		const body = pattern.slice(from, close).replace(/\\$/, "");
+		if (body.startsWith("-")) {
+			const rest = body.slice(1);
+			source += rest === "" ? "*?" : rest === "1," ? "+?" : `{${rest.includes(",") ? rest : `${rest},${rest}`}}?`;
+		} else {
+			source += body === "" ? "*" : `{${body}}`;
+		}
+		return close;
+	};
 	for (let i = 0; i < pattern.length; i++) {
 		const ch = pattern[i];
 		if (ch === "\\" && i + 1 < pattern.length) {
 			const next = pattern[++i];
-			if ("()|+?{}".includes(next)) {
-				source += next;
-			} else if (next === "=") {
-				source += "?";
-			} else if (next === "<" || next === ">") {
-				source += "\\b";
+			if (next === "v" || next === "V" || next === "m" || next === "M") {
+				magic = next === "v" ? 3 : next === "m" ? 2 : next === "M" ? 1 : 0;
 			} else if (next === "c") {
 				ignore = true;
 			} else if (next === "C") {
 				ignore = false;
+			} else if (next === "z" && (pattern[i + 1] === "s" || pattern[i + 1] === "e")) {
+				if (pattern[++i] === "s") {
+					start = source.length;
+				} else {
+					end = source.length;
+				}
+			} else if (next === "@" && magic < 3) {
+				i = lookAround(i + 1);
+			} else if (next === "{" && magic < 3) {
+				i = braces(i + 1);
+			} else if (magic === 3 && /[^\w]/.test(next)) {
+				source += "\\" + next;
+			} else if ("()|+?=<>".includes(next)) {
+				special(next);
+			} else if (magic < 2 && ".*[~".includes(next)) {
+				source += next === "~" ? "" : next;
+			} else if (CLASSES[next]) {
+				source += CLASSES[next];
 			} else {
+				atom = source.length;
 				source += "\\" + next;
 			}
-		} else if ("()|+?{}".includes(ch)) {
+		} else if (magic === 3 && "(){|+?=<>@".includes(ch)) {
+			if (ch === "@") {
+				i = lookAround(i + 1);
+			} else if (ch === "{") {
+				i = braces(i + 1);
+			} else {
+				special(ch);
+			}
+		} else if ("(){}|+?".includes(ch) || (magic < 2 && ".*[]".includes(ch)) || (magic === 0 && "^$".includes(ch) && i > 0 && i < pattern.length - 1)) {
+			atom = source.length;
 			source += "\\" + ch;
+		} else if (ch === "[") {
+			// A set is copied whole, so nothing inside it is read as special.
+			let close = pattern.indexOf("]", i + (pattern[i + 1] === "^" ? 3 : 2));
+			if (close < 0) {
+				close = i;
+				source += "\\[";
+			} else {
+				atom = source.length;
+				source += pattern.slice(i, close + 1);
+			}
+			i = close;
 		} else {
+			if (ch !== "*") {
+				atom = source.length;
+			}
 			source += ch;
 		}
+	}
+	// @=, @!, @<= and @<! turn the piece before them into a look-around.
+	function lookAround(from: number): number {
+		const kind = /^(<?[=!])/.exec(pattern.slice(from))?.[1];
+		if (!kind) {
+			source += "@";
+			return from - 1;
+		}
+		const piece = source.slice(atom);
+		const inner = piece.startsWith("(") && piece.endsWith(")") ? piece.slice(1, -1) : piece;
+		source = `${source.slice(0, atom)}(?${kind}${inner})`;
+		return from + kind.length - 1;
+	}
+	if (end >= 0) {
+		source = `${source.slice(0, end)}(?=${source.slice(end)})`;
+	}
+	if (start > 0) {
+		source = `(?<=${source.slice(0, start)})${source.slice(start)}`;
 	}
 	const flags = (global ? "g" : "") + (ignore ? "i" : "");
 	try {

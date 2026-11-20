@@ -42,7 +42,10 @@ export type TreeAction =
 	| {type: "find"}
 	| {type: "stop-find"}
 	| {type: "run"; text: string}
-	| {type: "window"; key: string};
+	| {type: "window"; key: string}
+	// m then a, m, d or c: add under, move, delete or copy the row's file.
+	| {type: "menu"; key: string; path: string; directory: boolean}
+	| {type: "cd"; path: string};
 
 export interface RowText {
 	text: string;
@@ -61,6 +64,9 @@ const HELP = [
 	'p: parent    P: root',
 	'K: first     J: last child',
 	'C: make this the root',
+	'cd: work in this folder',
+	'ma: add  mm: move  mc: copy',
+	'md: delete (each asks first)',
 	'u: root up   U: up, keep open',
 	'r: refresh   R: refresh all',
 	'I: hidden files  F: files',
@@ -369,7 +375,7 @@ export class FileTree {
 			return undefined;
 		}
 		const first = keys[i];
-		const prefix = first === "g" || first === "<C-w>";
+		const prefix = first === "g" || first === "<C-w>" || first === "m" || first === "c";
 		if (prefix && i + 1 >= keys.length) {
 			return undefined;
 		}
@@ -701,6 +707,15 @@ export class FileTree {
 			case "U":
 				this.up(command === "U");
 				return undefined;
+			case "ma":
+			case "mm":
+			case "md":
+			case "mc":
+				return node
+					? {type: "menu", key: command[1], path: node.path, directory: node.directory}
+					: command === "ma" ? {type: "menu", key: "a", path: this.root, directory: true} : undefined;
+			case "cd":
+				return {type: "cd", path: node ? (node.directory ? node.path : dirname(node.path)) : this.root};
 			case "r": {
 				const dir = node ? (node.directory ? node.path : dirname(node.path)) : this.root;
 				for (const path of [...this.cache.keys()]) {

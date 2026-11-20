@@ -46,21 +46,57 @@ command, or a whole insert) compose into one undo step.
 
 ## What works
 
-- Normal, insert, replace, visual, and visual line modes, with counts.
+- Normal, insert, replace, visual, visual line, and visual block (`<C-v>`)
+  modes, with counts. In a block, `I` and `A` type on every line, `c`
+  changes every line, `$` runs the block to each line's end, and a yanked
+  block pastes as a block.
 - Motions: `h j k l w b e ge W B E gE 0 ^ $ g_ | f F t T ; , gg G H M L { } %
-  n N * #`, and jumps to marks with `'` and `` ` ``.
-- Operators `d c y > < g~ gu gU` with any motion or text object
-  (`iw aw iW aW i" a" i' a' i( a( i{ a{ i[ a[ i< a< ip ap`).
-- `x X D C s S Y p P J gJ r ~ u <C-r> . <C-a> <C-x> & o O i a I A gI R`.
-- Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`, and
-  `"+` copying to the system clipboard), marks, and macros (`q`, `@`, `@@`).
+  n N * # g* g# ( ) [[ ]] [( [{ ]) ]} g0 g^ g$ gm gM go`, and jumps to marks
+  with `'` and `` ` ``. `[m ]m [M ]M` go to where blocks start and end.
+- Operators `d c y > < = ! g~ gu gU g? gq gw gc` with any motion or text
+  object (`iw aw iW aW is as i" a" i' a' i( a( i{ a{ i[ a[ i< a< ip ap it
+  at`, and `ia aa` an argument, `ii ai` the lines at this indent, `ae` the
+  whole file), or a search: `d/word<CR>` deletes up to the next `word`.
+  `=` lines text up under the brackets left open above it, and `!` starts
+  a filter over the lines.
+- `gn` selects the next match of the last search, so `cgn` then `.` changes
+  one match after another.
+- Surround: `ysiw)` wraps a word in brackets, `yss"` a line in quotes,
+  `cs"'` changes the pair around the cursor, `ds(` removes it, and `S` in
+  visual mode wraps the selection. `(` pads with spaces and `)` doesn't;
+  `t` or `<` asks for a tag (`ysiw<em>`).
+- `gcc`, `gc{motion}`, and visual `gc` comment lines out and back in, in the
+  file's own comment style.
+- `x X D C s S Y p P gp gP ]p [p J gJ r ~ u <C-r> . <C-a> <C-x> & g& o O i a
+  I A gI R`, `gf` (the file under the cursor, `name:12` included), `gx` (the
+  link under it), `g;` and `g,` (the places that changed), `] ` and `[ `
+  (a blank line below or above).
+- In insert mode: `<C-w> <C-u> <C-t> <C-d> <C-r>`, `<C-o>` for one normal
+  command, `<C-v>` for the next key as it is, and `<C-e>` and `<C-y>` for
+  the character below or above. A line ending in an open bracket indents
+  the next, and a closing bracket lines up with the line that opened it.
+- Registers (`"a`–`"z`, appending with capitals, `"0`–`"9`, `"-`, `"_`,
+  `"+` copying to the system clipboard, and `"% "# ": "/ ".`), marks that
+  stay on their text as it is edited around them, capital marks that name a
+  file, and macros (`q`, `@`, `@@`, `Q`).
 - Every yank also goes to the system clipboard, like vim's
   `clipboard=unnamedplus`. Deletes don't, so `x` and `dd` leave it alone.
   `:set clipboard=` turns this off. The copy travels over OSC 52, so it
   works over SSH and in tmux with `set-clipboard on`.
-- Search with `/` and `?`, using vim's pattern syntax, highlighted.
-- `:w :q :wq :x :qa :wqa :e :sp :vs :new :vnew :on :clo :set :s :d :y :j :> :< :pu :u :red :noh`, line ranges
-  (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`), and command history.
+- Search with `/` and `?`, using vim's pattern syntax (`\v`, `\zs`, `\ze`,
+  `\{n,m}`, `\@=` and its kin), highlighted, and shown as you type.
+- `:w :q :wq :x :qa :wqa :wa :e :sav :f :sp :vs :new :vnew :ene :on :clo :set
+  :s :d :y :j :> :< :pu :u :red :noh :g :v :sort :m :t :normal :r :reg :marks
+  :delm :k :jumps :pwd :cd :so :ce :le :ri :p :nu := :find :mes :his :echo
+  :windo :bufdo :tabdo`, line ranges (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`,
+  `/pattern/`), `|` between commands, command history, and `<Tab>` to
+  finish a command, file, option or buffer name.
+- `:s` takes `g i I c n e`: `c` asks at each match (`y n a q l`). `\u \U \l
+  \L \e` in the replacement change case.
+- `:earlier 5m` and `:later 30s` move the text through its own history by
+  the clock; without a unit they count undo steps.
+- `:cnext`, `:cprev`, `:cc`, `:copen`, `:clist` (and `]q` `[q`) step through
+  the list in the tree, whatever made it.
 - Tabs: tabs show 2 columns wide (`:set ts=8` for vim's width). Dim matches each file's indentation when it opens (tabs, or 2 or 4
   spaces), and Backspace removes a whole indent step of spaces. `:retab`
   converts between tabs and spaces, and `:set list` shows tabs and trailing
@@ -70,8 +106,12 @@ command, or a whole insert) compose into one undo step.
 - The mouse works like vim's `mouse=a`: click to move, drag to select, and
   double-click or triple-click to select a word or a line.
 - Syntax highlighting for JavaScript, TypeScript, JSX, CSS, HTML, JSON,
-  Markdown, and Python, found by file extension or `#!` line. `:syntax off`
-  turns it off and `:set ft=python` picks a language.
+  Markdown, Python, Rust, Go, C, C++, Java, YAML, and XML, found by file
+  extension or `#!` line. Scripts and styles in HTML, and fenced code in
+  Markdown, are highlighted as what they are. `:syntax off` turns it off
+  and `:set ft=python` picks a language.
+- `dim +12 file`, `dim +/pattern file`, `dim file:12`, and `dim -c command
+  file`; several files open as buffers.
 
 ## Finding files
 
@@ -196,6 +236,16 @@ it. `:q` in a tab's last pane closes the tab, and so does `:tabclose`.
 `:tabs` lists every tab and its panes. Tabs share the buffers, the tree,
 and the terminal.
 
+## Shell commands
+
+`:!cmd` runs a shell command in the terminal pane. With a range, the lines
+go through the command and what it prints replaces them: `:%!sort` sorts the
+file, `:'<,'>!sort -u` sorts the selection and drops repeats, and `:%!jq .`
+reformats JSON. If the command fails, the lines stay as they were. `:r !cmd`
+puts a command's output under the cursor, and `:r file` does the same with a
+file. `%` in a command stands for the current file's name; write `\%` for a
+percent sign.
+
 ## Git
 
 Inside a git repository, the gutter marks lines that differ from what's
@@ -206,7 +256,7 @@ The branch shows at the bottom right.
 
 `<C-g>` then:
 
-- `p` shows deleted lines in place, in red above where they were, and hides
+- `d` shows deleted lines in place, in red above where they were, and hides
   them again.
 - `a` stages that change alone.
 - `r` undoes it in the buffer (`u` brings it back).
@@ -381,15 +431,84 @@ Drag the border to resize the sidebar.
 file's last search in the tree's names, `*` and `#` find the next row with
 the same name, and counts work as usual.
 
+`ma` adds a file under the row's folder (a name ending in `/` makes a
+folder), `mm` moves or renames, `mc` copies, and `md` deletes. Each puts its
+command on the command line, filled in, for you to finish and confirm with
+Enter: `:treeadd`, `:treemove`, `:treecopy`, `:treedelete`. A folder with
+files in it needs `:treedelete!`. `cd` makes the row's folder the working
+directory.
+
 Files and folders with uncommitted changes are colored: new ones green,
 changed ones yellow. Each file shows its number of lines, faint, at the right edge of the
 tree. Binary files and files over 4 MB show none.
 
+## Config and mappings
+
+Dim runs `~/.config/dim/init` when it starts (or `$XDG_CONFIG_HOME/dim/init`).
+It holds ex commands, one to a line, and a line starting with `"` is a
+comment:
+
+```
+" two-space indents, and jk leaves insert mode
+set shiftwidth=2
+inoremap jk <Esc>
+nnoremap <Space>w :w<CR>
+```
+
+`:nmap`, `:imap`, `:vmap`, and `:map` (normal and visual) turn keys into other
+keys, and the `nore` forms (`:nnoremap`) do it without applying mappings to
+the result. `:nunmap` and its kin remove one. A key that could begin a longer
+mapping waits a second for the next key (`:set timeoutlen=300` changes how
+long, in milliseconds; 0 waits forever). `<leader>` is backslash until
+`:let mapleader = " "` says otherwise.
+
+- `:command Name text` makes a command of your own; `<args>`, `<q-args>` and
+  `<bang>` in the text stand for what it was given.
+- `:autocmd Event pattern command` runs a command when something happens to
+  a file whose name fits the pattern. The events are `BufRead`,
+  `BufNewFile`, `BufEnter`, `BufWritePre`, `BufWritePost`, `FileType` and
+  `InsertLeave`; `:autocmd!` forgets them all.
+- `:iab teh the` fixes a word as you type it.
+- `:source file` runs another file of commands.
+
+Dim has no scripting language: `:let` sets only `mapleader`, and `:if`,
+`:function`, Lua and plugins aren't there.
+
+Options beyond vim's usual ones (`number`, `tabstop`, `wrap`, `ignorecase`,
+and so on): `textwidth` breaks lines as you type and sets the width `gq`
+and `gw` wrap to, `cursorline`, `colorcolumn` (marks text that reaches the
+column), `splitright`, `splitbelow`, `wrapscan`, `incsearch`, and three of
+Dim's own, all off to start with:
+
+- `autopairs` closes brackets and quotes as you type them.
+- `autocomplete` shows the completion menu while you type.
+- `undofile` keeps each file's history when you write it, so undo,
+  `:earlier`, and `:diff 2h` reach back before this run.
+
+Dim remembers command and search history, recent files (`:oldfiles`), capital
+marks, and where the cursor was in each file, in `~/.local/state/dim` (or
+`$XDG_STATE_HOME/dim`).
+
+## Completion
+
+`<C-n>` and `<C-p>` in insert mode complete the word being typed from the
+open buffers, nearest first, in a menu; press again for the next one.
+`<C-x><C-o>` asks the language server instead, `<C-x><C-l>` completes whole
+lines, and `<C-x><C-f>` file names. `<C-y>` keeps the choice, `<C-e>` goes
+back to what you typed, and any other key carries on typing. `<C-s>` shows
+what the call under the cursor takes.
+
+## Files changed by something else
+
+Dim checks its open files once a second. When one changes on disk and the
+buffer has nothing unsaved, the buffer takes the new text as a single change,
+so `u` brings back what was there. With unsaved changes it leaves the buffer
+alone and says so.
+
 ## Not yet
 
-- Blockwise visual mode (`<C-v>`).
-- `d/pattern` and other searches after an operator.
-- The tree's file menu (`m`: add, move, delete) and `cd`.
-- Code inside HTML `<script>` and `<style>` isn't highlighted.
-- Completion and a config file.
-- Marks don't move when lines are added or removed above them.
+- Vimscript, Lua, and plugins.
+- Spell checking, digraphs, tags files, and the command-line window (`q:`).
+- `U`, `<C-z>`, and `:mksession`.
+- Imports added by a completion, snippets, and inlay hints.
+- Multiple cursors.
