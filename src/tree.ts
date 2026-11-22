@@ -47,6 +47,8 @@ export interface FindOptions {
 	typing?: boolean;
 	fixed?: boolean;
 	outline?: OutlineNode;
+	// What to call the files the list leaves out: "more" unless said.
+	others?: string;
 }
 
 export type TreeRow =
@@ -150,6 +152,7 @@ export class FileTree {
 	private below = new Map<string, OutlineNode[]>();
 	// The folders of a list showing what else they hold.
 	private unfolded = new Set<string>();
+	private others = "more";
 
 	constructor(root: string, list: (path: string) => Entry[]) {
 		this.root = root;
@@ -246,6 +249,7 @@ export class FileTree {
 		this.opened = new Set(options.outline ? [options.outline.id] : []);
 		this.below.clear();
 		this.unfolded.clear();
+		this.others = options.others ?? "more";
 		this.field = command;
 		this.fieldCursor = command.length;
 		this.typing = false;
@@ -572,7 +576,7 @@ export class FileTree {
 				return;
 			}
 			if (!this.unfolded.has(dir)) {
-				rows.push({kind: "node", node: {path: dir, name: `… ${left.length} more`, directory: true, depth, rest: true, more: true}});
+				rows.push({kind: "node", node: {path: dir, name: `… ${left.length} ${this.others}`, directory: true, depth, rest: true, more: true}});
 				return;
 			}
 			for (const entry of left) {

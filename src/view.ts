@@ -1120,7 +1120,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			if (info.faint) {
 				marks.push(["faint", 0, info.text.length]);
 			}
-			const changed = row.kind === "node" ? editor.gitChanged(row.node.path) : undefined;
+			const changed = row.kind === "node" && !row.node.more ? editor.gitChanged(row.node.path) : undefined;
 			if (changed) {
 				marks.push([`git-${changed}`, info.name, info.text.length]);
 			}

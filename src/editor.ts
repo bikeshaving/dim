@@ -2669,21 +2669,20 @@ export class Editor {
 			return;
 		}
 		this.gitStatus = git.status();
-		const names: Record<string, string> = {M: "modified", A: "added", D: "deleted", R: "renamed", "?": "new"};
 		const items: PickerItem[] = [];
 		for (const [path, code] of this.gitStatus) {
 			if (code.includes("D")) {
 				continue;
 			}
+			// A name's colour says whether its file is new or changed.
 			const shown = this.displayPath(path);
-			const what = code === "??" ? "new" : [code[0] !== " " ? `${names[code[0]] ?? code[0]}, staged` : "", code[1] !== " " ? names[code[1]] ?? code[1] : ""].filter(Boolean).join("; ");
-			items.push({label: shown, detail: what, path: shown});
+			items.push({label: shown, path: shown});
 		}
 		if (!items.length) {
 			this.info("Nothing has changed");
 			return;
 		}
-		this.showInTree(listCommand("changes", query), items, {keep: git.reviewing?.() !== undefined});
+		this.showInTree(listCommand("changes", query), items, {keep: git.reviewing?.() !== undefined, others: "unmodified"});
 	}
 
 	private openSearch(query: string): void {
