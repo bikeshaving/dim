@@ -1,8 +1,8 @@
 import {dirname, join} from "node:path";
 
-import {parser} from "@lezer/javascript";
+import type {Node} from "web-tree-sitter";
 
-import {detectFiletype} from "./syntax.ts";
+import {detectFiletype, grammarFor, parserFor} from "./syntax.ts";
 import type {OutlineNode} from "./tree.ts";
 
 export interface Place {
@@ -37,12 +37,8 @@ export interface Edge extends ModuleImport {
 	to?: string;
 }
 
-const DIALECTS: Record<string, string> = {
-	javascript: "jsx",
-	javascriptreact: "jsx",
-	typescript: "ts",
-	typescriptreact: "ts jsx",
-};
+// The filetypes whose imports can be read.
+const READ = new Set(["javascript", "javascriptreact", "typescript", "typescriptreact"]);
 
 const ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"];
 
@@ -50,103 +46,111 @@ const ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".cts", ".mjs", 
 const COMPILED: Record<string, string[]> = {".js": [".ts", ".tsx"], ".jsx": [".tsx"], ".mjs": [".mts"], ".cjs": [".cts"]};
 
 export function readsModules(path: string): boolean {
-	return detectFiletype(path, "") in DIALECTS;
+	return READ.has(detectFiletype(path, ""));
 }
 
+// Names that are being given, not used: a declaration's, a parameter's.
+const DECLARES = /^(variable_declarator|function_declaration|generator_function_declaration|class_declaration|function_expression|class)$/;
+
 export function parseModule(path: string, text: string): Module {
-	const tree = parser.configure({dialect: DIALECTS[detectFiletype(path, "")] ?? "jsx"}).parse(text);
 	const lines = text.split("\n");
-	const starts: number[] = [0];
-	for (const line of lines) {
-		starts.push(starts[starts.length - 1] + line.length + 1);
-	}
-	let last = 0;
-	const place = (offset: number): Place => {
-		if (starts[last] > offset) {
-			last = 0;
-		}
-		while (starts[last + 1] <= offset) {
-			last++;
-		}
-		return {line: last, col: offset - starts[last]};
-	};
 	const module: Module = {imports: [], uses: new Map(), lines};
-	const seen: {from: number; text: string}[] = [];
-	tree.iterate({
-		enter(node) {
-			const read = (from: number, to: number): string => text.slice(from, to);
-			switch (node.name) {
-				case "ImportDeclaration":
-				case "ExportDeclaration": {
-					const exporting = node.name === "ExportDeclaration";
-					const source = node.node.getChild("String");
-					const names: ImportedName[] = [];
-					const top = node.node;
-					// import a, * as b, {c, d as e} from: each name ends at a definition.
-					const collect = (parent: typeof top): void => {
-						let name: string | undefined;
-						for (let child = parent.firstChild; child; child = child.nextSibling) {
-							if (child.name === "Star") {
-								name = "*";
-							} else if (child.name === "VariableName" && !name) {
-								name = read(child.from, child.to);
-								if (exporting && child.nextSibling?.name !== "as") {
-									names.push({name, ...place(child.from)});
-									name = undefined;
-								}
-							} else if (child.name === "VariableName" && name !== undefined) {
-								// export {a as b} from: the other module's name is a.
-								names.push({name, ...place(child.from)});
-								name = undefined;
-							} else if (child.name === "VariableDefinition") {
-								const local = read(child.from, child.to);
-								names.push({name: name ?? (parent === top ? "default" : local), local, ...place(child.from)});
-								name = undefined;
-							} else if (child.name === "ImportGroup" || child.name === "ExportGroup") {
-								collect(child);
-							} else if (child.name === "from" && name === "*") {
-								names.push({name, ...place(parent.from)});
+	const filetype = detectFiletype(path, "");
+	const parser = parserFor(grammarFor(READ.has(filetype) ? filetype : "javascriptreact") ?? "");
+	parser?.reset();
+	const tree = parser?.parse(text, undefined, {includedRanges: []});
+	if (!tree) {
+		return module;
+	}
+	const place = (node: Node): Place => ({line: node.startPosition.row, col: node.startPosition.column});
+	const spec = (source: Node): string => text.slice(source.startIndex + 1, source.endIndex - 1);
+	const read = (node: Node): string => text.slice(node.startIndex, node.endIndex);
+	const seen: {text: string; place: Place}[] = [];
+	// An import or an export that names its module; anything else is looked
+	// through for the names it uses.
+	const statement = (node: Node): boolean => {
+		const source = node.childForFieldName("source");
+		if (!source || (node.type !== "import_statement" && node.type !== "export_statement")) {
+			return false;
+		}
+		const names: ImportedName[] = [];
+		const exporting = node.type === "export_statement";
+		for (const child of node.namedChildren) {
+			if (!child) {
+				continue;
+			}
+			if (child.type === "import_clause") {
+				for (const part of child.namedChildren) {
+					if (part?.type === "identifier") {
+						names.push({name: "default", local: read(part), ...place(part)});
+					} else if (part?.type === "namespace_import") {
+						const local = part.namedChildren.find((each) => each?.type === "identifier");
+						if (local) {
+							names.push({name: "*", local: read(local), ...place(local)});
+						}
+					} else if (part?.type === "named_imports") {
+						for (const each of part.namedChildren) {
+							const name = each?.childForFieldName("name");
+							const local = each?.childForFieldName("alias") ?? name;
+							if (name && local) {
+								names.push({name: read(name), local: read(local), ...place(local)});
 							}
 						}
-					};
-					if (source) {
-						collect(top);
-						module.imports.push({spec: read(source.from + 1, source.to - 1), names, ...place(node.from)});
-						return false;
 					}
-					return undefined;
 				}
-				case "DynamicImport": {
-					const source = node.node.getChild("String");
-					if (source) {
-						module.imports.push({spec: read(source.from + 1, source.to - 1), names: [], ...place(node.from)});
+			} else if (child.type === "export_clause") {
+				// export {a as b} from: the other module's name is a.
+				for (const each of child.namedChildren) {
+					const name = each?.childForFieldName("name");
+					if (name) {
+						names.push({name: read(name), ...place(each?.childForFieldName("alias") ?? name)});
 					}
-					return undefined;
 				}
-				case "CallExpression": {
-					const called = node.node.firstChild;
-					const source = node.node.getChild("ArgList")?.getChild("String");
-					if (source && called?.name === "VariableName" && read(called.from, called.to) === "require") {
-						module.imports.push({spec: read(source.from + 1, source.to - 1), names: [], ...place(node.from)});
-					}
-					return undefined;
-				}
-				case "PropertyDefinition":
-					// {name} alone in an object reads the variable of that name.
-					if (node.node.parent?.name !== "Property" || node.node.nextSibling) {
-						return undefined;
-					}
-				// Falls through.
-				case "VariableName":
-				case "TypeName":
-				case "JSXIdentifier":
-					if (text[node.from - 1] !== "." && node.node.parent?.name !== "JSXAttribute") {
-						seen.push({from: node.from, text: read(node.from, node.to)});
-					}
+			} else if (child.type === "namespace_export") {
+				names.push({name: "*", ...place(child.namedChildren.find((each) => each?.type === "identifier") ?? child)});
 			}
-			return undefined;
-		},
-	});
+		}
+		if (exporting && !names.length && node.children.some((child) => child?.type === "*")) {
+			names.push({name: "*", ...place(node)});
+		}
+		module.imports.push({spec: spec(source), names, ...place(node)});
+		return true;
+	};
+	const cursor = tree.walk();
+	const visit = (parent: string): void => {
+		do {
+			const type = cursor.nodeType;
+			if (type === "import_statement" || type === "export_statement") {
+				if (statement(cursor.currentNode)) {
+					continue;
+				}
+			} else if (type === "call_expression") {
+				const node = cursor.currentNode;
+				const called = node.childForFieldName("function");
+				const source = node.childForFieldName("arguments")?.namedChildren[0];
+				if (called && source?.type === "string" && (called.type === "import" || (called.type === "identifier" && read(called) === "require"))) {
+					module.imports.push({spec: spec(source), names: [], ...place(node)});
+				}
+			} else if (type === "identifier" || type === "type_identifier" || type === "shorthand_property_identifier") {
+				const field = cursor.currentFieldName;
+				const given = type === "identifier" && ((field === "name" && DECLARES.test(parent)) || field === "pattern" || field === "parameter" || parent === "formal_parameters");
+				if (!given && text[cursor.startIndex - 1] !== ".") {
+					const start = cursor.startPosition;
+					seen.push({text: text.slice(cursor.startIndex, cursor.endIndex), place: {line: start.row, col: start.column}});
+				}
+				continue;
+			}
+			if (cursor.gotoFirstChild()) {
+				visit(type);
+				cursor.gotoParent();
+			}
+		} while (cursor.gotoNextSibling());
+	};
+	if (cursor.gotoFirstChild()) {
+		visit(cursor.nodeType);
+	}
+	cursor.delete();
+	tree.delete();
 	for (const each of module.imports) {
 		for (const name of each.names) {
 			if (name.local !== undefined) {
@@ -155,7 +159,7 @@ export function parseModule(path: string, text: string): Module {
 		}
 	}
 	for (const each of seen) {
-		module.uses.get(each.text)?.push(place(each.from));
+		module.uses.get(each.text)?.push(each.place);
 	}
 	return module;
 }

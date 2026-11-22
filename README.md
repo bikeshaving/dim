@@ -30,8 +30,10 @@ Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
 - `src/diff.ts`: the line diff behind the change marks.
 - `src/git.ts`: runs git for the host: staged text, status, staging, blame,
   and search.
-- `src/syntax.ts`: syntax highlighting with [Lezer](https://lezer.codemirror.net),
-  CodeMirror's parser. It reparses only what changed.
+- `src/syntax.ts`: syntax highlighting with
+  [tree-sitter](https://tree-sitter.github.io). It reparses only what
+  changed. The grammars are in `grammars/`, built to WebAssembly by
+  `bun run grammars` from the sources `grammars/sources.json` names.
 - `src/main.ts`: reads the file, opens the alternate screen, and quits.
 
 The view draws each row as one text node. Syntax colors, search matches,
@@ -116,11 +118,18 @@ command, or a whole insert) compose into one undo step.
   paste.
 - The mouse works like vim's `mouse=a`: click to move, drag to select, and
   double-click or triple-click to select a word or a line.
-- Syntax highlighting for JavaScript, TypeScript, JSX, CSS, HTML, JSON,
-  Markdown, Python, Rust, Go, C, C++, Java, YAML, and XML, found by file
-  extension or `#!` line. Scripts and styles in HTML, and fenced code in
-  Markdown, are highlighted as what they are. `:syntax off` turns it off
-  and `:set ft=python` picks a language.
+- Syntax highlighting for some sixty languages, found by file name,
+  extension or `#!` line: JavaScript, TypeScript, JSX, CSS, SCSS, HTML,
+  Vue, Svelte, JSON, Markdown, Python, Rust, Go, C, C++, C#, Java, Kotlin,
+  Scala, Swift, Dart, Ruby, PHP, Perl, Lua, shell, fish, PowerShell,
+  Elixir, Erlang, Haskell, OCaml, F#, Elm, Clojure, Lisp, Julia, R, Zig,
+  Nix, SQL, GraphQL, YAML, TOML, XML, INI, Makefiles, CMake, Dockerfiles,
+  Terraform, patches and more. One small set of rules colours them all,
+  by what each piece of the code is: keywords are bold, and comments,
+  strings, types, and the names of functions where they are defined have
+  a colour each, taken from Neovim's default scheme. Scripts and styles in HTML, and fenced code
+  in Markdown, are highlighted as what they are. `:syntax off` turns it
+  off and `:set ft=python` picks a language.
 - `dim +12 file`, `dim +/pattern file`, `dim file:12`, and `dim -c command
   file`; several files open as buffers.
 

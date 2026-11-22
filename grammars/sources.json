@@ -1,0 +1,266 @@
+{
+	"bash": {
+		"npm": "tree-sitter-bash",
+		"version": "0.25.1"
+	},
+	"c": {
+		"npm": "tree-sitter-c",
+		"version": "0.24.1"
+	},
+	"c_sharp": {
+		"npm": "tree-sitter-c-sharp",
+		"version": "0.24.0"
+	},
+	"clojure": {
+		"git": "https://github.com/sogaiu/tree-sitter-clojure.git",
+		"version": "e43eff80d17cf34852dcd92ca5e6986d23a7040f"
+	},
+	"cmake": {
+		"git": "https://github.com/uyha/tree-sitter-cmake.git",
+		"version": "a3ec2b2144daf7132e7ee824d8cab9610523d10f"
+	},
+	"commonlisp": {
+		"git": "https://github.com/tree-sitter-grammars/tree-sitter-commonlisp.git",
+		"version": "32323509b3d9fe96607d151c2da2c9009eb13a2f"
+	},
+	"cpp": {
+		"npm": "tree-sitter-cpp",
+		"version": "0.23.4"
+	},
+	"css": {
+		"npm": "tree-sitter-css",
+		"version": "0.25.0"
+	},
+	"dart": {
+		"npm": "tree-sitter-dart",
+		"version": "1.0.0"
+	},
+	"diff": {
+		"git": "https://github.com/the-mikedavis/tree-sitter-diff.git",
+		"version": "ada384ac7bfc1307f32de474620120add29998fb"
+	},
+	"dockerfile": {
+		"git": "https://github.com/camdencheek/tree-sitter-dockerfile.git",
+		"version": "971acdd908568b4531b0ba28a445bf0bb720aba5"
+	},
+	"dtd": {
+		"npm": "@tree-sitter-grammars/tree-sitter-xml",
+		"version": "0.7.0"
+	},
+	"elixir": {
+		"npm": "tree-sitter-elixir",
+		"version": "0.3.5"
+	},
+	"elm": {
+		"npm": "@elm-tooling/tree-sitter-elm",
+		"version": "5.9.4"
+	},
+	"embedded_template": {
+		"npm": "tree-sitter-embedded-template",
+		"version": "0.25.0"
+	},
+	"erlang": {
+		"git": "https://github.com/WhatsApp/tree-sitter-erlang.git",
+		"version": "d40106aa0d6077beea08c5e14b901d98ab79d224"
+	},
+	"fish": {
+		"git": "https://github.com/ram02z/tree-sitter-fish.git",
+		"version": "b7f1d682941e0c62dfcd6bf9ef481638351bab16"
+	},
+	"fsharp": {
+		"npm": "tree-sitter-fsharp",
+		"version": "0.3.13"
+	},
+	"fsharp_signature": {
+		"npm": "tree-sitter-fsharp",
+		"version": "0.3.13"
+	},
+	"gitattributes": {
+		"git": "https://github.com/tree-sitter-grammars/tree-sitter-gitattributes.git",
+		"version": "1b7af09d45b579f9f288453b95ad555f1f431645"
+	},
+	"gitignore": {
+		"git": "https://github.com/shunsambongi/tree-sitter-gitignore.git",
+		"version": "f4685bf11ac466dd278449bcfe5fd014e94aa504"
+	},
+	"go": {
+		"npm": "tree-sitter-go",
+		"version": "0.25.0"
+	},
+	"graphql": {
+		"git": "https://github.com/bkegley/tree-sitter-graphql.git",
+		"version": "5e66e961eee421786bdda8495ed1db045e06b5fe"
+	},
+	"groovy": {
+		"npm": "tree-sitter-groovy",
+		"version": "0.1.2"
+	},
+	"haskell": {
+		"npm": "tree-sitter-haskell",
+		"version": "0.23.1"
+	},
+	"hcl": {
+		"npm": "@tree-sitter-grammars/tree-sitter-hcl",
+		"version": "1.2.0"
+	},
+	"html": {
+		"npm": "tree-sitter-html",
+		"version": "0.23.2"
+	},
+	"ini": {
+		"git": "https://github.com/justinmk/tree-sitter-ini.git",
+		"version": "e4018b5176132b4f3c5d6e61cea383f42288d0f5"
+	},
+	"java": {
+		"npm": "tree-sitter-java",
+		"version": "0.23.5"
+	},
+	"javascript": {
+		"npm": "tree-sitter-javascript",
+		"version": "0.25.0"
+	},
+	"json": {
+		"npm": "tree-sitter-json",
+		"version": "0.24.8"
+	},
+	"julia": {
+		"npm": "tree-sitter-julia",
+		"version": "0.23.1"
+	},
+	"kotlin": {
+		"npm": "@tree-sitter-grammars/tree-sitter-kotlin",
+		"version": "1.1.0"
+	},
+	"lean": {
+		"git": "https://github.com/Julian/tree-sitter-lean.git",
+		"version": "fefc2eff9a83eeb72cda44646709e40e33e09175"
+	},
+	"lua": {
+		"npm": "@tree-sitter-grammars/tree-sitter-lua",
+		"version": "0.4.1"
+	},
+	"make": {
+		"npm": "tree-sitter-make",
+		"version": "1.1.1"
+	},
+	"markdown": {
+		"npm": "@tree-sitter-grammars/tree-sitter-markdown",
+		"version": "0.3.2"
+	},
+	"markdown_inline": {
+		"npm": "@tree-sitter-grammars/tree-sitter-markdown",
+		"version": "0.3.2"
+	},
+	"nginx": {
+		"npm": "tree-sitter-nginx",
+		"version": "1.0.1"
+	},
+	"nix": {
+		"npm": "tree-sitter-nix",
+		"version": "0.0.2"
+	},
+	"objc": {
+		"npm": "tree-sitter-objc",
+		"version": "3.0.2"
+	},
+	"ocaml": {
+		"npm": "tree-sitter-ocaml",
+		"version": "0.24.2"
+	},
+	"ocaml_interface": {
+		"npm": "tree-sitter-ocaml",
+		"version": "0.24.2"
+	},
+	"perl": {
+		"npm": "tree-sitter-perl",
+		"version": "2.1.2"
+	},
+	"php": {
+		"npm": "tree-sitter-php",
+		"version": "0.24.2"
+	},
+	"powershell": {
+		"npm": "tree-sitter-powershell",
+		"version": "0.26.6"
+	},
+	"prisma": {
+		"npm": "tree-sitter-prisma",
+		"version": "1.6.0"
+	},
+	"properties": {
+		"git": "https://github.com/tree-sitter-grammars/tree-sitter-properties.git",
+		"version": "6310671b24d4e04b803577b1c675d765cbd5773b"
+	},
+	"proto": {
+		"git": "https://github.com/coder3101/tree-sitter-proto.git",
+		"version": "68a898a1715f1b0fce0d21ae6d1f4e24c60fcb2c"
+	},
+	"python": {
+		"npm": "tree-sitter-python",
+		"version": "0.25.0"
+	},
+	"r": {
+		"git": "https://github.com/r-lib/tree-sitter-r.git",
+		"version": "58a22794466c0fc15b0d3b40531db751593721e8"
+	},
+	"ruby": {
+		"npm": "tree-sitter-ruby",
+		"version": "0.23.1"
+	},
+	"rust": {
+		"npm": "tree-sitter-rust",
+		"version": "0.24.0"
+	},
+	"scala": {
+		"npm": "tree-sitter-scala",
+		"version": "0.24.0"
+	},
+	"scss": {
+		"npm": "tree-sitter-scss",
+		"version": "1.0.0"
+	},
+	"solidity": {
+		"npm": "tree-sitter-solidity",
+		"version": "1.2.13"
+	},
+	"sql": {
+		"npm": "@derekstride/tree-sitter-sql",
+		"version": "0.3.13"
+	},
+	"svelte": {
+		"npm": "@tree-sitter-grammars/tree-sitter-svelte",
+		"version": "1.0.2"
+	},
+	"swift": {
+		"npm": "tree-sitter-swift",
+		"version": "0.7.1"
+	},
+	"toml": {
+		"npm": "@tree-sitter-grammars/tree-sitter-toml",
+		"version": "0.7.0"
+	},
+	"tsx": {
+		"npm": "tree-sitter-typescript",
+		"version": "0.23.2"
+	},
+	"typescript": {
+		"npm": "tree-sitter-typescript",
+		"version": "0.23.2"
+	},
+	"vue": {
+		"git": "https://github.com/tree-sitter-grammars/tree-sitter-vue.git",
+		"version": "ce8011a414fdf8091f4e4071752efc376f4afb08"
+	},
+	"xml": {
+		"npm": "@tree-sitter-grammars/tree-sitter-xml",
+		"version": "0.7.0"
+	},
+	"yaml": {
+		"npm": "@tree-sitter-grammars/tree-sitter-yaml",
+		"version": "0.7.1"
+	},
+	"zig": {
+		"npm": "@tree-sitter-grammars/tree-sitter-zig",
+		"version": "1.1.2"
+	}
+}

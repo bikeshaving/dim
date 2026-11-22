@@ -128,28 +128,29 @@ const STYLE = `
 	::highlight(dim-diff-delete) { color: #9c575d; }
 	::highlight(dim-diff-same) { color: #6c6c6c; }
 
-	::highlight(dim-comment) { color: #5f87af; font-style: italic; }
-	::highlight(dim-constant) { color: #afaf87; }
-	::highlight(dim-special-syntax) { color: #d7af87; }
-	::highlight(dim-identifier) { color: #87afd7; }
+	/* Neovim's own colours: its default scheme, dark and light. Numbers
+	   and the like are left as plain text there, and here. */
+	::highlight(dim-comment) { color: #fce094; }
+	::highlight(dim-string) { color: #b3f6c0; }
+	::highlight(dim-special-syntax) { color: #8cf8f7; }
+	::highlight(dim-identifier) { color: #8cf8f7; }
 	::highlight(dim-statement) { font-weight: bold; }
-	::highlight(dim-preproc) { color: #af87af; }
-	::highlight(dim-type) { color: #87afaf; }
-	::highlight(dim-title) { color: #d7af5f; font-weight: bold; }
-	::highlight(dim-underlined) { color: #87afff; text-decoration-line: underline; }
+	::highlight(dim-preproc) { color: #8cf8f7; }
+	::highlight(dim-type) { color: #a6dbff; }
+	::highlight(dim-title) { font-weight: bold; }
+	::highlight(dim-underlined) { color: #a6dbff; text-decoration-line: underline; }
 	::highlight(dim-error) { background-color: #d70000; color: white; }
 	::highlight(dim-strong) { font-weight: bold; }
 	::highlight(dim-emphasis) { font-style: italic; }
 
 	@media (prefers-color-scheme: light) {
-		::highlight(dim-comment) { color: #4f6fa5; }
-		::highlight(dim-constant) { color: #5f5f00; }
-		::highlight(dim-special-syntax) { color: #af5f00; }
-		::highlight(dim-identifier) { color: #005f87; }
-		::highlight(dim-preproc) { color: #875f87; }
-		::highlight(dim-type) { color: #005f5f; }
-		::highlight(dim-title) { color: #875f00; }
-		::highlight(dim-underlined) { color: #5f00d7; }
+		::highlight(dim-comment) { color: #6b5300; }
+		::highlight(dim-string) { color: #005523; }
+		::highlight(dim-special-syntax) { color: #007373; }
+		::highlight(dim-identifier) { color: #007373; }
+		::highlight(dim-preproc) { color: #007373; }
+		::highlight(dim-type) { color: #004c73; }
+		::highlight(dim-underlined) { color: #004c73; }
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
 		::highlight(dim-fold) { color: #6c6c6c; }

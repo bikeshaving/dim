@@ -284,9 +284,13 @@ if (kept) {
 	editor.host = host;
 	for (const moved of adopt([editor, lsp, git, ...agents], [Editor, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent])) {
 		if (moved instanceof Syntax) {
-			// Its tree was made by the parsers loaded before.
+			// Its tree was made by the parsers loaded before, and may not be
+			// the shape the new code keeps: it starts over.
 			const {filetype} = moved;
-			moved.filetype = "";
+			for (const key of Object.keys(moved)) {
+				delete (moved as unknown as Record<string, unknown>)[key];
+			}
+			Object.assign(moved, new Syntax());
 			moved.setFiletype(filetype);
 		}
 	}

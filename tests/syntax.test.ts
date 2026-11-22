@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
-import {detectFiletype, Syntax} from "../src/syntax.ts";
+import {detectFiletype, FILETYPES, Syntax} from "../src/syntax.ts";
 
 function groups(filetype: string, lines: string[]): string[] {
 	const syntax = new Syntax();
@@ -23,7 +23,7 @@ test("detects file types", () => {
 test("highlights JavaScript", () => {
 	const result = groups("javascript", ["const x = \"hi\"; // note", "function f() {}"]);
 	assert.ok(result.includes("0:const=statement"));
-	assert.ok(result.includes("0:\"hi\"=constant"));
+	assert.ok(result.includes("0:\"hi\"=string"));
 	assert.ok(result.includes("0:// note=comment"));
 	assert.ok(result.includes("1:f=identifier"));
 });
@@ -60,7 +60,7 @@ test("the editor's revision changes with every edit inside one insert", async ()
 	syntax.update(editor.lines, editor.revision);
 	const spans = syntax.spans(0, 1).map((s) => `${s.line}:${editor.lines[s.line].slice(s.from, s.to)}=${s.group}`);
 	assert.ok(spans.includes("0:const=statement"), JSON.stringify(spans));
-	assert.ok(spans.includes("1:let=statement"), JSON.stringify(spans));
+	assert.ok(spans.includes("1:1=constant"), JSON.stringify(spans));
 });
 
 test("editing highlights the same as a fresh parse", () => {
@@ -164,4 +164,57 @@ test("highlights more languages, and the languages inside HTML and Markdown", ()
 	assert.ok(page.includes("4:/* css */=comment"));
 	const doc = groups("markdown", ["# Title", "", "```ts", "const x = 1;", "```"]);
 	assert.ok(doc.includes("3:const=statement"));
+});
+
+test("a Python template string doesn't throw off what follows it", () => {
+	const syntax = new Syntax();
+	syntax.setFiletype("python");
+	const lines = ['x = jsx(t"""', "<a>{b}</a>", '""")', "def f():", "    pass"];
+	syntax.update(lines, 1);
+	assert.deepEqual(syntax.spans(3, 3).map((span) => [span.group, span.from, span.to]), [["statement", 0, 3], ["identifier", 4, 5]]);
+});
+
+test("every filetype has a grammar that loads and reads text", () => {
+	assert.ok(FILETYPES.length >= 60, String(FILETYPES.length));
+	for (const filetype of FILETYPES) {
+		const syntax = new Syntax();
+		syntax.setFiletype(filetype);
+		assert.ok(syntax.parses, filetype);
+		syntax.update(["x = 1 # a", "// b {", "\"s\"", "}"], 1);
+		syntax.spans(0, 3);
+		syntax.foldRanges();
+		syntax.contextRanges(2);
+	}
+});
+
+test("files are known by name and by the program that runs them", () => {
+	assert.equal(detectFiletype("Dockerfile", ""), "dockerfile");
+	assert.equal(detectFiletype("src/Makefile", ""), "make");
+	assert.equal(detectFiletype("a.sh", ""), "sh");
+	assert.equal(detectFiletype("Cargo.toml", ""), "toml");
+	assert.equal(detectFiletype("run", "#!/bin/bash"), "sh");
+	assert.equal(detectFiletype("run", "#!/usr/bin/env -S bun --hot"), "javascript");
+	assert.equal(detectFiletype("run", "#!/usr/bin/env python3"), "python");
+	assert.equal(detectFiletype("run", "#!/usr/bin/awk -f"), "");
+});
+
+test("highlights by what a node is, whatever the language", () => {
+	assert.deepEqual(groups("sh", ["for f in \"$@\"; do echo hi; done # c"]), [
+		"0:for=statement", "0:in=statement", "0:\"$@\"=string", "0:do=statement", "0:done=statement", "0:# c=comment",
+	]);
+	assert.deepEqual(groups("toml", ["[package]", "name = \"dim\" # c", "ok = true"]), [
+		"0:package=type", "1:\"dim\"=string", "1:# c=comment", "2:true=constant",
+	]);
+	assert.deepEqual(groups("json", ["{\"a\": [1, \"s\", null]}"]), ["0:1=constant", "0:\"s\"=string", "0:null=constant"]);
+	assert.deepEqual(groups("python", ["@dec", "def f(a):", "    return f\"x{a}\" if a in b else None"]), [
+		"0:@dec=preproc", "1:def=statement", "1:f=identifier", "2:return=statement", "2:f\"x=string", "2:\"=string",
+		"2:if=statement", "2:in=statement", "2:else=statement", "2:None=constant",
+	]);
+	assert.deepEqual(groups("c", ["#include <a.h>", "unsigned long f(void) { return NULL; }"]), [
+		"0:#include=preproc", "0:<a.h>=string", "1:unsigned long=type", "1:f=identifier", "1:void=type", "1:return=statement", "1:NULL=constant",
+	]);
+	assert.deepEqual(groups("diff", ["@@ -1 +1 @@", "-old", "+new"]), ["0:@@ -1 +1 @@=statement", "1:-old=diff-delete", "2:+new=diff-add"]);
+	const doc = groups("markdown", ["some *soft* and **loud** `code`", "```sh", "echo \"hi\" # c", "```"]);
+	assert.ok(doc.includes("0:soft=emphasis") && doc.includes("0:loud=strong") && doc.includes("0:code=string"), JSON.stringify(doc));
+	assert.ok(doc.includes("2:\"hi\"=string") && doc.includes("2:# c=comment"), JSON.stringify(doc));
 });
