@@ -2530,25 +2530,40 @@ export class Editor {
 		return this.inlineDiff && line === this.last && !this.folds.closedAt(line) ? this.ghostLines().below : NO_GHOSTS;
 	}
 
+	// Deleted lines coming or going move every row below them; the view
+	// scrolls by as much, so the cursor's line stays on the row it had.
+	private setInlineDiff(on: boolean, since = this.diffSince): void {
+		const want = this.cursorRow();
+		this.inlineDiff = on;
+		this.diffSince = since;
+		const {line, col} = this.cursor;
+		let top = this.rowStart(line);
+		let rows = this.rowIn(line, col);
+		while (top > 0 && rows < want) {
+			top = this.rowStart(top - 1);
+			rows += this.lineHeight(top);
+		}
+		this.top = top;
+		this.skip = Math.max(0, rows - want);
+	}
+
 	private showDiff(arg: string): void {
 		const unit = /^(\d+)([smh])$/.exec(arg);
 		if (arg === "off") {
-			this.inlineDiff = false;
-			this.diffSince = "git";
+			this.setInlineDiff(false, "git");
 			this.info("Changes show in the gutter alone again");
 			return;
 		}
 		if (arg === "" || arg === "git") {
-			this.diffSince = "git";
+			this.setInlineDiff(true, "git");
 		} else if (arg === "saved" || arg === "opened") {
-			this.diffSince = arg;
+			this.setInlineDiff(true, arg);
 		} else if (unit) {
-			this.diffSince = Date.now() - Number(unit[1]) * {s: 1000, m: 60_000, h: 3_600_000}[unit[2] as "s" | "m" | "h"];
+			this.setInlineDiff(true, Date.now() - Number(unit[1]) * {s: 1000, m: 60_000, h: 3_600_000}[unit[2] as "s" | "m" | "h"]);
 		} else {
 			this.error("Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off");
 			return;
 		}
-		this.inlineDiff = true;
 		const what = this.diffSince === "git"
 			? this.host.git?.reviewing?.() ?? "what's staged"
 			: this.diffSince === "saved" ? "the last save" : this.diffSince === "opened" ? "the file as it opened" : `${arg} ago`;
@@ -2611,7 +2626,7 @@ export class Editor {
 			return;
 		}
 		if (key === "d") {
-			this.inlineDiff = !this.inlineDiff;
+			this.setInlineDiff(!this.inlineDiff);
 			return;
 		}
 		const hunk = this.currentHunk();
