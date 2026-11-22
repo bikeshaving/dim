@@ -5,7 +5,7 @@ import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
-import {diffLines, type Hunk, hunkPatch, type Sign, signs} from "./diff.ts";
+import {diffLines, diffWords, type Hunk, hunkPatch, type Sign, signs, type Span} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {AgentClient, AgentUpdate, PermissionChoice, PromptPart} from "./acp.ts";
 import type {SearchHit} from "./git.ts";
@@ -773,7 +773,7 @@ export class Editor {
 	private menuShown = false;
 	private completeTimer: ReturnType<typeof setTimeout> | undefined;
 	private sinceCache: {index: number; lines: string[]} | undefined;
-	private ghostCache: {diff: object; above: Map<number, Ghosts>; below: Ghosts} | undefined;
+	private ghostCache: {diff: object; above: Map<number, Ghosts>; below: Ghosts; kept: Map<number, Span[]>; added: Map<number, Span[]>} | undefined;
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private stopSearch: (() => void) | undefined;
 
@@ -2494,15 +2494,25 @@ export class Editor {
 		return this.gitCache;
 	}
 
-	private ghostLines(): {above: Map<number, Ghosts>; below: Ghosts} {
+	private ghostLines(): NonNullable<Editor["ghostCache"]> {
 		const diff = this.gitDiff();
 		if (this.ghostCache?.diff !== diff) {
 			const base = this.diffBase() ?? [];
 			const above = new Map<number, Ghosts>();
 			let below = NO_GHOSTS;
+			const kept = new Map<number, Span[]>();
+			const added = new Map<number, Span[]>();
 			for (const hunk of diff.hunks) {
 				if (!hunk.oldCount) {
 					continue;
+				}
+				// Lines changed one for one are read against each other by words.
+				for (let i = 0; hunk.oldCount === hunk.newCount && i < hunk.oldCount; i++) {
+					const words = diffWords(base[hunk.oldStart + i], this.lines[hunk.newStart + i]);
+					if (words) {
+						kept.set(hunk.oldStart + i, words.kept);
+						added.set(hunk.newStart + i, words.added);
+					}
 				}
 				const old = {from: hunk.oldStart, lines: base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount)};
 				if (hunk.newStart > this.last) {
@@ -2511,7 +2521,7 @@ export class Editor {
 					above.set(hunk.newStart, old);
 				}
 			}
-			this.ghostCache = {diff, above, below};
+			this.ghostCache = {diff, above, below, kept, added};
 		}
 		return this.ghostCache;
 	}
@@ -2523,6 +2533,17 @@ export class Editor {
 		}
 		const fold = this.folds.closedAt(line);
 		return fold && line !== fold.from ? NO_GHOSTS : this.ghostLines().above.get(line) ?? NO_GHOSTS;
+	}
+
+	// The parts of a deleted line that its replacement still has, when the
+	// two are near enough to compare.
+	ghostKept(old: number): Span[] | undefined {
+		return this.ghostLines().kept.get(old);
+	}
+
+	// The parts of a changed line that the line it replaced didn't have.
+	wordsAdded(line: number): Span[] {
+		return this.inlineDiff ? this.ghostLines().added.get(line) ?? [] : [];
 	}
 
 	// Lines deleted from the end of the file show under its last line.

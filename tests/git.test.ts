@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 
-import {diffLines, hunkPatch, signs} from "../src/diff.ts";
+import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
 import {Editor, type GitHost, type Host} from "../src/editor.ts";
 import {Git, searchPattern} from "../src/git.ts";
 
@@ -264,4 +264,14 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "b.ts");
 	assert.deepEqual(editor.cursor, {line: 1, col: 6});
+});
+
+test("two versions of a line are compared by words, unless they share too little", () => {
+	assert.deepEqual(diffWords("const text = reg.text;", "const end = reg.text;"), {kept: [[0, 6], [10, 22]], added: [[6, 9]]});
+	assert.deepEqual(diffWords("\tthis.insertText(start, text);", "\tconst end = this.insertText(start, text);"), {
+		kept: [[0, 30]],
+		added: [[1, 13]],
+	});
+	assert.equal(diffWords("return undefined;", "for (const each of list) {"), undefined);
+	assert.equal(diffWords("", "anything"), undefined);
 });

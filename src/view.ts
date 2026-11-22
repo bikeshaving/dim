@@ -58,8 +58,7 @@ const STYLE = `
 	.note-warning { color: #d7af00; }
 	.sign-add, .sign-change { color: #5faf5f; }
 	.sign-delete, .sign-delete-above { color: #ff5f5f; }
-	.row.ghost, .row.ghost .nr { color: #d75f5f; }
-	.row.ghost { font-weight: lighter; }
+	.row.ghost, .row.ghost .nr { color: #9c575d; }
 	.status .branch, .cmd .branch { padding-right: 2ch; }
 	.cmd .branch { color: #808080; }
 	.hints {
@@ -126,7 +125,8 @@ const STYLE = `
 	::highlight(dim-git-new) { color: #5faf5f; }
 	::highlight(dim-git-changed) { color: #d7af00; }
 	::highlight(dim-diff-add) { color: #5faf5f; }
-	::highlight(dim-diff-delete) { color: #ff5f5f; font-weight: lighter; }
+	::highlight(dim-diff-delete) { color: #9c575d; }
+	::highlight(dim-diff-same) { color: #6c6c6c; }
 
 	::highlight(dim-comment) { color: #5f87af; font-style: italic; }
 	::highlight(dim-constant) { color: #afaf87; }
@@ -161,13 +161,14 @@ const STYLE = `
 		.note-warning { color: #875f00; }
 		.sign-add, .sign-change { color: #008700; }
 		.sign-delete, .sign-delete-above { color: #d70000; }
-		.row.ghost, .row.ghost .nr { color: #af0000; }
+		.row.ghost, .row.ghost .nr { color: #b04a50; }
 		.row.cursorline { background-color: #e4e4e4; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
 		::highlight(dim-diff-add) { color: #008700; }
-		::highlight(dim-diff-delete) { color: #d70000; }
+		::highlight(dim-diff-delete) { color: #b04a50; }
+		::highlight(dim-diff-same) { color: #9e9e9e; }
 		.hints .key { color: #875f00; }
 		.context { background-color: #eeeeee; }
 		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
@@ -315,6 +316,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 	highlight("git-changed", 2);
 	highlight("diff-add", 1);
 	highlight("diff-delete", 1);
+	highlight("diff-same", 1);
 
 	const element = (tag: string, className: string, ...children: Node[]): HTMLElement => {
 		const node = document.createElement(tag);
@@ -821,10 +823,16 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			if (at.ghost !== undefined) {
 				// A deleted line, shown where it was: red, and no part of the buffer.
 				let text = "";
+				const places = [0];
 				for (let i = 0; i < at.ghost.length && text.length < editor.left + width; i++) {
 					text += at.ghost[i] === "\t" ? " ".repeat(tabstop - (text.length % tabstop)) : at.ghost[i];
+					places.push(text.length);
 				}
 				text = text.slice(editor.left, editor.left + width) || " ";
+				// What the line that replaced it still has steps back, so the
+				// words that went are the ones in red.
+				const place = (col: number): number => Math.max(0, Math.min(text.length, (places[col] ?? Infinity) - editor.left));
+				const kept = (at.ghostLine === undefined ? undefined : editor.ghostKept(at.ghostLine)) ?? [];
 				const number = editor.options.number || editor.options.relativenumber ? String((at.ghostLine ?? 0) + 1) : "";
 				const label = blank && {...blank, text: number.padStart(gutter - 1), sign: SIGNS.add, signClass: "sign-delete"};
 				const key = `ghost\u0000${gutter}\u0000${number}\u0000${text}`;
@@ -832,7 +840,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, label, text, [], text.length, state?.row);
 				pane.rowState.set(rowElement, {key, row});
 				setClass(rowElement, "row ghost");
-				setMarks(rowElement, undefined, []);
+				setMarks(rowElement, row.text, kept.flatMap(([from, to]): Mark[] => (place(to) > place(from) ? [["diff-same", place(from), place(to)]] : [])));
 				return;
 			}
 			const wrapped = at.from > 0;
@@ -918,6 +926,12 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				list.push([name, offsetOf(segment, start), Math.min(segment.row.text.data.length, offsetOf(segment, end))]);
 			}
 		};
+
+		for (const line of rows.keys()) {
+			for (const [from, to] of editor.wordsAdded(line)) {
+				mark("diff-add", line, from, to);
+			}
+		}
 
 		const {colorcolumn} = editor.options;
 		if (colorcolumn > 0) {

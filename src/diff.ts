@@ -107,6 +107,51 @@ export function diffLines(a: string[], b: string[]): Hunk[] {
 	return hunks;
 }
 
+export type Span = [from: number, to: number];
+
+// How one line became another, by words: the parts of the old line that
+// stayed, and the parts of the new one that are new. Nothing when the
+// lines share too little to be worth reading against each other.
+export function diffWords(old: string, now: string): {kept: Span[]; added: Span[]} | undefined {
+	const words = (text: string): string[] => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+	const a = words(old);
+	const b = words(now);
+	const starts = (tokens: string[]): number[] => {
+		const at = [0];
+		for (const token of tokens) {
+			at.push(at[at.length - 1] + token.length);
+		}
+		return at;
+	};
+	const from = starts(a);
+	const to = starts(b);
+	const kept: Span[] = [];
+	const added: Span[] = [];
+	const push = (spans: Span[], start: number, end: number): void => {
+		const last = spans[spans.length - 1];
+		if (end <= start) {
+			return;
+		}
+		if (last && last[1] === start) {
+			last[1] = end;
+		} else {
+			spans.push([start, end]);
+		}
+	};
+	let at = 0;
+	let same = 0;
+	for (const hunk of diffLines(a, b)) {
+		push(kept, from[at], from[hunk.oldStart]);
+		same += a.slice(at, hunk.oldStart).join("").replace(/\s/g, "").length;
+		push(added, to[hunk.newStart], to[hunk.newStart + hunk.newCount]);
+		at = hunk.oldStart + hunk.oldCount;
+	}
+	push(kept, from[at], old.length);
+	same += a.slice(at).join("").replace(/\s/g, "").length;
+	const size = Math.min(old.replace(/\s/g, "").length, now.replace(/\s/g, "").length);
+	return size > 0 && same * 3 >= size ? {kept, added} : undefined;
+}
+
 export function signs(hunks: Hunk[]): Map<number, Sign> {
 	const out = new Map<number, Sign>();
 	for (const hunk of hunks) {
