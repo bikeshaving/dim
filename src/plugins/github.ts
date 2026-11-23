@@ -1,0 +1,157 @@
+// GitHub, by way of its own program, gh, which holds the login.
+//
+//   :prs [search]   open pull requests; choosing one starts its review
+//   :threads        the review threads of this branch's pull request,
+//                   listed in the tree and shown under the lines they're on
+//   :threads all    resolved ones too
+//   :threads off    puts them away
+import {resolve} from "node:path";
+
+import type {Anchor, Between, Buffer, Dim, Plugged, Row} from "../plugin.ts";
+
+interface Thread {
+	path: string;
+	line: number;
+	resolved: boolean;
+	outdated: boolean;
+	comments: Array<{author: string; body: string}>;
+}
+
+// What's known of the pull request under review.
+interface Review {
+	root: string;
+	number: number;
+	threads: Thread[];
+}
+
+// A thread on a buffer, held to its line as the text around it changes.
+interface Held {
+	anchor: Anchor;
+	thread: Thread;
+}
+
+const THREADS = `query($owner: String!, $name: String!, $number: Int!) {
+	repository(owner: $owner, name: $name) {
+		pullRequest(number: $number) {
+			reviewThreads(first: 100) {
+				nodes {
+					isResolved isOutdated path line originalLine
+					comments(first: 50) { nodes { author { login } body } }
+				}
+			}
+		}
+	}
+}`;
+
+const WIDTH = 72;
+
+function wrap(text: string): string[] {
+	const lines: string[] = [];
+	let line = "";
+	for (const word of text.split(/\s+/).filter(Boolean)) {
+		if (line && line.length + word.length + 1 > WIDTH) {
+			lines.push(line);
+			line = word;
+		} else {
+			line = line ? `${line} ${word}` : word;
+		}
+	}
+	return line || !lines.length ? [...lines, line] : lines;
+}
+
+// A thread as rows: a bar down the side, and each comment under the name
+// of whoever made it.
+function rowsOf({comments, resolved, outdated}: Thread): Row[] {
+	const rows: Row[] = [];
+	for (const [index, {author, body}] of comments.entries()) {
+		const said = index ? "" : [resolved && "resolved", outdated && "outdated"].filter(Boolean).join(", ");
+		const name = said ? `${author} (${said})` : author;
+		rows.push({text: `│ ${name}`, marks: [["faint", 0, 1], ["bold", 2, 2 + author.length], ["faint", 2 + author.length, 2 + name.length]]});
+		for (const line of body.replaceAll("\r", "").split("\n").flatMap(wrap)) {
+			rows.push({text: `│ ${line}`, marks: [["faint", 0, 1]]});
+		}
+	}
+	return rows;
+}
+
+export default (dim: Dim): Plugged => {
+	const gh = (...args: string[]): Promise<string> => dim.exec("gh", args);
+	const review = (): Review | undefined => dim.data.review as Review | undefined;
+
+	// Finds the threads on a buffer's file and holds each to its line.
+	const hold = (buffer: Buffer): void => {
+		const {root, threads} = review() ?? {root: "", threads: []};
+		const held = threads.filter((thread) => resolve(root, thread.path) === buffer.path);
+		buffer.data.held = held.map((thread): Held => ({anchor: buffer.anchor(thread.line), thread}));
+	};
+
+	return {
+		commands: {
+			async prs(search) {
+				const found = await gh("pr", "list", "--json", "number,title,author,isDraft", ...(search ? ["--search", search] : []));
+				const prs = JSON.parse(found) as Array<{number: number; title: string; author: {login: string}; isDraft: boolean}>;
+				if (!prs.length) {
+					dim.say("No open pull requests");
+					return;
+				}
+				dim.pick("Pull requests", prs.map((pr) => ({
+					label: `#${pr.number} ${pr.title}`,
+					detail: pr.isDraft ? `${pr.author.login}, draft` : pr.author.login,
+					run: `review ${pr.number}`,
+				})));
+			},
+
+			async threads(arg) {
+				if (arg === "off") {
+					dim.data.review = undefined;
+					dim.buffers().forEach(hold);
+					return;
+				}
+				const number = Number(await gh("pr", "view", "--json", "number", "--jq", ".number"));
+				const root = (await dim.exec("git", ["rev-parse", "--show-toplevel"])).trim();
+				const found = JSON.parse(await gh("api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${number}`, "-f", `query=${THREADS}`)) as {
+					data: {repository: {pullRequest: {reviewThreads: {nodes: Array<{
+						isResolved: boolean;
+						isOutdated: boolean;
+						path: string;
+						line: number | null;
+						originalLine: number | null;
+						comments: {nodes: Array<{author: {login: string} | null; body: string}>};
+					}>}}}};
+				};
+				const threads = found.data.repository.pullRequest.reviewThreads.nodes
+					.filter((thread) => arg === "all" || !thread.isResolved)
+					.map((thread): Thread => ({
+						path: thread.path,
+						line: (thread.line ?? thread.originalLine ?? 1) - 1,
+						resolved: thread.isResolved,
+						outdated: thread.isOutdated,
+						comments: thread.comments.nodes.map((comment) => ({author: comment.author?.login ?? "ghost", body: comment.body})),
+					}));
+				dim.data.review = {root, number, threads} satisfies Review;
+				dim.buffers().forEach(hold);
+				if (!threads.length) {
+					dim.say(`#${number} has no ${arg === "all" ? "" : "open "}threads`);
+					return;
+				}
+				dim.list(arg ? `threads ${arg}` : "threads", threads.map((thread) => ({
+					path: resolve(root, thread.path),
+					line: thread.line,
+					label: `${thread.comments[0]?.author}: ${thread.comments[0]?.body.split("\n")[0]}`,
+				})));
+			},
+		},
+
+		opened: hold,
+
+		rows(buffer): Between[] | undefined {
+			const held = buffer.data.held as Held[] | undefined;
+			return held?.map(({anchor, thread}) => ({line: anchor.line, below: rowsOf(thread)}));
+		},
+
+		status: () => {
+			const number = review()?.number;
+			return number === undefined ? undefined : `#${number}`;
+		},
+	};
+};

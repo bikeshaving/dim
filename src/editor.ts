@@ -18,6 +18,7 @@ import {
 	type Split,
 } from "./layout.ts";
 import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
+import type {Anchor, Buffer as PluginBuffer, Dim, Plugged, Plugin, Row} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
@@ -101,6 +102,8 @@ export interface Host {
 	version?: string;
 	// Runs a shell command to its end, with text on its input, and gives what it printed.
 	exec?(command: string, input?: string): {output: string; ok: boolean};
+	// Runs a program to its end without holding anything up.
+	run?(program: string, args: string[], input?: string): Promise<{output: string; ok: boolean}>;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
 	git?: GitHost;
 }
@@ -477,6 +480,7 @@ const BUFFER_FIELDS = [
 	"ghostCache",
 	"marks",
 	"revisionCounter",
+	"ext",
 ] as const;
 
 // Counted from the clock, so that code loaded again over a running
@@ -484,13 +488,26 @@ const BUFFER_FIELDS = [
 let revisions = Date.now();
 
 const MAX_STICKY = 3;
-// Deleted lines, and where they began in the text they were deleted from.
-interface Ghosts {
-	from: number;
-	lines: string[];
+const NO_ROWS: Row[] = [];
+
+// The rows drawn around a buffer's lines, by the line they're beside.
+interface Around {
+	above: Map<number, Row[]>;
+	below: Map<number, Row[]>;
 }
 
-const NO_GHOSTS: Ghosts = {from: 0, lines: []};
+const NOTHING_AROUND: Around = {above: new Map(), below: new Map()};
+
+// What a buffer holds for plugins: the lines they asked to have followed,
+// each one's own notes, and their answers, kept until something changes.
+interface Ext {
+	anchors: Array<WeakRef<Anchor>>;
+	data: Record<string, Record<string, unknown>>;
+	// How many logged edits were let go when the history started over.
+	dropped: number;
+	rows?: Around & {revision: number; generation: number; diff: object | undefined};
+	status?: {revision: number; generation: number; text: string};
+}
 
 export type DiffSince = "git" | "saved" | "opened" | number;
 const MAX_RECENT = 50;
@@ -773,7 +790,13 @@ export class Editor {
 	private menuShown = false;
 	private completeTimer: ReturnType<typeof setTimeout> | undefined;
 	private sinceCache: {index: number; lines: string[]} | undefined;
-	private ghostCache: {diff: object; above: Map<number, Ghosts>; below: Ghosts; kept: Map<number, Span[]>; added: Map<number, Span[]>} | undefined;
+	private ghostCache: {diff: object; above: Map<number, Row[]>; below: Row[]; added: Map<number, Span[]>} | undefined;
+	private ext: Ext | undefined = undefined;
+	private plugged: Array<{name: string; plugged: Plugged}> = [];
+	private pluginData: Record<string, Record<string, unknown>> = {};
+	// Goes up whenever a plugin's answers may have changed.
+	private generation = 0;
+	private telling = false;
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private stopSearch: (() => void) | undefined;
 
@@ -965,6 +988,15 @@ export class Editor {
 			if (mark.line < before.length) {
 				this.marks.set(name, posAt(this.lines, movedOffset(edit, offsetOf(before, mark))));
 			}
+		}
+		if (this.ext?.anchors.length) {
+			this.ext.anchors = this.ext.anchors.filter((kept) => {
+				const anchor = kept.deref();
+				if (anchor && anchor.line < before.length) {
+					anchor.line = posAt(this.lines, movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0}))).line;
+				}
+				return anchor !== undefined;
+			});
 		}
 	}
 
@@ -1918,6 +1950,7 @@ export class Editor {
 			ghostCache: undefined,
 			marks: new Map(),
 			revisionCounter: ++revisions,
+			ext: undefined,
 		};
 		this.buffers.push(buffer);
 		return buffer;
@@ -2301,7 +2334,208 @@ export class Editor {
 		this.savedVersion = this.version;
 	}
 
+	// Takes these plugins, by name, in place of any it had. Each is a
+	// function that's given Dim and gives back what it adds. What went
+	// wrong with any of them is given back.
+	plug(plugins: Record<string, Plugin>): string[] {
+		const wrong: string[] = [];
+		this.plugged = [];
+		for (const [name, plugin] of Object.entries(plugins)) {
+			let made: Plugged;
+			try {
+				made = plugin(this.dimFor(name));
+			} catch (error) {
+				wrong.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+				continue;
+			}
+			const commands = {...made.commands};
+			for (const command of Object.keys(commands)) {
+				if (OWN_COMMANDS.includes(command) || COMMANDS.some(([full]) => full === command)) {
+					wrong.push(`${name}: :${command} is Dim's own, and stays so`);
+					delete commands[command];
+				}
+			}
+			this.plugged.push({name, plugged: {...made, commands}});
+		}
+		this.generation++;
+		if (wrong.length) {
+			this.error(wrong[0]);
+		}
+		return wrong;
+	}
+
+	// A plugin that throws says so, and isn't asked that question again.
+	private ask<T>(name: string, what: Exclude<keyof Plugged, "commands"> | undefined, run: () => T): T | undefined {
+		try {
+			return run();
+		} catch (error) {
+			const from = this.plugged.find((each) => each.name === name);
+			if (from && what) {
+				delete from.plugged[what];
+			}
+			this.error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+			return undefined;
+		}
+	}
+
+	// Lets plugins know of something that happened to the buffer in hand.
+	private tell(what: "changed" | "opened" | "saved", edit?: Edit): void {
+		if (this.telling || !this.plugged.some(({plugged}) => plugged[what])) {
+			return;
+		}
+		this.telling = true;
+		try {
+			const record = this.windowById(this.shown).buffer;
+			for (const {name, plugged} of this.plugged) {
+				this.ask(name, what, () => plugged[what]?.(this.pluginBuffer(record, name), edit as Edit));
+			}
+		} finally {
+			this.telling = false;
+		}
+		this.generation++;
+	}
+
+	private pluginCommands(): string[] {
+		return this.plugged.flatMap(({plugged}) => Object.keys(plugged.commands ?? {}));
+	}
+
+	private pluginCommand(name: string, arg: string): boolean {
+		const from = this.plugged.find(({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, name));
+		if (!from) {
+			return false;
+		}
+		const settle = (): void => {
+			this.generation++;
+			this.host.redraw?.();
+		};
+		const done = this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim()));
+		if (done instanceof Promise) {
+			done.then(settle, (error: unknown) => {
+				this.error(`${from.name}: ${error instanceof Error ? error.message : String(error)}`);
+				settle();
+			});
+		} else {
+			this.generation++;
+		}
+		return true;
+	}
+
+	// What plugins add to a buffer's status line.
+	pluginStatus(): string {
+		if (!this.plugged.some(({plugged}) => plugged.status)) {
+			return "";
+		}
+		const ext = this.extra();
+		if (ext.status?.revision !== this.revisionCounter || ext.status.generation !== this.generation) {
+			const record = this.windowById(this.shown).buffer;
+			const words = this.plugged.map(({name, plugged}) => this.ask(name, "status", () => plugged.status?.(this.pluginBuffer(record, name))));
+			ext.status = {revision: this.revisionCounter, generation: this.generation, text: words.filter(Boolean).join("  ")};
+		}
+		return ext.status.text;
+	}
+
+	private extra(): Ext {
+		return (this.ext ??= {anchors: [], data: {}, dropped: 0});
+	}
+
+	// How many edits this buffer's text has had.
+	private logged(): number {
+		this.commitStep();
+		return this.extra().dropped + this.editLog.length;
+	}
+
+	private editsSince(version: number): Edit | undefined {
+		const from = version - this.logged() + this.editLog.length;
+		if (from < 0 || from > this.editLog.length) {
+			return undefined;
+		}
+		const text = this.lines.join("\n");
+		let all = Edit.builder(text).retain(text.length).build();
+		for (let i = this.editLog.length - 1; i >= from; i--) {
+			all = this.editLog[i].edit.compose(all);
+		}
+		return all;
+	}
+
+	private newAnchor(line: number, version?: number): Anchor {
+		const edit = version === undefined ? undefined : this.editsSince(version);
+		if (edit) {
+			const before = edit.invert().apply(this.lines.join("\n")).split("\n");
+			line = posAt(this.lines, movedOffset(edit, offsetOf(before, {line: Math.max(0, Math.min(before.length - 1, line)), col: 0}))).line;
+		}
+		const anchor = {line: Math.max(0, Math.min(this.last, line))};
+		this.extra().anchors.push(new WeakRef(anchor));
+		return anchor;
+	}
+
+	// A buffer as one plugin sees it. Its notes there are its own.
+	private pluginBuffer(record: Record<string, unknown>, name: string): PluginBuffer {
+		const on = <T>(run: (editor: Editor) => T): T => this.withBuffer(record, () => run(this));
+		return {
+			get path() {
+				return on((editor) => (editor.filename === undefined ? undefined : resolve(editor.cwd(), editor.filename)));
+			},
+			get filetype() {
+				return on((editor) => editor.filetype);
+			},
+			get lines() {
+				return on((editor) => editor.lines);
+			},
+			get version() {
+				return on((editor) => editor.logged());
+			},
+			get data() {
+				return on((editor) => (editor.extra().data[name] ??= {}));
+			},
+			text: () => on((editor) => editor.lines.join("\n")),
+			since: (version) => on((editor) => editor.editsSince(version)),
+			anchor: (line, version) => on((editor) => editor.newAnchor(line, version)),
+			apply: (edit) =>
+				on((editor) => {
+					editor.closeChange();
+					editor.change();
+					editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
+					editor.closeChange();
+					editor.clampCursor();
+				}),
+		};
+	}
+
+	private dimFor(name: string): Dim {
+		return {
+			buffers: () => {
+				this.saveWindow();
+				return this.buffers.map((record) => this.pluginBuffer(record, name));
+			},
+			current: () => this.pluginBuffer(this.windowById(this.shown).buffer, name),
+			cwd: () => this.cwd(),
+			run: (command) => this.ex(command),
+			say: (text) => this.info(text),
+			fail: (text) => this.error(text),
+			list: (command, places) => void this.showInTree(command.startsWith(":") ? command : `:${command}`, places.map((place) => ({label: place.label ?? place.path, ...place}))),
+			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
+			exec: async (program, args, input) => {
+				if (!this.host.run) {
+					throw new Error("Programs can't be run here");
+				}
+				const done = await this.host.run(program, args, input);
+				if (!done.ok) {
+					throw new Error(done.output.trim().split("\n")[0] || `${program} failed`);
+				}
+				return done.output;
+			},
+			redraw: () => {
+				this.generation++;
+				this.host.redraw?.();
+			},
+			data: (this.pluginData[name] ??= {}),
+		};
+	}
+
 	private resetHistory(): void {
+		if (this.ext) {
+			this.ext.dropped += this.editLog.length;
+		}
 		this.undoHistory = new EditHistory();
 		this.editLog = [];
 		this.savedMark = 0;
@@ -2375,6 +2609,7 @@ export class Editor {
 		this.remember(path);
 		this.refreshGit();
 		this.startServer();
+		this.tell("opened");
 		if (this.autocmds.length) {
 			const said = this.message;
 			for (const event of content === undefined ? ["BufNewFile", "BufEnter"] : ["BufRead", "BufReadPost", "BufEnter"]) {
@@ -2416,6 +2651,11 @@ export class Editor {
 		if (arg === "off") {
 			git.stopReview();
 		} else {
+			// A pull request's branch replaces the files on disk.
+			if (/^#?\d+$/.test(arg) && this.buffers.some((buffer) => this.bufferChanged(buffer))) {
+				this.error("Write or drop your changes before checking out a pull request");
+				return;
+			}
 			try {
 				git.review(arg || undefined);
 			} catch (error) {
@@ -2498,8 +2738,8 @@ export class Editor {
 		const diff = this.gitDiff();
 		if (this.ghostCache?.diff !== diff) {
 			const base = this.diffBase() ?? [];
-			const above = new Map<number, Ghosts>();
-			let below = NO_GHOSTS;
+			const above = new Map<number, Row[]>();
+			let below = NO_ROWS;
 			const kept = new Map<number, Span[]>();
 			const added = new Map<number, Span[]>();
 			for (const hunk of diff.hunks) {
@@ -2514,31 +2754,76 @@ export class Editor {
 						added.set(hunk.newStart + i, words.added);
 					}
 				}
-				const old = {from: hunk.oldStart, lines: base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount)};
+				// What the line that replaced it still has steps back, so the
+				// words that went are the ones in red.
+				const old = base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount).map((text, i): Row => ({
+					text,
+					number: hunk.oldStart + i + 1,
+					tone: "deleted",
+					marks: kept.get(hunk.oldStart + i)?.map(([from, to]) => ["diff-same", from, to]),
+				}));
 				if (hunk.newStart > this.last) {
 					below = old;
 				} else {
 					above.set(hunk.newStart, old);
 				}
 			}
-			this.ghostCache = {diff, above, below, kept, added};
+			this.ghostCache = {diff, above, below, added};
 		}
 		return this.ghostCache;
 	}
 
-	// The deleted lines shown above a line while changes show in place.
-	ghostsAbove(line: number): Ghosts {
-		if (!this.inlineDiff || line > this.last) {
-			return NO_GHOSTS;
+	// Every row drawn around this buffer's lines: the text deleted from it
+	// while changes show in place, then whatever plugins put there.
+	private around(): Around {
+		const asked = this.plugged.filter(({plugged}) => plugged.rows);
+		if (!this.inlineDiff && !asked.length) {
+			return NOTHING_AROUND;
 		}
-		const fold = this.folds.closedAt(line);
-		return fold && line !== fold.from ? NO_GHOSTS : this.ghostLines().above.get(line) ?? NO_GHOSTS;
+		const diff = this.inlineDiff ? this.gitDiff() : undefined;
+		const ext = this.extra();
+		const had = ext.rows;
+		if (had && had.diff === diff && had.revision === this.revisionCounter && had.generation === this.generation) {
+			return had;
+		}
+		const above = new Map<number, Row[]>();
+		const below = new Map<number, Row[]>();
+		const add = (side: Map<number, Row[]>, line: number, rows: Row[] | undefined): void => {
+			if (rows?.length && line >= 0 && line <= this.last) {
+				side.set(line, [...(side.get(line) ?? []), ...rows]);
+			}
+		};
+		if (diff) {
+			const deleted = this.ghostLines();
+			for (const [line, rows] of deleted.above) {
+				add(above, line, rows);
+			}
+			// Lines deleted from the end of the file show under its last line.
+			add(below, this.last, deleted.below);
+		}
+		// A plugin that asks how tall a line is while answering finds what
+		// there is so far.
+		const all = {revision: this.revisionCounter, generation: this.generation, diff, above, below};
+		ext.rows = all;
+		const record = this.windowById(this.shown).buffer;
+		for (const {name, plugged} of asked) {
+			for (const each of this.ask(name, "rows", () => plugged.rows?.(this.pluginBuffer(record, name))) ?? []) {
+				add(above, each.line, each.above);
+				add(below, each.line, each.below);
+			}
+		}
+		return all;
 	}
 
-	// The parts of a deleted line that its replacement still has, when the
-	// two are near enough to compare.
-	ghostKept(old: number): Span[] | undefined {
-		return this.ghostLines().kept.get(old);
+	// The rows shown above a line. A closed fold keeps only what's above
+	// its first line.
+	rowsAbove(line: number): Row[] {
+		const {above} = this.around();
+		if (!above.size || line > this.last) {
+			return NO_ROWS;
+		}
+		const fold = this.folds.closedAt(line);
+		return fold && line !== fold.from ? NO_ROWS : above.get(line) ?? NO_ROWS;
 	}
 
 	// The parts of a changed line that the line it replaced didn't have.
@@ -2546,9 +2831,9 @@ export class Editor {
 		return this.inlineDiff ? this.ghostLines().added.get(line) ?? [] : [];
 	}
 
-	// Lines deleted from the end of the file show under its last line.
-	ghostsBelow(line: number): Ghosts {
-		return this.inlineDiff && line === this.last && !this.folds.closedAt(line) ? this.ghostLines().below : NO_GHOSTS;
+	rowsBelow(line: number): Row[] {
+		const {below} = this.around();
+		return !below.size || line > this.last || this.folds.closedAt(line) ? NO_ROWS : below.get(line) ?? NO_ROWS;
 	}
 
 	// Deleted lines coming or going move every row below them; the view
@@ -3235,8 +3520,8 @@ export class Editor {
 		if (this.scrolled) {
 			const {screen, low, high} = this.cursorRows(scrolloff);
 			const row = Math.max(low, Math.min(high, this.cursorRow()));
-			const target = screen.slice(row, high + 1).find((other) => other.ghost === undefined) ??
-				screen.slice(0, row).findLast((other) => other.ghost === undefined);
+			const target = screen.slice(row, high + 1).find((other) => other.between === undefined) ??
+				screen.slice(0, row).findLast((other) => other.between === undefined);
 			if (target) {
 				const text = this.lines[target.line];
 				const end = target.to < text.length ? target.to - 1 : Math.max(0, text.length - 1);
@@ -3357,7 +3642,7 @@ export class Editor {
 	lineHeight(line: number): number {
 		return line > this.last
 			? 1
-			: this.ghostsAbove(line).lines.length + this.wrapStarts(line).length + this.ghostsBelow(line).lines.length;
+			: this.rowsAbove(line).length + this.wrapStarts(line).length + this.rowsBelow(line).length;
 	}
 
 	partOf(line: number, col: number): number {
@@ -3371,7 +3656,7 @@ export class Editor {
 
 	// The row of a column within its line's rows, deleted lines included.
 	private rowIn(line: number, col: number): number {
-		return this.ghostsAbove(line).lines.length + this.partOf(line, col);
+		return this.rowsAbove(line).length + this.partOf(line, col);
 	}
 
 	private rowsBetween(from: number, to: number): number {
@@ -3406,18 +3691,17 @@ export class Editor {
 			}
 			const starts = this.wrapStarts(line);
 			const length = this.lines[line].length;
-			const above = this.ghostsAbove(line);
-			const below = this.ghostsBelow(line);
-			const size = above.lines.length + starts.length + below.lines.length;
+			const above = this.rowsAbove(line);
+			const below = this.rowsBelow(line);
+			const size = above.length + starts.length + below.length;
 			for (; part < size && rows.length < height; part++) {
-				const at = part - above.lines.length;
+				const at = part - above.length;
 				if (at < 0) {
-					rows.push({line, part, from: 0, to: 0, ghost: above.lines[part], ghostLine: above.from + part});
+					rows.push({line, part, from: 0, to: 0, between: above[part]});
 				} else if (at < starts.length) {
 					rows.push({line, part, from: starts[at], to: starts[at + 1] ?? length});
 				} else {
-					const index = at - starts.length;
-					rows.push({line, part, from: length, to: length, ghost: below.lines[index], ghostLine: below.from + index});
+					rows.push({line, part, from: length, to: length, between: below[at - starts.length]});
 				}
 			}
 			part = 0;
@@ -3590,6 +3874,7 @@ export class Editor {
 		this.editLog.push({time: Date.now(), edit});
 		this.moveMarks(edit, base);
 		this.group = this.group ? this.group.compose(edit) : edit;
+		this.tell("changed", edit);
 	}
 
 	private closeChange(): void {
@@ -3652,6 +3937,7 @@ export class Editor {
 			}
 			this.cursor = {line, col: offset};
 		}
+		this.tell("changed", edit);
 	}
 
 	private insertText(pos: Pos, text: string): Pos {
@@ -8424,7 +8710,7 @@ export class Editor {
 			if (command === undefined) {
 				const name = /[a-zA-Z]*$/.exec(word)![0];
 				base = head.slice(0, head.length - name.length);
-				items = [...new Set([...COMMANDS.map(([full]) => full), ...OWN_COMMANDS, ...this.userCommands.keys()])]
+				items = [...new Set([...COMMANDS.map(([full]) => full), ...OWN_COMMANDS, ...this.userCommands.keys(), ...this.pluginCommands()])]
 					.filter((full) => full.startsWith(name) && full !== name).sort();
 			} else if (/^set?$|^setl|^setg/.test(command)) {
 				const name = word.replace(/^(no|inv)/, "");
@@ -8802,7 +9088,7 @@ export class Editor {
 		// Dim's own commands are lower-case like the rest; the capitalised
 		// spellings they had as plugins still work.
 		const own = name.toLowerCase();
-		if (this.mapCommand(name, after) || this.abbreviate(name, arg) || this.listCommand(name, arg)) {
+		if (this.mapCommand(name, after) || this.abbreviate(name, arg) || this.listCommand(name, arg) || this.pluginCommand(name, arg)) {
 			return;
 		}
 		const user = this.userCommands.get(name);
@@ -9604,6 +9890,7 @@ export class Editor {
 		}
 		const said = this.message;
 		this.fire("BufWritePost", path);
+		this.tell("saved");
 		this.message = said;
 		return true;
 	}

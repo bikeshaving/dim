@@ -13,6 +13,8 @@ import {Git} from "./git.ts";
 import {adopt, fillFields} from "./hot.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
 import {Picker} from "./picker.ts";
+import type {Plugin} from "./plugin.ts";
+import github from "./plugins/github.ts";
 import {Syntax} from "./syntax.ts";
 import {FileTree} from "./tree.ts";
 import {mountView} from "./view.ts";
@@ -262,6 +264,19 @@ const host: Host = {
 			? {output: done.stdout, ok: true}
 			: {output: done.stderr || done.stdout || done.error?.message || "", ok: false};
 	},
+	run(program, args, input) {
+		return new Promise((done) => {
+			const child = spawn(program, args, {stdio: ["pipe", "pipe", "pipe"]});
+			let output = "";
+			let complaint = "";
+			child.stdout.setEncoding("utf8").on("data", (text: string) => (output += text));
+			child.stderr.setEncoding("utf8").on("data", (text: string) => (complaint += text));
+			child.on("error", (error: NodeJS.ErrnoException) => done({output: error.code === "ENOENT" ? `${program} isn't installed` : error.message, ok: false}));
+			child.on("close", (code) => done(code === 0 ? {output, ok: true} : {output: complaint || output, ok: false}));
+			child.stdin.on("error", () => {});
+			child.stdin.end(input ?? "");
+		});
+	},
 	search: (query, done) => git.grep(query, listFiles, done),
 	git,
 	imageData(path) {
@@ -276,8 +291,32 @@ const editor = kept?.editor ?? new Editor(host);
 
 // The config file is ex commands, one to a line; a line starting with " is a
 // comment.
-const config = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dim", "init");
-const configError = !kept && existsSync(config) ? editor.source(config) : undefined;
+const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dim");
+const config = join(configDir, "init");
+
+// Plugins are Dim's own, then each file in the config's plugins folder,
+// under the file's name.
+const plugins: Record<string, Plugin> = {github};
+const pluginErrors: string[] = [];
+const pluginDir = join(configDir, "plugins");
+for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {
+	if (!/\.(ts|js|mjs)$/.test(file)) {
+		continue;
+	}
+	try {
+		const made = ((await import(join(pluginDir, file))) as {default?: unknown}).default;
+		if (typeof made !== "function") {
+			throw new Error("its default export isn't a function");
+		}
+		plugins[file.replace(/\.\w+$/, "")] = made as Plugin;
+	} catch (error) {
+		pluginErrors.push(`${file}: ${(error as Error).message}`);
+	}
+}
+if (!kept) {
+	pluginErrors.push(...editor.plug(plugins));
+}
+const configError = (!kept && existsSync(config) ? editor.source(config) : undefined) ?? pluginErrors[0];
 
 if (kept) {
 	// The editor that is running takes on the code just loaded.
@@ -295,7 +334,8 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
-	editor.message = {text: "Reloaded", error: false};
+	pluginErrors.push(...editor.plug(plugins));
+	editor.message = pluginErrors[0] ? {text: pluginErrors[0], error: true} : {text: "Reloaded", error: false};
 } else if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else {

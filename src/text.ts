@@ -1,5 +1,7 @@
 import {Edit} from "@b9g/revise/edit.js";
 
+import type {Row} from "./plugin.ts";
+
 import type {TextEdit} from "./lsp.ts";
 
 export interface Pos {
@@ -314,10 +316,9 @@ export interface ScreenRow {
 	part: number;
 	from: number;
 	to: number;
-	// A deleted line shown in place; it holds no text of the buffer.
-	ghost?: string;
-	// That line's place in the text it was deleted from.
-	ghostLine?: number;
+	// A row that holds no text of the buffer: a deleted line shown in
+	// place, or one a plugin put there.
+	between?: Row;
 }
 
 export function displayCol(text: string, col: number, tabstop: number): number {

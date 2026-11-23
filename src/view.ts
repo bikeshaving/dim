@@ -821,27 +821,26 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				}
 				return;
 			}
-			if (at.ghost !== undefined) {
-				// A deleted line, shown where it was: red, and no part of the buffer.
+			if (at.between) {
+				// A row that's no part of the buffer: a deleted line, shown
+				// where it was in red, or one a plugin put there.
+				const {tone = "note", marks = []} = at.between;
 				let text = "";
 				const places = [0];
-				for (let i = 0; i < at.ghost.length && text.length < editor.left + width; i++) {
-					text += at.ghost[i] === "\t" ? " ".repeat(tabstop - (text.length % tabstop)) : at.ghost[i];
+				for (let i = 0; i < at.between.text.length && text.length < editor.left + width; i++) {
+					text += at.between.text[i] === "\t" ? " ".repeat(tabstop - (text.length % tabstop)) : at.between.text[i];
 					places.push(text.length);
 				}
 				text = text.slice(editor.left, editor.left + width) || " ";
-				// What the line that replaced it still has steps back, so the
-				// words that went are the ones in red.
 				const place = (col: number): number => Math.max(0, Math.min(text.length, (places[col] ?? Infinity) - editor.left));
-				const kept = (at.ghostLine === undefined ? undefined : editor.ghostKept(at.ghostLine)) ?? [];
-				const number = editor.options.number || editor.options.relativenumber ? String((at.ghostLine ?? 0) + 1) : "";
-				const label = blank && {...blank, text: number.padStart(gutter - 1), sign: SIGNS.add, signClass: "sign-delete"};
-				const key = `ghost\u0000${gutter}\u0000${number}\u0000${text}`;
+				const number = at.between.number !== undefined && (editor.options.number || editor.options.relativenumber) ? String(at.between.number) : "";
+				const label = blank && {...blank, text: number.padStart(gutter - 1), ...(tone === "deleted" ? {sign: SIGNS.add, signClass: "sign-delete"} : {})};
+				const key = `${tone}\u0000${gutter}\u0000${number}\u0000${text}`;
 				const state = pane.rowState.get(rowElement);
 				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, label, text, [], text.length, state?.row);
 				pane.rowState.set(rowElement, {key, row});
-				setClass(rowElement, "row ghost");
-				setMarks(rowElement, row.text, kept.flatMap(([from, to]): Mark[] => (place(to) > place(from) ? [["diff-same", place(from), place(to)]] : [])));
+				setClass(rowElement, tone === "deleted" ? "row ghost" : "row note");
+				setMarks(rowElement, row.text, marks.flatMap(([group, from, to]): Mark[] => (place(to) > place(from) ? [[group, place(from), place(to)]] : [])));
 				return;
 			}
 			const wrapped = at.from > 0;
@@ -1245,7 +1244,8 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		const name = `${editor.displayName}${editor.modified ? " [+]" : ""}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH ? RULER_WIDTH : 0;
-		const shown = editor.gitReview ? undefined : editor.gitBranch;
+		// What plugins have to say about the buffer sits with its branch.
+		const shown = [editor.gitReview ? undefined : editor.gitBranch, editor.pluginStatus()].filter(Boolean).join("  ");
 		const branch = shown && width >= name.length + shown.length + 2 + ruler ? shown : "";
 		const room = Math.max(1, width - ruler);
 		setText(pane.name, name.length > room ? `<${name.slice(name.length - room + 1)}` : name);
@@ -1304,7 +1304,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = editor.picker ? "" : split ? editor.gitReview ?? "" : editor.gitBranch ?? "";
+		const branch = editor.picker ? "" : split ? editor.gitReview ?? "" : [editor.gitBranch, editor.pluginStatus()].filter(Boolean).join("  ");
 		let showBranch = true;
 		let showRuler = !split;
 		let showKeys = true;

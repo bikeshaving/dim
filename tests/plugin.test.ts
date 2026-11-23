@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+
+import {Edit} from "@b9g/revise/edit.js";
+
+import {Editor, type Host} from "../src/editor.ts";
+import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
+import github from "../src/plugins/github.ts";
+
+function editorWith(plugins: Record<string, Plugin>, files: Record<string, string> = {"a.txt": "one\ntwo\nthree\n"}, more: Partial<Host> = {}): Editor {
+	const host: Host = {
+		read: (path) => files[path],
+		write: (path, text) => void (files[path] = text),
+		exists: (path) => path in files,
+		quit: () => {},
+		cwd: () => "/p",
+		...more,
+	};
+	const editor = new Editor(host);
+	editor.setSize(80, 23);
+	editor.plug(plugins);
+	editor.open(Object.keys(files)[0]);
+	return editor;
+}
+
+const shown = (editor: Editor): string[] =>
+	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
+		row.between ? `| ${row.between.text}` : editor.lines[row.line].slice(row.from, row.to));
+
+const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+
+test("a plugin's commands run by name, complete, and can't take a name Dim has", () => {
+	const said: string[] = [];
+	const editor = editorWith({});
+	const wrong = editor.plug({
+		greeter: (dim) => ({
+			commands: {
+				hello: (arg) => dim.say(`Hello, ${arg || "world"}`),
+				grep: () => void said.push("never"),
+			},
+		}),
+	});
+	assert.deepEqual(wrong, ["greeter: :grep is Dim's own, and stays so"]);
+	editor.feedKeys(":hello there<CR>");
+	assert.equal(editor.message?.text, "Hello, there");
+	editor.feedKeys(":hel<Tab><CR>");
+	assert.equal(editor.message?.text, "Hello, world");
+	assert.deepEqual(said, []);
+});
+
+test("rows a plugin gives are drawn between lines, and the cursor steps over them", () => {
+	const editor = editorWith({
+		notes: () => ({
+			rows: (buffer) => [{line: 1, below: [{text: `${buffer.lines[1]} has a note`}], above: [{text: "above two"}]}],
+		}),
+	});
+	assert.deepEqual(shown(editor), ["one", "| above two", "two", "| two has a note", "three"]);
+	assert.equal(editor.lineHeight(1), 3);
+	editor.feedKeys("jj");
+	assert.equal(editor.cursor.line, 2);
+	editor.feedKeys("ggjdd");
+	assert.deepEqual(shown(editor), ["one", "| above two", "three", "| three has a note"]);
+});
+
+test("a plugin's notes live on the buffer, and its rows are asked for again only when something changed", () => {
+	let asked = 0;
+	const editor = editorWith({
+		counter: (dim) => ({
+			commands: {
+				pin() {
+					dim.current().data.at = dim.current().anchor(1);
+				},
+			},
+			rows(buffer) {
+				asked++;
+				const at = buffer.data.at as Anchor | undefined;
+				return at && [{line: at.line, below: [{text: "here"}]}];
+			},
+		}),
+		other: () => ({rows: (buffer) => (buffer.data.at ? [{line: 0, above: [{text: "never"}]}] : undefined)}),
+	});
+	editor.feedKeys(":pin<CR>");
+	assert.deepEqual(shown(editor), ["one", "two", "| here", "three"]);
+	const before = asked;
+	shown(editor);
+	editor.feedKeys("j");
+	shown(editor);
+	assert.equal(asked, before);
+	// The line it marked keeps its note as lines come and go above it.
+	editor.feedKeys("ggOzero<Esc>");
+	assert.deepEqual(shown(editor), ["zero", "one", "two", "| here", "three"]);
+	editor.feedKeys("ggdd");
+	assert.deepEqual(shown(editor), ["one", "two", "| here", "three"]);
+	editor.feedKeys("u");
+	assert.deepEqual(shown(editor), ["zero", "one", "two", "| here", "three"]);
+});
+
+test("a buffer hands plugins its changes as edits, and takes edits back as one undo", () => {
+	const seen: string[] = [];
+	let dim!: Dim;
+	let buffer!: Buffer;
+	const editor = editorWith({
+		watcher: (given) => {
+			dim = given;
+			return {
+				changed: (_buffer, edit) => void seen.push(`${edit.deleted}>${edit.inserted}`),
+				opened: (opened) => void (buffer = opened),
+				saved: (saved) => void seen.push(`saved ${saved.path}`),
+			};
+		},
+	});
+	assert.equal(buffer.path, "/p/a.txt");
+	const start = buffer.version;
+	editor.feedKeys("xix<Esc>");
+	assert.deepEqual(seen, ["o>", ">x"]);
+	assert.equal(buffer.version, start + 2);
+	assert.equal(buffer.since(start)?.apply("one\ntwo\nthree"), "xne\ntwo\nthree");
+	assert.equal(buffer.since(start - 1), undefined);
+
+	// An answer worked out against older text lands where that line is now.
+	editor.feedKeys("ggOnew<Esc>");
+	assert.equal(buffer.anchor(2, start).line, 3);
+
+	const text = buffer.text();
+	buffer.apply(Edit.builder(text).retain(text.length).insert("\nfour").build());
+	assert.deepEqual(editor.lines, ["new", "xne", "two", "three", "four"]);
+	editor.feedKeys("u");
+	assert.deepEqual(editor.lines, ["new", "xne", "two", "three"]);
+
+	editor.feedKeys(":w<CR>");
+	assert.equal(seen.at(-1), "saved /p/a.txt");
+	assert.equal(dim.buffers().length, 1);
+});
+
+test("a plugin that throws says so once and is left out, and the rest carry on", () => {
+	let asked = 0;
+	const plugins: Record<string, Plugin> = {
+		broken: () => ({
+			rows() {
+				asked++;
+				throw new Error("no rows today");
+			},
+		}),
+		fine: () => ({rows: () => [{line: 0, below: [{text: "fine"}]}], status: () => "ok"}),
+		worse: () => {
+			throw new Error("won't start");
+		},
+	};
+	const editor = editorWith({});
+	assert.deepEqual(editor.plug(plugins), ["worse: won't start"]);
+	assert.deepEqual(shown(editor), ["one", "| fine", "two", "three"]);
+	assert.equal(editor.message?.text, "broken: no rows today");
+	editor.feedKeys("x");
+	shown(editor);
+	assert.equal(asked, 1);
+	assert.equal(editor.pluginStatus(), "ok");
+});
+
+test("the github plugin lists pull requests and shows a review's threads under their lines", async () => {
+	const ran: string[] = [];
+	const threads = {data: {repository: {pullRequest: {reviewThreads: {nodes: [
+		{isResolved: false, isOutdated: false, path: "a.txt", line: 2, originalLine: 2, comments: {nodes: [
+			{author: {login: "ada"}, body: "Why two?"},
+			{author: {login: "brian"}, body: "It follows one."},
+		]}},
+		{isResolved: true, isOutdated: false, path: "a.txt", line: 1, originalLine: 1, comments: {nodes: [{author: {login: "ada"}, body: "Done"}]}},
+	]}}}}};
+	const editor = editorWith({github}, undefined, {
+		async run(program, args) {
+			ran.push([program, ...args.slice(0, 2)].join(" "));
+			const output = program === "git" ? "/p\n"
+				: args[1] === "list" ? JSON.stringify([{number: 12, title: "Add two", author: {login: "ada"}, isDraft: false}])
+				: args[1] === "view" ? "12\n"
+				: JSON.stringify(threads);
+			return {output, ok: true};
+		},
+		list: () => [{name: "a.txt", directory: false}],
+	});
+	editor.feedKeys(":prs<CR>");
+	await settled();
+	assert.deepEqual(editor.picker?.matches.map((match) => `${match.item.label} (${match.item.detail})`), ["#12 Add two (ada)"]);
+	editor.feedKeys("<Esc>");
+
+	editor.feedKeys(":threads<CR>");
+	await settled();
+	assert.deepEqual(ran, ["gh pr list", "gh pr view", "git rev-parse --show-toplevel", "gh api graphql"]);
+	assert.deepEqual(shown(editor), ["one", "two", "| │ ada", "| │ Why two?", "| │ brian", "| │ It follows one.", "three"]);
+	assert.equal(editor.pluginStatus(), "#12");
+	assert.equal(editor.treeFocused, true);
+
+	editor.feedKeys(":threads all<CR>");
+	await settled();
+	assert.equal(shown(editor)[1], "| │ ada (resolved)");
+
+	editor.feedKeys(":threads off<CR>");
+	await settled();
+	assert.deepEqual(shown(editor), ["one", "two", "three"]);
+	assert.equal(editor.pluginStatus(), "");
+});

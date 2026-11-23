@@ -26,6 +26,31 @@ test("search patterns are fuzzy, and a quote makes a word exact", () => {
 	assert.equal(searchPattern("  "), undefined);
 });
 
+test(":review with a number checks out that pull request and compares with its base", () => {
+	const {dir, run} = repo();
+	try {
+		run("checkout", "-q", "-b", "feature");
+		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
+		run("commit", "-q", "-am", "second");
+		run("checkout", "-q", "main");
+		const asked: string[] = [];
+		const git = new Git(() => dir, (_cwd, args) => {
+			asked.push(args.slice(0, 3).join(" "));
+			if (args[1] === "checkout") {
+				run("checkout", "-q", "feature");
+			}
+			return "main\n";
+		});
+		assert.equal(git.review("#12"), "main");
+		assert.deepEqual(asked, ["pr view 12", "pr checkout 12"]);
+		assert.equal(git.branch(), "feature");
+		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
+		assert.deepEqual([...git.status()], [[join(dir, "a.txt"), " M"]]);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});
+
 function repo(): {dir: string; git: Git; run: (...args: string[]) => string} {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "dim-git-")));
 	const run = (...args: string[]): string => execFileSync("git", args, {cwd: dir, encoding: "utf8"});
@@ -184,7 +209,7 @@ test("<C-g> shows, undoes and stages one change", () => {
 
 const shown = (editor: Editor): string[] =>
 	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
-		row.ghost === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.ghost}`);
+		row.between === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.between.text}`);
 
 test(":diff shows deleted lines in place, and the cursor steps over them", () => {
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\n");
@@ -235,7 +260,7 @@ test("the cursor stays on its own row while deleted lines show, however the view
 			const key = keys[seed % keys.length];
 			editor.feedKeys(key);
 			const row = editor.screenRows()[editor.cursorRow()];
-			assert.ok(row && row.ghost === undefined && row.line === editor.cursor.line, `${wrap} seed ${start} step ${i} after ${key}`);
+			assert.ok(row && row.between === undefined && row.line === editor.cursor.line, `${wrap} seed ${start} step ${i} after ${key}`);
 		}
 	}
 });

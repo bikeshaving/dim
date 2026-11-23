@@ -34,6 +34,8 @@ Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
   [tree-sitter](https://tree-sitter.github.io). It reparses only what
   changed. The grammars are in `grammars/`, built to WebAssembly by
   `bun run grammars` from the sources `grammars/sources.json` names.
+- `src/plugin.ts`: what a plugin is and what it's given. `src/plugins/` has
+  the ones Dim comes with.
 - `src/main.ts`: reads the file, opens the alternate screen, and quits.
 
 The view draws each row as one text node. Syntax colors, search matches,
@@ -313,6 +315,19 @@ it.
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
+## GitHub
+
+These use GitHub's own program, `gh`, and its login.
+
+`:review 123` checks out pull request 123 and compares with the branch it
+asks to join. `:prs` lists the open pull requests, and choosing one does the
+same; `:prs words` searches them.
+
+`:threads` fetches the review threads of the branch's pull request. Each
+shows under the line it's on, and stays with that line as you edit; the tree
+lists them all, and the status line shows the pull request's number.
+`:threads all` includes resolved threads, and `:threads off` puts them away.
+
 ## Selecting by syntax
 
 `<M-o>` (Alt-o) selects the smallest piece of code around the cursor, and
@@ -518,6 +533,48 @@ Dim's own, all off to start with:
 Dim remembers command and search history, recent files (`:oldfiles`), capital
 marks, and where the cursor was in each file, in `~/.local/state/dim` (or
 `$XDG_STATE_HOME/dim`).
+
+## Plugins
+
+A plugin is a TypeScript or JavaScript file in `~/.config/dim/plugins`. Its
+default export is a function that takes Dim and gives back what it adds:
+
+```ts
+export default (dim) => ({
+	commands: {
+		hello(arg) {
+			dim.say(`Hello, ${arg || "world"}`);
+		},
+	},
+	status: (buffer) => `${buffer.lines.length} lines`,
+});
+```
+
+That is all a plugin can add:
+
+- `commands`: ex commands by name. One can be `async`. A plugin can't take
+  the name of a command Dim has.
+- `rows(buffer)`: rows to draw above or below lines, which are no part of
+  the text. Deleted lines in `:diff` are drawn this way, and so are review
+  threads.
+- `status(buffer)`: a word or two for the status line.
+- `changed(buffer, edit)`, `opened(buffer)`, `saved(buffer)`: what happened
+  to a buffer. A change comes as the edit that made it.
+
+Dim asks for rows and status again only after the text changes, a command
+finishes, or the plugin calls `dim.redraw()`. So a plugin keeps what it
+knows as plain data, on `buffer.data` or `dim.data`, and answers from there;
+both are its own, and outlive a reload of its code. `buffer.anchor(line)`
+gives a line that stays with its text as the buffer changes, and
+`buffer.since(version)` gives every change since then as one edit.
+
+`dim` also has `run(command)`, `say`, `fail`, `list(command, places)` for
+the tree, `pick(title, choices)` for a menu, and `exec(program, args)` for
+running something without holding Dim up. `src/plugin.ts` has the types, and
+`src/plugins/github.ts` is a plugin to read. A plugin runs inside Dim with
+everything Dim can do, so only install ones you'd run as programs. One that
+throws says so and is left out. Saving a plugin's file reloads it when Dim
+runs under `bun --hot`.
 
 ## Completion
 
