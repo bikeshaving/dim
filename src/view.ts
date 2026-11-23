@@ -687,8 +687,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		const severity = notes.some((note) => note.severity === "error")
 			? " note-error"
 			: notes.some((note) => note.severity === "warning") ? " note-warning" : "";
-		const found = editor.gitSign(line);
-		const sign = editor.inlineDiff && found?.startsWith("delete") ? undefined : found;
+		const sign = editor.sign(line);
 		return {
 			text: padded,
 			className: `nr${current ? " current" : ""}${severity}`,
@@ -846,7 +845,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			const wrapped = at.from > 0;
 			let label = wrapped ? blank : gutterLabel(line, gutter);
 			if (blank && wrapped) {
-				const sign = editor.gitSign(line);
+				const sign = editor.sign(line);
 				if (sign === "add" || sign === "change") {
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
 				}
@@ -928,8 +927,8 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		};
 
 		for (const line of rows.keys()) {
-			for (const [from, to] of editor.wordsAdded(line)) {
-				mark("diff-add", line, from, to);
+			for (const [group, from, to] of editor.marksOn(line)) {
+				mark(group, line, from, to);
 			}
 		}
 
@@ -1134,7 +1133,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			if (info.faint) {
 				marks.push(["faint", 0, info.text.length]);
 			}
-			const changed = row.kind === "node" && !row.node.more ? editor.gitChanged(row.node.path) : undefined;
+			const changed = row.kind === "node" && !row.node.more ? editor.fileTone(row.node.path) : undefined;
 			if (changed) {
 				marks.push([`git-${changed}`, info.name, info.text.length]);
 			}
@@ -1244,8 +1243,8 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		const name = `${editor.displayName}${editor.modified ? " [+]" : ""}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH ? RULER_WIDTH : 0;
-		// What plugins have to say about the buffer sits with its branch.
-		const shown = [editor.gitReview ? undefined : editor.gitBranch, editor.pluginStatus()].filter(Boolean).join("  ");
+		// What plugins have to say about the buffer, its branch among it.
+		const shown = editor.pluginStatus();
 		const branch = shown && width >= name.length + shown.length + 2 + ruler ? shown : "";
 		const room = Math.max(1, width - ruler);
 		setText(pane.name, name.length > room ? `<${name.slice(name.length - room + 1)}` : name);
@@ -1304,7 +1303,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = editor.picker ? "" : split ? editor.gitReview ?? "" : [editor.gitBranch, editor.pluginStatus()].filter(Boolean).join("  ");
+		const branch = editor.picker || split ? "" : editor.pluginStatus();
 		let showBranch = true;
 		let showRuler = !split;
 		let showKeys = true;

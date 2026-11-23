@@ -6,8 +6,9 @@ import {join} from "node:path";
 import {test} from "node:test";
 
 import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
-import {Editor, type GitHost, type Host} from "../src/editor.ts";
+import {Editor, type Host} from "../src/editor.ts";
 import {Git, searchPattern} from "../src/git.ts";
+import {git as gitPlugin, type Source} from "../src/plugins/git.ts";
 
 test("diffLines finds added, changed and deleted lines", () => {
 	const hunks = diffLines(["a", "b", "c", "d"], ["a", "B", "c", "new", "d"]);
@@ -24,31 +25,6 @@ test("search patterns are fuzzy, and a quote makes a word exact", () => {
 	assert.deepEqual(searchPattern("fld"), {source: "f.*l.*d", ignoreCase: true});
 	assert.deepEqual(searchPattern("'a.b Cd"), {source: "a\\.b.*C.*d", ignoreCase: false});
 	assert.equal(searchPattern("  "), undefined);
-});
-
-test(":review with a number checks out that pull request and compares with its base", () => {
-	const {dir, run} = repo();
-	try {
-		run("checkout", "-q", "-b", "feature");
-		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
-		run("commit", "-q", "-am", "second");
-		run("checkout", "-q", "main");
-		const asked: string[] = [];
-		const git = new Git(() => dir, (_cwd, args) => {
-			asked.push(args.slice(0, 3).join(" "));
-			if (args[1] === "checkout") {
-				run("checkout", "-q", "feature");
-			}
-			return "main\n";
-		});
-		assert.equal(git.review("#12"), "main");
-		assert.deepEqual(asked, ["pr view 12", "pr checkout 12"]);
-		assert.equal(git.branch(), "feature");
-		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
-		assert.deepEqual([...git.status()], [[join(dir, "a.txt"), " M"]]);
-	} finally {
-		rmSync(dir, {recursive: true, force: true});
-	}
 });
 
 function repo(): {dir: string; git: Git; run: (...args: string[]) => string} {
@@ -146,9 +122,13 @@ test("git grep search finds lines in tracked and new files", async () => {
 	}
 });
 
+const shown = (editor: Editor): string[] =>
+	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
+		row.between === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.between.text}`);
+
 function gitEditor(base: string, text: string): {editor: Editor; staged: string[]} {
 	const staged: string[] = [];
-	const git: GitHost = {
+	const git: Source = {
 		base: () => base,
 		branch: () => "main",
 		status: () => new Map([["/p/a.ts", " M"]]),
@@ -165,51 +145,57 @@ function gitEditor(base: string, text: string): {editor: Editor; staged: string[
 		exists: () => true,
 		quit: () => {},
 		cwd: () => "/p",
-		git,
 	};
 	const editor = new Editor(host);
 	editor.setSize(80, 23);
+	editor.plug({git: gitPlugin(git)});
 	editor.open("a.ts");
 	return {editor, staged};
 }
 
 test("the gutter marks changed lines and ]c [c move between them", () => {
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\nd\nnew\ne\n");
-	assert.equal(editor.gitBranch, "main");
-	assert.equal(editor.gitSign(1), "change");
-	assert.equal(editor.gitSign(4), "add");
-	assert.equal(editor.gitSign(0), undefined);
+	assert.equal(editor.pluginStatus(), "main");
+	assert.equal(editor.fileTone("/p/a.ts"), "changed");
+	assert.equal(editor.fileTone("/p"), "changed");
+	assert.equal(editor.fileTone("/p/b.ts"), undefined);
+	assert.equal(editor.sign(1), "change");
+	assert.equal(editor.sign(4), "add");
+	assert.equal(editor.sign(0), undefined);
 	editor.feedKeys("]c");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("]c");
 	assert.equal(editor.cursor.line, 4);
 	editor.feedKeys("[c");
 	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("ggd]c");
+	assert.deepEqual(editor.lines, ["c", "d", "new", "e"]);
+	editor.feedKeys("u");
 	editor.feedKeys("ggOtop<Esc>");
-	assert.equal(editor.gitSign(0), "add");
-	assert.equal(editor.gitSign(2), "change");
+	assert.equal(editor.sign(0), "add");
+	assert.equal(editor.sign(2), "change");
 });
 
 test("<C-g> shows, undoes and stages one change", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
 	editor.feedKeys("j<C-g>d");
-	assert.equal(editor.inlineDiff, true);
+	assert.deepEqual(shown(editor), ["a", "-b", "B", "c"]);
 	editor.feedKeys("<C-g>d");
-	assert.equal(editor.inlineDiff, false);
+	assert.deepEqual(shown(editor), ["a", "B", "c"]);
 	editor.feedKeys("<C-g>a");
 	assert.deepEqual(staged, ["diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n"]);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
-	assert.equal(editor.gitSign(1), undefined);
+	assert.equal(editor.sign(1), undefined);
 	editor.feedKeys("u");
 	assert.deepEqual(editor.lines, ["a", "B", "c"]);
+	editor.feedKeys("<C-g>r");
+	editor.feedKeys("u.");
+	assert.deepEqual(editor.lines, ["a", "b", "c"]);
+	editor.feedKeys("u");
 	editor.feedKeys("<C-g>b");
 	assert.equal(editor.message?.text, "abc Dim: first");
 });
-
-const shown = (editor: Editor): string[] =>
-	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
-		row.between === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.between.text}`);
 
 test(":diff shows deleted lines in place, and the cursor steps over them", () => {
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\n");
@@ -226,6 +212,17 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 	assert.deepEqual(shown(editor), ["a", "b", "c", "-d", "-e"]);
 	editor.feedKeys(":diff off<CR>");
 	assert.deepEqual(shown(editor), ["a", "b", "c"]);
+});
+
+test(":diff marks the words a changed line gained, and hides the sign of lines shown deleted", () => {
+	const {editor} = gitEditor("const text = reg.text;\nb\nc\nd\n", "const end = reg.text;\nb\nd\n");
+	assert.deepEqual(editor.marksOn(0), []);
+	assert.equal(editor.sign(0), "change");
+	assert.equal(editor.sign(1), "delete");
+	editor.feedKeys(":diff<CR>");
+	assert.deepEqual(editor.marksOn(0), [["diff-add", 6, 9]]);
+	assert.equal(editor.sign(1), undefined);
+	assert.deepEqual(editor.screenRows()[0].between?.marks, [["diff-same", 0, 6], ["diff-same", 10, 22]]);
 });
 
 test(":diff saved and :diff opened compare with the buffer's own history", () => {

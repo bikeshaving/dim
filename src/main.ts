@@ -14,6 +14,7 @@ import {adopt, fillFields} from "./hot.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
 import {Picker} from "./picker.ts";
 import type {Plugin} from "./plugin.ts";
+import {git as gitPlugin} from "./plugins/git.ts";
 import github from "./plugins/github.ts";
 import {Syntax} from "./syntax.ts";
 import {FileTree} from "./tree.ts";
@@ -278,7 +279,6 @@ const host: Host = {
 		});
 	},
 	search: (query, done) => git.grep(query, listFiles, done),
-	git,
 	imageData(path) {
 		try {
 			return `data:${IMAGE_TYPES[extname(path).toLowerCase()]};base64,${readFileSync(path).toString("base64")}`;
@@ -296,7 +296,7 @@ const config = join(configDir, "init");
 
 // Plugins are Dim's own, then each file in the config's plugins folder,
 // under the file's name.
-const plugins: Record<string, Plugin> = {github};
+const plugins: Record<string, Plugin> = {git: gitPlugin(git), github};
 const pluginErrors: string[] = [];
 const pluginDir = join(configDir, "plugins");
 for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {

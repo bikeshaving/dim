@@ -1,6 +1,8 @@
 // GitHub, by way of its own program, gh, which holds the login.
 //
 //   :prs [search]   open pull requests; choosing one starts its review
+//   :pr 123         checks out that pull request and starts its review,
+//                   as :review 123 does
 //   :threads        the review threads of this branch's pull request,
 //                   listed in the tree and shown under the lines they're on
 //   :threads all    resolved ones too
@@ -97,8 +99,33 @@ export default (dim: Dim): Plugged => {
 				dim.pick("Pull requests", prs.map((pr) => ({
 					label: `#${pr.number} ${pr.title}`,
 					detail: pr.isDraft ? `${pr.author.login}, draft` : pr.author.login,
-					run: `review ${pr.number}`,
+					run: `pr ${pr.number}`,
 				})));
+			},
+
+			// Its branch is checked out, and the branch it asks to join is
+			// the one to compare with.
+			async pr(arg) {
+				const number = arg.replace("#", "");
+				if (!/^\d+$/.test(number)) {
+					dim.fail("Use :pr 123");
+					return;
+				}
+				// The branch replaces the files on disk.
+				if (dim.buffers().some((buffer) => buffer.modified)) {
+					dim.fail("Write or drop your changes before checking out a pull request");
+					return;
+				}
+				const base = (await gh("pr", "view", number, "--json", "baseRefName", "--jq", ".baseRefName")).trim();
+				await gh("pr", "checkout", number);
+				let from = `origin/${base}`;
+				try {
+					await dim.exec("git", ["fetch", "--quiet", "origin", base]);
+					await dim.exec("git", ["rev-parse", "--verify", "--quiet", from]);
+				} catch {
+					from = base;
+				}
+				dim.run(`review ${from}`);
 			},
 
 			async threads(arg) {

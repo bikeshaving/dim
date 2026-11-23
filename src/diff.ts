@@ -1,11 +1,11 @@
+import type {Sign} from "./plugin.ts";
+
 export interface Hunk {
 	oldStart: number;
 	oldCount: number;
 	newStart: number;
 	newCount: number;
 }
-
-export type Sign = "add" | "change" | "delete" | "delete-above";
 
 const MAX_EDITS = 2000;
 

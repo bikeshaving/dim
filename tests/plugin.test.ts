@@ -5,6 +5,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import {Editor, type Host} from "../src/editor.ts";
 import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
+import {git as gitPlugin} from "../src/plugins/git.ts";
 import github from "../src/plugins/github.ts";
 
 function editorWith(plugins: Record<string, Plugin>, files: Record<string, string> = {"a.txt": "one\ntwo\nthree\n"}, more: Partial<Host> = {}): Editor {
@@ -196,4 +197,72 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	await settled();
 	assert.deepEqual(shown(editor), ["one", "two", "three"]);
 	assert.equal(editor.pluginStatus(), "");
+});
+
+test(":review with a number checks out that pull request and compares with its base", async () => {
+	const ran: string[] = [];
+	const reviewed: Array<string | undefined> = [];
+	const source = {
+		base: () => undefined,
+		branch: () => "feature",
+		status: () => new Map<string, string>(),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+		review: (name?: string) => (reviewed.push(name), name),
+		stopReview: () => {},
+		reviewing: () => reviewed.at(-1)?.replace("origin/", ""),
+	};
+	const editor = editorWith({git: gitPlugin(source), github}, undefined, {
+		async run(program, args) {
+			ran.push([program, ...args.slice(0, 3)].join(" "));
+			return {output: "main\n", ok: true};
+		},
+	});
+	editor.feedKeys("x:review #12<CR>");
+	await settled();
+	assert.match(editor.message?.text ?? "", /Write or drop your changes/);
+	assert.deepEqual(ran, []);
+
+	editor.feedKeys("u:review #12<CR>");
+	await settled();
+	assert.deepEqual(ran, ["gh pr view 12", "gh pr checkout 12", "git fetch --quiet origin", "git rev-parse --verify --quiet"]);
+	assert.deepEqual(reviewed, ["origin/main"]);
+	assert.equal(editor.pluginStatus(), "main...feature");
+});
+
+test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {
+	const editor = editorWith({
+		mine: (dim) => ({
+			keys: {
+				"<C-g>x": (count) => dim.say(`x ${count ?? "none"}`),
+				"gz": () => {
+					const buffer = dim.current();
+					buffer.apply(Edit.builder(buffer.text()).insert("!").retain(buffer.text().length).build());
+				},
+			},
+			motions: {
+				"]q": (buffer, from, count) => (from.line + count < buffer.lines.length ? {line: from.line + count} : undefined),
+				"]w": (_buffer, from) => ({line: from.line, col: from.col + 2}),
+			},
+			signs: () => new Map([[1, "add" as const]]),
+			marks: () => [[0, "strong", 0, 2]],
+			file: (path) => (path.endsWith("a.txt") ? "new" : undefined),
+		}),
+	});
+	editor.feedKeys("3<C-g>x");
+	assert.equal(editor.message?.text, "x 3");
+	editor.feedKeys("gz.");
+	assert.equal(editor.lines[0], "!!one");
+	editor.feedKeys("uu]q");
+	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("ggd]q");
+	assert.deepEqual(editor.lines, ["three"]);
+	editor.feedKeys("d]w");
+	assert.deepEqual(editor.lines, ["ree"]);
+	editor.feedKeys("g~~>><<");
+	assert.deepEqual(editor.lines, ["REE"]);
+	assert.equal(editor.sign(1), "add");
+	assert.deepEqual(editor.marksOn(0), [["strong", 0, 2]]);
+	assert.equal(editor.fileTone("/p/a.txt"), "new");
 });

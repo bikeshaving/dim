@@ -28,8 +28,8 @@ Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
   block, bar, or underscore by mode.
 - `src/tree.ts`: the file tree, also without a terminal.
 - `src/diff.ts`: the line diff behind the change marks.
-- `src/git.ts`: runs git for the host: staged text, status, staging, blame,
-  and search.
+- `src/git.ts`: runs git: staged text, status, staging, blame, and search.
+  What Dim does with them is a plugin, `src/plugins/git.ts`.
 - `src/syntax.ts`: syntax highlighting with
   [tree-sitter](https://tree-sitter.github.io). It reparses only what
   changed. The grammars are in `grammars/`, built to WebAssembly by
@@ -319,9 +319,9 @@ Dim doesn't open an editor for git.
 
 These use GitHub's own program, `gh`, and its login.
 
-`:review 123` checks out pull request 123 and compares with the branch it
-asks to join. `:prs` lists the open pull requests, and choosing one does the
-same; `:prs words` searches them.
+`:review 123`, or `:pr 123`, checks out pull request 123 and compares with
+the branch it asks to join. `:prs` lists the open pull requests, and
+choosing one does the same; `:prs words` searches them.
 
 `:threads` fetches the review threads of the branch's pull request. Each
 shows under the line it's on, and stays with that line as you edit; the tree
@@ -554,24 +554,37 @@ That is all a plugin can add:
 
 - `commands`: ex commands by name. One can be `async`. A plugin can't take
   the name of a command Dim has.
+- `keys`: normal-mode keys, written as in a mapping, such as `"<C-g>d"`.
+  They're tried before Dim's own, and one that changes the text repeats
+  with `.`.
+- `motions`: keys that move the cursor, alone or after an operator. Each is
+  given the buffer, where the cursor is and a count, and gives back a place.
 - `rows(buffer)`: rows to draw above or below lines, which are no part of
   the text. Deleted lines in `:diff` are drawn this way, and so are review
   threads.
+- `signs(buffer)` and `marks(buffer)`: what the gutter shows beside lines,
+  and parts of lines to show as a syntax group.
 - `status(buffer)`: a word or two for the status line.
+- `file(path)`: whether a file's name shows in the tree as new or changed.
 - `changed(buffer, edit)`, `opened(buffer)`, `saved(buffer)`: what happened
   to a buffer. A change comes as the edit that made it.
+- `refresh()`: what's outside Dim may have changed.
 
-Dim asks for rows and status again only after the text changes, a command
-finishes, or the plugin calls `dim.redraw()`. So a plugin keeps what it
+Everything under [Git](#git) is a plugin made of these.
+
+Dim asks for rows, signs, marks and status again only after the text
+changes, a command or key of a plugin's finishes, or the plugin calls
+`dim.redraw()`. So a plugin keeps what it
 knows as plain data, on `buffer.data` or `dim.data`, and answers from there;
 both are its own, and outlive a reload of its code. `buffer.anchor(line)`
 gives a line that stays with its text as the buffer changes, and
 `buffer.since(version)` gives every change since then as one edit.
 
-`dim` also has `run(command)`, `say`, `fail`, `list(command, places)` for
-the tree, `pick(title, choices)` for a menu, and `exec(program, args)` for
-running something without holding Dim up. `src/plugin.ts` has the types, and
-`src/plugins/github.ts` is a plugin to read. A plugin runs inside Dim with
+`dim` also has `run(command)`, `say`, `fail`, `show(text)` for a popup,
+`cursor()` and `go(place)`, `list(command, places)` for the tree,
+`pick(title, choices)` for a menu, and `exec(program, args)` for running
+something without holding Dim up. `src/plugin.ts` has the types, and
+`src/plugins/git.ts` and `src/plugins/github.ts` are plugins to read. A plugin runs inside Dim with
 everything Dim can do, so only install ones you'd run as programs. One that
 throws says so and is left out. Saving a plugin's file reloads it when Dim
 runs under `bun --hot`.
@@ -594,7 +607,7 @@ alone and says so.
 
 ## Not yet
 
-- Vimscript, Lua, and plugins.
+- Vimscript and Lua.
 - Spell checking, digraphs, tags files, and the command-line window (`q:`).
 - `U`, `<C-z>`, and `:mksession`.
 - Imports added by a completion, snippets, and inlay hints.

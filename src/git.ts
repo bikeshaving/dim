@@ -24,16 +24,6 @@ function git(cwd: string, args: string[], input?: string): string {
 	});
 }
 
-// GitHub's own program, which holds the login. Fetching can take a while.
-function gh(cwd: string, args: string[]): string {
-	try {
-		return execFileSync("gh", args, {cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000});
-	} catch (error) {
-		const {code, stderr} = error as {code?: string; stderr?: string};
-		throw new Error(code === "ENOENT" ? "Pull requests need GitHub's gh installed" : stderr?.trim().split("\n")[0] || "gh failed");
-	}
-}
-
 export function searchPattern(query: string): {source: string; ignoreCase: boolean} | undefined {
 	const words = query.trim().split(/\s+/).filter(Boolean);
 	if (!words.length) {
@@ -53,11 +43,8 @@ export class Git {
 	private reviewed: {name: string; commit: string} | undefined;
 	private restored = false;
 
-	private gh: typeof gh;
-
-	constructor(cwd: () => string, github = gh) {
+	constructor(cwd: () => string) {
 		this.cwd = cwd;
-		this.gh = github;
 	}
 
 	root(dir = this.cwd()): string | undefined {
@@ -100,9 +87,6 @@ export class Git {
 			throw new Error("Not in a git repository");
 		}
 		this.restored = true;
-		if (name && /^#?\d+$/.test(name)) {
-			name = this.checkOut(root, name.replace("#", ""));
-		}
 		for (const ref of name ? [name] : this.mainBranches(root)) {
 			try {
 				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
@@ -114,21 +98,6 @@ export class Git {
 			}
 		}
 		throw new Error(name ? `Can't compare with ${name}` : "Can't tell which branch to compare with; name one");
-	}
-
-	// A pull request, by its number: its branch is checked out, and the
-	// branch it asks to join is the one to compare with.
-	private checkOut(root: string, number: string): string {
-		const base = this.gh(root, ["pr", "view", number, "--json", "baseRefName", "--jq", ".baseRefName"]).trim();
-		this.gh(root, ["pr", "checkout", number]);
-		this.roots.clear();
-		try {
-			git(root, ["fetch", "--quiet", "origin", base]);
-			git(root, ["rev-parse", "--verify", "--quiet", `origin/${base}`]);
-			return `origin/${base}`;
-		} catch {
-			return base;
-		}
 	}
 
 	stopReview(): void {

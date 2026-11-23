@@ -35,10 +35,24 @@ export interface Between {
 	below?: Row[];
 }
 
+// What the gutter shows beside a line: that it's new, that it changed, or
+// that lines went from under it or from above it.
+export type Sign = "add" | "change" | "delete" | "delete-above";
+
+// Part of a line to show as a syntax group, such as "diff-add".
+export type Mark = [line: number, group: string, from: number, to: number];
+
 // A line of a buffer that stays with its text as the text around it
 // changes.
 export interface Anchor {
 	line: number;
+}
+
+// Somewhere the cursor can be. With no path it's in the buffer in hand.
+export interface Where {
+	path?: string;
+	line: number;
+	col?: number;
 }
 
 // A place to go, for a list in the tree.
@@ -62,6 +76,8 @@ export interface Buffer {
 	readonly path: string | undefined;
 	readonly filetype: string;
 	readonly lines: readonly string[];
+	// Whether the text differs from its file's.
+	readonly modified: boolean;
 	// How many changes the text has had. It only goes up.
 	readonly version: number;
 	text(): string;
@@ -70,6 +86,8 @@ export interface Buffer {
 	// Every change since a version as one edit, or nothing when that's too
 	// far back to know.
 	since(version: number): Edit | undefined;
+	// The version the text had at a time on the clock.
+	at(time: number): number;
 	// A line that follows its text from here on. Given the version an
 	// answer was worked out against, the line is found where it is now.
 	anchor(line: number, version?: number): Anchor;
@@ -85,8 +103,16 @@ export interface Dim {
 	run(command: string): void;
 	say(text: string): void;
 	fail(text: string): void;
-	// Shows places in the tree, under the command that listed them.
-	list(command: string, places: Place[]): void;
+	// Shows longer text over the buffer, read as Markdown.
+	show(text: string): void;
+	// Where the cursor is.
+	cursor(): {line: number; col: number};
+	// Moves the cursor, as a jump, opening the place's file when it has one.
+	go(where: Where): void;
+	// Shows places in the tree, under the command that listed them. A
+	// list that's kept stays when a place is chosen from it, and the files
+	// it leaves out are called "more" unless another word is given.
+	list(command: string, places: Place[], options?: {keep?: boolean; others?: string}): void;
 	// Shows a menu.
 	pick(title: string, choices: Choice[]): void;
 	// Runs a program to its end and gives what it printed. A program that
@@ -102,11 +128,26 @@ export interface Dim {
 export interface Plugged {
 	// Ex commands by name. One that returns a promise is waited for.
 	commands?: Record<string, (arg: string) => void | Promise<void>>;
+	// Normal-mode keys, written as in a mapping. They're tried before
+	// Dim's own, and one that changes the text can be repeated with a dot.
+	keys?: Record<string, (count: number | undefined) => void>;
+	// Keys that move the cursor, alone or after an operator. A place with
+	// no column takes whole lines.
+	motions?: Record<string, (buffer: Buffer, from: {line: number; col: number}, count: number) => Where | undefined>;
 	// The rows to draw between a buffer's lines. Asked again only after
 	// the text changes or a redraw is called for, so it needn't be quick.
 	rows?(buffer: Buffer): Between[] | undefined;
+	// What the gutter shows beside each line, and parts of lines to show
+	// as a syntax group. Both are asked as rows are.
+	signs?(buffer: Buffer): Map<number, Sign> | undefined;
+	marks?(buffer: Buffer): Mark[] | undefined;
 	// A word or two for the buffer's status line.
 	status?(buffer: Buffer): string | undefined;
+	// How a file's name is drawn in the tree.
+	file?(path: string): "new" | "changed" | undefined;
+	// What's outside Dim may have changed: the tree was read again, the
+	// directory changed, or a file was loaded from disk.
+	refresh?(): void;
 	changed?(buffer: Buffer, edit: Edit): void;
 	opened?(buffer: Buffer): void;
 	saved?(buffer: Buffer): void;

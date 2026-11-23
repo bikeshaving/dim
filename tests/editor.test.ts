@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import {git as gitPlugin} from "../src/plugins/git.ts";
 import {detectIndent} from "../src/text.ts";
 
 interface FakeHost extends Host {
@@ -1137,7 +1138,9 @@ test("history, places and undo come back in the next run", () => {
 		host.cwd = () => "/work";
 		host.state = {load: (name) => kept.get(name), save: (name, text) => void kept.set(name, text)};
 		host.files = files;
-		return new Editor(host);
+		const editor = new Editor(host);
+		editor.plug({git: gitPlugin({base: () => undefined, branch: () => undefined, status: () => new Map(), stage: () => undefined, blame: () => "", run: () => ({output: "", ok: true})})});
+		return editor;
 	};
 	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
 	const first = make();
@@ -1154,7 +1157,7 @@ test("history, places and undo come back in the next run", () => {
 	second.feedKeys(":<Up>");
 	assert.equal(second.cmdline.text, "set undofile");
 	second.feedKeys("<Esc><C-r>:diff opened<CR>");
-	assert.equal(second.hunks().length, 0);
+	assert.equal(second.message?.text, "0 changes since the file as it opened");
 	files.set("a.txt", "changed\n");
 	const third = make();
 	third.feedKeys(":set undofile<CR>");

@@ -5,7 +5,6 @@ import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
-import {diffLines, diffWords, type Hunk, hunkPatch, type Sign, signs, type Span} from "./diff.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {AgentClient, AgentUpdate, PermissionChoice, PromptPart} from "./acp.ts";
 import type {SearchHit} from "./git.ts";
@@ -18,7 +17,7 @@ import {
 	type Split,
 } from "./layout.ts";
 import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
-import type {Anchor, Buffer as PluginBuffer, Dim, Plugged, Plugin, Row} from "./plugin.ts";
+import type {Anchor, Between, Buffer as PluginBuffer, Dim, Mark, Plugged, Plugin, Row, Sign} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
@@ -105,25 +104,12 @@ export interface Host {
 	// Runs a program to its end without holding anything up.
 	run?(program: string, args: string[], input?: string): Promise<{output: string; ok: boolean}>;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
-	git?: GitHost;
 }
 
 export interface AgentHandle {
 	prompt(parts: PromptPart[]): Promise<string>;
 	cancel(): void;
 	stop(): void;
-}
-
-export interface GitHost {
-	base(path: string): string | undefined;
-	branch(): string | undefined;
-	status(): Map<string, string>;
-	stage(path: string, patch: (name: string) => string): string | undefined;
-	blame(path: string, line: number): string;
-	run(args: string[]): {output: string; ok: boolean};
-	review?(name?: string): string | undefined;
-	stopReview?(): void;
-	reviewing?(): string | undefined;
 }
 
 export type Focus = "editor" | "tree" | "terminal";
@@ -384,8 +370,8 @@ const COMMANDS: Array<[string, number]> = [
 
 // Dim's own commands, for <Tab> on the command line.
 const OWN_COMMANDS = [
-	"files", "grep", "refs", "deps", "dependents", "symbols", "errors", "buffers", "diff", "review", "changes", "rename", "format", "tree",
-	"terminal", "git", "agent", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
+	"files", "grep", "refs", "deps", "dependents", "symbols", "errors", "buffers", "rename", "format", "tree",
+	"terminal", "agent", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
 	"abbreviate", "iabbrev", "cnext", "cprevious", "copen", "cclose", "clist",
 ];
 
@@ -472,12 +458,6 @@ const BUFFER_FIELDS = [
 	"changeOpen",
 	"eol",
 	"dos",
-	"gitBase",
-	"gitCache",
-	"savedMark",
-	"openedMark",
-	"sinceCache",
-	"ghostCache",
 	"marks",
 	"revisionCounter",
 	"ext",
@@ -489,6 +469,7 @@ let revisions = Date.now();
 
 const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
+const NO_MARKS: Array<[string, number, number]> = [];
 
 // The rows drawn around a buffer's lines, by the line they're beside.
 interface Around {
@@ -505,11 +486,18 @@ interface Ext {
 	data: Record<string, Record<string, unknown>>;
 	// How many logged edits were let go when the history started over.
 	dropped: number;
-	rows?: Around & {revision: number; generation: number; diff: object | undefined};
-	status?: {revision: number; generation: number; text: string};
+	// What plugins last answered about this buffer, by the question.
+	answers?: Record<string, {revision: number; generation: number; value: unknown}>;
 }
 
-export type DiffSince = "git" | "saved" | "opened" | number;
+// A key a plugin binds, as the keys it's made of.
+interface Bound {
+	keys: string[];
+	from: string;
+	run?: (count: number | undefined) => void;
+	move?: NonNullable<Plugged["motions"]>[string];
+}
+
 const MAX_RECENT = 50;
 const MAX_KEPT_EDITS = 5000;
 
@@ -733,18 +721,6 @@ export class Editor {
 	tabIndex = 0;
 	private alternate: number | undefined;
 	private area = {width: 80, height: 24};
-	gitBranch: string | undefined;
-	gitReview: string | undefined;
-	gitStatus = new Map<string, string>();
-	gitBase: string[] | undefined;
-	private gitCache: {revision: number; since: DiffSince; hunks: Hunk[]; signs: Map<number, Sign>} | undefined;
-	// What the buffer is compared with: git, or a point in its own history.
-	diffSince: DiffSince = "git";
-	// Whether deleted lines show in place, above where they were.
-	inlineDiff = false;
-	private savedMark = 0;
-	// Where in the log this run began; edits before it came from earlier runs.
-	private openedMark = 0;
 	private fileMarks = new Map<string, {path: string; line: number; col: number}>();
 	// Where the cursor last was in each file, to go back there on opening it.
 	private lastPlaces = new Map<string, [number, number]>();
@@ -789,10 +765,9 @@ export class Editor {
 	private insertCtrlX = false;
 	private menuShown = false;
 	private completeTimer: ReturnType<typeof setTimeout> | undefined;
-	private sinceCache: {index: number; lines: string[]} | undefined;
-	private ghostCache: {diff: object; above: Map<number, Row[]>; below: Row[]; added: Map<number, Span[]>} | undefined;
 	private ext: Ext | undefined = undefined;
 	private plugged: Array<{name: string; plugged: Plugged}> = [];
+	private bound: Bound[] = [];
 	private pluginData: Record<string, Record<string, unknown>> = {};
 	// Goes up whenever a plugin's answers may have changed.
 	private generation = 0;
@@ -976,7 +951,6 @@ export class Editor {
 			this.editLog = saved.log.map(([time, parts]) => ({time, edit: new Edit(parts)}));
 			this.undoHistory.undoStack = saved.undo.map((parts) => new Edit(parts));
 			this.undoHistory.redoStack = saved.redo.map((parts) => new Edit(parts));
-			this.savedMark = this.openedMark = this.editLog.length;
 		} catch {
 			// A history that won't read is left behind.
 		}
@@ -1026,7 +1000,7 @@ export class Editor {
 			this.tree.cursor = this.tree.rootIndex();
 		}
 		this.tree.scrolloff = this.options.scrolloff;
-		this.refreshGitStatus();
+		this.tell("refresh");
 		this.treeOpen = true;
 		this.focusPane("tree");
 		this.takeTreeError();
@@ -1093,13 +1067,7 @@ export class Editor {
 			this.runSearch();
 		}
 		if (!waiting && (key === "r" || key === "R")) {
-			this.refreshGitStatus();
-		}
-	}
-
-	private refreshGitStatus(): void {
-		if (this.host.git) {
-			this.gitStatus = this.host.git.status();
+			this.tell("refresh");
 		}
 	}
 
@@ -1942,12 +1910,6 @@ export class Editor {
 			changeOpen: false,
 			eol: true,
 			dos: false,
-			gitBase: undefined,
-			gitCache: undefined,
-			savedMark: 0,
-			openedMark: 0,
-			sinceCache: undefined,
-			ghostCache: undefined,
 			marks: new Map(),
 			revisionCounter: ++revisions,
 			ext: undefined,
@@ -2357,6 +2319,10 @@ export class Editor {
 			}
 			this.plugged.push({name, plugged: {...made, commands}});
 		}
+		this.bound = this.plugged.flatMap(({name, plugged}) => [
+			...Object.entries(plugged.keys ?? {}).map(([keys, run]): Bound => ({keys: parseKeys(keys), from: name, run})),
+			...Object.entries(plugged.motions ?? {}).map(([keys, move]): Bound => ({keys: parseKeys(keys), from: name, move})),
+		]);
 		this.generation++;
 		if (wrong.length) {
 			this.error(wrong[0]);
@@ -2365,7 +2331,7 @@ export class Editor {
 	}
 
 	// A plugin that throws says so, and isn't asked that question again.
-	private ask<T>(name: string, what: Exclude<keyof Plugged, "commands"> | undefined, run: () => T): T | undefined {
+	private ask<T>(name: string, what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined, run: () => T): T | undefined {
 		try {
 			return run();
 		} catch (error) {
@@ -2379,7 +2345,7 @@ export class Editor {
 	}
 
 	// Lets plugins know of something that happened to the buffer in hand.
-	private tell(what: "changed" | "opened" | "saved", edit?: Edit): void {
+	private tell(what: "changed" | "opened" | "saved" | "refresh", edit?: Edit): void {
 		if (this.telling || !this.plugged.some(({plugged}) => plugged[what])) {
 			return;
 		}
@@ -2400,7 +2366,9 @@ export class Editor {
 	}
 
 	private pluginCommand(name: string, arg: string): boolean {
-		const from = this.plugged.find(({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, name));
+		// The capitalised spellings Dim's commands had still work.
+		const has = (each: string) => this.plugged.find(({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, each));
+		const from = has(name) ?? has((name = name.toLowerCase()));
 		if (!from) {
 			return false;
 		}
@@ -2408,16 +2376,109 @@ export class Editor {
 			this.generation++;
 			this.host.redraw?.();
 		};
-		const done = this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim()));
+		const done = this.held(() => this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim())));
 		if (done instanceof Promise) {
 			done.then(settle, (error: unknown) => {
 				this.error(`${from.name}: ${error instanceof Error ? error.message : String(error)}`);
 				settle();
 			});
-		} else {
-			this.generation++;
 		}
 		return true;
+	}
+
+	// Runs something of a plugin's that may change the rows it draws. Rows
+	// coming or going above the cursor would move its line; the view
+	// scrolls by as much, so the line stays on the row it had.
+	private held<T>(run: () => T): T {
+		const record = this.windowById(this.shown).buffer;
+		const {line, col} = this.cursor;
+		const want = this.cursorRow();
+		const done = run();
+		this.generation++;
+		if (record !== this.windowById(this.shown).buffer || line !== this.cursor.line || col !== this.cursor.col || this.cursorRow() === want) {
+			return done;
+		}
+		let top = this.rowStart(line);
+		let rows = this.rowIn(line, col);
+		while (top > 0 && rows < want) {
+			top = this.rowStart(top - 1);
+			rows += this.lineHeight(top);
+		}
+		this.top = top;
+		this.skip = Math.max(0, rows - want);
+		return done;
+	}
+
+	// Reads on while the keys so far could be the start of one a plugin
+	// binds.
+	private boundKeys(key: string, k: KeyReader): string[] {
+		const keys = [key];
+		while (this.bound.some((each) => each.keys.length > keys.length && keys.every((typed, i) => typed === each.keys[i]))) {
+			keys.push(k.next());
+		}
+		return keys;
+	}
+
+	// What plugins last answered about the buffer in hand, while its text
+	// and what they know are as they were.
+	private answered<T>(what: string): T | undefined {
+		this.commitStep();
+		const had = this.extra().answers?.[what];
+		return had && had.revision === this.revisionCounter && had.generation === this.generation ? (had.value as T) : undefined;
+	}
+
+	private answer<T>(what: string, value: T): T {
+		(this.extra().answers ??= {})[what] = {revision: this.revisionCounter, generation: this.generation, value};
+		return value;
+	}
+
+	// Every plugin's answer to one question about the buffer in hand.
+	private gather<T>(what: "rows" | "signs" | "marks" | "status"): T[] {
+		const record = this.windowById(this.shown).buffer;
+		const all: T[] = [];
+		for (const {name, plugged} of this.plugged) {
+			const said = plugged[what] && this.ask(name, what, () => plugged[what]?.(this.pluginBuffer(record, name)));
+			if (said) {
+				all.push(said as T);
+			}
+		}
+		return all;
+	}
+
+	// What the gutter shows beside a line.
+	sign(line: number): Sign | undefined {
+		if (!this.plugged.some(({plugged}) => plugged.signs)) {
+			return undefined;
+		}
+		const signs = this.answered<Map<number, Sign>>("signs")
+			?? this.answer("signs", new Map(this.gather<Map<number, Sign>>("signs").reverse().flatMap((each) => [...each])));
+		return signs.get(line);
+	}
+
+	// The parts of a line that plugins show as a syntax group.
+	marksOn(line: number): Array<[group: string, from: number, to: number]> {
+		if (!this.plugged.some(({plugged}) => plugged.marks)) {
+			return NO_MARKS;
+		}
+		let marks = this.answered<Map<number, Array<[string, number, number]>>>("marks");
+		if (!marks) {
+			marks = this.answer("marks", new Map());
+			for (const [at, group, from, to] of this.gather<Mark[]>("marks").flat()) {
+				marks.set(at, [...(marks.get(at) ?? []), [group, from, to]]);
+			}
+		}
+		return marks.get(line) ?? NO_MARKS;
+	}
+
+	// How a file's name is drawn in the tree.
+	fileTone(path: string): "new" | "changed" | undefined {
+		for (const {name, plugged} of this.plugged) {
+			const tone = plugged.file && this.ask(name, "file", () => plugged.file?.(path));
+			if (tone) {
+				return tone;
+			}
+		}
+		return undefined;
 	}
 
 	// What plugins add to a buffer's status line.
@@ -2425,13 +2486,7 @@ export class Editor {
 		if (!this.plugged.some(({plugged}) => plugged.status)) {
 			return "";
 		}
-		const ext = this.extra();
-		if (ext.status?.revision !== this.revisionCounter || ext.status.generation !== this.generation) {
-			const record = this.windowById(this.shown).buffer;
-			const words = this.plugged.map(({name, plugged}) => this.ask(name, "status", () => plugged.status?.(this.pluginBuffer(record, name))));
-			ext.status = {revision: this.revisionCounter, generation: this.generation, text: words.filter(Boolean).join("  ")};
-		}
-		return ext.status.text;
+		return this.answered<string>("status") ?? this.answer("status", this.gather<string>("status").join("  "));
 	}
 
 	private extra(): Ext {
@@ -2481,6 +2536,9 @@ export class Editor {
 			get lines() {
 				return on((editor) => editor.lines);
 			},
+			get modified() {
+				return on((editor) => editor.modified);
+			},
 			get version() {
 				return on((editor) => editor.logged());
 			},
@@ -2489,6 +2547,11 @@ export class Editor {
 			},
 			text: () => on((editor) => editor.lines.join("\n")),
 			since: (version) => on((editor) => editor.editsSince(version)),
+			at: (time) =>
+				on((editor) => {
+					const found = editor.editLog.findIndex((logged) => logged.time > time);
+					return editor.logged() - (found < 0 ? 0 : editor.editLog.length - found);
+				}),
 			anchor: (line, version) => on((editor) => editor.newAnchor(line, version)),
 			apply: (edit) =>
 				on((editor) => {
@@ -2512,7 +2575,20 @@ export class Editor {
 			run: (command) => this.ex(command),
 			say: (text) => this.info(text),
 			fail: (text) => this.error(text),
-			list: (command, places) => void this.showInTree(command.startsWith(":") ? command : `:${command}`, places.map((place) => ({label: place.label ?? place.path, ...place}))),
+			show: (text) => {
+				this.popup = text;
+			},
+			cursor: () => ({...this.cursor}),
+			go: ({path, line, col}) => {
+				this.setJump();
+				this.goTo(path, line, col ?? 0);
+			},
+			list: (command, places, options) =>
+				void this.showInTree(
+					command.startsWith(":") ? command : `:${command}`,
+					places.map((place) => ({label: place.label ?? this.displayPath(place.path), ...place})),
+					options,
+				),
 			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
 			exec: async (program, args, input) => {
 				if (!this.host.run) {
@@ -2538,9 +2614,6 @@ export class Editor {
 		}
 		this.undoHistory = new EditHistory();
 		this.editLog = [];
-		this.savedMark = 0;
-		this.openedMark = 0;
-		this.sinceCache = undefined;
 		this.initialText = this.lines.join("\n");
 		this.stepBase = undefined;
 		this.group = undefined;
@@ -2607,7 +2680,6 @@ export class Editor {
 		}
 		this.filetype = detectFiletype(path, this.lines[0]);
 		this.remember(path);
-		this.refreshGit();
 		this.startServer();
 		this.tell("opened");
 		if (this.autocmds.length) {
@@ -2620,199 +2692,39 @@ export class Editor {
 		}
 	}
 
-	refreshGit(): void {
-		const {git} = this.host;
-		if (!git) {
-			return;
-		}
-		const branch = git.branch();
-		const reviewing = git.reviewing?.();
-		this.gitBranch = branch && reviewing ? `${reviewing}...${branch}` : branch;
-		this.gitReview = branch && reviewing ? this.gitBranch : undefined;
-		this.gitStatus = git.status();
-		this.gitCache = undefined;
-		this.gitBase = this.baseLines(this.filename);
-	}
-
-	private baseLines(path: unknown): string[] | undefined {
-		let base = typeof path === "string" ? this.host.git?.base(path) : undefined;
-		if (base?.includes("\r\n")) {
-			base = base.replaceAll("\r\n", "\n");
-		}
-		return base === undefined ? undefined : (base.endsWith("\n") ? base.slice(0, -1) : base).split("\n");
-	}
-
-	private review(arg: string): void {
-		const {git} = this.host;
-		if (!git?.review || !git.stopReview) {
-			this.error("Git isn't available here");
-			return;
-		}
-		if (arg === "off") {
-			git.stopReview();
-		} else {
-			// A pull request's branch replaces the files on disk.
-			if (/^#?\d+$/.test(arg) && this.buffers.some((buffer) => this.bufferChanged(buffer))) {
-				this.error("Write or drop your changes before checking out a pull request");
-				return;
-			}
-			try {
-				git.review(arg || undefined);
-			} catch (error) {
-				this.error((error as Error).message);
-				return;
-			}
-		}
-		for (const buffer of this.buffers) {
-			buffer.gitBase = this.baseLines(buffer.filename);
-			buffer.gitCache = undefined;
-		}
-		this.refreshGit();
-		this.tree?.refreshAll();
-		if (arg === "off") {
-			this.info("Comparing with what's staged again");
-		} else {
-			this.openChangedFiles();
-		}
-	}
-
-	gitChanged(path: string): string | undefined {
-		const code = this.gitStatus.get(path);
-		if (code) {
-			return code === "??" || code[0] === "A" ? "new" : "changed";
-		}
-		const inside = path.endsWith("/") ? path : `${path}/`;
-		for (const key of this.gitStatus.keys()) {
-			if (key.startsWith(inside)) {
-				return "changed";
-			}
-		}
-		return undefined;
-	}
-
-	hunks(): Hunk[] {
-		return this.gitDiff().hunks;
-	}
-
-	gitSign(line: number): Sign | undefined {
-		return this.gitDiff().signs.get(line);
-	}
-
 	private markSaved(): void {
 		this.commitStep();
-		this.savedMark = this.editLog.length;
+		this.tell("saved");
 	}
 
-	// The lines the buffer is compared with. A point in the buffer's own
-	// history is reached by undoing the logged edits made since.
-	private diffBase(): string[] | undefined {
-		const since = this.diffSince;
-		if (since === "git") {
-			return this.gitBase;
-		}
-		const found = typeof since === "number" ? this.editLog.findIndex((logged) => logged.time > since) : -1;
-		const index = since === "saved" ? this.savedMark : since === "opened" ? this.openedMark : found < 0 ? this.editLog.length : found;
-		if (this.sinceCache?.index !== index) {
-			let text = (this.stepBase ?? this.lines).join("\n");
-			for (let i = this.editLog.length - 1; i >= index; i--) {
-				text = this.editLog[i].edit.invert().apply(text);
-			}
-			this.sinceCache = {index, lines: text.split("\n")};
-		}
-		return this.sinceCache.lines;
-	}
-
-	private gitDiff(): {hunks: Hunk[]; signs: Map<number, Sign>} {
-		const base = this.diffBase();
-		if (!base) {
-			return {hunks: [], signs: new Map()};
-		}
-		if (this.gitCache?.revision !== this.revisionCounter || this.gitCache.since !== this.diffSince) {
-			const hunks = diffLines(base, this.lines);
-			this.gitCache = {revision: this.revisionCounter, since: this.diffSince, hunks, signs: signs(hunks)};
-		}
-		return this.gitCache;
-	}
-
-	private ghostLines(): NonNullable<Editor["ghostCache"]> {
-		const diff = this.gitDiff();
-		if (this.ghostCache?.diff !== diff) {
-			const base = this.diffBase() ?? [];
-			const above = new Map<number, Row[]>();
-			let below = NO_ROWS;
-			const kept = new Map<number, Span[]>();
-			const added = new Map<number, Span[]>();
-			for (const hunk of diff.hunks) {
-				if (!hunk.oldCount) {
-					continue;
-				}
-				// Lines changed one for one are read against each other by words.
-				for (let i = 0; hunk.oldCount === hunk.newCount && i < hunk.oldCount; i++) {
-					const words = diffWords(base[hunk.oldStart + i], this.lines[hunk.newStart + i]);
-					if (words) {
-						kept.set(hunk.oldStart + i, words.kept);
-						added.set(hunk.newStart + i, words.added);
-					}
-				}
-				// What the line that replaced it still has steps back, so the
-				// words that went are the ones in red.
-				const old = base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount).map((text, i): Row => ({
-					text,
-					number: hunk.oldStart + i + 1,
-					tone: "deleted",
-					marks: kept.get(hunk.oldStart + i)?.map(([from, to]) => ["diff-same", from, to]),
-				}));
-				if (hunk.newStart > this.last) {
-					below = old;
-				} else {
-					above.set(hunk.newStart, old);
-				}
-			}
-			this.ghostCache = {diff, above, below, added};
-		}
-		return this.ghostCache;
-	}
-
-	// Every row drawn around this buffer's lines: the text deleted from it
-	// while changes show in place, then whatever plugins put there.
+	// Every row plugins draw around this buffer's lines.
 	private around(): Around {
-		const asked = this.plugged.filter(({plugged}) => plugged.rows);
-		if (!this.inlineDiff && !asked.length) {
+		if (!this.plugged.some(({plugged}) => plugged.rows)) {
 			return NOTHING_AROUND;
 		}
-		const diff = this.inlineDiff ? this.gitDiff() : undefined;
-		const ext = this.extra();
-		const had = ext.rows;
-		if (had && had.diff === diff && had.revision === this.revisionCounter && had.generation === this.generation) {
+		const had = this.answered<Around>("rows");
+		if (had) {
 			return had;
 		}
-		const above = new Map<number, Row[]>();
-		const below = new Map<number, Row[]>();
+		// A plugin that asks how tall a line is while answering finds what
+		// there is so far.
+		const all = this.answer("rows", {above: new Map<number, Row[]>(), below: new Map<number, Row[]>()});
 		const add = (side: Map<number, Row[]>, line: number, rows: Row[] | undefined): void => {
 			if (rows?.length && line >= 0 && line <= this.last) {
 				side.set(line, [...(side.get(line) ?? []), ...rows]);
 			}
 		};
-		if (diff) {
-			const deleted = this.ghostLines();
-			for (const [line, rows] of deleted.above) {
-				add(above, line, rows);
-			}
-			// Lines deleted from the end of the file show under its last line.
-			add(below, this.last, deleted.below);
-		}
-		// A plugin that asks how tall a line is while answering finds what
-		// there is so far.
-		const all = {revision: this.revisionCounter, generation: this.generation, diff, above, below};
-		ext.rows = all;
-		const record = this.windowById(this.shown).buffer;
-		for (const {name, plugged} of asked) {
-			for (const each of this.ask(name, "rows", () => plugged.rows?.(this.pluginBuffer(record, name))) ?? []) {
-				add(above, each.line, each.above);
-				add(below, each.line, each.below);
-			}
+		for (const each of this.gather<Between[]>("rows").flat()) {
+			add(all.above, each.line, each.above);
+			add(all.below, each.line, each.below);
 		}
 		return all;
+	}
+
+	// Whether the buffer's lines have nothing drawn between them.
+	private bare(): boolean {
+		const {above, below} = this.around();
+		return !above.size && !below.size;
 	}
 
 	// The rows shown above a line. A closed fold keeps only what's above
@@ -2826,169 +2738,9 @@ export class Editor {
 		return fold && line !== fold.from ? NO_ROWS : above.get(line) ?? NO_ROWS;
 	}
 
-	// The parts of a changed line that the line it replaced didn't have.
-	wordsAdded(line: number): Span[] {
-		return this.inlineDiff ? this.ghostLines().added.get(line) ?? [] : [];
-	}
-
 	rowsBelow(line: number): Row[] {
 		const {below} = this.around();
 		return !below.size || line > this.last || this.folds.closedAt(line) ? NO_ROWS : below.get(line) ?? NO_ROWS;
-	}
-
-	// Deleted lines coming or going move every row below them; the view
-	// scrolls by as much, so the cursor's line stays on the row it had.
-	private setInlineDiff(on: boolean, since = this.diffSince): void {
-		const want = this.cursorRow();
-		this.inlineDiff = on;
-		this.diffSince = since;
-		const {line, col} = this.cursor;
-		let top = this.rowStart(line);
-		let rows = this.rowIn(line, col);
-		while (top > 0 && rows < want) {
-			top = this.rowStart(top - 1);
-			rows += this.lineHeight(top);
-		}
-		this.top = top;
-		this.skip = Math.max(0, rows - want);
-	}
-
-	private showDiff(arg: string): void {
-		const unit = /^(\d+)([smh])$/.exec(arg);
-		if (arg === "off") {
-			this.setInlineDiff(false, "git");
-			this.info("Changes show in the gutter alone again");
-			return;
-		}
-		if (arg === "" || arg === "git") {
-			this.setInlineDiff(true, "git");
-		} else if (arg === "saved" || arg === "opened") {
-			this.setInlineDiff(true, arg);
-		} else if (unit) {
-			this.setInlineDiff(true, Date.now() - Number(unit[1]) * {s: 1000, m: 60_000, h: 3_600_000}[unit[2] as "s" | "m" | "h"]);
-		} else {
-			this.error("Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off");
-			return;
-		}
-		const what = this.diffSince === "git"
-			? this.host.git?.reviewing?.() ?? "what's staged"
-			: this.diffSince === "saved" ? "the last save" : this.diffSince === "opened" ? "the file as it opened" : `${arg} ago`;
-		const count = this.hunks().length;
-		this.info(`${count} change${count === 1 ? "" : "s"} since ${what}`);
-	}
-
-	private hunkAt(line: number): Hunk | undefined {
-		return this.hunks().find((hunk) =>
-			hunk.newCount === 0
-				? line === Math.max(0, hunk.newStart - 1)
-				: hunk.newStart <= line && line < hunk.newStart + hunk.newCount);
-	}
-
-	private nextHunk(from: Pos, forward: boolean, count: number): Pos | null {
-		const starts = this.hunks().map((hunk) => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart));
-		if (!starts.length) {
-			this.info(this.diffBase() ? "No changes in this file" : "This file isn't tracked by git");
-			return null;
-		}
-		let at = from.line;
-		for (let i = 0; i < count; i++) {
-			const next = forward ? starts.find((line) => line > at) : starts.findLast((line) => line < at);
-			if (next === undefined) {
-				break;
-			}
-			at = next;
-		}
-		return at === from.line ? null : {line: at, col: 0};
-	}
-
-	private currentHunk(): Hunk | undefined {
-		if (!this.host.git || !this.filename) {
-			this.error("Git isn't available here");
-			return undefined;
-		}
-		if (!this.diffBase()) {
-			this.error("This file isn't tracked by git");
-			return undefined;
-		}
-		const hunk = this.hunkAt(this.cursor.line);
-		if (!hunk) {
-			this.info("No change on this line");
-		}
-		return hunk;
-	}
-
-	private gitCommand(key: string): void {
-		const {git} = this.host;
-		if (key === "s") {
-			this.openChangedFiles();
-			return;
-		}
-		if (key === "b") {
-			if (git && this.filename) {
-				this.info(git.blame(this.filename, this.cursor.line));
-			} else {
-				this.error("Git isn't available here");
-			}
-			return;
-		}
-		if (key === "d") {
-			this.setInlineDiff(!this.inlineDiff);
-			return;
-		}
-		const hunk = this.currentHunk();
-		const base = this.diffBase();
-		if (!hunk || !base || !git || !this.filename) {
-			return;
-		}
-		const old = base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
-		switch (key) {
-			case "r":
-				this.change();
-				this.lines.splice(hunk.newStart, hunk.newCount, ...old);
-				if (!this.lines.length) {
-					this.lines.push("");
-				}
-				this.cursor = {line: Math.min(hunk.newStart, this.last), col: 0};
-				return;
-			case "a": {
-				if (this.diffSince !== "git") {
-					this.error(":diff git first; only a change from what's staged can be staged");
-					return;
-				}
-				const lines = this.lines;
-				const failed = git.stage(this.filename, (name) => hunkPatch(name, base, lines, hunk));
-				if (failed) {
-					this.error(failed);
-					return;
-				}
-				this.refreshGit();
-				this.info("Staged this change");
-				return;
-			}
-		}
-	}
-
-	private openChangedFiles(query = ""): void {
-		const {git} = this.host;
-		if (!git) {
-			this.error("Git isn't available here");
-			return;
-		}
-		this.gitStatus = git.status();
-		const items: PickerItem[] = [];
-		for (const [path, code] of this.gitStatus) {
-			if (code.includes("D")) {
-				continue;
-			}
-			// A name's colour says whether its file is new or changed.
-			const shown = this.displayPath(path);
-			items.push({label: shown, path: shown});
-		}
-		if (!items.length) {
-			this.info("Nothing has changed");
-			return;
-		}
-		this.showInTree(listCommand("changes", query), items, {keep: git.reviewing?.() !== undefined, others: "unmodified"});
 	}
 
 	private openSearch(query: string): void {
@@ -3202,7 +2954,7 @@ export class Editor {
 			this.clampCursor();
 			this.info(`"${name}" changed on disk; loaded it (u undoes)`);
 		});
-		this.refreshGit();
+		this.tell("refresh");
 		this.fixView();
 	}
 
@@ -3663,7 +3415,7 @@ export class Editor {
 		if (to < from) {
 			return -this.rowsBetween(to, from);
 		}
-		if (!this.options.wrap && !this.inlineDiff) {
+		if (!this.options.wrap && this.bare()) {
 			return this.rowCount(from, to);
 		}
 		let rows = 0;
@@ -5099,8 +4851,23 @@ export class Editor {
 		const count = parsedCount.count;
 		this.lastParse = {register, count, bodyStart: k.i - 1};
 		const n = count ?? 1;
-		if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]" || key === "<C-g>") {
+		const keys = this.boundKeys(key, k);
+		if (keys.length > 1) {
+			key = keys.join("");
+		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
+		}
+		const bound = this.bound.find((each) => each.run && each.keys.join("") === key);
+		if (bound) {
+			// One that changed the text is a change, and a dot repeats it.
+			const parsed: Parsed = {
+				run: () => {
+					const before = this.revisionCounter;
+					this.held(() => this.ask(bound.from, undefined, () => bound.run?.(count)));
+					parsed.repeatable = this.revisionCounter !== before;
+				},
+			};
+			return parsed;
 		}
 
 		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf", "gq", "gc", "=", "!", "g?", "gw"].includes(key)) {
@@ -5408,12 +5175,6 @@ export class Editor {
 				return {run: () => this.openSearch("")};
 			case "<C-t>":
 				return {run: () => this.toggleTerminal()};
-			case "<C-g>s":
-			case "<C-g>b":
-			case "<C-g>d":
-			case "<C-g>r":
-			case "<C-g>a":
-				return {repeatable: key === "<C-g>r", run: () => this.gitCommand(key.slice(-1))};
 			case "gO":
 				return {run: () => this.showSymbols()};
 			case "<C-q>":
@@ -5649,7 +5410,10 @@ export class Editor {
 			? undefined
 			: (count ?? 1) * (parsedCount.count ?? 1);
 		const n = total ?? 1;
-		if (key === "g" || key === "z" || key === "[" || key === "]") {
+		const keys = this.boundKeys(key, k);
+		if (keys.length > 1) {
+			key = keys.join("");
+		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
 		if (operator === "c" && key === "r") {
@@ -6445,6 +6209,25 @@ export class Editor {
 	}
 
 	private parseMotion(key: string, k: KeyReader): Motion | null | undefined {
+		const bound = this.bound.find((each) => each.move && each.keys.join("") === key);
+		if (bound) {
+			// Whether it takes whole lines is known once it has answered.
+			const motion: Motion = {
+				kind: "exclusive",
+				jump: true,
+				move: (from, count) => {
+					const record = this.windowById(this.shown).buffer;
+					const to = this.ask(bound.from, undefined, () => bound.move?.(this.pluginBuffer(record, bound.from), from, count ?? 1));
+					if (!to || to.path !== undefined) {
+						return null;
+					}
+					motion.kind = to.col === undefined ? "linewise" : "exclusive";
+					const line = Math.max(0, Math.min(this.last, to.line));
+					return {line, col: Math.max(0, Math.min(this.lines[line].length, to.col ?? 0))};
+				},
+			};
+			return motion;
+		}
 		const length = (line: number) => this.lines[line].length;
 		const vertical = (sign: number): Motion => ({
 			kind: "linewise",
@@ -6683,13 +6466,6 @@ export class Editor {
 						const ends = this.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
 						return ends.length ? {line: Math.max(...ends), col: p.col} : null;
 					},
-				};
-			case "[c":
-			case "]c":
-				return {
-					kind: "linewise",
-					jump: true,
-					move: (p, c) => this.nextHunk(p, key === "]c", c ?? 1),
 				};
 			case "[d":
 			case "]d":
@@ -8219,7 +7995,10 @@ export class Editor {
 		key = parsedCount.key;
 		const count = parsedCount.count;
 		const n = count ?? 1;
-		if (key === "g" || key === "z" || key === "[" || key === "]") {
+		const keys = this.boundKeys(key, k);
+		if (keys.length > 1) {
+			key = keys.join("");
+		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
 		const operate = (operator: string, linewise = false): Parsed => ({
@@ -9109,10 +8888,6 @@ export class Editor {
 			this.openTerminal(arg);
 			return;
 		}
-		if (own === "git") {
-			this.runGit(arg);
-			return;
-		}
 		if (own === "agent") {
 			this.askAgent(arg.trim(), range);
 			return;
@@ -9144,18 +8919,6 @@ export class Editor {
 		}
 		if (own === "buffers") {
 			this.openBufferPicker(arg);
-			return;
-		}
-		if (own === "diff") {
-			this.showDiff(arg.trim());
-			return;
-		}
-		if (own === "review") {
-			this.review(arg.trim());
-			return;
-		}
-		if (own === "changes") {
-			this.openChangedFiles(arg);
 			return;
 		}
 		if (own === "rename") {
@@ -9244,14 +9007,12 @@ export class Editor {
 					this.savedVersion = this.version;
 					this.markSaved();
 					this.filetype = detectFiletype(arg, this.lines[0]);
-					this.refreshGit();
 				}
 				return;
 			case "file":
 				if (arg) {
 					this.filename = arg;
 					this.filetype = detectFiletype(arg, this.lines[0]);
-					this.refreshGit();
 				}
 				this.info(`"${this.filename ?? "[No Name]"}"${this.modified ? " [Modified]" : ""} ${this.lines.length} lines --${Math.floor(((this.cursor.line + 1) * 100) / this.lines.length)}%--`);
 				return;
@@ -9885,12 +9646,8 @@ export class Editor {
 			this.saveSession();
 		}
 		this.info(`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`);
-		if (path === this.filename) {
-			this.refreshGit();
-		}
 		const said = this.message;
 		this.fire("BufWritePost", path);
-		this.tell("saved");
 		this.message = said;
 		return true;
 	}
@@ -9948,7 +9705,7 @@ export class Editor {
 		}
 		this.loadWindow(this.shown);
 		this.lastDir = old;
-		this.refreshGit();
+		this.tell("refresh");
 		this.info(now);
 	}
 
@@ -10189,29 +9946,6 @@ export class Editor {
 		return output ? output.replace(/\n$/, "").split("\n") : [];
 	}
 
-	private runGit(arg: string): void {
-		const {git} = this.host;
-		if (!git) {
-			this.error("Git isn't available here");
-			return;
-		}
-		const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["status", "--short"];
-		const {output, ok} = git.run(args);
-		this.refreshGit();
-		const text = output.replace(/\n+$/, "");
-		if (!text) {
-			this.info(ok ? `git ${args.join(" ")}: done` : `git ${args.join(" ")} failed`);
-		} else if (!text.includes("\n")) {
-			if (ok) {
-				this.info(text);
-			} else {
-				this.error(text);
-			}
-		} else {
-			this.popup = [/^@@ /m.test(text) ? "```diff" : "```", text, "```"].join("\n");
-		}
-	}
-
 	// :treeadd, :treemove, :treedelete and :treecopy change the files
 	// themselves; a name ending in / is a folder.
 	private treeFile(what: string, arg: string, bang: boolean): void {
@@ -10295,7 +10029,7 @@ export class Editor {
 				this.openTree(this.cwd());
 				return;
 			case "treerefresh":
-				this.refreshGitStatus();
+				this.tell("refresh");
 				this.tree?.refreshAll();
 				this.takeTreeError();
 				return;

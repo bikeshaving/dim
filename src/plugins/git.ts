@@ -1,0 +1,384 @@
+// What has changed: against git, or against the buffer's own past.
+//
+//   :diff [git|saved|opened|5m|off]   show deleted lines in place, compared
+//                                     with what's staged or with the
+//                                     buffer as it was
+//   :changes                          the changed files, in the tree
+//   :review [branch|off]              compare with where this branch left
+//                                     another, as a pull request does
+//   :git ...                          run git
+//
+//   ]c [c    the next and the last change
+//   <C-g>d   show or hide deleted lines     <C-g>s   the changed files
+//   <C-g>r   put a change back              <C-g>a   stage it
+//   <C-g>b   who last changed this line
+import {Edit} from "@b9g/revise/edit.js";
+
+import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
+import type {Between, Buffer, Mark, Plugin, Row, Sign, Where} from "../plugin.ts";
+
+// Git itself, as much of it as is asked.
+export interface Source {
+	// A file's text as staged, or as it was where a review began.
+	base(path: string): string | undefined;
+	branch(): string | undefined;
+	// Each changed file's two letters, as git status gives them.
+	status(): Map<string, string>;
+	stage(path: string, patch: (name: string) => string): string | undefined;
+	blame(path: string, line: number): string;
+	run(args: string[]): {output: string; ok: boolean};
+	review?(name?: string): string | undefined;
+	stopReview?(): void;
+	reviewing?(): string | undefined;
+}
+
+// What a buffer is compared with: git, or a point in its own history.
+type Since = "git" | "saved" | "opened" | number;
+
+interface State {
+	branch?: string;
+	review?: string;
+	status?: Map<string, string>;
+	// Goes up each time git is read again; what was read before is stale.
+	looked?: number;
+	since?: Since;
+	// Whether deleted lines show in place, above where they were.
+	shown?: boolean;
+}
+
+interface Notes {
+	// The versions the text had as it opened and as it was last saved.
+	opened?: number;
+	saved?: number;
+	staged?: {looked: number; path: string | undefined; lines: string[] | undefined};
+	past?: {version: number; lines: string[] | undefined};
+	diff?: Diff;
+}
+
+interface Diff {
+	version: number;
+	base: readonly string[] | undefined;
+	hunks: Hunk[];
+	signs: Map<number, Sign>;
+	// Worked out when deleted lines are first shown.
+	rows?: Between[];
+	marks?: Mark[];
+}
+
+const UNITS = {s: 1000, m: 60_000, h: 3_600_000};
+
+export function git(source: Source): Plugin {
+	return (dim) => {
+		const state = dim.data as State;
+		const notes = (buffer: Buffer): Notes => buffer.data as Notes;
+
+		const look = (): void => {
+			state.branch = source.branch();
+			state.review = source.reviewing?.();
+			state.status = source.status();
+			state.looked = (state.looked ?? 0) + 1;
+		};
+		if (state.looked === undefined) {
+			look();
+		}
+
+		const staged = (buffer: Buffer): string[] | undefined => {
+			const data = notes(buffer);
+			const path = buffer.path;
+			if (data.staged?.looked !== state.looked || data.staged?.path !== path) {
+				let text = path === undefined ? undefined : source.base(path);
+				if (text?.includes("\r\n")) {
+					text = text.replaceAll("\r\n", "\n");
+				}
+				const lines = text === undefined ? undefined : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+				data.staged = {looked: state.looked ?? 0, path, lines};
+			}
+			return data.staged?.lines;
+		};
+
+		// The lines a buffer is compared with. The text it had at a point in
+		// its own history is reached by undoing every change since.
+		const base = (buffer: Buffer): string[] | undefined => {
+			const since = state.since ?? "git";
+			if (since === "git") {
+				return staged(buffer);
+			}
+			const data = notes(buffer);
+			const opened = data.opened ?? 0;
+			const version = since === "saved" ? data.saved ?? opened : since === "opened" ? opened : buffer.at(since);
+			if (data.past?.version !== version) {
+				const edit = buffer.since(version);
+				data.past = {version, lines: edit?.invert().apply(buffer.text()).split("\n")};
+			}
+			return data.past?.lines;
+		};
+
+		const diff = (buffer: Buffer): Diff => {
+			const data = notes(buffer);
+			const from = base(buffer);
+			const version = buffer.version;
+			if (data.diff?.version !== version || data.diff.base !== from) {
+				const hunks = from ? diffLines(from, buffer.lines as string[]) : [];
+				data.diff = {version, base: from, hunks, signs: signs(hunks)};
+			}
+			return data.diff;
+		};
+
+		// Deleted lines as rows above where they were, and what's new in the
+		// lines that took their place.
+		const inline = (buffer: Buffer): {rows: Between[]; marks: Mark[]} => {
+			const found = diff(buffer);
+			if (!found.rows || !found.marks) {
+				const from = found.base ?? [];
+				const {lines} = buffer;
+				const rows: Between[] = [];
+				const marks: Mark[] = [];
+				for (const hunk of found.hunks) {
+					if (!hunk.oldCount) {
+						continue;
+					}
+					// Lines changed one for one are read against each other by words.
+					const kept = new Map<number, Array<[number, number]>>();
+					for (let i = 0; hunk.oldCount === hunk.newCount && i < hunk.oldCount; i++) {
+						const words = diffWords(from[hunk.oldStart + i], lines[hunk.newStart + i]);
+						if (words) {
+							kept.set(hunk.oldStart + i, words.kept);
+							marks.push(...words.added.map(([start, end]): Mark => [hunk.newStart + i, "diff-add", start, end]));
+						}
+					}
+					// What the line that replaced it still has steps back, so the
+					// words that went are the ones in red.
+					const old = from.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount).map((text, i): Row => ({
+						text,
+						number: hunk.oldStart + i + 1,
+						tone: "deleted",
+						marks: kept.get(hunk.oldStart + i)?.map(([start, end]) => ["diff-same", start, end]),
+					}));
+					// Lines deleted from the end of the file show under its last line.
+					rows.push(hunk.newStart >= lines.length ? {line: lines.length - 1, below: old} : {line: hunk.newStart, above: old});
+				}
+				found.rows = rows;
+				found.marks = marks;
+			}
+			return {rows: found.rows, marks: found.marks};
+		};
+
+		const startOf = (hunk: Hunk): number => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart);
+
+		const step = (buffer: Buffer, from: {line: number}, forward: boolean, count: number): Where | undefined => {
+			const found = diff(buffer);
+			const starts = found.hunks.map(startOf);
+			if (!starts.length) {
+				dim.say(found.base ? "No changes in this file" : "This file isn't tracked by git");
+				return undefined;
+			}
+			let at = from.line;
+			for (let i = 0; i < count; i++) {
+				const next = forward ? starts.find((line) => line > at) : starts.findLast((line) => line < at);
+				if (next === undefined) {
+					break;
+				}
+				at = next;
+			}
+			return at === from.line ? undefined : {line: at};
+		};
+
+		// The change the cursor is on, with the lines it's a change from.
+		const here = (): {buffer: Buffer; hunk: Hunk; base: readonly string[]} | undefined => {
+			const buffer = dim.current();
+			const found = diff(buffer);
+			if (!found.base) {
+				dim.fail("This file isn't tracked by git");
+				return undefined;
+			}
+			const {line} = dim.cursor();
+			const hunk = found.hunks.find((each) => (each.newCount === 0 ? line === startOf(each) : each.newStart <= line && line < each.newStart + each.newCount));
+			if (!hunk) {
+				dim.say("No change on this line");
+				return undefined;
+			}
+			return {buffer, hunk, base: found.base};
+		};
+
+		const revert = (): void => {
+			const at = here();
+			if (at) {
+				const {buffer, hunk, base: from} = at;
+				const lines = [...buffer.lines];
+				lines.splice(hunk.newStart, hunk.newCount, ...from.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount));
+				buffer.apply(Edit.diff(buffer.text(), lines.join("\n")));
+				dim.go({line: Math.min(hunk.newStart, buffer.lines.length - 1), col: 0});
+			}
+		};
+
+		const stage = (): void => {
+			const at = here();
+			if (!at) {
+				return;
+			}
+			if ((state.since ?? "git") !== "git") {
+				dim.fail(":diff git first; only a change from what's staged can be staged");
+				return;
+			}
+			const {buffer, hunk, base: from} = at;
+			const failed = source.stage(buffer.path ?? "", (name) => hunkPatch(name, from as string[], buffer.lines as string[], hunk));
+			if (failed) {
+				dim.fail(failed);
+				return;
+			}
+			look();
+			dim.say("Staged this change");
+		};
+
+		const blame = (): void => {
+			const {path} = dim.current();
+			if (path === undefined) {
+				dim.fail("This buffer has no file");
+			} else {
+				dim.say(source.blame(path, dim.cursor().line));
+			}
+		};
+
+		const changes = (query = ""): void => {
+			state.status = source.status();
+			// A name's colour says whether its file is new or changed.
+			const places = [...state.status].filter(([, code]) => !code.includes("D")).map(([path]) => ({path}));
+			if (!places.length) {
+				dim.say("Nothing has changed");
+				return;
+			}
+			dim.list(query ? `changes ${query}` : "changes", places, {keep: source.reviewing?.() !== undefined, others: "unmodified"});
+		};
+
+		return {
+			commands: {
+				diff(arg) {
+					const unit = /^(\d+)([smh])$/.exec(arg);
+					if (arg === "off") {
+						state.shown = false;
+						state.since = "git";
+						dim.say("Changes show in the gutter alone again");
+						return;
+					}
+					if (arg === "" || arg === "git" || arg === "saved" || arg === "opened") {
+						state.since = arg || "git";
+					} else if (unit) {
+						state.since = Date.now() - Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
+					} else {
+						dim.fail("Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off");
+						return;
+					}
+					state.shown = true;
+					const {since} = state;
+					const what = since === "git"
+						? source.reviewing?.() ?? "what's staged"
+						: since === "saved" ? "the last save" : since === "opened" ? "the file as it opened" : `${arg} ago`;
+					const count = diff(dim.current()).hunks.length;
+					dim.say(`${count} change${count === 1 ? "" : "s"} since ${what}`);
+				},
+
+				changes,
+
+				review(arg) {
+					if (!source.review || !source.stopReview) {
+						dim.fail("Git isn't available here");
+						return;
+					}
+					// A pull request is GitHub's to fetch.
+					if (/^#?\d+$/.test(arg)) {
+						dim.run(`pr ${arg.replace("#", "")}`);
+						return;
+					}
+					if (arg === "off") {
+						source.stopReview();
+					} else {
+						try {
+							source.review(arg || undefined);
+						} catch (error) {
+							dim.fail((error as Error).message);
+							return;
+						}
+					}
+					// The tree is read again, and git with it.
+					dim.run("treerefresh");
+					if (arg === "off") {
+						dim.say("Comparing with what's staged again");
+					} else {
+						changes();
+					}
+				},
+
+				git(arg) {
+					const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["status", "--short"];
+					const {output, ok} = source.run(args);
+					look();
+					const text = output.replace(/\n+$/, "");
+					if (!text) {
+						dim.say(ok ? `git ${args.join(" ")}: done` : `git ${args.join(" ")} failed`);
+					} else if (text.includes("\n")) {
+						dim.show([/^@@ /m.test(text) ? "```diff" : "```", text, "```"].join("\n"));
+					} else if (ok) {
+						dim.say(text);
+					} else {
+						dim.fail(text);
+					}
+				},
+			},
+
+			keys: {
+				"<C-g>s": () => changes(),
+				"<C-g>b": blame,
+				"<C-g>d": () => {
+					state.shown = !state.shown;
+				},
+				"<C-g>r": revert,
+				"<C-g>a": stage,
+			},
+
+			motions: {
+				"]c": (buffer, from, count) => step(buffer, from, true, count),
+				"[c": (buffer, from, count) => step(buffer, from, false, count),
+			},
+
+			rows: (buffer) => (state.shown ? inline(buffer).rows : undefined),
+
+			marks: (buffer) => (state.shown ? inline(buffer).marks : undefined),
+
+			// A deleted line that shows in place needs no sign as well.
+			signs(buffer) {
+				const all = diff(buffer).signs;
+				return state.shown ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
+			},
+
+			status: () => (state.branch && state.review ? `${state.review}...${state.branch}` : state.branch),
+
+			file(path) {
+				const status = state.status ?? new Map<string, string>();
+				const code = status.get(path);
+				if (code) {
+					return code === "??" || code[0] === "A" ? "new" : "changed";
+				}
+				const inside = path.endsWith("/") ? path : `${path}/`;
+				for (const key of status.keys()) {
+					if (key.startsWith(inside)) {
+						return "changed";
+					}
+				}
+				return undefined;
+			},
+
+			opened(buffer) {
+				const data = notes(buffer);
+				data.opened = data.saved = buffer.version;
+				look();
+			},
+
+			saved(buffer) {
+				notes(buffer).saved = buffer.version;
+				look();
+			},
+
+			refresh: look,
+		};
+	};
+}
