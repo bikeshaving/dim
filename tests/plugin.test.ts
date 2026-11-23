@@ -5,6 +5,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import {Editor, type Host} from "../src/editor.ts";
 import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
+import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import github from "../src/plugins/github.ts";
 
@@ -265,4 +266,52 @@ test("a plugin's keys and motions run, a key that changes text repeats, and a mo
 	assert.equal(editor.sign(1), "add");
 	assert.deepEqual(editor.marksOn(0), [["strong", 0, 2]]);
 	assert.equal(editor.fileTone("/p/a.txt"), "new");
+});
+
+test("a plugin's notes show as a language server's do, and :check reads them from what a program prints", async () => {
+	assert.deepEqual([...read("src/a.ts(3,7): error TS2322: Not a number.\nb.c:4:2: warning: unused\nb.c:9: wrong\nFound 3 errors.\n", "/p")], [
+		["/p/src/a.ts", [{line: 2, col: 6, severity: "error", message: "TS2322: Not a number."}]],
+		["/p/b.c", [{line: 3, col: 1, severity: "warning", message: "unused"}, {line: 8, col: 0, severity: "error", message: "wrong"}]],
+	]);
+
+	const ran: string[] = [];
+	const editor = editorWith({check}, undefined, {
+		async run(program, args) {
+			ran.push([program, ...args].join(" "));
+			return {output: "a.txt:2:1: error: no twos\nother.txt:1:1: warning: hm\n", ok: false};
+		},
+		list: () => [{name: "a.txt", directory: false}],
+	});
+	editor.setDiagnostics("a.txt", [{line: 0, col: 0, endLine: 0, endCol: 3, severity: "warning", message: "from the server"}]);
+	assert.equal(editor.fileDiagnostics.length, 1);
+	editor.feedKeys(":check lint .<CR>");
+	await settled();
+	assert.deepEqual(ran, ["sh -c lint . 2>&1"]);
+	assert.equal(editor.message?.text, "2 found by lint .");
+	assert.deepEqual(editor.fileDiagnostics.map((note) => note.message), ["from the server", "no twos"]);
+	assert.equal(editor.fileDiagnostics, editor.fileDiagnostics);
+	assert.deepEqual(editor.lineDiagnostics(1), [{line: 1, col: 0, endLine: 1, endCol: 1, severity: "error", message: "no twos"}]);
+	assert.deepEqual(editor.tree?.finder?.matches.map((match) => match.item.label), ["1  warning: from the server", "2  error: no twos", "1  warning: hm"]);
+	editor.feedKeys("<C-w>l]d");
+	assert.equal(editor.cursor.line, 1);
+
+	editor.feedKeys(":check off<CR>");
+	await settled();
+	assert.deepEqual(editor.fileDiagnostics.map((note) => note.message), ["from the server"]);
+});
+
+test("a plugin's words are offered beside a language server's", async () => {
+	const editor = editorWith({
+		words: () => ({
+			complete: (_buffer, at, typed) => (at.line === 0 ? [{label: `${typed}ward`}, {label: "other"}] : undefined),
+		}),
+		late: () => ({
+			complete: async (_buffer, _at, typed) => [{label: `${typed}wards`, insert: `${typed}wards!`}],
+		}),
+	}, {"a.txt": "on\n"});
+	editor.feedKeys("A<C-x><C-o>");
+	await settled();
+	assert.equal(editor.lines[0], "onward");
+	editor.feedKeys("<C-n>");
+	assert.equal(editor.lines[0], "onwards!");
 });

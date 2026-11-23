@@ -17,7 +17,7 @@ import {
 	type Split,
 } from "./layout.ts";
 import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
-import type {Anchor, Between, Buffer as PluginBuffer, Dim, Mark, Plugged, Plugin, Row, Sign} from "./plugin.ts";
+import type {Anchor, Between, Buffer as PluginBuffer, Dim, Mark, Note, Plugged, Plugin, Row, Sign} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
@@ -470,6 +470,7 @@ let revisions = Date.now();
 const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
 const NO_MARKS: Array<[string, number, number]> = [];
+const NO_NOTES: Diagnostic[] = [];
 
 // The rows drawn around a buffer's lines, by the line they're beside.
 interface Around {
@@ -768,6 +769,7 @@ export class Editor {
 	private ext: Ext | undefined = undefined;
 	private plugged: Array<{name: string; plugged: Plugged}> = [];
 	private bound: Bound[] = [];
+	private noted: {generation: number; all: Map<string, Diagnostic[]>; files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>} | undefined;
 	private pluginData: Record<string, Record<string, unknown>> = {};
 	// Goes up whenever a plugin's answers may have changed.
 	private generation = 0;
@@ -2572,7 +2574,11 @@ export class Editor {
 			},
 			current: () => this.pluginBuffer(this.windowById(this.shown).buffer, name),
 			cwd: () => this.cwd(),
-			run: (command) => this.ex(command),
+			// What the plugin knows may have changed since it was last asked.
+			run: (command) => {
+				this.generation++;
+				this.ex(command);
+			},
 			say: (text) => this.info(text),
 			fail: (text) => this.error(text),
 			show: (text) => {
@@ -2596,7 +2602,7 @@ export class Editor {
 				}
 				const done = await this.host.run(program, args, input);
 				if (!done.ok) {
-					throw new Error(done.output.trim().split("\n")[0] || `${program} failed`);
+					throw Object.assign(new Error(done.output.trim().split("\n")[0] || `${program} failed`), {output: done.output});
 				}
 				return done.output;
 			},
@@ -4636,9 +4642,25 @@ export class Editor {
 		);
 	}
 
+	// What plugins note, by whole path, in the shape a language server's
+	// reports have.
+	private pluginNotes(): Map<string, Diagnostic[]> {
+		if (this.noted?.generation !== this.generation) {
+			const all = new Map<string, Diagnostic[]>();
+			for (const {name, plugged} of this.plugged) {
+				for (const [path, notes] of (plugged.notes && this.ask(name, "notes", () => plugged.notes?.())) || []) {
+					all.set(path, [...(all.get(path) ?? []), ...notes.map(({line, col = 0, endLine = line, endCol = col + 1, severity = "error", message}: Note) => ({line, col, endLine, endCol, severity, message}))]);
+				}
+			}
+			this.noted = {generation: this.generation, all, files: new Map()};
+		}
+		return this.noted.all;
+	}
+
 	private showDiagnostics(query = ""): void {
 		const items: PickerItem[] = [];
-		for (const [path, list] of this.diagnostics) {
+		const noted = [...this.pluginNotes()].map(([path, list]): [string, Diagnostic[]] => [this.displayPath(path), list]);
+		for (const [path, list] of [...this.diagnostics, ...noted]) {
 			for (const note of list) {
 				items.push({
 					label: `${note.line + 1}  ${note.severity}: ${note.message.split("\n")[0]}`,
@@ -4667,7 +4689,23 @@ export class Editor {
 	}
 
 	get fileDiagnostics(): Diagnostic[] {
-		return (this.filename !== undefined && this.diagnostics.get(this.filename)) || [];
+		const {filename} = this;
+		const reported = (filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
+		if (filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)) {
+			return reported;
+		}
+		const noted = this.pluginNotes().get(resolve(this.cwd(), filename));
+		if (!noted) {
+			return reported;
+		}
+		// The two together are worked out once for each time either changes.
+		const files = this.noted!.files;
+		let both = files.get(filename);
+		if (both?.reported !== reported) {
+			both = {reported, all: [...reported, ...noted]};
+			files.set(filename, both);
+		}
+		return both.all;
 	}
 
 	lineDiagnostics(line: number): Diagnostic[] {
@@ -7564,22 +7602,40 @@ export class Editor {
 	// for while typing, its answers join the words already on offer.
 	private completeFromServer(typing = false): void {
 		const {host, filename, revision} = this;
-		if (!host.completion || filename === undefined || !host.hasLanguageServer?.(filename)) {
+		const {line, col} = this.cursor;
+		const prefix = this.wordBefore();
+		// A language server and plugins are asked alike, and what each
+		// offers goes into one menu.
+		const asked: Array<Promise<Completion[]>> = [];
+		if (host.completion && filename !== undefined && host.hasLanguageServer?.(filename)) {
+			asked.push(host.completion(filename, this.lines.join("\n"), line, col));
+		}
+		const record = this.windowById(this.shown).buffer;
+		for (const {name, plugged} of this.plugged) {
+			const offered = plugged.complete && this.ask(name, "complete", () => plugged.complete?.(this.pluginBuffer(record, name), {line, col}, prefix));
+			if (offered) {
+				asked.push(Promise.resolve(offered).then((items) => items.map((item) => ({...item, insert: item.insert ?? item.label}))));
+			}
+		}
+		if (!asked.length) {
 			if (!typing) {
-				this.error("No language server completes this file");
+				this.error("Nothing completes this file");
 			}
 			return;
 		}
-		const {line, col} = this.cursor;
-		const prefix = this.wordBefore();
 		if (!typing) {
 			this.info("Completing...");
 		}
 		const here = (): boolean => this.filename === filename && this.revision === revision && this.mode === "insert" &&
 			this.cursor.line === line && this.cursor.col === col;
-		host.completion(filename, this.lines.join("\n"), line, col).then((found) => {
+		Promise.allSettled(asked).then((settled) => {
 			if (!here()) {
 				return;
+			}
+			const failed = settled.find((each) => each.status === "rejected");
+			const found = settled.flatMap((each) => (each.status === "fulfilled" ? each.value : []));
+			if (failed && !found.length) {
+				throw failed.reason;
 			}
 			const typed = prefix.toLowerCase();
 			const items = found.filter((item) => item.label.toLowerCase().startsWith(typed) && item.insert !== prefix).slice(0, 200);
@@ -7600,7 +7656,7 @@ export class Editor {
 				this.error("Nothing to complete with here");
 			}
 			host.redraw?.();
-		}, (error: Error) => {
+		}).catch((error: Error) => {
 			if (!typing && here()) {
 				this.error(error.message);
 				host.redraw?.();

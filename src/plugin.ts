@@ -42,6 +42,27 @@ export type Sign = "add" | "change" | "delete" | "delete-above";
 // Part of a line to show as a syntax group, such as "diff-add".
 export type Mark = [line: number, group: string, from: number, to: number];
 
+// Something to say about a place in a file, as a compiler would: the text
+// is underlined, its line's number takes the colour, and the message shows
+// while the cursor is on the line. With no end it's the one character.
+export interface Note {
+	line: number;
+	col?: number;
+	endLine?: number;
+	endCol?: number;
+	// An error unless said.
+	severity?: "error" | "warning" | "info";
+	message: string;
+}
+
+// Something to finish a word with. What goes into the text is the label
+// unless said.
+export interface Completion {
+	label: string;
+	insert?: string;
+	detail?: string;
+}
+
 // A line of a buffer that stays with its text as the text around it
 // changes.
 export interface Anchor {
@@ -116,7 +137,7 @@ export interface Dim {
 	// Shows a menu.
 	pick(title: string, choices: Choice[]): void;
 	// Runs a program to its end and gives what it printed. A program that
-	// fails throws its complaint.
+	// fails throws its complaint, with all it printed as the error's output.
 	exec(program: string, args: string[], input?: string): Promise<string>;
 	// Draws again, asking every plugin for its rows and status afresh. Dim
 	// does this itself after a command, a change, an open or a save.
@@ -143,6 +164,12 @@ export interface Plugged {
 	marks?(buffer: Buffer): Mark[] | undefined;
 	// A word or two for the buffer's status line.
 	status?(buffer: Buffer): string | undefined;
+	// Every note there is, by the whole path of the file it's on. They
+	// show beside what a language server reports, and :errors lists them.
+	notes?(): Map<string, Note[]> | undefined;
+	// Words to offer for what's being typed before the cursor, beside
+	// those a language server offers.
+	complete?(buffer: Buffer, at: {line: number; col: number}, typed: string): Completion[] | Promise<Completion[]> | undefined;
 	// How a file's name is drawn in the tree.
 	file?(path: string): "new" | "changed" | undefined;
 	// What's outside Dim may have changed: the tree was read again, the

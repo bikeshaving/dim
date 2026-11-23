@@ -534,6 +534,14 @@ Dim remembers command and search history, recent files (`:oldfiles`), capital
 marks, and where the cursor was in each file, in `~/.local/state/dim` (or
 `$XDG_STATE_HOME/dim`).
 
+## Checking with a compiler or linter
+
+`:check bunx tsc --noEmit` runs a program and reads what it prints. Each line
+that begins with a place, as `path:3:7: message` or `path(3,7): message`,
+becomes a note on that line, shown as a language server's errors are, and
+the tree lists them all. `:check` alone runs the last one again, and
+`:check off` puts the notes away. `]d` and `[d` step through them.
+
 ## Plugins
 
 A plugin is a TypeScript or JavaScript file in `~/.config/dim/plugins`. Its
@@ -565,12 +573,17 @@ That is all a plugin can add:
 - `signs(buffer)` and `marks(buffer)`: what the gutter shows beside lines,
   and parts of lines to show as a syntax group.
 - `status(buffer)`: a word or two for the status line.
+- `notes()`: things to say about places in files, as a compiler would. They
+  show as a language server's errors and warnings do, and `:errors` lists
+  them.
+- `complete(buffer, at, typed)`: words to offer for what's being typed,
+  beside a language server's. It can be `async`.
 - `file(path)`: whether a file's name shows in the tree as new or changed.
 - `changed(buffer, edit)`, `opened(buffer)`, `saved(buffer)`: what happened
   to a buffer. A change comes as the edit that made it.
 - `refresh()`: what's outside Dim may have changed.
 
-Everything under [Git](#git) is a plugin made of these.
+Everything under [Git](#git) is a plugin made of these, and so is `:check`.
 
 Dim asks for rows, signs, marks and status again only after the text
 changes, a command or key of a plugin's finishes, or the plugin calls
@@ -584,7 +597,7 @@ gives a line that stays with its text as the buffer changes, and
 `cursor()` and `go(place)`, `list(command, places)` for the tree,
 `pick(title, choices)` for a menu, and `exec(program, args)` for running
 something without holding Dim up. `src/plugin.ts` has the types, and
-`src/plugins/git.ts` and `src/plugins/github.ts` are plugins to read. A plugin runs inside Dim with
+`src/plugins/check.ts` is the shortest plugin to read. A plugin runs inside Dim with
 everything Dim can do, so only install ones you'd run as programs. One that
 throws says so and is left out. Saving a plugin's file reloads it when Dim
 runs under `bun --hot`.
