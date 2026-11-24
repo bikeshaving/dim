@@ -2053,13 +2053,6 @@ export class Editor {
 		this.fixView();
 	}
 
-	setText(text: string): void {
-		this.load(text);
-		this.cursor = {line: 0, col: 0};
-		this.resetHistory();
-		this.savedVersion = this.version;
-	}
-
 	// Takes these plugins, by name, in place of any it had. Each is a
 	// function that's given Dim and gives back what it adds. What went
 	// wrong with any of them is given back.
@@ -2375,8 +2368,6 @@ export class Editor {
 				const fill = (): void => {
 					if (text !== undefined) {
 						this.load(text);
-						this.resetHistory();
-						this.savedVersion = this.version;
 					}
 					if (text !== undefined || !had) {
 						this.filetype = options?.filetype ?? "";
@@ -2441,18 +2432,6 @@ export class Editor {
 		};
 	}
 
-	private resetHistory(): void {
-		if (this.ext) {
-			this.ext.dropped += this.editLog.length;
-		}
-		this.undoHistory = new EditHistory();
-		this.editLog = [];
-		this.initialText = this.lines.join("\n");
-		this.stepBase = undefined;
-		this.group = undefined;
-		this.changeOpen = false;
-	}
-
 	text(): string {
 		if (this.lines.length === 1 && this.lines[0] === "") {
 			return "";
@@ -2496,8 +2475,6 @@ export class Editor {
 			this.load(content);
 			this.info(`"${path}" ${this.lines.length}L, ${byteLength(content)}B`);
 		}
-		this.resetHistory();
-		this.savedVersion = this.version;
 		if (content !== undefined) {
 			this.loadUndo(path);
 			const place = this.lastPlaces.get(resolve(this.cwd(), path));
@@ -2620,7 +2597,9 @@ export class Editor {
 		this.searchTimer.unref?.();
 	}
 
-	private load(content: string): void {
+	// Gives the buffer in hand new text, as its file has it: the text is
+	// unchanged from here, and its history starts over.
+	load(content: string): void {
 		this.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
 		if (this.dos) {
 			content = content.replaceAll("\r\n", "\n");
@@ -2635,6 +2614,16 @@ export class Editor {
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.lastFoldLevel = OPEN_ALL_LEVEL;
 		this.dropFolds();
+		if (this.ext) {
+			this.ext.dropped += this.editLog.length;
+		}
+		this.undoHistory = new EditHistory();
+		this.editLog = [];
+		this.initialText = this.lines.join("\n");
+		this.stepBase = undefined;
+		this.group = undefined;
+		this.changeOpen = false;
+		this.savedVersion = this.version;
 	}
 
 	feedKeys(text: string): void {
@@ -3424,10 +3413,6 @@ export class Editor {
 		return {line, col};
 	}
 
-	setTop(line: number): void {
-		this.top = line;
-	}
-
 	private wantCol(line: number): number {
 		const text = this.lines[line];
 		const insert = this.mode === "insert" || this.mode === "replace";
@@ -4117,8 +4102,6 @@ export class Editor {
 		this.withBuffer(buffer, () => {
 			this.filename = path;
 			this.load(content ?? "\n");
-			this.resetHistory();
-			this.savedVersion = this.version;
 			this.filetype = detectFiletype(path, this.lines[0]);
 		});
 		this.options.foldlevel = level;

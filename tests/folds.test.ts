@@ -14,7 +14,7 @@ const host: Host = {
 function edit(text: string, keys: string, height = 23): Editor {
 	const editor = new Editor(host);
 	editor.setSize(80, height);
-	editor.setText(text);
+	editor.load(text);
 	editor.feedKeys(keys);
 	return editor;
 }
@@ -301,7 +301,7 @@ test("the ruler counts rows", () => {
 
 test("a new file drops the old folds", () => {
 	const editor = edit(CODE, "jzc");
-	editor.setText("a\n  b\n  c");
+	editor.load("a\n  b\n  c");
 	assert.equal(editor.folds.hasClosed, false);
 });
 
@@ -456,7 +456,7 @@ test("a shrunken header keeps the outermost line, and the cursor keeps room for 
 	const body = Array.from({length: 40}, (_, i) => `      call${i}();`);
 	const text = ["for (const a of x) {", "  for (const b of y) {", "    for (const c of z) {", "      for (const d of w) {", ...body, "      }", "    }", "  }", "}"].join("\n");
 	const editor = typed(text, "", "typescript");
-	editor.setTop(10);
+	editor.top = 10;
 	assert.deepEqual(editor.stickyLines(10, 1).lines, [0]);
 	assert.deepEqual(editor.stickyLines(10, 2).lines, [0, 3]);
 	assert.deepEqual(editor.stickyLines(10, 3).lines, [0, 2, 3]);

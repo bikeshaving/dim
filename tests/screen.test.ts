@@ -115,7 +115,7 @@ for (const wrap of [true, false]) {
 			const next = random(seed);
 			const editor = new Editor(host);
 			editor.setSize(SIZES[seed % SIZES.length][0], SIZES[seed % SIZES.length][1]);
-			editor.setText(json(next));
+			editor.load(json(next));
 			editor.feedKeys(`:set ft=json<CR>:set ${wrap ? "" : "no"}wrap<CR>`);
 			const keys: string[] = [];
 			for (let step = 0; step < 80; step++) {
@@ -138,7 +138,7 @@ test("a wrapped line above nested blocks doesn't make the header repeat lines sh
 	editor.setSize(40, 12);
 	const long = `  "name": "${"a long description that wraps ".repeat(4)}",`;
 	const inner = Array.from({length: 30}, (_, i) => `      "k${i}": ${i},`);
-	editor.setText(["{", long, long, "  \"poop\": {", "    \"poop\": {", ...inner, "      \"end\": 0", "    }", "  }", "}"].join("\n"));
+	editor.load(["{", long, long, "  \"poop\": {", "    \"poop\": {", ...inner, "      \"end\": 0", "    }", "  }", "}"].join("\n"));
 	editor.feedKeys(":set ft=json<CR>6G");
 	for (let i = 0; i < 6; i++) {
 		editor.feedKeys("k");

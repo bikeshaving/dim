@@ -45,7 +45,7 @@ test("reparses after edits", () => {
 test("the editor's revision changes with every edit inside one insert", async () => {
 	const {Editor} = await import("../src/editor.ts");
 	const editor = new Editor({read: () => undefined, write() {}, exists: () => false, quit() {}});
-	editor.setText("let a = 1;");
+	editor.load("let a = 1;");
 	const seen = new Set([editor.revision]);
 	for (const key of ["O", "c", "o", "n", "s", "t", "<Esc>", "u", "<C-r>"]) {
 		const before = editor.revision;

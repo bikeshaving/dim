@@ -28,7 +28,7 @@ function fakeHost(files: Record<string, string> = {}): FakeHost {
 
 function edit(text: string, keys: string, host = fakeHost()): Editor {
 	const editor = new Editor(host);
-	editor.setText(text);
+	editor.load(text);
 	editor.feedKeys(keys);
 	return editor;
 }
@@ -186,7 +186,7 @@ test("dot repeats a visual change on the same amount of text", () => {
 test("scrolling keys work in visual mode and grow the selection", () => {
 	const editor = new Editor(fakeHost());
 	editor.setSize(40, 10);
-	editor.setText(Array.from({length: 50}, (_, i) => `line ${i}`).join("\n"));
+	editor.load(Array.from({length: 50}, (_, i) => `line ${i}`).join("\n"));
 	editor.feedKeys("V<C-d>");
 	assert.equal(editor.mode, "visual-line");
 	assert.equal(editor.cursor.line, 9);

@@ -8,7 +8,7 @@ const host: Host = {read: () => undefined, write() {}, exists: () => false, quit
 
 function edit(text: string, keys: string): Editor {
 	const editor = new Editor(host);
-	editor.setText(text);
+	editor.load(text);
 	editor.feedKeys(keys);
 	return editor;
 }
@@ -81,7 +81,7 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 		let state = seed;
 		const random = () => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648);
 		const editor = new Editor(host);
-		editor.setText("alpha beta 1\n\tgamma delta\n\nepsilon zeta 42\neta theta");
+		editor.load("alpha beta 1\n\tgamma delta\n\nepsilon zeta 42\neta theta");
 		const sequence: string[] = [];
 		for (let i = 0; i < 80; i++) {
 			const key = KEYS[Math.floor(random() * KEYS.length)];

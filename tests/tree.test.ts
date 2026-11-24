@@ -166,7 +166,7 @@ test("Ctrl-n toggles the tree from the file and from the tree", () => {
 
 test("Ctrl-n still moves down in visual mode", () => {
 	const editor = new Editor(host());
-	editor.setText("a\nb\nc");
+	editor.load("a\nb\nc");
 	editor.feedKeys("V<C-n>d");
 	assert.deepEqual(editor.lines, ["c"]);
 });
