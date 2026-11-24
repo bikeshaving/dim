@@ -523,3 +523,6 @@ export function bringsIn(lines: readonly string[], line: number): boolean {
 	}
 	return BRINGS_IN.test(lines[start] ?? "");
 }
+
+// What closes each bracket and quote.
+export const PAIRS: Record<string, string> = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`"};

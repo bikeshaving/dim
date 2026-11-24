@@ -1,6 +1,6 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
 import {motions as motionKeys} from "./motions.ts";
-import {normal as normalKeys, visual as visualKeys} from "./keys.ts";
+import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
 import {Edit} from "@b9g/revise/edit.js";
@@ -40,6 +40,7 @@ import {
 	type LoggedEdit,
 	movedOffset,
 	offsetOf,
+	PAIRS,
 	posAt,
 	type Pos,
 	type ScreenRow,
@@ -734,7 +735,7 @@ export class Editor {
 	changeAt = 0;
 	// <C-o> in insert mode: one normal command, then back to inserting.
 	private insertOnce: Pos | undefined;
-	private insertLiteral = false;
+	insertLiteral = false;
 	private searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} | undefined;
 	private incPattern: string | undefined;
 	private cmdComplete: {base: string; tail: string; items: string[]; index: number} | undefined;
@@ -800,7 +801,7 @@ export class Editor {
 	private foldLines: string[] | undefined;
 	private foldsRevision = 0;
 	openFoldAtCursor = false;
-	private want = 0;
+	want = 0;
 	private keepWant = false;
 	private scrolled = false;
 	undoHistory = new EditHistory();
@@ -833,7 +834,7 @@ export class Editor {
 	private insertPrelude: (() => void) | undefined;
 	private repeatingInsert = false;
 	replaced: Array<string | undefined> = [];
-	private insertRegister = false;
+	insertRegister = false;
 	private cmdlineRegister = false;
 	cmdlineCount: number | undefined;
 	history: Record<string, string[]> = {":": [], "/": []};
@@ -5387,7 +5388,7 @@ export class Editor {
 		return displayCol(whitespace, whitespace.length, this.options.tabstop);
 	}
 
-	private softTab(): number {
+	softTab(): number {
 		const {softtabstop, shiftwidth, tabstop} = this.options;
 		return softtabstop < 0 ? shiftwidth || tabstop : softtabstop;
 	}
@@ -6668,7 +6669,7 @@ export class Editor {
 		}, () => {});
 	}
 
-	private insertEdit(key: string): void {
+	insertEdit(key: string): void {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		if (this.insertRegister) {
@@ -6729,159 +6730,9 @@ export class Editor {
 			this.showSignature();
 			return;
 		}
-		const pairs: Record<string, string> = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`"};
-		switch (key) {
-			case "<CR>":
-			case "<C-m>":
-			case "<C-j>": {
-				this.change();
-				const head = text.slice(0, col);
-				const tail = text.slice(col);
-				const indent = this.options.autoindent ? leading(head) : "";
-				// A line left open by a bracket indents what follows, and a
-				// bracket closing it straight away drops to a line of its own.
-				const opened = this.options.autoindent && this.mode === "insert" ? /[([{]\s*$/.exec(head) : null;
-				if (opened) {
-					const deeper = this.makeIndent(this.indentWidth(indent) + (this.options.shiftwidth || this.options.tabstop));
-					const closes = tail.trimStart()[0] === pairs[opened[0][0]];
-					this.lines.splice(line, 1, head, deeper + (closes ? "" : tail.trimStart()), ...(closes ? [indent + tail.trimStart()] : []));
-					this.cursor = {line: line + 1, col: deeper.length};
-					return;
-				}
-				this.lines.splice(line, 1, head.trim() === "" ? "" : head, indent + tail);
-				this.cursor = {line: line + 1, col: indent.length};
-				return;
-			}
-			case "<C-v>":
-			case "<C-q>":
-				this.insertLiteral = true;
-				return;
-			case "<C-e>":
-			case "<C-y>": {
-				const other = this.lines[line + (key === "<C-e>" ? 1 : -1)];
-				const {tabstop} = this.options;
-				const at = other === undefined ? -1 : colFromDisplay(other, displayCol(text, col, tabstop), tabstop);
-				if (other !== undefined && at < other.length) {
-					this.typeText(other.slice(at, charEnd(other, at)));
-				}
-				return;
-			}
-			case "<BS>":
-			case "<C-h>":
-				if (this.mode === "replace") {
-					if (col === 0) {
-						return;
-					}
-					const original = this.replaced.pop() ?? "";
-					const previous = charStart(text, col);
-					this.change();
-					this.lines[line] = text.slice(0, previous) + original + text.slice(col);
-					this.cursor.col = previous;
-					return;
-				}
-				if (this.options.autopairs && col > 0 && pairs[text[col - 1]] === text[col]) {
-					this.change();
-					this.lines[line] = text.slice(0, col - 1) + text.slice(col + 1);
-					this.cursor.col = col - 1;
-					return;
-				}
-				if (col > 0) {
-					const step = this.softTab();
-					let start = charStart(text, col);
-					if (step && text[col - 1] === " ") {
-						const {tabstop} = this.options;
-						const column = displayCol(text, col, tabstop);
-						const target = column - (column % step || step);
-						start = col;
-						while (start > 0 && text[start - 1] === " " && displayCol(text, start - 1, tabstop) >= target) {
-							start--;
-						}
-					}
-					this.change();
-					this.lines[line] = text.slice(0, start) + text.slice(col);
-					this.cursor.col = start;
-				} else if (line > 0) {
-					this.change();
-					const previous = this.lines[line - 1];
-					this.lines.splice(line - 1, 2, previous + text);
-					this.cursor = {line: line - 1, col: previous.length};
-				}
-				return;
-			case "<Del>":
-				if (col < text.length) {
-					this.change();
-					this.lines[line] = text.slice(0, col) + text.slice(charEnd(text, col));
-				} else if (line < this.last) {
-					this.change();
-					this.lines.splice(line, 2, text + this.lines[line + 1]);
-				}
-				return;
-			case "<Tab>": {
-				if (this.options.expandtab) {
-					const step = this.softTab() || this.options.tabstop;
-					const column = displayCol(text, col, this.options.tabstop);
-					this.typeText(" ".repeat(step - (column % step)));
-				} else {
-					this.typeText("\t");
-				}
-				return;
-			}
-			case "<C-w>": {
-				if (col === 0) {
-					this.insertEdit("<BS>");
-					return;
-				}
-				let start = col;
-				while (start > 0 && /\s/.test(text[start - 1])) start--;
-				const cls = charClass(text[start - 1], false);
-				while (start > 0 && cls !== 0 && charClass(text[start - 1], false) === cls) start--;
-				this.change();
-				this.lines[line] = text.slice(0, start) + text.slice(col);
-				this.cursor.col = start;
-				return;
-			}
-			case "<C-u>": {
-				if (col === 0) {
-					this.insertEdit("<BS>");
-					return;
-				}
-				const indent = leading(text).length;
-				const start = col > indent ? indent : 0;
-				this.change();
-				this.lines[line] = text.slice(0, start) + text.slice(col);
-				this.cursor.col = start;
-				return;
-			}
-			case "<C-t>":
-			case "<C-d>": {
-				const before = text.length;
-				this.shiftLines(line, line, key === "<C-t>" ? 1 : -1);
-				this.cursor.col = Math.max(0, col + this.lines[line].length - before);
-				return;
-			}
-			case "<C-r>":
-				this.insertRegister = true;
-				return;
-			case "<Left>":
-				this.cursor.col = charStart(text, col);
-				return;
-			case "<Right>":
-				this.cursor.col = charEnd(text, col);
-				return;
-			case "<Up>":
-			case "<Down>": {
-				const target = line + (key === "<Up>" ? -1 : 1);
-				if (target >= 0 && target <= this.last) {
-					this.cursor = {line: target, col: colFromDisplay(this.lines[target], this.want, this.options.tabstop)};
-				}
-				return;
-			}
-			case "<Home>":
-				this.cursor.col = 0;
-				return;
-			case "<End>":
-				this.cursor.col = text.length;
-				return;
+		if (Object.hasOwn(insertKeys, key)) {
+			insertKeys[key](this, {key, line, col, text});
+			return;
 		}
 		if (!isChar(key)) {
 			return;
@@ -6904,7 +6755,7 @@ export class Editor {
 				this.cursor.col = col + 1;
 				return;
 			}
-			const close = pairs[key];
+			const close = PAIRS[key];
 			const quote = close === key;
 			if (close && (next === "" || /[\s)\]}>,;]/.test(next)) && !(quote && /[\w\\]/.test(text[col - 1] ?? ""))) {
 				this.typeText(key + close);
@@ -6915,7 +6766,7 @@ export class Editor {
 		this.typeText(key);
 	}
 
-	private typeText(chars: string): void {
+	typeText(chars: string): void {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		this.change();

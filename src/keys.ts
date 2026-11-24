@@ -3,7 +3,7 @@
 import {resolve} from "node:path";
 
 import {byteLength, type Editor, type KeyReader, type Parsed, type Range} from "./editor.ts";
-import {charEnd, charStart, displayCol, escapeVim, firstNonBlank, isChar, leading, toggleCase} from "./text.ts";
+import {charClass, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, leading, PAIRS, toggleCase} from "./text.ts";
 
 // What was typed around a key.
 export interface Typed {
@@ -982,4 +982,182 @@ const SAME_VISUAL: Record<string, string> = {
 
 for (const [key, other] of Object.entries(SAME_VISUAL)) {
 	visual[key] = visual[other];
+}
+
+// Where a key was typed while inserting: the cursor, and its line's text.
+export interface Inserting {
+	key: string;
+	line: number;
+	col: number;
+	text: string;
+}
+
+// The keys that do something other than put themselves into the text
+// while inserting or replacing.
+export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
+	"<CR>"(editor, {line, col, text}) {
+		editor.change();
+		const head = text.slice(0, col);
+		const tail = text.slice(col);
+		const indent = editor.options.autoindent ? leading(head) : "";
+		// A line left open by a bracket indents what follows, and a
+		// bracket closing it straight away drops to a line of its own.
+		const opened = editor.options.autoindent && editor.mode === "insert" ? /[([{]\s*$/.exec(head) : null;
+		if (opened) {
+			const deeper = editor.makeIndent(editor.indentWidth(indent) + (editor.options.shiftwidth || editor.options.tabstop));
+			const closes = tail.trimStart()[0] === PAIRS[opened[0][0]];
+			editor.lines.splice(line, 1, head, deeper + (closes ? "" : tail.trimStart()), ...(closes ? [indent + tail.trimStart()] : []));
+			editor.cursor = {line: line + 1, col: deeper.length};
+			return;
+		}
+		editor.lines.splice(line, 1, head.trim() === "" ? "" : head, indent + tail);
+		editor.cursor = {line: line + 1, col: indent.length};
+	},
+
+	"<C-v>"(editor) {
+		editor.insertLiteral = true;
+	},
+
+	"<C-e>"(editor, {key, line, col, text}) {
+		const other = editor.lines[line + (key === "<C-e>" ? 1 : -1)];
+		const {tabstop} = editor.options;
+		const at = other === undefined ? -1 : colFromDisplay(other, displayCol(text, col, tabstop), tabstop);
+		if (other !== undefined && at < other.length) {
+			editor.typeText(other.slice(at, charEnd(other, at)));
+		}
+	},
+
+	"<BS>"(editor, {line, col, text}) {
+		if (editor.mode === "replace") {
+			if (col === 0) {
+				return;
+			}
+			const original = editor.replaced.pop() ?? "";
+			const previous = charStart(text, col);
+			editor.change();
+			editor.lines[line] = text.slice(0, previous) + original + text.slice(col);
+			editor.cursor.col = previous;
+			return;
+		}
+		if (editor.options.autopairs && col > 0 && PAIRS[text[col - 1]] === text[col]) {
+			editor.change();
+			editor.lines[line] = text.slice(0, col - 1) + text.slice(col + 1);
+			editor.cursor.col = col - 1;
+			return;
+		}
+		if (col > 0) {
+			const step = editor.softTab();
+			let start = charStart(text, col);
+			if (step && text[col - 1] === " ") {
+				const {tabstop} = editor.options;
+				const column = displayCol(text, col, tabstop);
+				const target = column - (column % step || step);
+				start = col;
+				while (start > 0 && text[start - 1] === " " && displayCol(text, start - 1, tabstop) >= target) {
+					start--;
+				}
+			}
+			editor.change();
+			editor.lines[line] = text.slice(0, start) + text.slice(col);
+			editor.cursor.col = start;
+		} else if (line > 0) {
+			editor.change();
+			const previous = editor.lines[line - 1];
+			editor.lines.splice(line - 1, 2, previous + text);
+			editor.cursor = {line: line - 1, col: previous.length};
+		}
+	},
+
+	"<Del>"(editor, {line, col, text}) {
+		if (col < text.length) {
+			editor.change();
+			editor.lines[line] = text.slice(0, col) + text.slice(charEnd(text, col));
+		} else if (line < editor.last) {
+			editor.change();
+			editor.lines.splice(line, 2, text + editor.lines[line + 1]);
+		}
+	},
+
+	"<Tab>"(editor, {col, text}) {
+		if (editor.options.expandtab) {
+			const step = editor.softTab() || editor.options.tabstop;
+			const column = displayCol(text, col, editor.options.tabstop);
+			editor.typeText(" ".repeat(step - (column % step)));
+		} else {
+			editor.typeText("\t");
+		}
+	},
+
+	"<C-w>"(editor, {line, col, text}) {
+		if (col === 0) {
+			editor.insertEdit("<BS>");
+			return;
+		}
+		let start = col;
+		while (start > 0 && /\s/.test(text[start - 1])) start--;
+		const cls = charClass(text[start - 1], false);
+		while (start > 0 && cls !== 0 && charClass(text[start - 1], false) === cls) start--;
+		editor.change();
+		editor.lines[line] = text.slice(0, start) + text.slice(col);
+		editor.cursor.col = start;
+	},
+
+	"<C-u>"(editor, {line, col, text}) {
+		if (col === 0) {
+			editor.insertEdit("<BS>");
+			return;
+		}
+		const indent = leading(text).length;
+		const start = col > indent ? indent : 0;
+		editor.change();
+		editor.lines[line] = text.slice(0, start) + text.slice(col);
+		editor.cursor.col = start;
+	},
+
+	"<C-t>"(editor, {key, line, col, text}) {
+		const before = text.length;
+		editor.shiftLines(line, line, key === "<C-t>" ? 1 : -1);
+		editor.cursor.col = Math.max(0, col + editor.lines[line].length - before);
+	},
+
+	"<C-r>"(editor) {
+		editor.insertRegister = true;
+	},
+
+	"<Left>"(editor, {col, text}) {
+		editor.cursor.col = charStart(text, col);
+	},
+
+	"<Right>"(editor, {col, text}) {
+		editor.cursor.col = charEnd(text, col);
+	},
+
+	"<Up>"(editor, {key, line}) {
+		const target = line + (key === "<Up>" ? -1 : 1);
+		if (target >= 0 && target <= editor.last) {
+			editor.cursor = {line: target, col: colFromDisplay(editor.lines[target], editor.want, editor.options.tabstop)};
+		}
+	},
+
+	"<Home>"(editor) {
+		editor.cursor.col = 0;
+	},
+
+	"<End>"(editor, {text}) {
+		editor.cursor.col = text.length;
+	},
+};
+
+const SAME_INSERT: Record<string, string> = {
+	"<C-m>": "<CR>",
+	"<C-j>": "<CR>",
+	"<C-q>": "<C-v>",
+	"<C-y>": "<C-e>",
+	"<C-h>": "<BS>",
+	"<C-d>": "<C-t>",
+	"<Down>": "<Up>",
+};
+
+for (const [key, other] of Object.entries(SAME_INSERT)) {
+	insert[key] = insert[other];
 }
