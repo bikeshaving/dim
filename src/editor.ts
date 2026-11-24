@@ -1,13 +1,11 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
-import {pathToFileURL} from "node:url";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
-import type {AgentClient, AgentUpdate, PermissionChoice, PromptPart} from "./acp.ts";
 import type {SearchHit} from "./git.ts";
 import {
 	equalize,
@@ -78,7 +76,6 @@ export interface Host {
 	format?(path: string, text: string, lines: [number, number] | undefined, options: FormatOptions): Promise<TextEdit[]>;
 	codeActions?(path: string, text: string, line: number, col: number): Promise<CodeAction[]>;
 	hasLanguageServer?(path: string): boolean;
-	agent?(client: AgentClient): AgentHandle;
 	redraw?(): void;
 	listFiles?(): string[];
 	imageData?(path: string): string | undefined;
@@ -106,12 +103,6 @@ export interface Host {
 	// Runs a program to its end without holding anything up.
 	run?(program: string, args: string[], input?: string): Promise<{output: string; ok: boolean}>;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
-}
-
-export interface AgentHandle {
-	prompt(parts: PromptPart[]): Promise<string>;
-	cancel(): void;
-	stop(): void;
 }
 
 export type Focus = "editor" | "tree" | "terminal";
@@ -375,7 +366,7 @@ const COMMANDS: Array<[string, number]> = [
 // Dim's own commands, for <Tab> on the command line.
 const OWN_COMMANDS = [
 	"files", "grep", "refs", "deps", "dependents", "symbols", "errors", "buffers", "rename", "format", "tree",
-	"terminal", "agent", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
+	"terminal", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
 	"abbreviate", "iabbrev", "cnext", "cprevious", "copen", "cclose", "clist",
 ];
 
@@ -695,10 +686,6 @@ export class Editor {
 	popup: string | undefined;
 	viewing: string | undefined;
 	diagnostics = new Map<string, Diagnostic[]>();
-	agentHandle: AgentHandle | undefined;
-	agentBusy = false;
-	private agentTail: "start" | "text" | "tool" = "start";
-	private agentTools = new Map<string, {line: number; title: string; status: string}>();
 	private pickerClosed: (() => void) | undefined;
 	skip = 0;
 	private wrapCache = new Map<string, number[]>();
@@ -1580,7 +1567,7 @@ export class Editor {
 		this.saveWindow();
 		const shown = new Set(this.allWindows().map((window) => window.buffer));
 		this.buffers = this.buffers.filter((buffer) =>
-			shown.has(buffer) || buffer.agent === true || buffer.page !== undefined || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
+			shown.has(buffer) || buffer.page !== undefined || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
 	}
 
 	private withBuffer<T>(buffer: Record<string, unknown>, run: () => T): T {
@@ -1608,11 +1595,11 @@ export class Editor {
 	}
 
 	get displayName(): string {
-		return this.filename ?? (this.page !== undefined ? `[${this.page}]` : this.windowById(this.shown).buffer.agent ? "[Agent]" : "[No Name]");
+		return this.filename ?? (this.page !== undefined ? `[${this.page}]` : "[No Name]");
 	}
 
 	bufferName(buffer: Record<string, unknown>): string {
-		return (buffer.filename as string | undefined) ?? (buffer.page !== undefined ? `[${buffer.page as string}]` : buffer.agent ? "[Agent]" : "[No Name]");
+		return (buffer.filename as string | undefined) ?? (buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
 	}
 
 	private bufferByNumber(number: number | undefined): Record<string, unknown> | undefined {
@@ -2377,7 +2364,7 @@ export class Editor {
 		return this.plugged.flatMap(({plugged}) => Object.keys(plugged.commands ?? {}));
 	}
 
-	private pluginCommand(name: string, arg: string): boolean {
+	private pluginCommand(name: string, arg: string, typed: {range?: [number, number]; bang: boolean}): boolean {
 		// The capitalised spellings Dim's commands had still work.
 		const has = (each: string) => this.plugged.find(({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, each));
 		const from = has(name) ?? has((name = name.toLowerCase()));
@@ -2388,7 +2375,7 @@ export class Editor {
 			this.generation++;
 			this.host.redraw?.();
 		};
-		const done = this.held(() => this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim())));
+		const done = this.held(() => this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim(), typed)));
 		if (done instanceof Promise) {
 			done.then(settle, (error: unknown) => {
 				this.error(`${from.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -2568,13 +2555,32 @@ export class Editor {
 					return editor.logged() - (found < 0 ? 0 : editor.editLog.length - found);
 				}),
 			anchor: (line, version) => on((editor) => editor.newAnchor(line, version)),
-			apply: (edit) =>
+			apply: (edit) => {
+				// A pane at the end of a page stays at its end as it grows.
+				this.saveWindow();
+				const following = record.page === undefined ? [] : this.windows
+					.filter((window) => window.buffer === record)
+					.filter((window) => this.withWindow(window.id, () => this.cursor.line >= this.last - 1))
+					.map((window) => window.id);
 				on((editor) => {
 					editor.closeChange();
 					editor.change();
 					editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
 					editor.closeChange();
 					editor.clampCursor();
+				});
+				for (const id of following) {
+					this.withWindow(id, () => {
+						this.cursor = {line: this.last, col: 0};
+						this.fixView();
+					});
+				}
+			},
+			write: () =>
+				on((editor) => {
+					if (editor.write("", true) && editor.filename !== undefined) {
+						editor.host.startLanguageServer?.(editor.filename, editor.lines.join("\n"));
+					}
 				}),
 		};
 	}
@@ -2607,15 +2613,27 @@ export class Editor {
 				const had = this.buffers.find((each) => each.page === title);
 				const buffer = had ?? this.blankBuffer();
 				buffer.page = title;
+				const fill = (): void => {
+					if (text !== undefined) {
+						this.load(text);
+						this.resetHistory();
+						this.savedVersion = this.version;
+					}
+					if (text !== undefined || !had) {
+						this.filetype = options?.filetype ?? "";
+					}
+				};
+				if (options?.beside) {
+					this.withBuffer(buffer, fill);
+					this.showBeside(buffer);
+					return this.pluginBuffer(buffer, name);
+				}
 				if (buffer !== this.windowById(this.shown).buffer) {
 					this.setJump();
 					this.useBuffer(buffer);
 				}
 				const at = {...this.cursor};
-				this.load(text);
-				this.resetHistory();
-				this.savedVersion = this.version;
-				this.filetype = options?.filetype ?? "";
+				fill();
 				this.cursor = options?.line !== undefined ? {line: options.line, col: 0} : had ? at : {line: 0, col: 0};
 				if (options?.line !== undefined) {
 					this.top = 0;
@@ -2629,6 +2647,22 @@ export class Editor {
 					places.map((place) => ({label: place.label ?? this.displayPath(place.path), ...place})),
 					options,
 				),
+			file: (path) => {
+				this.saveWindow();
+				const shown = this.shownName(resolve(this.cwd(), path));
+				const buffer = this.bufferAt(shown) ?? this.loadBuffer(shown);
+				if (!buffer) {
+					throw new Error(`${shown} can't be read`);
+				}
+				return this.pluginBuffer(buffer, name);
+			},
+			ask: (title, choices) =>
+				new Promise((answer) => {
+					this.openPicker(title, choices.map((label, index) => ({label, run: () => answer(index)})));
+					this.pickerClosed = () => answer(undefined);
+					this.host.redraw?.();
+				}),
+			feed: (keys) => this.feedKeys(keys),
 			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
 			exec: async (program, args, input) => {
 				if (!this.host.run) {
@@ -4213,136 +4247,22 @@ export class Editor {
 		);
 	}
 
-	askAgent(text: string, range: [number, number] | undefined): void {
-		const {host} = this;
-		if (!host.agent) {
-			this.error("This Dim can't run an agent");
-			return;
-		}
-		if (!text) {
-			this.showAgent();
-			return;
-		}
-		if (this.agentBusy) {
-			this.error("The agent is still working; :agentstop stops it");
-			return;
-		}
-		const parts: PromptPart[] = [{type: "text", text}];
-		const here = this.windowById(this.shown).buffer;
-		if (this.filename !== undefined && !here.agent) {
-			const path = resolve(this.cwd(), this.filename);
-			parts.push({type: "resource_link", uri: pathToFileURL(path).href, name: this.filename});
-			if (range) {
-				const lines = this.lines.slice(range[0], range[1] + 1).join("\n");
-				parts.push({type: "text", text: `Lines ${range[0] + 1}-${range[1] + 1} of ${this.filename}:\n\`\`\`\n${lines}\n\`\`\``});
-			}
-		}
-		const log = this.agentLogBuffer();
-		const empty = this.withBuffer(log, () => this.lines.length === 1 && this.lines[0] === "");
-		this.appendLog([...(empty ? [] : [""]), "## You", "", ...text.split("\n"), "", "## Agent"], true);
-		this.agentTail = "start";
-		this.agentTools.clear();
-		this.showAgent();
-		this.agentHandle ??= host.agent(this.agentClient());
-		this.agentBusy = true;
-		const waiting = {text: "The agent is working...", error: false};
-		this.message = waiting;
-		const done = (show: () => void): void => {
-			this.agentBusy = false;
-			if (this.message === waiting || this.message?.text.startsWith("The agent")) {
-				this.message = undefined;
-			}
-			show();
-			host.redraw?.();
-		};
-		this.agentHandle.prompt(parts).then(
-			(stop) => done(() => {
-				if (stop === "cancelled") {
-					this.appendLog(["", "(stopped)"]);
-				} else if (stop !== "end_turn") {
-					this.appendLog(["", `(stopped: ${stop})`]);
-				}
-				this.info("The agent is done");
-			}),
-			(error: Error) => done(() => this.error(`Agent: ${error.message}`)),
-		);
-	}
-
-	private agentLogBuffer(): Record<string, unknown> {
-		let log = this.buffers.find((buffer) => buffer.agent);
-		if (!log) {
-			log = this.blankBuffer();
-			log.agent = true;
-			log.filetype = "markdown";
-		}
-		return log;
-	}
-
-	private showAgent(): void {
-		const log = this.agentLogBuffer();
-		const showing = this.windows.find((window) => window.buffer === log);
-		if (showing) {
+	// Shows a buffer in a pane beside the one in hand, which keeps the
+	// cursor, unless a pane shows it already.
+	private showBeside(buffer: Record<string, unknown>): void {
+		if (this.windows.some((window) => window.buffer === buffer)) {
 			return;
 		}
 		const old = this.currentWindow;
 		this.split("row");
 		if (this.currentWindow === old) {
-			this.useBuffer(log);
+			this.useBuffer(buffer);
 			return;
 		}
 		this.withWindow(old, () => {
-			this.useBuffer(log);
+			this.useBuffer(buffer);
 			this.cursor = {line: this.last, col: 0};
 		});
-	}
-
-	private appendLog(lines: string[], join = false): void {
-		this.changeLog((log) => {
-			if (join && log.length === 1 && log[0] === "") {
-				log.splice(0, 1, ...lines);
-			} else {
-				log.push(...lines);
-			}
-		});
-	}
-
-	private changeLog(change: (lines: string[]) => void): void {
-		const log = this.agentLogBuffer();
-		this.saveWindow();
-		const following = this.windows
-			.filter((window) => window.buffer === log)
-			.filter((window) => this.withWindow(window.id, () => this.cursor.line >= this.last - 1))
-			.map((window) => window.id);
-		this.withBuffer(log, () => {
-			change(this.lines);
-			this.revisionCounter = ++revisions;
-		});
-		for (const id of following) {
-			this.withWindow(id, () => {
-				this.cursor = {line: this.last, col: 0};
-				this.fixView();
-			});
-		}
-	}
-
-	private agentClient(): AgentClient {
-		return {
-			read: (path) => this.agentRead(path),
-			write: (path, content) => this.agentWrite(path, content),
-			permit: (title, choices) => this.agentPermit(title, choices),
-			update: (update) => {
-				this.agentUpdate(update);
-				this.host.redraw?.();
-			},
-			exit: (reason) => {
-				this.agentHandle = undefined;
-				if (this.agentBusy) {
-					this.agentBusy = false;
-					this.error(`Agent: ${reason}`);
-				}
-				this.host.redraw?.();
-			},
-		};
 	}
 
 	private shownName(path: string): string {
@@ -4352,107 +4272,6 @@ export class Editor {
 
 	private bufferAt(path: string): Record<string, unknown> | undefined {
 		return this.isCurrentFile(path) ? this.windowById(this.shown).buffer : this.bufferFor(path);
-	}
-
-	private agentRead(path: string): string | undefined {
-		this.saveWindow();
-		const buffer = this.bufferAt(path);
-		if (buffer) {
-			return this.withBuffer(buffer, () => this.text());
-		}
-		return this.host.read(path);
-	}
-
-	private agentWrite(path: string, content: string): void {
-		const name = this.shownName(path);
-		this.saveWindow();
-		const buffer = this.bufferAt(name) ?? this.loadBuffer(name)!;
-		this.withBuffer(buffer, () => {
-			const text = content.replaceAll("\r\n", "\n");
-			const eol = text.endsWith("\n");
-			const next = (eol ? text.slice(0, -1) : text).split("\n");
-			if (next.length !== this.lines.length || next.some((line, index) => line !== this.lines[index])) {
-				this.closeChange();
-				this.change();
-				this.lines = next;
-				this.closeChange();
-				this.clampCursor();
-			}
-			this.eol = eol;
-			this.host.write(name, this.text());
-			this.savedVersion = this.version;
-			this.markSaved();
-			this.host.startLanguageServer?.(name, this.lines.join("\n"));
-		});
-		this.fixView();
-	}
-
-	private agentPermit(title: string, choices: PermissionChoice[]): Promise<string | undefined> {
-		return new Promise((answer) => {
-			const reject = choices.find((choice) => choice.kind === "reject_once");
-			this.openPicker(`Allow? ${title}`, choices.map((choice) => ({
-				label: choice.name,
-				run: () => answer(choice.id),
-			})));
-			this.pickerClosed = () => answer(reject?.id);
-			this.host.redraw?.();
-		});
-	}
-
-	private agentUpdate(update: AgentUpdate): void {
-		const marks: Record<string, string> = {pending: "○", in_progress: "◐", completed: "●", failed: "✗"};
-		switch (update.kind) {
-			case "text": {
-				const [first, ...rest] = update.text.split("\n");
-				const tail = this.agentTail;
-				this.changeLog((log) => {
-					if (tail === "text") {
-						log[log.length - 1] += first;
-					} else {
-						log.push("", first);
-					}
-					log.push(...rest);
-				});
-				this.agentTail = "text";
-				return;
-			}
-			case "thought":
-				this.message = {text: "The agent is thinking...", error: false};
-				return;
-			case "plan": {
-				const now = update.entries.find((entry) => entry.status === "in_progress");
-				if (now) {
-					this.message = {text: `The agent is working: ${now.content}`, error: false};
-				}
-				return;
-			}
-			case "tool": {
-				const known = this.agentTools.get(update.id);
-				const title = update.title ?? known?.title ?? "tool";
-				const status = update.status ?? known?.status ?? "pending";
-				const row = `- ${marks[status] ?? "○"} ${title}`;
-				if (known) {
-					known.title = title;
-					known.status = status;
-					this.changeLog((log) => {
-						log[known.line] = row;
-					});
-					return;
-				}
-				const tail = this.agentTail;
-				let line = 0;
-				this.changeLog((log) => {
-					if (tail !== "tool") {
-						log.push("");
-					}
-					log.push(row);
-					line = log.length - 1;
-				});
-				this.agentTools.set(update.id, {line, title, status});
-				this.agentTail = "tool";
-				return;
-			}
-		}
 	}
 
 	private startRename(): void {
@@ -5291,8 +5110,6 @@ export class Editor {
 				return {run: () => this.toggleTerminal()};
 			case "gO":
 				return {run: () => this.showSymbols()};
-			case "<C-q>":
-				return {run: () => this.startCmdline(":", "agent ")};
 			case "g!":
 				return {run: () => this.showDiagnostics()};
 			case "gr":
@@ -8999,7 +8816,7 @@ export class Editor {
 		// Dim's own commands are lower-case like the rest; the capitalised
 		// spellings they had as plugins still work.
 		const own = name.toLowerCase();
-		if (this.mapCommand(name, after) || this.abbreviate(name, arg) || this.listCommand(name, arg) || this.pluginCommand(name, arg)) {
+		if (this.mapCommand(name, after) || this.abbreviate(name, arg) || this.listCommand(name, arg) || this.pluginCommand(name, arg, {range, bang})) {
 			return;
 		}
 		const user = this.userCommands.get(name);
@@ -9040,8 +8857,8 @@ export class Editor {
 	}
 
 	write(arg: string, bang: boolean): boolean {
-		if (!arg && this.windowById(this.shown).buffer.agent) {
-			this.error("E382: The agent's log isn't a file; :w {file} saves a copy");
+		if (!arg && this.page !== undefined) {
+			this.error(`E382: [${this.page}] isn't a file; :w {file} saves a copy`);
 			return false;
 		}
 		const path = arg || this.filename;

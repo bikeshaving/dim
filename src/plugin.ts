@@ -106,6 +106,8 @@ export interface Buffer {
 	text(): string;
 	// Changes the text, as one step of undo.
 	apply(edit: Edit): void;
+	// Saves the text to the buffer's file.
+	write(): void;
 	// Every change since a version as one edit, or nothing when that's too
 	// far back to know.
 	since(version: number): Edit | undefined;
@@ -136,7 +138,15 @@ export interface Dim {
 	// no file, which is never asked to be saved. A page that's there
 	// already takes the new text, and the cursor stays where it was unless
 	// a line is given.
-	page(name: string, text: string, options?: {filetype?: string; line?: number}): Buffer;
+	// With no text the page keeps what it has, and one shown beside goes in
+	// a pane of its own, leaving the cursor where it is.
+	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean}): Buffer;
+	// The buffer for a file, read from disk when none has it. It isn't shown.
+	file(path: string): Buffer;
+	// Shows a menu and gives which was chosen, or nothing when it's closed.
+	ask(title: string, choices: string[]): Promise<number | undefined>;
+	// Types keys, as a mapping would.
+	feed(keys: string): void;
 	// Shows places in the tree, under the command that listed them. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
@@ -154,8 +164,9 @@ export interface Dim {
 }
 
 export interface Plugged {
-	// Ex commands by name. One that returns a promise is waited for.
-	commands?: Record<string, (arg: string) => void | Promise<void>>;
+	// Ex commands by name, each given what followed the name, and the
+	// lines it was typed for. One that returns a promise is waited for.
+	commands?: Record<string, (arg: string, typed: {range?: [number, number]; bang: boolean}) => void | Promise<void>>;
 	// Normal-mode keys, written as in a mapping. They're tried before
 	// Dim's own, and one that changes the text can be repeated with a dot.
 	// One that returns false leaves the key to Dim.

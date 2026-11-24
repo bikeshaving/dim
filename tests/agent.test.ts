@@ -4,6 +4,7 @@ import {fileURLToPath} from "node:url";
 
 import {Agent} from "../src/acp.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import {agent as agentPlugin} from "../src/plugins/agent.ts";
 
 const FAKE = fileURLToPath(new URL("fake-acp.mjs", import.meta.url));
 
@@ -25,11 +26,6 @@ function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record
 		exists: () => true,
 		quit: () => {},
 		cwd: () => "/p",
-		agent: (client) => {
-			const agent = new Agent([process.execPath, FAKE], process.cwd(), client);
-			agents.push(agent);
-			return agent;
-		},
 	};
 	t.after(() => {
 		for (const agent of agents) {
@@ -37,6 +33,16 @@ function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record
 		}
 	});
 	const dim = new Editor(host);
+	dim.plug({
+		agent: agentPlugin({
+			connect(client) {
+				const agent = new Agent([process.execPath, FAKE], process.cwd(), client);
+				agents.push(agent);
+				return agent;
+			},
+			read: (path) => host.read(path),
+		}),
+	});
 	dim.setSize(80, 23);
 	dim.open("a.txt");
 	return {dim, written};

@@ -14,6 +14,7 @@ import {adopt, fillFields} from "./hot.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
 import {Picker} from "./picker.ts";
 import type {Plugin} from "./plugin.ts";
+import {agent as agentPlugin} from "./plugins/agent.ts";
 import check from "./plugins/check.ts";
 import {git as gitPlugin} from "./plugins/git.ts";
 import {log as logPlugin} from "./plugins/log.ts";
@@ -210,11 +211,6 @@ const host: Host = {
 		}));
 	},
 	hasLanguageServer: (path) => lsp.has(path),
-	agent(client) {
-		const agent = new Agent(agentCommand(), process.cwd(), client);
-		agents.push(agent);
-		return agent;
-	},
 	hover: (path, text, line, col) => lsp.hover(path, text, line, col),
 	completion: (path, text, line, col) => lsp.completion(path, text, line, col),
 	signature: (path, text, line, col) => lsp.signature(path, text, line, col),
@@ -298,7 +294,20 @@ const config = join(configDir, "init");
 
 // Plugins are Dim's own, then each file in the config's plugins folder,
 // under the file's name.
-const plugins: Record<string, Plugin> = {git: gitPlugin(git), log: logPlugin(git), github, check};
+const plugins: Record<string, Plugin> = {
+	git: gitPlugin(git),
+	log: logPlugin(git),
+	github,
+	check,
+	agent: agentPlugin({
+		connect(client) {
+			const agent = new Agent(agentCommand(), process.cwd(), client);
+			agents.push(agent);
+			return agent;
+		},
+		read: (path) => host.read(path),
+	}),
+};
 const pluginErrors: string[] = [];
 const pluginDir = join(configDir, "plugins");
 for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {

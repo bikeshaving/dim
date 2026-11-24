@@ -769,19 +769,6 @@ export const own: Record<string, Command> = {
 		editor.openSearch(arg);
 	},
 
-	agent(editor, {arg, range}) {
-		editor.askAgent(arg.trim(), range);
-	},
-
-	agentstop(editor) {
-		if (editor.agentBusy) {
-			editor.agentHandle?.cancel();
-			editor.info("Stopping the agent...");
-		} else {
-			editor.info("The agent isn't working on anything");
-		}
-	},
-
 	refs(editor, {arg}) {
 		editor.findReferences(arg.trim());
 	},
