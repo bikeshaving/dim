@@ -1,8 +1,9 @@
 // The ex commands, each by its whole name. The editor reads the line that
 // was typed, its range and the name it was short for, and looks the
 // command up here.
-import {basename} from "node:path";
+import {basename, dirname, resolve} from "node:path";
 
+import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import {detectFiletype} from "./syntax.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
@@ -261,7 +262,48 @@ export const commands: Record<string, Command> = {
 	},
 
 	earlier(editor, {command, arg}) {
-		editor.timeTravel(arg, command === "earlier");
+		// :earlier 5m and :later 30s move the text through its own history by
+		// the clock, as one change that u undoes. Without a unit they count
+		// undo steps.
+		const back = command === "earlier";
+		const parts = /^(\d+)\s*([smhd]?)$/.exec(arg || "1");
+		if (!parts) {
+			editor.error(`E475: Invalid argument: ${arg}`);
+			return;
+		}
+		const count = Number(parts[1]);
+		if (!parts[2]) {
+			if (back) {
+				editor.undo(count);
+			} else {
+				editor.redo(count);
+			}
+			return;
+		}
+		editor.closeChange();
+		const log = editor.editLog;
+		const span = count * ({s: 1000, m: 60000, h: 3600000, d: 86400000} as Record<string, number>)[parts[2]];
+		const travel = editor.travel?.log === log && editor.travel.length === log.length ? editor.travel : undefined;
+		const end = travel?.end ?? log.length;
+		const time = (travel?.time ?? Date.now()) + (back ? -span : span);
+		let index = 0;
+		while (index < end && log[index].time <= time) {
+			index++;
+		}
+		if (index === (travel?.index ?? end)) {
+			editor.info(back ? "Nothing changed in that time" : "Already at the newest text");
+			return;
+		}
+		let text = editor.lines.join("\n");
+		for (let at = log.length - 1; at >= index; at--) {
+			text = log[at].edit.invert().apply(text);
+		}
+		editor.change();
+		editor.lines = text.split("\n");
+		editor.closeChange();
+		editor.clampCursor();
+		editor.travel = index === end ? undefined : {log, length: log.length, index, end, time};
+		editor.info(index === end ? "Back at the newest text" : `The text as it was at ${new Date(time).toLocaleTimeString()}`);
 	},
 
 	enew(editor, {bang}) {
@@ -618,7 +660,16 @@ export const commands: Record<string, Command> = {
 	},
 
 	tabonly(editor, {bang}) {
-		editor.onlyTab(bang);
+		editor.stashTab();
+		const keep = editor.tabs.filter((_, index) =>
+			index === editor.tabIndex || (!bang && !editor.options.hidden && editor.tabUnsaved(index)));
+		const current = editor.tabs[editor.tabIndex];
+		editor.tabs = keep;
+		editor.tabIndex = keep.indexOf(current);
+		editor.prune();
+		if (keep.length > 1) {
+			editor.error("E445: Other window contains changes");
+		}
 	},
 
 	tabnext(editor, {arg}) {
@@ -642,11 +693,31 @@ export const commands: Record<string, Command> = {
 	},
 
 	tabmove(editor, {arg}) {
-		editor.moveTab(arg);
+		const count = editor.tabs.length;
+		const relative = /^[+-]/.test(arg);
+		const number = arg === "" ? count : arg === "+" || arg === "-" ? Number(`${arg}1`) : Number(arg);
+		if (!Number.isInteger(number)) {
+			editor.error(`E475: Invalid argument: ${arg}`);
+			return;
+		}
+		const to = Math.max(0, Math.min(count - 1, relative ? editor.tabIndex + number : number === 0 ? 0 : number - 1));
+		editor.stashTab();
+		const [tab] = editor.tabs.splice(editor.tabIndex, 1);
+		editor.tabs.splice(to, 0, tab);
+		editor.tabIndex = to;
 	},
 
 	tabs(editor) {
-		editor.listTabs();
+		const rows: string[] = [];
+		editor.stashTab();
+		editor.tabs.forEach((tab, index) => {
+			rows.push(`Tab page ${index + 1}`);
+			for (const window of tab.windows) {
+				const mark = index === editor.tabIndex && window.id === editor.currentWindow ? ">" : " ";
+				rows.push(`${mark} ${editor.bufferChanged(window.buffer) ? "+" : " "} ${editor.bufferName(window.buffer)}`);
+			}
+		});
+		editor.popup = ["```", ...rows, "```"].join("\n");
 	},
 
 	set(editor, {arg}) {
@@ -658,7 +729,55 @@ export const commands: Record<string, Command> = {
 	},
 
 	substitute(editor, {tail, from, to}) {
-		editor.parseSubstitute(from, to, tail);
+		let text = tail.trimStart();
+		if (text === "" || /^[&cegiInp#lr]*$/.test(text)) {
+			if (!editor.lastSub) {
+				editor.error("E35: No previous regular expression");
+				return;
+			}
+			editor.substitute(from, to, editor.lastSub.pattern, editor.lastSub.replacement, text.replace(/^&/, ""));
+			return;
+		}
+		const delimiter = text[0];
+		if (/[\w\s\\"|]/.test(delimiter)) {
+			editor.error("E146: Regular expressions can't be delimited by letters");
+			return;
+		}
+		const parts: string[] = [];
+		let current = "";
+		let flags = "";
+		let i = 1;
+		for (; i < text.length; i++) {
+			const ch = text[i];
+			if (ch === "\\" && text[i + 1] === delimiter) {
+				current += delimiter;
+				i++;
+			} else if (ch === "\\" && i + 1 < text.length) {
+				current += ch + text[i + 1];
+				i++;
+			} else if (ch === delimiter) {
+				parts.push(current);
+				current = "";
+				if (parts.length === 2) {
+					flags = text.slice(i + 1).trim();
+					break;
+				}
+			} else {
+				current += ch;
+			}
+		}
+		if (parts.length < 2) {
+			parts.push(current);
+		}
+		let pattern = parts[0];
+		if (pattern === "") {
+			if (!editor.lastSearch) {
+				editor.error("E35: No previous regular expression");
+				return;
+			}
+			pattern = editor.lastSearch.pattern;
+		}
+		editor.substitute(from, to, pattern, parts[1] ?? "", flags);
 	},
 
 	delete(editor, {command, arg, from, to}) {
@@ -926,7 +1045,36 @@ export const own: Record<string, Command> = {
 	},
 
 	deps(editor, {arg, command}) {
-		editor.showModules(arg.trim(), command === "dependents");
+		// The files a file imports, or the ones that import it, as a tree to
+		// open a step at a time.
+		const name = arg.trim();
+		const dependents = command === "dependents";
+		const given = name ? editor.expandFile(name) : editor.filename;
+		if (given === undefined) {
+			if (!name) {
+				editor.error("E32: No file name");
+			}
+			return;
+		}
+		const path = editor.displayPath(resolve(editor.cwd(), given));
+		if (!readsModules(path)) {
+			editor.error(`${path} isn't a JavaScript or TypeScript file, the only kinds whose imports can be read so far`);
+			return;
+		}
+		const {host} = editor;
+		const current = editor.filename;
+		const lines = editor.lines;
+		const graph = new ModuleGraph({
+			read: (file) => (file === current ? lines.join("\n") : host.read(file)),
+			exists: (file) => host.exists(file),
+			isDirectory: host.isDirectory && ((file) => host.isDirectory!(file)),
+			listFiles: host.listFiles && (() => host.listFiles!()),
+		});
+		if (!graph.module(path)) {
+			editor.error(`E484: Can't open file ${path}`);
+			return;
+		}
+		editor.showInTree(`:${command} ${path}`, [], {keep: true, fixed: true, outline: moduleOutline(graph, path, dependents)});
 	},
 
 	symbols(editor, {arg}) {
@@ -942,7 +1090,27 @@ export const own: Record<string, Command> = {
 	},
 
 	rename(editor, {arg}) {
-		editor.renameSymbol(arg.trim());
+		const name = arg.trim();
+		const {host} = editor;
+		const {line, col} = editor.cursor;
+		if (!name) {
+			editor.error("E471: Argument required");
+			return;
+		}
+		editor.askServer(
+			`Renaming to ${name}...`,
+			host.rename && ((path) => host.rename!(path, editor.lines.join("\n"), line, col, name)),
+			(files) => {
+				const places = editor.applyFileEdits(files);
+				if (!places) {
+					editor.error("Nothing to rename");
+					return;
+				}
+				const others = files.filter((file) => file.edits.length && !editor.isCurrentFile(file.path)).length;
+				editor.info(`Renamed ${places} ${places === 1 ? "place" : "places"}` +
+					(others ? ` in ${files.length} files; :wa saves them` : ""));
+			},
+		);
 	},
 
 	format(editor) {
@@ -959,5 +1127,60 @@ for (const name of ["tree", "treetoggle", "treefocus", "treeclose", "treecwd", "
 }
 
 for (const action of ["add", "move", "delete", "copy"]) {
-	own[`tree${action}`] = (editor, {arg, bang}) => editor.treeFile(action, arg, bang);
+	own[`tree${action}`] = (editor, {arg, bang}) => {
+		// :treeadd, :treemove, :treedelete and :treecopy change the files
+		// themselves; a name ending in / is a folder.
+		const files = editor.host.disk;
+		const names = (arg.match(/(?:\\.|\S)+/g) ?? []).map((name) => name.replace(/\\(.)/g, "$1"));
+		const [from, to] = names;
+		if (!files) {
+			editor.error("This Dim can't change files on disk");
+			return;
+		}
+		if (!from || ((action === "move" || action === "copy") && !to) || names.length > (action === "move" || action === "copy" ? 2 : 1)) {
+			editor.error(action === "move" || action === "copy" ? `Use :tree${action} from to` : `Use :tree${action} name`);
+			return;
+		}
+		const taken = to !== undefined && editor.host.exists(to);
+		if ((action === "add" && editor.host.exists(from.replace(/\/$/, ""))) || (taken && !bang)) {
+			editor.error(`E13: ${action === "add" ? from : to} exists${taken ? " (add ! to override)" : ""}`);
+			return;
+		}
+		try {
+			if (action === "add") {
+				if (from.endsWith("/")) {
+					files.mkdir(from);
+				} else {
+					files.mkdir(dirname(from));
+					editor.host.write(from, "");
+				}
+			} else if (action === "delete") {
+				files.remove(from, bang);
+			} else if (action === "copy") {
+				files.copy(from, to);
+			} else {
+				files.mkdir(dirname(to));
+				files.rename(from, to);
+				// Buffers on action moved follow it.
+				editor.saveWindow();
+				for (const buffer of editor.buffers) {
+					const name = buffer.filename;
+					if (typeof name === "string" && (name === from || name.startsWith(`${from}/`))) {
+						buffer.filename = to + name.slice(from.length);
+					}
+				}
+				editor.loadWindow(editor.shown);
+			}
+		} catch (error) {
+			const text = (error as Error).message;
+			editor.error(action === "delete" && /ENOTEMPTY|EISDIR|directory/i.test(text) ? `${from} is a folder with files in it (add ! to delete them all)` : text);
+			return;
+		}
+		editor.treeCommand("treerefresh", "");
+		const shown = action === "add" || action === "delete" ? from : to;
+		if (action !== "delete") {
+			editor.tree?.reveal(resolve(editor.cwd(), shown.replace(/\/$/, "")));
+		}
+		editor.info(`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${shown}`);
+	};
 }

@@ -43,9 +43,20 @@ export interface BufferPlace {
 export class Buffer {
 	// The number :ls shows and :b takes.
 	number: number;
-	place: BufferPlace | undefined = undefined;
-	lines: string[] = [""];
+	// The file it's the text of, or the name it has as a page a plugin
+	// made. A buffer with neither has no name.
 	filename: string | undefined;
+	page: string | undefined;
+	// Where it was being read when its pane went on to another.
+	place: BufferPlace | undefined = undefined;
+
+	// The text, and how its file ends its lines.
+	lines: string[] = [""];
+	eol = true;
+	dos = false;
+	marks = new Map<string, Pos>();
+
+	// How the text reads as code, and which parts of it are folded away.
 	filetype = "";
 	parsed = new Syntax();
 	folds = new Folds();
@@ -53,24 +64,29 @@ export class Buffer {
 	foldLines: string[] | undefined;
 	foldsRevision = 0;
 	lastFoldLevel = OPEN_ALL_LEVEL;
+
+	// The text's history. The version changes with each change, and is the
+	// saved version while the text is as its file has it. The revision
+	// changes whenever the lines do, for whatever is worked out from them.
+	version = 0;
+	savedVersion = 0;
+	revisionCounter = nextRevision();
+	// The steps undo takes, and every edit as it was made, from the text
+	// the buffer began with.
 	undoHistory = new EditHistory();
 	editLog: LoggedEdit[] = [];
 	initialText = "";
+	// The change being made: the lines and cursor it began from, and the
+	// edits grouped into one step of undo.
 	stepBase: string[] | undefined;
 	stepCursor: Pos = {line: 0, col: 0};
 	group: Edit | undefined;
 	groupBefore = 0;
 	groupVersions = new WeakMap<Edit, {before: number; after: number}>();
-	version = 0;
-	savedVersion = 0;
 	changeOpen = false;
-	eol = true;
-	dos = false;
-	marks = new Map<string, Pos>();
-	revisionCounter = nextRevision();
+
+	// What plugins keep on the buffer.
 	ext: Ext | undefined = undefined;
-	// The name of the buffer in hand, when it's a page a plugin made.
-	page: string | undefined;
 
 	constructor(number: number) {
 		this.number = number;

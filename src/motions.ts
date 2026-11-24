@@ -5,7 +5,8 @@
 import {resolve} from "node:path";
 
 import type {Editor, KeyReader, Motion} from "./editor.ts";
-import {before, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, type Pos} from "./text.ts";
+import type {Diagnostic} from "./lsp.ts";
+import {before, charClass, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, type Pos} from "./text.ts";
 
 // The key as typed, and the keys that follow for a motion that reads more.
 export interface Typed {
@@ -176,7 +177,34 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"b"(editor, {key}) {
-		return {kind: "exclusive", move: repeat((p) => editor.prevWordStart(p, key === "B"))};
+		return {kind: "exclusive", move: repeat((p) => {
+			const big = key === "B";
+			let pos = editor.stepBack(p);
+			if (!pos) {
+				return null;
+			}
+			while (true) {
+				const text = editor.lines[pos.line];
+				if (text.length === 0) {
+					return pos;
+				}
+				if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
+					break;
+				}
+				const back = editor.stepBack(pos);
+				if (!back) {
+					return {line: 0, col: 0};
+				}
+				pos = back;
+			}
+			const text = editor.lines[pos.line];
+			const cls = charClass(text[pos.col], big);
+			let col = pos.col;
+			while (col > 0 && charClass(text[col - 1], big) === cls) {
+				col--;
+			}
+			return {line: pos.line, col};
+		})};
 	},
 
 	"e"(editor, {key}) {
@@ -184,7 +212,29 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"ge"(editor, {key}) {
-		return {kind: "inclusive", move: repeat((p) => editor.prevWordEnd(p, key === "gE"))};
+		return {kind: "inclusive", move: repeat((p) => {
+			const big = key === "gE";
+			const text = editor.lines[p.line];
+			let col = p.col;
+			const cls = charClass(text[col], big);
+			if (cls !== 0) {
+				while (col > 0 && charClass(text[col - 1], big) === cls) {
+					col--;
+				}
+			}
+			let pos = editor.stepBack({line: p.line, col});
+			while (pos) {
+				const line = editor.lines[pos.line];
+				if (line.length === 0) {
+					return pos;
+				}
+				if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
+					return pos;
+				}
+				pos = editor.stepBack(pos);
+			}
+			return {line: 0, col: 0};
+		})};
 	},
 
 	"f"(editor, {key, k}) {
@@ -290,7 +340,25 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "exclusive",
 			jump: true,
-			move: (p, c) => editor.nextDiagnostic(p, key === "]d", c ?? 1),
+			move: (p, c) => {
+				const forward = key === "]d";
+				const count = c ?? 1;
+				const notes = [...editor.fileDiagnostics].sort((a, b) => a.line - b.line || a.col - b.col);
+				if (!notes.length) {
+					editor.info("No errors or warnings here");
+					return null;
+				}
+				let at: Pos = p;
+				for (let i = 0; i < count; i++) {
+					const after = (note: Diagnostic): boolean => note.line > at.line || (note.line === at.line && note.col > at.col);
+					const beforeIt = (note: Diagnostic): boolean => note.line < at.line || (note.line === at.line && note.col < at.col);
+					const note = forward
+						? notes.find(after) ?? notes[0]
+						: notes.findLast(beforeIt) ?? notes[notes.length - 1];
+					at = {line: note.line, col: note.col};
+				}
+				return at;
+			},
 		};
 	},
 
@@ -332,7 +400,24 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"%"(editor) {
-		return {kind: "inclusive", jump: true, move: (p) => editor.matchBracket(p)};
+		return {kind: "inclusive", jump: true, move: (p) => {
+			const text = editor.lines[p.line];
+			const pairs: Record<string, [string, string, boolean]> = {
+				"(": ["(", ")", true],
+				")": ["(", ")", false],
+				"[": ["[", "]", true],
+				"]": ["[", "]", false],
+				"{": ["{", "}", true],
+				"}": ["{", "}", false],
+			};
+			for (let col = p.col; col < text.length; col++) {
+				const pair = pairs[text[col]];
+				if (pair) {
+					return editor.scanBracket({line: p.line, col}, pair[0], pair[1], pair[2]);
+				}
+			}
+			return null;
+		}};
 	},
 
 	"n"(editor, {key}) {

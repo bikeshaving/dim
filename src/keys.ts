@@ -1,8 +1,8 @@
 // Normal mode's own keys, each by the keys that call it. Operators,
 // motions and scrolling are read by the editor before these are looked up.
-import {resolve} from "node:path";
+import {dirname, resolve} from "node:path";
 
-import {byteLength, type Editor, type KeyReader, type Parsed, type Range} from "./editor.ts";
+import {byteLength, type Editor, type KeyReader, keysToText, type Parsed, type Range, samePlace} from "./editor.ts";
 import {charClass, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, leading, PAIRS, toggleCase} from "./text.ts";
 
 // What was typed around a key.
@@ -122,7 +122,22 @@ export const normal: Record<string, Key> = {
 		if (ch !== "<CR>" && !isChar(ch)) {
 			return null;
 		}
-		return {repeatable: true, run: () => editor.replaceChars(ch, n)};
+		return {repeatable: true, run: () => {
+			const {line, col} = editor.cursor;
+			const text = editor.lines[line];
+			const end = charEnd(text, col, n);
+			if ([...text.slice(col, end)].length < n) {
+				return;
+			}
+			editor.change();
+			if (ch === "<CR>") {
+				editor.lines.splice(line, 1, text.slice(0, col), text.slice(end));
+				editor.cursor = {line: line + 1, col: 0};
+				return;
+			}
+			editor.lines[line] = text.slice(0, col) + ch.repeat(n) + text.slice(end);
+			editor.cursor = {line, col: col + ch.length * (n - 1)};
+		}};
 	},
 
 	"~"(editor, {n}) {
@@ -162,7 +177,40 @@ export const normal: Record<string, Key> = {
 	},
 
 	"."(editor, {count}) {
-		return {run: () => editor.repeatDot(count)};
+		return {run: () => {
+			if (!editor.dot) {
+				return;
+			}
+			if (count !== undefined) {
+				editor.dot.count = count;
+			}
+			const {register, body, select} = editor.dot;
+			const repeat = select ? undefined : editor.dot.count;
+			if (select) {
+				const shape = select;
+				const line = Math.min(editor.last, editor.cursor.line + shape.lines);
+				editor.mode = shape.linewise ? "visual-line" : shape.block ? "visual-block" : "visual";
+				editor.blockToEnd = false;
+				editor.anchor = {...editor.cursor};
+				const col = (shape.lines || shape.linewise) && !shape.block ? shape.col : editor.cursor.col + shape.col;
+				editor.cursor = {line, col: Math.max(0, Math.min(col, editor.lines[line].length - 1))};
+			}
+			const keys = [
+				...(register ? ['"', register] : []),
+				...(repeat !== undefined ? [...String(repeat)] : []),
+				...body,
+			];
+			editor.dotReplaying++;
+			editor.replaying++;
+			try {
+				for (const key of keys) {
+					editor.feed(key);
+				}
+			} finally {
+				editor.dotReplaying--;
+				editor.replaying--;
+			}
+		}};
 	},
 
 	"i"(editor, {n}) {
@@ -292,7 +340,20 @@ export const normal: Record<string, Key> = {
 
 	"q"(editor, {k}) {
 		if (editor.recording) {
-			return {run: () => editor.stopRecording()};
+			return {run: () => {
+				const recording = editor.recording!;
+				editor.recording = undefined;
+				recording.keys.pop();
+				const text = keysToText(recording.keys);
+				let name = recording.register;
+				if (/^[A-Z]$/.test(name)) {
+					name = name.toLowerCase();
+					const old = editor.registers.get(name);
+					editor.registers.set(name, {text: (old?.text ?? "") + text, linewise: false});
+				} else {
+					editor.registers.set(name, {text, linewise: false});
+				}
+			}};
 		} else {
 			const name = k.next();
 			if (!/^[a-zA-Z0-9"]$/.test(name)) {
@@ -308,7 +369,11 @@ export const normal: Record<string, Key> = {
 	},
 
 	"zo"(editor, {key, n}) {
-		return {run: () => editor.foldCommand(key, n)};
+		return {run: () => {
+			editor.ensureFolds();
+			editor.runFoldCommand(key, n);
+			editor.cursorToClosedFold();
+		}};
 	},
 
 	"<M-o>"(editor) {
@@ -343,7 +408,20 @@ export const normal: Record<string, Key> = {
 	},
 
 	"<C-t>"(editor) {
-		return {run: () => editor.toggleTerminal()};
+		return {run: () => {
+			const {terminal} = editor;
+			if (!terminal || terminal.exited !== undefined) {
+				editor.openTerminal();
+			} else if (terminal.open) {
+				terminal.open = false;
+				if (editor.focus === "terminal") {
+					editor.focusPane("editor");
+				}
+			} else {
+				terminal.open = true;
+				editor.focusPane("terminal");
+			}
+		}};
 	},
 
 	"gO"(editor) {
@@ -359,7 +437,23 @@ export const normal: Record<string, Key> = {
 	},
 
 	"K"(editor) {
-		return {run: () => editor.showHover()};
+		return {run: () => {
+			const {host} = editor;
+			const {line, col} = editor.cursor;
+			const notes = editor.lineDiagnostics(line).map((note) => `**${note.severity}:** ${note.message}`);
+			editor.askServer(
+				"Looking up the docs...",
+				host.hover && ((path) => host.hover!(path, editor.lines.join("\n"), line, col)),
+				(text) => {
+					const parts = [...notes, ...(text ? [text] : [])];
+					if (parts.length) {
+						editor.popup = parts.join("\n\n");
+					} else {
+						editor.info("No docs for editor");
+					}
+				},
+			);
+		}};
 	},
 
 	"gd"(editor) {
@@ -379,7 +473,49 @@ export const normal: Record<string, Key> = {
 	},
 
 	"ga"(editor) {
-		return {run: () => editor.showCodeActions()};
+		return {run: () => {
+			const {host} = editor;
+			const {line, col} = editor.cursor;
+			editor.askServer(
+				"Looking for fixes...",
+				host.codeActions && ((path) => host.codeActions!(path, editor.lines.join("\n"), line, col)),
+				(actions) => {
+					if (!actions.length) {
+						editor.info("No fixes or actions here");
+						return;
+					}
+					const sorted = [...actions.filter((action) => action.preferred), ...actions.filter((action) => !action.preferred)];
+					editor.openPicker("Actions", sorted.map((action) => ({
+						label: action.title,
+						run: () => {
+							const waiting = {text: `${action.title}...`, error: false};
+							editor.message = waiting;
+							const done = (show: () => void): void => {
+								if (editor.message === waiting) {
+									editor.message = undefined;
+								}
+								show();
+								editor.clampCursor();
+								editor.fixView();
+								editor.host.redraw?.();
+							};
+							action.run().then(
+								(files) => done(() => {
+									const places = editor.applyFileEdits(files);
+									const others = files.filter((file) => file.edits.length && !editor.isCurrentFile(file.path)).length;
+									if (!places) {
+										editor.info("The server made no changes");
+									} else if (others) {
+										editor.info(`Changed ${others === 1 ? "another file" : `${others} other files`}; :wa saves them`);
+									}
+								}),
+								(error: Error) => done(() => editor.error(error.message)),
+							);
+						},
+					})));
+				},
+			);
+		}};
 	},
 
 	"gp"(editor, {key, n, register}) {
@@ -435,7 +571,37 @@ export const normal: Record<string, Key> = {
 	},
 
 	"gf"(editor) {
-		return {run: () => editor.goToFile()};
+		return {run: () => {
+			// gf opens the file named under the cursor, looking beside editor file
+			// and from the working directory, and trying the endings an import leaves off.
+			const found = editor.fileUnderCursor();
+			if (!found) {
+				editor.error("E446: No file name under cursor");
+				return;
+			}
+			let {name} = found;
+			const {home} = editor.host;
+			if (home && (name === "~" || name.startsWith("~/"))) {
+				name = home + name.slice(1);
+			}
+			const roots = [editor.filename === undefined ? editor.cwd() : dirname(resolve(editor.cwd(), editor.filename)), editor.cwd()];
+			const stem = name.replace(/\.(js|jsx|mjs)$/, "");
+			const endings = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".md", "/index.ts", "/index.tsx", "/index.js"];
+			const names = [...endings.map((ending) => name + ending), ...(stem === name ? [] : [`${stem}.ts`, `${stem}.tsx`])];
+			for (const root of roots) {
+				for (const candidate of names) {
+					const path = editor.shownName(resolve(root, candidate));
+					if (editor.host.exists(path) && !editor.host.isDirectory?.(path)) {
+						editor.setJump();
+						if (editor.goTo(path, found.line ?? editor.cursor.line, 0) && found.line === undefined && path !== editor.filename) {
+							editor.cursor = {line: 0, col: 0};
+						}
+						return;
+					}
+				}
+			}
+			editor.error(`E447: Can't find file "${found.name}" in path`);
+		}};
 	},
 
 	"gx"(editor) {
@@ -769,7 +935,22 @@ export const visual: Record<string, Key> = {
 	},
 
 	"<M-i>"(editor) {
-		return {run: () => editor.shrinkSelection()};
+		return {run: () => {
+			const last = editor.expanded.pop();
+			if (!last || !samePlace(last.to, editor.anchor, editor.cursor)) {
+				editor.expanded = [];
+				return;
+			}
+			if (last.from.mode === "visual" || last.from.mode === "visual-line") {
+				editor.mode = last.from.mode;
+				editor.anchor = last.from.anchor;
+				editor.cursor = last.from.cursor;
+			} else {
+				editor.cursor = last.from.cursor;
+				editor.exitVisual();
+				editor.cursor = last.from.cursor;
+			}
+		}};
 	},
 
 	"zo"(editor, {key}) {
