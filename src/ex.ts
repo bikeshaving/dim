@@ -1,0 +1,824 @@
+// The ex commands, each by its whole name. The editor reads the line that
+// was typed, its range and the name it was short for, and looks the
+// command up here.
+import {basename} from "node:path";
+
+import {type Editor, parseKeys, type Range} from "./editor.ts";
+import {detectFiletype} from "./syntax.ts";
+import {escapeVim, firstNonBlank} from "./text.ts";
+
+// A command as it was typed.
+export interface Ex {
+	// The whole line.
+	line: string;
+	// The command's whole name, however short it was typed.
+	command: string;
+	arg: string;
+	// Everything after the name, as it was typed.
+	tail: string;
+	bang: boolean;
+	// The lines it's for, when any were given; from and to are the cursor's
+	// line otherwise.
+	range: [number, number] | undefined;
+	from: number;
+	to: number;
+}
+
+export type Command = (editor: Editor, ex: Ex) => void;
+
+// Vim's commands.
+export const commands: Record<string, Command> = {
+	write(editor, {arg, bang, range, from, to}) {
+		const lines = range ? editor.lines.slice(from, to + 1) : editor.lines;
+		const pipe = /^!(.*)$/.exec(arg);
+		if (pipe) {
+			const out = editor.shellOutput(pipe[1], lines.join("\n") + "\n");
+			if (out?.length) {
+				editor.popup = ["```", ...out, "```"].join("\n");
+			}
+			return;
+		}
+		const append = /^>>\s*(.*)$/.exec(arg);
+		if (append || (range && arg)) {
+			const path = append ? append[1] || editor.filename : arg;
+			if (!path) {
+				editor.error("E32: No file name");
+				return;
+			}
+			if (!append && !bang && editor.host.exists(path)) {
+				editor.error("E13: File exists (add ! to override)");
+				return;
+			}
+			const old = append ? editor.host.read(path) ?? "" : "";
+			editor.host.write(path, old + lines.join("\n") + "\n");
+			editor.info(`"${path}" ${lines.length}L ${append ? "appended" : "written"}`);
+			return;
+		}
+		editor.write(arg, bang);
+	},
+
+	wall(editor, {bang}) {
+		editor.writeAll(bang);
+	},
+
+	saveas(editor, {arg, bang}) {
+		if (!arg) {
+			editor.error("E471: Argument required");
+		} else if (editor.write(arg, bang)) {
+			editor.filename = arg;
+			editor.savedVersion = editor.version;
+			editor.markSaved();
+			editor.filetype = detectFiletype(arg, editor.lines[0]);
+		}
+	},
+
+	file(editor, {arg}) {
+		if (arg) {
+			editor.filename = arg;
+			editor.filetype = detectFiletype(arg, editor.lines[0]);
+		}
+		editor.info(`"${editor.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.lines.length)}%--`);
+	},
+
+	cd(editor, {arg}) {
+		editor.changeDirectory(arg);
+	},
+
+	mark(editor, {arg, to}) {
+		if (!/^[a-zA-Z'`<>[\]]$/.test(arg)) {
+			editor.error(`E191: Argument must be a letter or forward/backward quote`);
+			return;
+		}
+		editor.marks.set(arg === "`" ? "'" : arg, {line: to, col: 0});
+	},
+
+	delmarks(editor, {arg, bang}) {
+		if (bang) {
+			for (const mark of [...editor.marks.keys()]) {
+				if (/^[a-z]$/.test(mark)) {
+					editor.marks.delete(mark);
+				}
+			}
+			return;
+		}
+		for (const [, low, high, one] of arg.matchAll(/(\S)-(\S)|(\S)/g)) {
+			for (let code = (one ?? low).charCodeAt(0); code <= (one ?? high).charCodeAt(0); code++) {
+				editor.marks.delete(String.fromCharCode(code));
+			}
+		}
+	},
+
+	earlier(editor, {command, arg}) {
+		editor.timeTravel(arg, command === "earlier");
+	},
+
+	enew(editor, {bang}) {
+		if (editor.modified && !bang && !editor.options.hidden && !editor.bufferShared()) {
+			editor.error("E37: No write since last change (add ! to override)");
+			return;
+		}
+		editor.useBuffer(editor.blankBuffer());
+	},
+
+	bwipeout(editor, {arg, bang}) {
+		editor.deleteBuffer(arg, bang);
+	},
+
+	checktime() {
+		// Dim looks at open files every second without being asked.
+	},
+
+	redraw(editor) {
+		editor.host.redraw?.();
+	},
+
+	wincmd(editor, {arg}) {
+		editor.windowCommand(arg[0] === "^" ? `<C-${arg[1]?.toLowerCase()}>` : arg);
+	},
+
+	windo(editor, {arg}) {
+		for (const id of editor.windowIds()) {
+			editor.focusWindow(id);
+			editor.ex(arg);
+		}
+	},
+
+	bufdo(editor, {arg}) {
+		for (const buffer of editor.buffers.slice()) {
+			editor.switchBuffer(buffer, true);
+			editor.ex(arg);
+		}
+	},
+
+	tabdo(editor, {arg}) {
+		for (let tab = 0; tab < editor.tabs.length; tab++) {
+			editor.goTab(tab);
+			editor.ex(arg);
+		}
+	},
+
+	startinsert(editor, {bang}) {
+		if (bang) {
+			editor.cursor.col = editor.lines[editor.cursor.line].length;
+		}
+		editor.startInsert(1);
+	},
+
+	stopinsert(editor) {
+		if (editor.mode === "insert" || editor.mode === "replace") {
+			editor.finishInsert(false);
+		}
+	},
+
+	messages(editor) {
+		editor.popup = editor.messageLog.length ? ["```", ...editor.messageLog, "```"].join("\n") : "No messages yet";
+	},
+
+	history(editor, {arg}) {
+		editor.popup = ["```", ...editor.history[arg.startsWith("/") || arg.startsWith("s") ? "/" : ":"].map((text, index) => `${String(index + 1).padStart(4)}  ${text}`), "```"].join("\n");
+	},
+
+	version(editor) {
+		editor.info(`Dim ${editor.host.version ?? ""}`.trim());
+	},
+
+	ascii(editor) {
+		const code = editor.lines[editor.cursor.line].codePointAt(editor.cursor.col);
+		editor.info(code === undefined ? "NUL" : `<${String.fromCodePoint(code)}>  ${code},  Hex ${code.toString(16).padStart(2, "0")},  Oct ${code.toString(8).padStart(3, "0")}`);
+	},
+
+	source(editor, {arg}) {
+		const failed = arg ? editor.source(arg) : "E471: Argument required";
+		if (failed) {
+			editor.error(failed);
+		}
+	},
+
+	echo(editor, {arg}) {
+		editor.info(arg.replace(/^(["'])(.*)\1$/, "$2"));
+	},
+
+	center(editor, {command, arg, from, to}) {
+		const width = Number(arg) || (command === "left" ? 0 : editor.options.textwidth || 80);
+		editor.change();
+		for (let line = from; line <= to; line++) {
+			const text = editor.lines[line].trim();
+			const room = Math.max(0, width - text.length);
+			editor.lines[line] = command === "left"
+				? " ".repeat(width) + text
+				: " ".repeat(command === "center" ? Math.floor(room / 2) : room) + text;
+		}
+		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+	},
+
+	print(editor, {command, from, to}) {
+		const rows = editor.lines.slice(from, to + 1).map((text, index) =>
+			command === "number" ? `${String(from + index + 1).padStart(3)} ${text}` : text);
+		if (rows.length === 1) {
+			editor.info(rows[0]);
+		} else {
+			editor.popup = ["```", ...rows, "```"].join("\n");
+		}
+		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+	},
+
+	setlocal(editor, {arg}) {
+		editor.set(arg);
+	},
+
+	find(editor, {arg, bang}) {
+		const found = editor.host.listFiles?.().find((path) => path === arg || path.endsWith(`/${arg}`) || basename(path) === arg);
+		if (!found) {
+			editor.error(`E345: Can't find file "${arg}" in path`);
+			return;
+		}
+		editor.edit(found, bang);
+	},
+
+	view(editor, {arg, bang}) {
+		editor.edit(arg, bang);
+	},
+
+	sview(editor, {arg}) {
+		editor.split("column", arg || undefined);
+	},
+
+	sbuffer(editor, {arg}) {
+		const buffer = arg ? editor.findBuffer(arg) : undefined;
+		editor.split("column");
+		if (buffer) {
+			editor.switchBuffer(buffer, true);
+		}
+	},
+
+	next(editor, {command, arg, bang}) {
+		if (command[0] === "w" && editor.modified && !editor.write("", bang)) {
+			return;
+		}
+		editor.stepBuffer((command.endsWith("next") ? 1 : -1) * (Number(arg) || 1), bang);
+	},
+
+	first(editor, {bang}) {
+		editor.switchBuffer(editor.buffers[0], bang);
+	},
+
+	last(editor, {bang}) {
+		editor.switchBuffer(editor.buffers[editor.buffers.length - 1], bang);
+	},
+
+	args(editor) {
+		editor.listBuffers();
+	},
+
+	make(editor, {arg}) {
+		editor.openTerminal(`make ${arg}`.trim());
+	},
+
+	vimgrep(editor, {arg}) {
+		const pattern = /^(\S)(.*?)\1/.exec(arg);
+		editor.openSearch(pattern && /\W/.test(pattern[1]) ? pattern[2] : arg);
+	},
+
+	cquit(editor) {
+		editor.exit();
+	},
+
+	filetype() {},
+
+	command(editor, {arg}) {
+		const parts = /^((?:-\S+\s+)*)([A-Z]\w*)\s+(.+)$/.exec(arg);
+		if (!parts) {
+			if (arg) {
+				editor.error("E183: User defined commands must start with an uppercase letter");
+			} else {
+				editor.popup = ["```", ...[...editor.userCommands].map(([key, value]) => `${key}  ${value}`), "```"].join("\n");
+			}
+			return;
+		}
+		editor.userCommands.set(parts[2], parts[3]);
+	},
+
+	delcommand(editor, {arg}) {
+		if (!editor.userCommands.delete(arg)) {
+			editor.error(`E184: No such user-defined command: ${arg}`);
+		}
+	},
+
+	augroup() {},
+
+	autocmd(editor, {arg, bang}) {
+		if (bang) {
+			editor.autocmds = [];
+		}
+		const parts = /^(?:(?![A-Z][a-zA-Z]+(?:,|\s))\S+\s+)?([A-Za-z,]+)\s+(\S+)\s+(?:\+\+\w+\s+)*(.+)$/.exec(arg);
+		if (parts) {
+			const pattern = parts[2] === "<buffer>" ? editor.filename ?? "" : parts[2];
+			editor.autocmds.push({events: parts[1].split(","), pattern, command: parts[3]});
+		} else if (arg && !bang) {
+			editor.error("Use :autocmd Event pattern command");
+		}
+	},
+
+	let(editor, {arg}) {
+		const leader = /^(?:g:)?(?:map|maplocal)leader\s*=\s*(["'])(.*)\1$/.exec(arg);
+		if (!leader) {
+			editor.error("Dim has no variables; :let sets only mapleader");
+			return;
+		}
+		editor.leader = leader[2] === "\\<Space>" || leader[2] === " " ? " " : leader[2].replace(/^\\\\$/, "\\");
+	},
+
+	oldfiles(editor) {
+		editor.showInTree(":oldfiles", editor.recent.map((path) => ({label: editor.displayPath(path), path})), {keep: true});
+	},
+
+	help(editor, {arg}) {
+		const {help} = editor.host;
+		if (!help) {
+			editor.error("This Dim has no manual to show");
+			return;
+		}
+		editor.split("column", help);
+		if (arg && editor.filename === help) {
+			const found = editor.findPattern({line: 0, col: 0}, escapeVim(arg.replace(/^:/, "")), true, 1);
+			if (found) {
+				editor.cursor = found;
+			}
+		}
+	},
+
+	update(editor, {arg, bang}) {
+		if (editor.modified) {
+			editor.write(arg, bang);
+		}
+	},
+
+	quit(editor, {bang}) {
+		editor.quit(bang);
+	},
+
+	qall(editor, {bang}) {
+		const changed = editor.changedBuffers()[0];
+		if (changed && !bang) {
+			const window = editor.windows.find((each) => each.buffer === changed);
+			if (window) {
+				editor.focusWindow(window.id);
+			}
+			editor.error(`E162: No write since last change for buffer "${editor.bufferName(changed)}"`);
+			return;
+		}
+		editor.exit();
+	},
+
+	wq(editor, {command, arg, bang}) {
+		if ((command !== "wq" && !editor.modified) || editor.write(arg, bang)) {
+			editor.quit(bang);
+		}
+	},
+
+	wqall(editor, {bang}) {
+		if (editor.writeAll(bang)) {
+			editor.exit();
+		}
+	},
+
+	split(editor, {command, arg}) {
+		editor.split(command[0] === "v" ? "row" : "column", arg || undefined, command.endsWith("new"));
+	},
+
+	only(editor, {bang}) {
+		editor.onlyWindow(bang);
+	},
+
+	resize(editor, {command, arg, line}) {
+		const parts = command === "resize" ? ["resize", arg] : /^(\w+)\s*(.*)$/.exec(arg)?.slice(1) ?? [];
+		if (!parts[0] || !"resize".startsWith(parts[0]) || parts[0].length < 3) {
+			editor.error(`E492: Not an editor command: ${line}`);
+			return;
+		}
+		const axis = command === "resize" ? "height" : "width";
+		const amount = /^([+-]?)(\d*)$/.exec(parts[1].trim());
+		if (!amount) {
+			editor.error(`E475: Invalid argument: ${parts[1]}`);
+			return;
+		}
+		const value = amount[2] ? Number(amount[2]) : undefined;
+		const extra = axis === "height" ? 1 : 0;
+		const now = editor.windowSize(axis);
+		const size = value === undefined
+			? Infinity
+			: amount[1] === "+" ? now + value : amount[1] === "-" ? now - value : value + extra;
+		editor.resizeCurrent(axis, size);
+	},
+
+	close(editor, {bang}) {
+		editor.closeWindow(bang);
+	},
+
+	edit(editor, {arg, bang}) {
+		if (arg === "#") {
+			const buffer = editor.findBuffer(arg);
+			if (buffer) {
+				editor.switchBuffer(buffer, bang);
+			}
+			return;
+		}
+		editor.edit(arg, bang);
+	},
+
+	ls(editor) {
+		editor.listBuffers();
+	},
+
+	buffer(editor, {arg, bang}) {
+		const buffer = arg ? editor.findBuffer(arg) : undefined;
+		if (buffer) {
+			editor.switchBuffer(buffer, bang);
+		}
+	},
+
+	bnext(editor, {arg, bang}) {
+		editor.stepBuffer(Number(arg) || 1, bang);
+	},
+
+	bprevious(editor, {arg, bang}) {
+		editor.stepBuffer(-(Number(arg) || 1), bang);
+	},
+
+	bfirst(editor, {bang}) {
+		editor.switchBuffer(editor.buffers[0], bang);
+	},
+
+	blast(editor, {bang}) {
+		editor.switchBuffer(editor.buffers[editor.buffers.length - 1], bang);
+	},
+
+	bdelete(editor, {arg, bang}) {
+		editor.deleteBuffer(arg, bang);
+	},
+
+	tabnew(editor, {arg}) {
+		editor.newTab(arg || undefined);
+	},
+
+	tabclose(editor, {bang}) {
+		editor.closeTab(bang);
+	},
+
+	tabonly(editor, {bang}) {
+		editor.onlyTab(bang);
+	},
+
+	tabnext(editor, {arg}) {
+		if (arg) {
+			editor.goTab(Number(arg) - 1);
+		} else {
+			editor.goTab(editor.tabIndex + 1);
+		}
+	},
+
+	tabprevious(editor, {arg}) {
+		editor.goTab(editor.tabIndex - (Number(arg) || 1));
+	},
+
+	tabfirst(editor) {
+		editor.goTab(0);
+	},
+
+	tablast(editor) {
+		editor.goTab(editor.tabs.length - 1);
+	},
+
+	tabmove(editor, {arg}) {
+		editor.moveTab(arg);
+	},
+
+	tabs(editor) {
+		editor.listTabs();
+	},
+
+	set(editor, {arg}) {
+		editor.set(arg);
+	},
+
+	nohlsearch(editor) {
+		editor.highlight = false;
+	},
+
+	substitute(editor, {tail, from, to}) {
+		editor.parseSubstitute(from, to, tail);
+	},
+
+	delete(editor, {command, arg, from, to}) {
+		const parts = /^([a-zA-Z"_+*-])?\s*(\d+)?$/.exec(arg);
+		if (!parts) {
+			editor.error(`E488: Trailing characters: ${arg}`);
+			return;
+		}
+		const register = parts[1];
+		const lines = parts[2] ? Number(parts[2]) : undefined;
+		const start = lines ? to : from;
+		const end = lines ? Math.min(editor.last, to + lines - 1) : to;
+		const r: Range = {linewise: true, from: start, to: end};
+		if (command === "delete") {
+			editor.setRegister(register, editor.rangeText(r), true, "delete");
+			editor.deleteRange(r);
+			const line = Math.min(start, editor.last);
+			editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+		} else {
+			editor.setRegister(register, editor.rangeText(r), true, "yank");
+		}
+	},
+
+	join(editor, {bang, from, to}) {
+		editor.join(from, Math.max(2, to - from + 1), !bang);
+	},
+
+	read(editor, {arg, bang, range, line}) {
+		const at = range ? range[1] : editor.cursor.line;
+		let lines: string[] | undefined;
+		if (bang || arg.startsWith("!")) {
+			const command = editor.shellCommand(arg.replace(/^!/, ""));
+			lines = command === undefined ? undefined : editor.shellOutput(command);
+		} else {
+			const path = editor.expandFile(arg || "%");
+			const text = path === undefined ? undefined : editor.host.read(path);
+			if (path !== undefined && text === undefined) {
+				editor.error(`E484: Can't open file ${path}`);
+			}
+			lines = text?.replace(/\n$/, "").split("\n");
+		}
+		if (lines?.length) {
+			const first = line.trim().startsWith("0") ? 0 : at + 1;
+			editor.insertLines(first, lines);
+			editor.cursor = {line: first, col: firstNonBlank(editor.lines[first])};
+		}
+	},
+
+	put(editor, {arg, to}) {
+		const register = editor.getRegister(arg || '"');
+		if (!register) {
+			editor.error(`E353: Nothing in register ${arg || '"'}`);
+			return;
+		}
+		editor.insertLines(to + 1, register.text.split("\n"));
+		const line = to + register.text.split("\n").length;
+		editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+	},
+
+	retab(editor, {arg, bang, range}) {
+		const [start, end] = range ?? [0, editor.last];
+		editor.retab(start, end, arg, bang);
+	},
+
+	undo(editor) {
+		editor.undo(1);
+	},
+
+	redo(editor) {
+		editor.redo(1);
+	},
+
+	global(editor, {command, tail, bang, range}) {
+		editor.global(range ?? [0, editor.last], tail.replace(/^!/, ""), command === "vglobal" || bang);
+	},
+
+	sort(editor, {arg, bang, range}) {
+		const [first, final] = range ?? [0, editor.last];
+		const flags = /^([inur]*)$/.exec(arg.replaceAll(" ", ""));
+		if (!flags) {
+			editor.error(`E474: Invalid argument: ${arg}`);
+			return;
+		}
+		const has = (flag: string): boolean => flags[1].includes(flag);
+		const key = (line: string): string => (has("i") ? line.toLowerCase() : line);
+		const number = (line: string): number => Number(/-?\d+/.exec(line)?.[0] ?? -Infinity);
+		let sorted = editor.lines.slice(first, final + 1).sort((a, b) =>
+			has("n") ? number(a) - number(b) : key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+		if (bang || has("r")) {
+			sorted.reverse();
+		}
+		if (has("u")) {
+			sorted = sorted.filter((line, index) => index === 0 || key(line) !== key(sorted[index - 1]));
+		}
+		editor.change();
+		editor.lines.splice(first, final - first + 1, ...sorted);
+		editor.cursor = {line: first, col: 0};
+	},
+
+	move(editor, {command, arg, from, to}) {
+		const target = editor.lineAddress(arg);
+		if (target === undefined) {
+			editor.error(`E14: Invalid address: ${arg}`);
+			return;
+		}
+		const count = to - from + 1;
+		if (command !== "move") {
+			editor.insertLines(target + 1, editor.lines.slice(from, to + 1));
+			editor.cursor = {line: target + count, col: firstNonBlank(editor.lines[target + count])};
+			return;
+		}
+		if (target >= from && target < to) {
+			editor.error("E134: Cannot move a range of lines into itself");
+			return;
+		}
+		editor.change();
+		const moved = editor.lines.splice(from, count);
+		const at = target < from ? target + 1 : target + 1 - count;
+		editor.lines.splice(at, 0, ...moved);
+		editor.cursor = {line: at + count - 1, col: firstNonBlank(editor.lines[at + count - 1])};
+	},
+
+	normal(editor, {arg, range, from, to}) {
+		const keys = parseKeys(arg);
+		const run = (): void => {
+			editor.pending = [];
+			editor.replaying++;
+			try {
+				for (const key of keys) {
+					editor.feed(key);
+				}
+				if (editor.mode !== "normal") {
+					editor.feed("<Esc>");
+				}
+				editor.pending = [];
+			} finally {
+				editor.replaying--;
+			}
+		};
+		if (!range) {
+			run();
+			return;
+		}
+		let offset = 0;
+		for (let line = from; line <= to && line + offset <= editor.last; line++) {
+			const size = editor.lines.length;
+			editor.cursor = {line: line + offset, col: 0};
+			run();
+			offset += editor.lines.length - size;
+		}
+	},
+
+	pwd(editor) {
+		editor.info(editor.cwd());
+	},
+
+	registers(editor) {
+		const rows = [...editor.registers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, register]) =>
+			`${register.linewise ? "l" : "c"}  "${name}   ${register.text.replaceAll("\n", "^J").slice(0, 60)}`);
+		editor.popup = ["```", "Type Name Content", ...rows, "```"].join("\n");
+	},
+
+	marks(editor) {
+		const rows = [...editor.marks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, mark]) =>
+			` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.lines[mark.line] ?? "").trim().slice(0, 50)}`);
+		editor.popup = ["```", "mark   line  col text", ...rows, "```"].join("\n");
+	},
+
+	jumps(editor) {
+		const rows = editor.jumps.map((jump, index) =>
+			`${index === editor.jumpIndex ? ">" : " "}${String(Math.abs(editor.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`);
+		editor.popup = ["```", "jump   line  col file", ...rows, editor.jumpIndex >= editor.jumps.length ? ">" : "", "```"].join("\n");
+	},
+
+	fold(editor, {from, to}) {
+		editor.createFold(from, to);
+	},
+
+	foldopen(editor, {bang, from, to}) {
+		editor.foldRange(bang ? "zO" : "zo", from, to);
+	},
+
+	foldclose(editor, {bang, from, to}) {
+		editor.foldRange(bang ? "zC" : "zc", from, to);
+	},
+
+	terminal(editor, {arg}) {
+		editor.openTerminal(arg);
+	},
+
+	syntax(editor, {arg}) {
+		if (arg === "off") {
+			editor.syntax = false;
+		} else if (arg === "on" || arg === "enable" || arg === "") {
+			editor.syntax = true;
+		} else {
+			editor.error(`E28: No such highlight group name: ${arg}`);
+		}
+	},
+};
+
+// Commands that are another's under a second name. The one that runs is
+// told which name it was called by.
+const SAME: Record<string, string> = {
+	lcd: "cd",
+	tcd: "cd",
+	chdir: "cd",
+	k: "mark",
+	later: "earlier",
+	bunload: "bwipeout",
+	sleep: "checktime",
+	argdo: "bufdo",
+	left: "center",
+	right: "center",
+	number: "print",
+	setglobal: "setlocal",
+	visual: "view",
+	ex: "view",
+	drop: "view",
+	wnext: "next",
+	previous: "next",
+	wprevious: "next",
+	Next: "next",
+	rewind: "first",
+	lvimgrep: "vimgrep",
+	lgrep: "vimgrep",
+	browse: "oldfiles",
+	quitall: "qall",
+	xit: "wq",
+	exit: "wq",
+	xall: "wqall",
+	vsplit: "split",
+	new: "split",
+	vnew: "split",
+	vertical: "resize",
+	bNext: "bprevious",
+	brewind: "bfirst",
+	tabedit: "tabnew",
+	tabNext: "tabprevious",
+	tabrewind: "tabfirst",
+	yank: "delete",
+	vglobal: "global",
+	copy: "move",
+	t: "move",
+	display: "registers",
+};
+
+for (const [name, other] of Object.entries(SAME)) {
+	commands[name] = commands[other];
+}
+
+// Dim's own commands. They're lower-case as vim's are, can't be shortened,
+// and the capitalised spellings they once had still work.
+export const own: Record<string, Command> = {
+	files(editor, {arg}) {
+		editor.findInTree(arg, false);
+	},
+
+	grep(editor, {arg}) {
+		editor.openSearch(arg);
+	},
+
+	agent(editor, {arg, range}) {
+		editor.askAgent(arg.trim(), range);
+	},
+
+	agentstop(editor) {
+		if (editor.agentBusy) {
+			editor.agentHandle?.cancel();
+			editor.info("Stopping the agent...");
+		} else {
+			editor.info("The agent isn't working on anything");
+		}
+	},
+
+	refs(editor, {arg}) {
+		editor.findReferences(arg.trim());
+	},
+
+	deps(editor, {arg, command}) {
+		editor.showModules(arg.trim(), command === "dependents");
+	},
+
+	symbols(editor, {arg}) {
+		editor.showSymbols(arg);
+	},
+
+	errors(editor, {arg}) {
+		editor.showDiagnostics(arg);
+	},
+
+	buffers(editor, {arg}) {
+		editor.openBufferPicker(arg);
+	},
+
+	rename(editor, {arg}) {
+		editor.renameSymbol(arg.trim());
+	},
+
+	format(editor) {
+		editor.formatLines(undefined);
+	},
+};
+
+own.search = own.grep;
+own.references = own.refs;
+own.dependents = own.deps;
+
+for (const name of ["tree", "treetoggle", "treefocus", "treeclose", "treecwd", "treerefresh", "treefind"]) {
+	own[name] = (editor, {arg}) => editor.treeCommand(name, arg);
+}
+
+for (const action of ["add", "move", "delete", "copy"]) {
+	own[`tree${action}`] = (editor, {arg, bang}) => editor.treeFile(action, arg, bang);
+}
