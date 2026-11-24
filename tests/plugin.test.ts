@@ -365,7 +365,13 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.displayName, "[Log]");
 	assert.deepEqual(editor.lines, ["● bbbbbbb HEAD -> main Second  Ann, 2026-11-24", "● aaaaaaa First  Bo, 2026-11-23"]);
 	assert.deepEqual(editor.marksOn(0), [["lane-0", 0, 2], ["faint", 2, 9], ["match", 10, 22], ["faint", 31, 46]]);
-	editor.feedKeys("xj");
+	// A page is read, not written: nothing typed changes it.
+	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");
+	assert.equal(editor.message?.text, "E21: [Log] can't be changed");
+	assert.equal(editor.lines[0], "● bbbbbbb HEAD -> main Second  Ann, 2026-11-24");
+	assert.equal(editor.mode, "normal");
+	assert.deepEqual(editor.marksOn(0).length, 4);
+	editor.feedKeys("yyj");
 	assert.equal(editor.modified, false);
 	editor.feedKeys("<CR>");
 	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaa"]);

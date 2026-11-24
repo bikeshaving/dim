@@ -618,7 +618,7 @@ gives a line that stays with its text as the buffer changes, and
 
 `dim` also has `run(command)`, `say`, `fail`, `show(text)` for a popup,
 `cursor()` and `go(place)`, `page(name, text)` for showing text in the pane
-as a buffer with a name and no file, `list(command, places)` for the tree,
+as a buffer with a name and no file, which only the plugin can change, `list(command, places)` for the tree,
 `pick(title, choices)` for a menu, and `exec(program, args)` for running
 something without holding Dim up. `src/plugin.ts` has the types, and
 `src/plugins/check.ts` is the shortest plugin to read. A plugin runs inside Dim with

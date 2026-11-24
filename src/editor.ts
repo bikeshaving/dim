@@ -442,6 +442,9 @@ export interface Cmdline {
 }
 
 const INCOMPLETE = Symbol("incomplete");
+// Thrown by a change to text that can't be changed, and caught where the
+// key that asked for it was fed.
+const FIXED = Symbol("fixed");
 
 export class KeyReader {
 	keys: string[];
@@ -556,6 +559,8 @@ export class Editor {
 	};
 	// Whether a key is being read as Dim's own, a plugin having left it.
 	private own = false;
+	// Whether a plugin is changing the text, as it may even on a page.
+	private writing = false;
 	blockToEnd = false;
 
 	// What's remembered between commands: registers, the last change for a dot,
@@ -2316,7 +2321,12 @@ export class Editor {
 					.map((window) => window.id);
 				on((editor) => {
 					editor.closeChange();
-					editor.change();
+					editor.writing = true;
+					try {
+						editor.change();
+					} finally {
+						editor.writing = false;
+					}
 					editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
 					editor.closeChange();
 					editor.clampCursor();
@@ -2636,8 +2646,21 @@ export class Editor {
 		if (this.recording && !this.replaying) {
 			this.recording.keys.push(key);
 		}
-		if (!this.mapped(key)) {
-			this.dispatch(key);
+		try {
+			if (!this.mapped(key)) {
+				this.dispatch(key);
+			}
+		} catch (error) {
+			if (error !== FIXED) {
+				throw error;
+			}
+			// Whatever was under way is dropped, and the text is as it was.
+			this.pending = [];
+			if (this.mode !== "normal") {
+				this.mode = "normal";
+				this.clampCursor();
+			}
+			this.error(`E21: [${this.page}] can't be changed`);
 		}
 	}
 
@@ -3430,6 +3453,10 @@ export class Editor {
 	}
 
 	change(): void {
+		// A page is its plugin's to write, and no one else's.
+		if (this.page !== undefined && !this.writing) {
+			throw FIXED;
+		}
 		this.revisionCounter = nextRevision();
 		if (!this.stepBase) {
 			this.stepBase = this.lines.slice();
@@ -3486,6 +3513,9 @@ export class Editor {
 	}
 
 	undo(count: number): void {
+		if (this.page !== undefined) {
+			throw FIXED;
+		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
 			const inverse = this.undoHistory.undo();
@@ -3500,6 +3530,9 @@ export class Editor {
 	}
 
 	redo(count: number): void {
+		if (this.page !== undefined) {
+			throw FIXED;
+		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
 			const edit = this.undoHistory.redo();

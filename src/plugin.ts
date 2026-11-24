@@ -135,7 +135,8 @@ export interface Dim {
 	// Moves the cursor, as a jump, opening the place's file when it has one.
 	go(where: Where): void;
 	// Shows text in the window in hand as a page: a buffer with a name and
-	// no file, which is never asked to be saved. A page that's there
+	// no file. Only its plugin can change its text; the cursor moves about
+	// it and its keys work as anywhere. A page that's there
 	// already takes the new text, and the cursor stays where it was unless
 	// a line is given.
 	// With no text the page keeps what it has, and one shown beside goes in
