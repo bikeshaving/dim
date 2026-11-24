@@ -8,6 +8,7 @@ import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
 import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import github from "../src/plugins/github.ts";
+import {graph, log as logPlugin} from "../src/plugins/log.ts";
 
 function editorWith(plugins: Record<string, Plugin>, files: Record<string, string> = {"a.txt": "one\ntwo\nthree\n"}, more: Partial<Host> = {}): Editor {
 	const host: Host = {
@@ -314,4 +315,62 @@ test("a plugin's words are offered beside a language server's", async () => {
 	assert.equal(editor.lines[0], "onward");
 	editor.feedKeys("<C-n>");
 	assert.equal(editor.lines[0], "onwards!");
+});
+
+test("the log draws a line down the page for each line of history", () => {
+	// A branch of two commits merged, beside a commit on another branch.
+	assert.deepEqual(
+		graph([
+			{hash: "m", parents: ["a2", "b2"]},
+			{hash: "x", parents: ["a1"]},
+			{hash: "b2", parents: ["b1"]},
+			{hash: "a2", parents: ["a1"]},
+			{hash: "b1", parents: ["a1"]},
+			{hash: "a1", parents: ["a0"]},
+			{hash: "a0", parents: []},
+		]),
+		[
+			"●─╮",
+			"│ │ ●",
+			"│ ● │",
+			"● │ │",
+			"│ ● │",
+			"●─┴─╯",
+			"●",
+		],
+	);
+});
+
+test(":log shows every branch's commits as a page, and Enter on one shows what it changed", () => {
+	const ran: string[][] = [];
+	const source = {
+		run(args: string[]) {
+			ran.push(args);
+			return args[0] === "log"
+				? {ok: true, output: ["bbbbbbbb\x00aaaaaaaa\x00bbbbbbb\x00HEAD -> main\x00Ann\x002026-11-24\x00Second", "aaaaaaaa\x00\x00aaaaaaa\x00\x00Bo\x002026-11-23\x00First"].join("\n")}
+				: {ok: true, output: "commit aaaaaaaa\n\n    First\n"};
+		},
+	};
+	const editor = editorWith({log: logPlugin(source)});
+	editor.feedKeys("j<CR>");
+	assert.equal(editor.cursor.line, 2);
+	editor.feedKeys(":log<CR>");
+	assert.deepEqual(ran[0].slice(-1), ["--all"]);
+	assert.equal(editor.displayName, "[Log]");
+	assert.deepEqual(editor.lines, ["● bbbbbbb HEAD -> main Second  Ann, 2026-11-24", "● aaaaaaa First  Bo, 2026-11-23"]);
+	assert.deepEqual(editor.marksOn(0), [["lane-0", 0, 2], ["faint", 2, 9], ["match", 10, 22], ["faint", 31, 46]]);
+	editor.feedKeys("xj");
+	assert.equal(editor.modified, false);
+	editor.feedKeys("<CR>");
+	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaa"]);
+	assert.equal(editor.displayName, "[Commit]");
+	assert.equal(editor.lines[0], "commit aaaaaaaa");
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.displayName, "[Log]");
+	assert.equal(editor.cursor.line, 1);
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.displayName, "a.txt");
+	editor.feedKeys(":log main..<CR>");
+	assert.deepEqual(ran[2].slice(-1), ["main.."]);
+	assert.equal(editor.lines.length, 2);
 });

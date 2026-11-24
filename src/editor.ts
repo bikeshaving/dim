@@ -461,6 +461,7 @@ const BUFFER_FIELDS = [
 	"marks",
 	"revisionCounter",
 	"ext",
+	"page",
 ] as const;
 
 // Counted from the clock, so that code loaded again over a running
@@ -495,7 +496,7 @@ interface Ext {
 interface Bound {
 	keys: string[];
 	from: string;
-	run?: (count: number | undefined) => void;
+	run?: (count: number | undefined) => void | false;
 	move?: NonNullable<Plugged["motions"]>[string];
 }
 
@@ -796,7 +797,11 @@ export class Editor {
 		from: {mode: Mode; anchor: Pos; cursor: Pos};
 		to: {anchor: Pos; cursor: Pos};
 	}> = [];
-	private jumps: Array<{path: string | undefined; line: number; col: number}> = [];
+	private jumps: Array<{path: string | undefined; page?: string; line: number; col: number}> = [];
+	// The name of the buffer in hand, when it's a page a plugin made.
+	page: string | undefined;
+	// Whether a key is being read as Dim's own, a plugin having left it.
+	private own = false;
 	private jumpIndex = 0;
 	private lastFoldLevel = OPEN_ALL_LEVEL;
 	private foldLines: string[] | undefined;
@@ -977,7 +982,7 @@ export class Editor {
 	}
 
 	get modified(): boolean {
-		return this.version !== this.savedVersion;
+		return this.version !== this.savedVersion && this.page === undefined;
 	}
 
 	get revision(): number {
@@ -1571,7 +1576,7 @@ export class Editor {
 		this.saveWindow();
 		const shown = new Set(this.allWindows().map((window) => window.buffer));
 		this.buffers = this.buffers.filter((buffer) =>
-			shown.has(buffer) || buffer.agent === true || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
+			shown.has(buffer) || buffer.agent === true || buffer.page !== undefined || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
 	}
 
 	private withBuffer<T>(buffer: Record<string, unknown>, run: () => T): T {
@@ -1595,15 +1600,15 @@ export class Editor {
 	}
 
 	private bufferChanged(buffer: Record<string, unknown>): boolean {
-		return buffer.version !== buffer.savedVersion;
+		return buffer.version !== buffer.savedVersion && buffer.page === undefined;
 	}
 
 	get displayName(): string {
-		return this.filename ?? (this.windowById(this.shown).buffer.agent ? "[Agent]" : "[No Name]");
+		return this.filename ?? (this.page !== undefined ? `[${this.page}]` : this.windowById(this.shown).buffer.agent ? "[Agent]" : "[No Name]");
 	}
 
 	private bufferName(buffer: Record<string, unknown>): string {
-		return (buffer.filename as string | undefined) ?? (buffer.agent ? "[Agent]" : "[No Name]");
+		return (buffer.filename as string | undefined) ?? (buffer.page !== undefined ? `[${buffer.page as string}]` : buffer.agent ? "[Agent]" : "[No Name]");
 	}
 
 	private bufferByNumber(number: number | undefined): Record<string, unknown> | undefined {
@@ -1915,6 +1920,7 @@ export class Editor {
 			marks: new Map(),
 			revisionCounter: ++revisions,
 			ext: undefined,
+			page: undefined,
 		};
 		this.buffers.push(buffer);
 		return buffer;
@@ -2415,7 +2421,7 @@ export class Editor {
 	// binds.
 	private boundKeys(key: string, k: KeyReader): string[] {
 		const keys = [key];
-		while (this.bound.some((each) => each.keys.length > keys.length && keys.every((typed, i) => typed === each.keys[i]))) {
+		while (!this.own && this.bound.some((each) => each.keys.length > keys.length && keys.every((typed, i) => typed === each.keys[i]))) {
 			keys.push(k.next());
 		}
 		return keys;
@@ -2532,6 +2538,9 @@ export class Editor {
 			get path() {
 				return on((editor) => (editor.filename === undefined ? undefined : resolve(editor.cwd(), editor.filename)));
 			},
+			get page() {
+				return on((editor) => editor.page);
+			},
 			get filetype() {
 				return on((editor) => editor.filetype);
 			},
@@ -2588,6 +2597,27 @@ export class Editor {
 			go: ({path, line, col}) => {
 				this.setJump();
 				this.goTo(path, line, col ?? 0);
+			},
+			page: (title, text, options) => {
+				this.saveWindow();
+				const had = this.buffers.find((each) => each.page === title);
+				const buffer = had ?? this.blankBuffer();
+				buffer.page = title;
+				if (buffer !== this.windowById(this.shown).buffer) {
+					this.setJump();
+					this.useBuffer(buffer);
+				}
+				const at = {...this.cursor};
+				this.load(text);
+				this.resetHistory();
+				this.savedVersion = this.version;
+				this.filetype = options?.filetype ?? "";
+				this.cursor = options?.line !== undefined ? {line: options.line, col: 0} : had ? at : {line: 0, col: 0};
+				if (options?.line !== undefined) {
+					this.top = 0;
+				}
+				this.clampCursor();
+				return this.pluginBuffer(buffer, name);
 			},
 			list: (command, places, options) =>
 				void this.showInTree(
@@ -3850,9 +3880,10 @@ export class Editor {
 	private setJump(): void {
 		const {line, col} = this.cursor;
 		const path = this.filename;
+		const {page} = this;
 		this.marks.set("'", {line, col});
-		this.jumps = this.jumps.filter((jump) => jump.path !== path || jump.line !== line);
-		this.jumps.push({path, line, col});
+		this.jumps = this.jumps.filter((jump) => jump.path !== path || jump.page !== page || jump.line !== line);
+		this.jumps.push({path, page, line, col});
 		if (this.jumps.length > 100) {
 			this.jumps.shift();
 		}
@@ -3872,6 +3903,16 @@ export class Editor {
 				this.jumpIndex = this.jumps.length;
 			}
 			return;
+		}
+		// A page is gone back to as a file is, while it's still there.
+		if (jump.path === undefined && jump.page !== this.page) {
+			const page = jump.page === undefined ? undefined : this.buffers.find((buffer) => buffer.page === jump.page);
+			if (!page) {
+				this.jumps.splice(index, 1);
+				this.jumpIndex = Math.min(this.jumps.length, step < 0 ? index : this.jumpIndex);
+				return;
+			}
+			this.useBuffer(page);
 		}
 		if (this.goTo(jump.path, jump.line, jump.col)) {
 			this.jumpIndex = index;
@@ -4895,13 +4936,29 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		const bound = this.bound.find((each) => each.run && each.keys.join("") === key);
+		const bound = this.own ? undefined : this.bound.find((each) => each.run && each.keys.join("") === key);
 		if (bound) {
+			const typed = k.keys.slice(0, k.i);
 			// One that changed the text is a change, and a dot repeats it.
 			const parsed: Parsed = {
 				run: () => {
 					const before = this.revisionCounter;
-					this.held(() => this.ask(bound.from, undefined, () => bound.run?.(count)));
+					if (this.held(() => this.ask(bound.from, undefined, () => bound.run?.(count))) === false) {
+						// The plugin left the key, so it's read again as Dim's own.
+						this.own = true;
+						try {
+							const ours = this.parseNormal(new KeyReader(typed));
+							ours?.run();
+							parsed.repeatable = ours?.repeatable;
+						} catch (error) {
+							if (error !== INCOMPLETE) {
+								throw error;
+							}
+						} finally {
+							this.own = false;
+						}
+						return;
+					}
 					parsed.repeatable = this.revisionCounter !== before;
 				},
 			};

@@ -95,6 +95,8 @@ export interface Choice {
 export interface Buffer {
 	// The file's whole path, when the buffer has a file.
 	readonly path: string | undefined;
+	// The page's name, when the buffer is a page and not a file.
+	readonly page: string | undefined;
 	readonly filetype: string;
 	readonly lines: readonly string[];
 	// Whether the text differs from its file's.
@@ -130,6 +132,11 @@ export interface Dim {
 	cursor(): {line: number; col: number};
 	// Moves the cursor, as a jump, opening the place's file when it has one.
 	go(where: Where): void;
+	// Shows text in the window in hand as a page: a buffer with a name and
+	// no file, which is never asked to be saved. A page that's there
+	// already takes the new text, and the cursor stays where it was unless
+	// a line is given.
+	page(name: string, text: string, options?: {filetype?: string; line?: number}): Buffer;
 	// Shows places in the tree, under the command that listed them. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
@@ -151,7 +158,8 @@ export interface Plugged {
 	commands?: Record<string, (arg: string) => void | Promise<void>>;
 	// Normal-mode keys, written as in a mapping. They're tried before
 	// Dim's own, and one that changes the text can be repeated with a dot.
-	keys?: Record<string, (count: number | undefined) => void>;
+	// One that returns false leaves the key to Dim.
+	keys?: Record<string, (count: number | undefined) => void | false>;
 	// Keys that move the cursor, alone or after an operator. A place with
 	// no column takes whole lines.
 	motions?: Record<string, (buffer: Buffer, from: {line: number; col: number}, count: number) => Where | undefined>;

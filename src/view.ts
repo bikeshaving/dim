@@ -114,6 +114,13 @@ const STYLE = `
 	::highlight(dim-directory) { color: #5f87ff; }
 	::highlight(dim-treeroot) { color: #d7af00; font-weight: bold; }
 	::highlight(dim-fold) { color: #808080; }
+	::highlight(dim-collapsed) { color: #af87ff; }
+	::highlight(dim-lane-0) { color: #5f87ff; }
+	::highlight(dim-lane-1) { color: #5faf5f; }
+	::highlight(dim-lane-2) { color: #d7af00; }
+	::highlight(dim-lane-3) { color: #ff5f5f; }
+	::highlight(dim-lane-4) { color: #8cf8f7; }
+	::highlight(dim-lane-5) { color: #ff875f; }
 	::highlight(dim-match) { color: #d7af00; font-weight: bold; }
 	::highlight(dim-note-error) { color: #ff5f5f; text-decoration-line: underline; text-decoration-style: wavy; }
 	::highlight(dim-note-warning) { color: #d7af00; text-decoration-line: underline; text-decoration-style: wavy; }
@@ -154,6 +161,13 @@ const STYLE = `
 		::highlight(dim-directory) { color: #005fd7; }
 		::highlight(dim-treeroot) { color: #875f00; }
 		::highlight(dim-fold) { color: #6c6c6c; }
+		::highlight(dim-collapsed) { color: #8700d7; }
+		::highlight(dim-lane-0) { color: #005fd7; }
+		::highlight(dim-lane-1) { color: #008700; }
+		::highlight(dim-lane-2) { color: #875f00; }
+		::highlight(dim-lane-3) { color: #d70000; }
+		::highlight(dim-lane-4) { color: #007373; }
+		::highlight(dim-lane-5) { color: #af5f00; }
 		::highlight(dim-match) { color: #875f00; }
 		::highlight(dim-note-error) { color: #d70000; }
 		::highlight(dim-note-warning) { color: #875f00; }
@@ -301,6 +315,10 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 	highlight("directory", 1);
 	highlight("treeroot", 1);
 	highlight("fold", 1);
+	highlight("collapsed", 1);
+	for (let lane = 0; lane < 6; lane++) {
+		highlight(`lane-${lane}`, 1);
+	}
 	highlight("cursorline", 2);
 	highlight("search", 3);
 	highlight("visual", 4);
@@ -872,7 +890,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 					Math.min(code.length, offsets[piece.to] ?? 0),
 				]);
 				if (suffix) {
-					marks.push(["fold", text.length - suffix.length, text.length]);
+					marks.push(["collapsed", text.length - suffix.length, text.length]);
 				}
 				markerRows.set(line, {row, indent, marks});
 				return;
@@ -1132,6 +1150,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 			if (info.faint) {
 				marks.push(["faint", 0, info.text.length]);
+			}
+			if (row.kind === "node" && row.node.more) {
+				marks.push(["collapsed", info.name, info.text.length]);
 			}
 			const changed = row.kind === "node" && !row.node.more ? editor.fileTone(row.node.path) : undefined;
 			if (changed) {
@@ -1419,7 +1440,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				offsets[piece.to] ?? 0,
 			]);
 			if (more) {
-				marks.push(["fold", code.length, code.length + more.length]);
+				marks.push(["collapsed", code.length, code.length + more.length]);
 			}
 			setMarks(row, text, marks);
 			return row;

@@ -294,6 +294,7 @@ The branch shows at the bottom right.
 - `r` undoes it in the buffer (`u` brings it back).
 - `b` shows who last changed the line, and when.
 - `s` lists the changed files in the tree.
+- `l` shows the log.
 - `<C-g>` shows the file name and position, which `<C-g>` alone does in vim.
 
 `:diff` shows deleted lines in place too, and picks what the buffer is compared
@@ -314,6 +315,24 @@ it.
 `:git log --oneline`. Short output shows on the command line and long output
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
+
+`:log` shows the commits of every branch in the pane, newest first, each
+with its branches and tags, who made it and when. Down the left a line runs
+for each line of history, in its own colour, so you can see where branches
+left and where they were merged:
+
+```
+● 456be6e HEAD -> main Long file  Ann, 2026-11-24
+│ ● 41250f6 topic Topic work  Ann, 2026-11-24
+●─┼─╮ 91bedd2 Merge feature  Ann, 2026-11-24
+│ │ ● bc34164 feature Feature two  Ann, 2026-11-24
+●─┴─╯ 1eebf02 Add a thing  Ann, 2026-11-24
+```
+
+`<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
+and then to your file. What follows `:log` goes to `git log`, in place of
+every branch: `:log main..`, `:log -n 50`, `:log -- src/view.ts`. It shows
+the newest 2000 commits at most.
 
 ## GitHub
 
@@ -373,7 +392,8 @@ Dim can't parse fold by indent, and `:set fdm=indent` asks for that everywhere. 
 one level at a time. `zv` shows the cursor's line, and `zn zN zi` turn folding
 off and on. `zj zk [z ]z` move between folds. A closed fold shows its first line as usual,
 and on the row below, the first non-empty line inside it followed by how many
-more it hides, like `const step = 1; ··· 49 more lines`, in faint text. The cursor can stop
+more it hides, like `const step = 1; ··· 49 more lines`, in faint text with
+the count in violet, the colour for anything collapsed. The cursor can stop
 on that row and keeps its column there. `h`, `l`, `0`, and `^` move through
 the indent before the text, and `l` past the indent, `zo`, or `i` opens the
 fold on the line it shows. Closing a fold from inside it leaves the cursor on
@@ -564,7 +584,7 @@ That is all a plugin can add:
   the name of a command Dim has.
 - `keys`: normal-mode keys, written as in a mapping, such as `"<C-g>d"`.
   They're tried before Dim's own, and one that changes the text repeats
-  with `.`.
+  with `.`. One that returns `false` leaves the key to Dim.
 - `motions`: keys that move the cursor, alone or after an operator. Each is
   given the buffer, where the cursor is and a count, and gives back a place.
 - `rows(buffer)`: rows to draw above or below lines, which are no part of
@@ -594,7 +614,8 @@ gives a line that stays with its text as the buffer changes, and
 `buffer.since(version)` gives every change since then as one edit.
 
 `dim` also has `run(command)`, `say`, `fail`, `show(text)` for a popup,
-`cursor()` and `go(place)`, `list(command, places)` for the tree,
+`cursor()` and `go(place)`, `page(name, text)` for showing text in the pane
+as a buffer with a name and no file, `list(command, places)` for the tree,
 `pick(title, choices)` for a menu, and `exec(program, args)` for running
 something without holding Dim up. `src/plugin.ts` has the types, and
 `src/plugins/check.ts` is the shortest plugin to read. A plugin runs inside Dim with
