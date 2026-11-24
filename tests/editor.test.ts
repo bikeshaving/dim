@@ -1274,3 +1274,14 @@ test("pasting over a selection replaces it", () => {
 	editor.feedKeys("P");
 	assert.deepEqual(editor.lines, ["foo XfooY"]);
 });
+
+test("a command typed from visual mode keeps its selection showing until it runs", () => {
+	const dim = edit("a\nb\nc\nd", "jVj:");
+	assert.equal(dim.cmdline.text, "'<,'>");
+	assert.deepEqual(dim.shownSelection()?.range, {linewise: true, from: 1, to: 2});
+	dim.feedKeys("d<CR>");
+	assert.deepEqual(dim.lines, ["a", "d"]);
+	assert.equal(dim.shownSelection(), undefined);
+	dim.feedKeys(":");
+	assert.equal(dim.shownSelection(), undefined);
+});

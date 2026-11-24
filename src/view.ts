@@ -1006,9 +1006,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 
 		const active = pane.id === editor.currentWindow;
-		if (active && editor.selecting) {
-			const range = editor.visualRange();
-			const block = editor.mode === "visual-block" ? editor.blockSpan() : undefined;
+		const selection = active ? editor.shownSelection() : undefined;
+		if (selection) {
+			const {range, block} = selection;
 			for (const line of rows.keys()) {
 				const length = editor.lines[line].length;
 				if (block) {
@@ -1029,10 +1029,10 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 
 		const selected = (line: number): boolean => {
-			if (!active || !editor.selecting) {
+			if (!selection) {
 				return false;
 			}
-			const range = editor.visualRange();
+			const {range} = selection;
 			const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
 			return line - 1 >= from && line - 1 <= to;
 		};

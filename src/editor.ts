@@ -731,6 +731,7 @@ export class Editor {
 	declare filename: Buffer["filename"];
 	message: Message | undefined;
 	cmdline: Cmdline = {type: ":", text: "", cursor: 0};
+	private cmdlineSelected = false;
 	anchor: Pos = {line: 0, col: 0};
 	top = 0;
 	left = 0;
@@ -3220,6 +3221,27 @@ export class Editor {
 		const from = colFromDisplay(text, span.left, tabstop);
 		const to = span.right === Infinity ? text.length : colFromDisplay(text, span.right, tabstop);
 		return [from, Math.max(from, to)];
+	}
+
+	// What's selected, to draw: the selection being made, or the one a
+	// command typed from visual mode is for, until the command runs.
+	shownSelection(): {range: Range; block: BlockSpan | undefined} | undefined {
+		const read = (): {range: Range; block: BlockSpan | undefined} =>
+			({range: this.visualRange(), block: this.mode === "visual-block" ? this.blockSpan() : undefined});
+		if (this.selecting) {
+			return read();
+		}
+		const last = this.lastVisual;
+		if (this.mode !== "cmdline" || !this.cmdlineSelected || !last || last.cursor.line > this.last || last.anchor.line > this.last) {
+			return undefined;
+		}
+		const {mode, anchor, cursor} = this;
+		Object.assign(this, last);
+		try {
+			return read();
+		} finally {
+			Object.assign(this, {mode, anchor, cursor});
+		}
 	}
 
 	visualRange(): Range {
@@ -6992,6 +7014,8 @@ export class Editor {
 			? {cursor: {...this.cursor}, top: this.top, skip: this.skip, highlight: this.highlight}
 			: undefined;
 		this.cmdComplete = undefined;
+		// A command typed from visual mode is for what was selected.
+		this.cmdlineSelected = type === ":" && initial.startsWith("'<,'>");
 		this.cmdline = {type, text: initial, cursor: initial.length};
 		this.cmdlineCount = undefined;
 		this.historyIndex = this.history[type === ":" ? ":" : "/"].length;
