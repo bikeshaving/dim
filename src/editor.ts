@@ -1,4 +1,5 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
+import {motions as motionKeys} from "./motions.ts";
 import {normal as normalKeys} from "./keys.ts";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
@@ -589,7 +590,7 @@ export type Range =
 
 type MotionKind = "exclusive" | "inclusive" | "linewise";
 
-interface Motion {
+export interface Motion {
 	kind: MotionKind;
 	jump?: boolean;
 	vertical?: boolean;
@@ -817,7 +818,7 @@ export class Editor {
 	private changeOpen = false;
 	private eol = true;
 	private dos = false;
-	private lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
+	lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
 	lastSub: {pattern: string; replacement: string} | undefined;
 	private lastParse: {register?: string; count?: number; bodyStart: number} = {
 		bodyStart: 0,
@@ -3417,7 +3418,7 @@ export class Editor {
 		return Math.min(rows, limit);
 	}
 
-	private cursorRows(scrolloff: number): {screen: ScreenRow[]; low: number; high: number} {
+	cursorRows(scrolloff: number): {screen: ScreenRow[]; low: number; high: number} {
 		const screen = this.screenRows();
 		const content = Math.max(1, screen.filter((row) => row.line <= this.last).length);
 		const final = screen[content - 1];
@@ -3603,7 +3604,7 @@ export class Editor {
 		return this.parsed.parses ? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2)) : scrolloff;
 	}
 
-	private screenStep(p: Pos, sign: number, count: number): Pos | null {
+	screenStep(p: Pos, sign: number, count: number): Pos | null {
 		const {tabstop} = this.options;
 		let line = p.line;
 		let part = this.partOf(line, p.col);
@@ -3907,7 +3908,7 @@ export class Editor {
 		return this.registers.get(name.toLowerCase());
 	}
 
-	private getMark(name: string): Pos | undefined {
+	getMark(name: string): Pos | undefined {
 		const mark = this.marks.get(name === "`" ? "'" : name);
 		if (!mark) {
 			return undefined;
@@ -4266,7 +4267,7 @@ export class Editor {
 		});
 	}
 
-	private shownName(path: string): string {
+	shownName(path: string): string {
 		const near = relative(this.cwd(), path);
 		return near.startsWith("..") || isAbsolute(near) ? path : near;
 	}
@@ -4591,7 +4592,7 @@ export class Editor {
 		return this.fileDiagnostics.filter((note) => note.line <= line && line <= note.endLine);
 	}
 
-	private nextDiagnostic(from: Pos, forward: boolean, count: number): Pos | null {
+	nextDiagnostic(from: Pos, forward: boolean, count: number): Pos | null {
 		const notes = [...this.fileDiagnostics].sort((a, b) => a.line - b.line || a.col - b.col);
 		if (!notes.length) {
 			this.info("No errors or warnings here");
@@ -5674,451 +5675,7 @@ export class Editor {
 			};
 			return motion;
 		}
-		const length = (line: number) => this.lines[line].length;
-		const vertical = (sign: number): Motion => ({
-			kind: "linewise",
-			vertical: true,
-			move: (p, c) => {
-				if (sign > 0 ? this.rowEnd(p.line) >= this.last : this.rowStart(p.line) <= 0) {
-					return null;
-				}
-				return {line: this.moveRows(p.line, sign * (c ?? 1)), col: p.col};
-			},
-		});
-		const lineStart = (sign: number): Motion => ({
-			kind: "linewise",
-			move: (p, c) => {
-				if (sign > 0 ? this.rowEnd(p.line) >= this.last : this.rowStart(p.line) <= 0) {
-					return null;
-				}
-				const line = this.moveRows(p.line, sign * (c ?? 1));
-				return {line, col: firstNonBlank(this.lines[line])};
-			},
-		});
-		const repeat = (
-			step: (p: Pos) => Pos | null,
-		): ((p: Pos, c: number | undefined) => Pos | null) => (p, c) => {
-			let pos: Pos | null = p;
-			for (let i = 0; i < (c ?? 1) && pos; i++) {
-				pos = step(pos);
-			}
-			return pos;
-		};
-
-		switch (key) {
-			case "h":
-			case "<Left>":
-			case "<BS>":
-			case "<C-h>":
-				return {
-					kind: "exclusive",
-					move: (p, c) => (p.col === 0 ? null : {line: p.line, col: charStart(this.lines[p.line], p.col, c ?? 1)}),
-				};
-			case "l":
-			case "<Right>":
-			case " ":
-				return {
-					kind: "exclusive",
-					move: (p, c, op) => {
-						const text = this.lines[p.line];
-						const max = op ? text.length : charStart(text, text.length);
-						if (p.col >= max) {
-							return null;
-						}
-						return {line: p.line, col: Math.min(max, charEnd(text, p.col, c ?? 1))};
-					},
-				};
-			case "j":
-			case "<Down>":
-			case "<C-n>":
-			case "<C-j>":
-				return vertical(1);
-			case "k":
-			case "<Up>":
-			case "<C-p>":
-				return vertical(-1);
-			case "gj":
-			case "gk": {
-				const sign = key === "gj" ? 1 : -1;
-				return {
-					kind: "exclusive",
-					move: (p, c, op) => (this.options.wrap ? this.screenStep(p, sign, c ?? 1) : vertical(sign).move(p, c, op)),
-				};
-			}
-			case "+":
-			case "<CR>":
-			case "<C-m>":
-				return lineStart(1);
-			case "-":
-				return lineStart(-1);
-			case "_":
-				return {
-					kind: "linewise",
-					move: (p, c) => {
-						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
-						return {line, col: firstNonBlank(this.lines[line])};
-					},
-				};
-			case "0":
-			case "<Home>":
-				return {kind: "exclusive", move: (p) => ({line: p.line, col: 0})};
-			case "^":
-				return {
-					kind: "exclusive",
-					move: (p) => ({line: p.line, col: firstNonBlank(this.lines[p.line])}),
-				};
-			case "$":
-			case "<End>":
-				return {
-					kind: "inclusive",
-					toEnd: true,
-					move: (p, c) => {
-						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
-						return {line, col: Math.max(0, length(line) - 1)};
-					},
-				};
-			case "g_":
-				return {
-					kind: "inclusive",
-					move: (p, c) => {
-						const line = Math.min(this.last, p.line + (c ?? 1) - 1);
-						return {line, col: Math.max(0, this.lines[line].trimEnd().length - 1)};
-					},
-				};
-			case "|":
-				return {
-					kind: "exclusive",
-					move: (p, c) => ({
-						line: p.line,
-						col: Math.min((c ?? 1) - 1, Math.max(0, length(p.line) - 1)),
-					}),
-				};
-			case "w":
-			case "W": {
-				const big = key === "W";
-				return {
-					kind: "exclusive",
-					move: (p, c, op) => {
-						let pos = p;
-						for (let i = 0; i < (c ?? 1); i++) {
-							const next = this.nextWordStart(pos, big);
-							if (op && i === (c ?? 1) - 1 && next.line > pos.line) {
-								return {line: pos.line, col: length(pos.line)};
-							}
-							pos = next;
-						}
-						return pos;
-					},
-				};
-			}
-			case "b":
-			case "B":
-				return {kind: "exclusive", move: repeat((p) => this.prevWordStart(p, key === "B"))};
-			case "e":
-			case "E":
-				return {kind: "inclusive", move: repeat((p) => this.wordEnd(p, key === "E"))};
-			case "ge":
-			case "gE":
-				return {kind: "inclusive", move: repeat((p) => this.prevWordEnd(p, key === "gE"))};
-			case "f":
-			case "F":
-			case "t":
-			case "T": {
-				let ch = k.next();
-				if (ch === "<Tab>") {
-					ch = "\t";
-				}
-				if (!isChar(ch)) {
-					return null;
-				}
-				const find = {ch, forward: key === "f" || key === "t", till: key === "t" || key === "T"};
-				return {
-					kind: find.forward ? "inclusive" : "exclusive",
-					move: (p, c) => {
-						this.lastFind = find;
-						return this.findChar(p, find, c ?? 1, false);
-					},
-				};
-			}
-			case ";":
-			case ",": {
-				const last = this.lastFind;
-				if (!last) {
-					return null;
-				}
-				const find = {...last, forward: key === ";" ? last.forward : !last.forward};
-				return {
-					kind: find.forward ? "inclusive" : "exclusive",
-					move: (p, c) => this.findChar(p, find, c ?? 1, true),
-				};
-			}
-			case "G":
-				return {
-					kind: "linewise",
-					jump: true,
-					move: (_p, c) => {
-						const line = c === undefined ? this.last : Math.min(this.last, c - 1);
-						return {line, col: firstNonBlank(this.lines[line])};
-					},
-				};
-			case "gg":
-				return {
-					kind: "linewise",
-					jump: true,
-					move: (_p, c) => {
-						const line = c === undefined ? 0 : Math.min(this.last, c - 1);
-						return {line, col: firstNonBlank(this.lines[line])};
-					},
-				};
-			case "H":
-			case "L":
-			case "M":
-				return {
-					kind: "linewise",
-					jump: true,
-					move: (_p, c) => {
-						const scrolloff = Math.min(this.options.scrolloff, Math.floor((this.height - 1) / 2));
-						const {screen, low, high} = this.cursorRows(scrolloff);
-						const shown = screen.filter((row) => row.line <= this.last);
-						const bottom = screen[this.cursorRows(0).high].line;
-						let line: number;
-						if (key === "H") {
-							line = Math.max(screen[low].line, this.moveRows(this.top, (c ?? 1) - 1));
-						} else if (key === "L") {
-							line = c === undefined ? screen[high].line : this.moveRows(bottom, 1 - c);
-						} else {
-							line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? this.top;
-						}
-						line = Math.max(this.top, Math.min(bottom, line));
-						return {line, col: firstNonBlank(this.lines[line])};
-					},
-				};
-			case "zj":
-				return {
-					kind: "linewise",
-					move: (p) => {
-						this.ensureFolds();
-						const end = this.foldEnd(p.line);
-						const fold = this.folds.list.find((candidate) => candidate.from > end);
-						return fold ? {line: fold.from, col: p.col} : null;
-					},
-				};
-			case "zk":
-				return {
-					kind: "linewise",
-					move: (p) => {
-						this.ensureFolds();
-						const start = this.foldStart(p.line);
-						const ends = this.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
-						return ends.length ? {line: Math.max(...ends), col: p.col} : null;
-					},
-				};
-			case "[d":
-			case "]d":
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: (p, c) => this.nextDiagnostic(p, key === "]d", c ?? 1),
-				};
-			case "[z":
-			case "]z":
-				return {
-					kind: "linewise",
-					jump: true,
-					move: (p) => {
-						this.ensureFolds();
-						const chain = this.folds.chain(p.line).reverse();
-						const fold = chain.find((candidate) => (key === "[z" ? candidate.from < p.line : candidate.to > p.line));
-						return fold ? {line: key === "[z" ? fold.from : fold.to, col: p.col} : null;
-					},
-				};
-			case "}":
-			case "{": {
-				const forward = key === "}";
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: (p, c, op) => {
-						let line = p.line;
-						for (let i = 0; i < (c ?? 1); i++) {
-							if (forward) {
-								while (line < this.last && this.lines[line] === "") line++;
-								while (line < this.last && this.lines[line] !== "") line++;
-							} else {
-								while (line > 0 && this.lines[line] === "") line--;
-								while (line > 0 && this.lines[line] !== "") line--;
-							}
-						}
-						if (forward && line === this.last && this.lines[line] !== "") {
-							return {line, col: op ? length(line) : Math.max(0, length(line) - 1)};
-						}
-						return {line, col: 0};
-					},
-				};
-			}
-			case "%":
-				return {kind: "inclusive", jump: true, move: (p) => this.matchBracket(p)};
-			case "n":
-			case "N":
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: (p, c) => {
-						if (!this.lastSearch) {
-							this.error("E35: No previous regular expression");
-							return null;
-						}
-						const forward = key === "n" ? this.lastSearch.forward : !this.lastSearch.forward;
-						this.highlight = true;
-						return this.findPattern(p, this.lastSearch.pattern, forward, c ?? 1);
-					},
-				};
-			case "(":
-			case ")":
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: repeat((p) => {
-						const starts = this.sentenceStarts();
-						const to = key === ")" ? starts.find((start) => before(p, start)) : starts.findLast((start) => before(start, p));
-						return to ?? (key === ")" ? {line: this.last, col: Math.max(0, length(this.last) - 1)} : {line: 0, col: 0});
-					}),
-				};
-			case "[[":
-			case "]]":
-			case "[]":
-			case "][": {
-				const brace = key === "[[" || key === "]]" ? "{" : "}";
-				const step = key[0] === "]" ? 1 : -1;
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: repeat((p) => {
-						let line = p.line + step;
-						while (line > 0 && line < this.last && this.lines[line][0] !== brace) {
-							line += step;
-						}
-						return {line: Math.max(0, Math.min(this.last, line)), col: 0};
-					}),
-				};
-			}
-			case "[(":
-			case "[{":
-			case "])":
-			case "]}": {
-				const [open, close] = key[1] === "(" || key[1] === ")" ? ["(", ")"] : ["{", "}"];
-				return {kind: "exclusive", jump: true, move: repeat((p) => this.scanBracket(p, open, close, key[0] === "]"))};
-			}
-			case "[m":
-			case "]m":
-			case "[M":
-			case "]M":
-				// Dim reads a method as a fold: these go to where blocks start and end.
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: repeat((p) => {
-						this.ensureFolds();
-						const edges = this.folds.list.map((fold) => (key[1] === "m" ? fold.from : fold.to)).sort((a, b) => a - b);
-						const line = key[0] === "]" ? edges.find((edge) => edge > p.line) : edges.findLast((edge) => edge < p.line);
-						return line === undefined ? null : {line, col: firstNonBlank(this.lines[line])};
-					}),
-				};
-			case "g0":
-			case "g^":
-			case "g$":
-			case "gm":
-				return {
-					kind: key === "g$" ? "inclusive" : "exclusive",
-					move: (p) => {
-						const text = this.lines[p.line];
-						const starts = this.wrapStarts(p.line);
-						const part = starts.findLastIndex((start) => start <= p.col);
-						const from = starts[part];
-						const to = starts[part + 1] ?? text.length;
-						if (key === "g$") {
-							return {line: p.line, col: Math.max(from, to - 1)};
-						}
-						if (key === "gm") {
-							const {tabstop} = this.options;
-							return {line: p.line, col: Math.min(Math.max(from, to - 1), colFromDisplay(text, displayCol(text, from, tabstop) + Math.floor(this.textWidth() / 2), tabstop))};
-						}
-						return {line: p.line, col: key === "g0" ? from : from + firstNonBlank(text.slice(from, to))};
-					},
-				};
-			case "gM":
-				return {kind: "exclusive", move: (p) => ({line: p.line, col: Math.floor(length(p.line) / 2)})};
-			case "go":
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: (_, c) => {
-						let offset = (c ?? 1) - 1;
-						let line = 0;
-						while (line < this.last && offset > length(line)) {
-							offset -= length(line) + 1;
-							line++;
-						}
-						return {line, col: Math.min(offset, length(line))};
-					},
-				};
-			case "*":
-			case "#":
-			case "g*":
-			case "g#":
-				return {
-					kind: "exclusive",
-					jump: true,
-					move: (p, c) => {
-						const word = this.wordUnderCursor(p);
-						if (!word) {
-							this.error("E348: No string under cursor");
-							return null;
-						}
-						const pattern = /^\w/.test(word.text) && key.length === 1
-							? `\\<${escapeVim(word.text)}\\>`
-							: escapeVim(word.text);
-						this.lastSearch = {pattern, forward: key.endsWith("*")};
-						this.history["/"].push(pattern);
-						this.highlight = true;
-						return this.findPattern(
-							{line: p.line, col: word.start},
-							pattern,
-							key.endsWith("*"),
-							c ?? 1,
-						);
-					},
-				};
-			case "'":
-			case "`": {
-				const name = k.next();
-				const linewise = key === "'";
-				return {
-					kind: linewise ? "linewise" : "exclusive",
-					jump: true,
-					move: (_, __, operator) => {
-						// A capital mark names a file as well as a place in it.
-						const file = this.fileMarks.get(name);
-						if (file && (this.filename === undefined || resolve(this.cwd(), this.filename) !== file.path)) {
-							this.setJump();
-							if (operator || !this.goTo(this.shownName(file.path), file.line, file.col)) {
-								return null;
-							}
-							this.marks.set(name, {...this.cursor});
-						}
-						const mark = this.getMark(name);
-						if (!mark) {
-							this.error("E20: Mark not set");
-							return null;
-						}
-						return linewise
-							? {line: mark.line, col: firstNonBlank(this.lines[mark.line])}
-							: mark;
-					},
-				};
-			}
-		}
-		return undefined;
+		return Object.hasOwn(motionKeys, key) ? motionKeys[key](this, {key, k}) : undefined;
 	}
 
 	private moveBy(motion: Motion, count: number | undefined): void {
@@ -6139,7 +5696,7 @@ export class Editor {
 		}
 	}
 
-	private nextWordStart(p: Pos, big: boolean): Pos {
+	nextWordStart(p: Pos, big: boolean): Pos {
 		let {line, col} = p;
 		const text = this.lines[line];
 		if (col < text.length) {
@@ -6189,7 +5746,7 @@ export class Editor {
 		return {line: p.line + 1, col: 0};
 	}
 
-	private prevWordStart(p: Pos, big: boolean): Pos | null {
+	prevWordStart(p: Pos, big: boolean): Pos | null {
 		let pos = this.stepBack(p);
 		if (!pos) {
 			return null;
@@ -6217,7 +5774,7 @@ export class Editor {
 		return {line: pos.line, col};
 	}
 
-	private wordEnd(p: Pos, big: boolean): Pos | null {
+	wordEnd(p: Pos, big: boolean): Pos | null {
 		let pos = this.stepForward(p);
 		if (!pos) {
 			return null;
@@ -6241,7 +5798,7 @@ export class Editor {
 		return {line: pos.line, col};
 	}
 
-	private prevWordEnd(p: Pos, big: boolean): Pos | null {
+	prevWordEnd(p: Pos, big: boolean): Pos | null {
 		const text = this.lines[p.line];
 		let col = p.col;
 		const cls = charClass(text[col], big);
@@ -6264,7 +5821,7 @@ export class Editor {
 		return {line: 0, col: 0};
 	}
 
-	private findChar(
+	findChar(
 		p: Pos,
 		find: {ch: string; forward: boolean; till: boolean},
 		count: number,
@@ -6293,7 +5850,7 @@ export class Editor {
 		return {line: p.line, col: find.till ? charEnd(text, col) : col};
 	}
 
-	private scanBracket(from: Pos, open: string, close: string, forward: boolean): Pos | null {
+	scanBracket(from: Pos, open: string, close: string, forward: boolean): Pos | null {
 		const step = (p: Pos): Pos | null => {
 			if (forward) {
 				if (p.col + 1 < this.lines[p.line].length) {
@@ -6333,7 +5890,7 @@ export class Editor {
 		return null;
 	}
 
-	private matchBracket(p: Pos): Pos | null {
+	matchBracket(p: Pos): Pos | null {
 		const text = this.lines[p.line];
 		const pairs: Record<string, [string, string, boolean]> = {
 			"(": ["(", ")", true],
@@ -6352,7 +5909,7 @@ export class Editor {
 		return null;
 	}
 
-	private wordUnderCursor(p: Pos): {text: string; start: number} | undefined {
+	wordUnderCursor(p: Pos): {text: string; start: number} | undefined {
 		const text = this.lines[p.line];
 		let col = p.col;
 		while (col < text.length && charClass(text[col], false) !== 2) {
@@ -6627,7 +6184,7 @@ export class Editor {
 
 	// Where each sentence begins: after a full stop, ! or ? and a space, and
 	// at the top of each paragraph. A run of blank lines counts as one.
-	private sentenceStarts(): Pos[] {
+	sentenceStarts(): Pos[] {
 		const starts: Pos[] = [];
 		let fresh = true;
 		for (let line = 0; line <= this.last; line++) {
@@ -9014,7 +8571,7 @@ export class Editor {
 		this.foldLines = undefined;
 	}
 
-	private ensureFolds(): void {
+	ensureFolds(): void {
 		if (this.foldLines) {
 			this.syncFolds();
 			return;

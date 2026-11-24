@@ -1,0 +1,549 @@
+// The keys that move the cursor, each by the keys that call it. A motion
+// says where the cursor goes from a place, and what an operator takes when
+// the motion follows one: whole lines, or the text up to or through where
+// it lands.
+import {resolve} from "node:path";
+
+import type {Editor, KeyReader, Motion} from "./editor.ts";
+import {before, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, type Pos} from "./text.ts";
+
+// The key as typed, and the keys that follow for a motion that reads more.
+export interface Typed {
+	key: string;
+	k: KeyReader;
+}
+
+// Gives the motion, or null when what follows the key makes no sense.
+export type MotionKey = (editor: Editor, typed: Typed) => Motion | null;
+
+function length(editor: Editor, line: number): number {
+	return editor.lines[line].length;
+}
+
+// Up or down by rows, keeping the column.
+function vertical(editor: Editor, sign: number): Motion {
+	return {
+		kind: "linewise",
+		vertical: true,
+		move: (p, c) => {
+			if (sign > 0 ? editor.rowEnd(p.line) >= editor.last : editor.rowStart(p.line) <= 0) {
+				return null;
+			}
+			return {line: editor.moveRows(p.line, sign * (c ?? 1)), col: p.col};
+		},
+	};
+}
+
+// Up or down by rows, to the first character that isn't blank.
+function lineStart(editor: Editor, sign: number): Motion {
+	return {
+		kind: "linewise",
+		move: (p, c) => {
+			if (sign > 0 ? editor.rowEnd(p.line) >= editor.last : editor.rowStart(p.line) <= 0) {
+				return null;
+			}
+			const line = editor.moveRows(p.line, sign * (c ?? 1));
+			return {line, col: firstNonBlank(editor.lines[line])};
+		},
+	};
+}
+
+// A step taken as many times as the count says, or until it can't be.
+function repeat(step: (p: Pos) => Pos | null): (p: Pos, c: number | undefined) => Pos | null {
+	return (p, c) => {
+		let pos: Pos | null = p;
+		for (let i = 0; i < (c ?? 1) && pos; i++) {
+			pos = step(pos);
+		}
+		return pos;
+	};
+}
+
+export const motions: Record<string, MotionKey> = {
+	"h"(editor) {
+		return {
+			kind: "exclusive",
+			move: (p, c) => (p.col === 0 ? null : {line: p.line, col: charStart(editor.lines[p.line], p.col, c ?? 1)}),
+		};
+	},
+
+	"l"(editor) {
+		return {
+			kind: "exclusive",
+			move: (p, c, op) => {
+				const text = editor.lines[p.line];
+				const max = op ? text.length : charStart(text, text.length);
+				if (p.col >= max) {
+					return null;
+				}
+				return {line: p.line, col: Math.min(max, charEnd(text, p.col, c ?? 1))};
+			},
+		};
+	},
+
+	"j"(editor) {
+		return vertical(editor, 1);
+	},
+
+	"k"(editor) {
+		return vertical(editor, -1);
+	},
+
+	"gj"(editor, {key}) {
+		const sign = key === "gj" ? 1 : -1;
+		return {
+			kind: "exclusive",
+			move: (p, c, op) => (editor.options.wrap ? editor.screenStep(p, sign, c ?? 1) : vertical(editor, sign).move(p, c, op)),
+		};
+	},
+
+	"+"(editor) {
+		return lineStart(editor, 1);
+	},
+
+	"-"(editor) {
+		return lineStart(editor, -1);
+	},
+
+	"_"(editor) {
+		return {
+			kind: "linewise",
+			move: (p, c) => {
+				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				return {line, col: firstNonBlank(editor.lines[line])};
+			},
+		};
+	},
+
+	"0"() {
+		return {kind: "exclusive", move: (p) => ({line: p.line, col: 0})};
+	},
+
+	"^"(editor) {
+		return {
+			kind: "exclusive",
+			move: (p) => ({line: p.line, col: firstNonBlank(editor.lines[p.line])}),
+		};
+	},
+
+	"$"(editor) {
+		return {
+			kind: "inclusive",
+			toEnd: true,
+			move: (p, c) => {
+				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				return {line, col: Math.max(0, length(editor, line) - 1)};
+			},
+		};
+	},
+
+	"g_"(editor) {
+		return {
+			kind: "inclusive",
+			move: (p, c) => {
+				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				return {line, col: Math.max(0, editor.lines[line].trimEnd().length - 1)};
+			},
+		};
+	},
+
+	"|"(editor) {
+		return {
+			kind: "exclusive",
+			move: (p, c) => ({
+				line: p.line,
+				col: Math.min((c ?? 1) - 1, Math.max(0, length(editor, p.line) - 1)),
+			}),
+		};
+	},
+
+	"w"(editor, {key}) {
+		const big = key === "W";
+		return {
+			kind: "exclusive",
+			move: (p, c, op) => {
+				let pos = p;
+				for (let i = 0; i < (c ?? 1); i++) {
+					const next = editor.nextWordStart(pos, big);
+					if (op && i === (c ?? 1) - 1 && next.line > pos.line) {
+						return {line: pos.line, col: length(editor, pos.line)};
+					}
+					pos = next;
+				}
+				return pos;
+			},
+		};
+	},
+
+	"b"(editor, {key}) {
+		return {kind: "exclusive", move: repeat((p) => editor.prevWordStart(p, key === "B"))};
+	},
+
+	"e"(editor, {key}) {
+		return {kind: "inclusive", move: repeat((p) => editor.wordEnd(p, key === "E"))};
+	},
+
+	"ge"(editor, {key}) {
+		return {kind: "inclusive", move: repeat((p) => editor.prevWordEnd(p, key === "gE"))};
+	},
+
+	"f"(editor, {key, k}) {
+		let ch = k.next();
+		if (ch === "<Tab>") {
+			ch = "\t";
+		}
+		if (!isChar(ch)) {
+			return null;
+		}
+		const find = {ch, forward: key === "f" || key === "t", till: key === "t" || key === "T"};
+		return {
+			kind: find.forward ? "inclusive" : "exclusive",
+			move: (p, c) => {
+				editor.lastFind = find;
+				return editor.findChar(p, find, c ?? 1, false);
+			},
+		};
+	},
+
+	";"(editor, {key}) {
+		const last = editor.lastFind;
+		if (!last) {
+			return null;
+		}
+		const find = {...last, forward: key === ";" ? last.forward : !last.forward};
+		return {
+			kind: find.forward ? "inclusive" : "exclusive",
+			move: (p, c) => editor.findChar(p, find, c ?? 1, true),
+		};
+	},
+
+	"G"(editor) {
+		return {
+			kind: "linewise",
+			jump: true,
+			move: (_p, c) => {
+				const line = c === undefined ? editor.last : Math.min(editor.last, c - 1);
+				return {line, col: firstNonBlank(editor.lines[line])};
+			},
+		};
+	},
+
+	"gg"(editor) {
+		return {
+			kind: "linewise",
+			jump: true,
+			move: (_p, c) => {
+				const line = c === undefined ? 0 : Math.min(editor.last, c - 1);
+				return {line, col: firstNonBlank(editor.lines[line])};
+			},
+		};
+	},
+
+	"H"(editor, {key}) {
+		return {
+			kind: "linewise",
+			jump: true,
+			move: (_p, c) => {
+				const scrolloff = Math.min(editor.options.scrolloff, Math.floor((editor.height - 1) / 2));
+				const {screen, low, high} = editor.cursorRows(scrolloff);
+				const shown = screen.filter((row) => row.line <= editor.last);
+				const bottom = screen[editor.cursorRows(0).high].line;
+				let line: number;
+				if (key === "H") {
+					line = Math.max(screen[low].line, editor.moveRows(editor.top, (c ?? 1) - 1));
+				} else if (key === "L") {
+					line = c === undefined ? screen[high].line : editor.moveRows(bottom, 1 - c);
+				} else {
+					line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? editor.top;
+				}
+				line = Math.max(editor.top, Math.min(bottom, line));
+				return {line, col: firstNonBlank(editor.lines[line])};
+			},
+		};
+	},
+
+	"zj"(editor) {
+		return {
+			kind: "linewise",
+			move: (p) => {
+				editor.ensureFolds();
+				const end = editor.foldEnd(p.line);
+				const fold = editor.folds.list.find((candidate) => candidate.from > end);
+				return fold ? {line: fold.from, col: p.col} : null;
+			},
+		};
+	},
+
+	"zk"(editor) {
+		return {
+			kind: "linewise",
+			move: (p) => {
+				editor.ensureFolds();
+				const start = editor.foldStart(p.line);
+				const ends = editor.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
+				return ends.length ? {line: Math.max(...ends), col: p.col} : null;
+			},
+		};
+	},
+
+	"[d"(editor, {key}) {
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: (p, c) => editor.nextDiagnostic(p, key === "]d", c ?? 1),
+		};
+	},
+
+	"[z"(editor, {key}) {
+		return {
+			kind: "linewise",
+			jump: true,
+			move: (p) => {
+				editor.ensureFolds();
+				const chain = editor.folds.chain(p.line).reverse();
+				const fold = chain.find((candidate) => (key === "[z" ? candidate.from < p.line : candidate.to > p.line));
+				return fold ? {line: key === "[z" ? fold.from : fold.to, col: p.col} : null;
+			},
+		};
+	},
+
+	"}"(editor, {key}) {
+		const forward = key === "}";
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: (p, c, op) => {
+				let line = p.line;
+				for (let i = 0; i < (c ?? 1); i++) {
+					if (forward) {
+						while (line < editor.last && editor.lines[line] === "") line++;
+						while (line < editor.last && editor.lines[line] !== "") line++;
+					} else {
+						while (line > 0 && editor.lines[line] === "") line--;
+						while (line > 0 && editor.lines[line] !== "") line--;
+					}
+				}
+				if (forward && line === editor.last && editor.lines[line] !== "") {
+					return {line, col: op ? length(editor, line) : Math.max(0, length(editor, line) - 1)};
+				}
+				return {line, col: 0};
+			},
+		};
+	},
+
+	"%"(editor) {
+		return {kind: "inclusive", jump: true, move: (p) => editor.matchBracket(p)};
+	},
+
+	"n"(editor, {key}) {
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: (p, c) => {
+				if (!editor.lastSearch) {
+					editor.error("E35: No previous regular expression");
+					return null;
+				}
+				const forward = key === "n" ? editor.lastSearch.forward : !editor.lastSearch.forward;
+				editor.highlight = true;
+				return editor.findPattern(p, editor.lastSearch.pattern, forward, c ?? 1);
+			},
+		};
+	},
+
+	"("(editor, {key}) {
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: repeat((p) => {
+				const starts = editor.sentenceStarts();
+				const to = key === ")" ? starts.find((start) => before(p, start)) : starts.findLast((start) => before(start, p));
+				return to ?? (key === ")" ? {line: editor.last, col: Math.max(0, length(editor, editor.last) - 1)} : {line: 0, col: 0});
+			}),
+		};
+	},
+
+	"[["(editor, {key}) {
+		const brace = key === "[[" || key === "]]" ? "{" : "}";
+		const step = key[0] === "]" ? 1 : -1;
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: repeat((p) => {
+				let line = p.line + step;
+				while (line > 0 && line < editor.last && editor.lines[line][0] !== brace) {
+					line += step;
+				}
+				return {line: Math.max(0, Math.min(editor.last, line)), col: 0};
+			}),
+		};
+	},
+
+	"[("(editor, {key}) {
+		const [open, close] = key[1] === "(" || key[1] === ")" ? ["(", ")"] : ["{", "}"];
+		return {kind: "exclusive", jump: true, move: repeat((p) => editor.scanBracket(p, open, close, key[0] === "]"))};
+	},
+
+	"[m"(editor, {key}) {
+		// Dim reads a method as a fold: these go to where blocks start and end.
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: repeat((p) => {
+				editor.ensureFolds();
+				const edges = editor.folds.list.map((fold) => (key[1] === "m" ? fold.from : fold.to)).sort((a, b) => a - b);
+				const line = key[0] === "]" ? edges.find((edge) => edge > p.line) : edges.findLast((edge) => edge < p.line);
+				return line === undefined ? null : {line, col: firstNonBlank(editor.lines[line])};
+			}),
+		};
+	},
+
+	"g0"(editor, {key}) {
+		return {
+			kind: key === "g$" ? "inclusive" : "exclusive",
+			move: (p) => {
+				const text = editor.lines[p.line];
+				const starts = editor.wrapStarts(p.line);
+				const part = starts.findLastIndex((start) => start <= p.col);
+				const from = starts[part];
+				const to = starts[part + 1] ?? text.length;
+				if (key === "g$") {
+					return {line: p.line, col: Math.max(from, to - 1)};
+				}
+				if (key === "gm") {
+					const {tabstop} = editor.options;
+					return {line: p.line, col: Math.min(Math.max(from, to - 1), colFromDisplay(text, displayCol(text, from, tabstop) + Math.floor(editor.textWidth() / 2), tabstop))};
+				}
+				return {line: p.line, col: key === "g0" ? from : from + firstNonBlank(text.slice(from, to))};
+			},
+		};
+	},
+
+	"gM"(editor) {
+		return {kind: "exclusive", move: (p) => ({line: p.line, col: Math.floor(length(editor, p.line) / 2)})};
+	},
+
+	"go"(editor) {
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: (_, c) => {
+				let offset = (c ?? 1) - 1;
+				let line = 0;
+				while (line < editor.last && offset > length(editor, line)) {
+					offset -= length(editor, line) + 1;
+					line++;
+				}
+				return {line, col: Math.min(offset, length(editor, line))};
+			},
+		};
+	},
+
+	"*"(editor, {key}) {
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: (p, c) => {
+				const word = editor.wordUnderCursor(p);
+				if (!word) {
+					editor.error("E348: No string under cursor");
+					return null;
+				}
+				const pattern = /^\w/.test(word.text) && key.length === 1
+					? `\\<${escapeVim(word.text)}\\>`
+					: escapeVim(word.text);
+				editor.lastSearch = {pattern, forward: key.endsWith("*")};
+				editor.history["/"].push(pattern);
+				editor.highlight = true;
+				return editor.findPattern(
+					{line: p.line, col: word.start},
+					pattern,
+					key.endsWith("*"),
+					c ?? 1,
+				);
+			},
+		};
+	},
+
+	"'"(editor, {key, k}) {
+		const name = k.next();
+		const linewise = key === "'";
+		return {
+			kind: linewise ? "linewise" : "exclusive",
+			jump: true,
+			move: (_, __, operator) => {
+				// A capital mark names a file as well as a place in it.
+				const file = editor.fileMarks.get(name);
+				if (file && (editor.filename === undefined || resolve(editor.cwd(), editor.filename) !== file.path)) {
+					editor.setJump();
+					if (operator || !editor.goTo(editor.shownName(file.path), file.line, file.col)) {
+						return null;
+					}
+					editor.marks.set(name, {...editor.cursor});
+				}
+				const mark = editor.getMark(name);
+				if (!mark) {
+					editor.error("E20: Mark not set");
+					return null;
+				}
+				return linewise
+					? {line: mark.line, col: firstNonBlank(editor.lines[mark.line])}
+					: mark;
+			},
+		};
+	},
+};
+
+// Keys that are another's. The motion is told which key it was called by.
+const SAME: Record<string, string> = {
+	"<Left>": "h",
+	"<BS>": "h",
+	"<C-h>": "h",
+	"<Right>": "l",
+	" ": "l",
+	"<Down>": "j",
+	"<C-n>": "j",
+	"<C-j>": "j",
+	"<Up>": "k",
+	"<C-p>": "k",
+	"gk": "gj",
+	"<CR>": "+",
+	"<C-m>": "+",
+	"<Home>": "0",
+	"<End>": "$",
+	"W": "w",
+	"B": "b",
+	"E": "e",
+	"gE": "ge",
+	"F": "f",
+	"t": "f",
+	"T": "f",
+	",": ";",
+	"L": "H",
+	"M": "H",
+	"]d": "[d",
+	"]z": "[z",
+	"{": "}",
+	"N": "n",
+	")": "(",
+	"]]": "[[",
+	"[]": "[[",
+	"][": "[[",
+	"[{": "[(",
+	"])": "[(",
+	"]}": "[(",
+	"]m": "[m",
+	"[M": "[m",
+	"]M": "[m",
+	"g^": "g0",
+	"g$": "g0",
+	"gm": "g0",
+	"#": "*",
+	"g*": "*",
+	"g#": "*",
+	"`": "'",
+};
+
+for (const [key, other] of Object.entries(SAME)) {
+	motions[key] = motions[other];
+}
