@@ -1,15 +1,29 @@
+// The editor: vim, as far as Dim is one. It holds what's open and where the
+// cursor is, takes keys one at a time, and changes text. It draws nothing
+// and touches no file itself; what's outside comes through its host.
+//
+// A key in normal mode is read in this order: a plugin's key, an operator
+// with the motion or text object that follows it, a scroll, a motion, and
+// then normal mode's own keys. The parts live in files of their own:
+//
+//   buffer.ts    a buffer: text, and what's known of it whichever pane
+//                shows it
+//   motions.ts   the keys that move the cursor
+//   keys.ts      what each other key does in normal, visual and insert mode
+//   ex.ts        the commands typed after a colon
+//   plugin.ts    what a plugin is, and what it's given
+//   text.ts      words, characters, columns: questions about text alone
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
-import {motions as motionKeys} from "./motions.ts";
-import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
-import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
-import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
+import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
+import {commandNamed, commands as vimCommands, FILE_COMMANDS, own as ownCommands} from "./ex.ts";
 import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {SearchHit} from "./git.ts";
+import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
 import {
 	equalize,
 	insertWindow,
@@ -19,6 +33,7 @@ import {
 	type Split,
 } from "./layout.ts";
 import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
+import {motions as motionKeys} from "./motions.ts";
 import type {Anchor, Between, Buffer as PluginBuffer, Dim, Mark, Note, Plugged, Plugin, Row, Sign} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
@@ -227,156 +242,11 @@ const INERT_OPTIONS = new Set([
 	"linebreak", "lbr", "showmatch", "sm", "background", "bg", "ttimeout", "ttimeoutlen", "ttm", "history", "hi",
 ]);
 
-const COMMANDS: Array<[string, number]> = [
-	["write", 1],
-	["quit", 1],
-	["wq", 2],
-	["xit", 1],
-	["exit", 3],
-	["edit", 1],
-	["set", 2],
-	["nohlsearch", 3],
-	["substitute", 1],
-	["delete", 1],
-	["yank", 1],
-	["join", 1],
-	["put", 2],
-	["read", 1],
-	["global", 1],
-	["vglobal", 1],
-	["sort", 3],
-	["move", 1],
-	["copy", 2],
-	["t", 1],
-	["normal", 4],
-	["pwd", 2],
-	["registers", 3],
-	["display", 2],
-	["marks", 5],
-	["jumps", 2],
-	["cd", 2],
-	["lcd", 2],
-	["tcd", 2],
-	["chdir", 3],
-	["saveas", 3],
-	["file", 1],
-	["wall", 2],
-	["mark", 2],
-	["k", 1],
-	["delmarks", 4],
-	["earlier", 2],
-	["later", 3],
-	["enew", 3],
-	["bwipeout", 2],
-	["bunload", 3],
-	["checktime", 6],
-	["wincmd", 4],
-	["windo", 5],
-	["bufdo", 5],
-	["argdo", 4],
-	["tabdo", 4],
-	["startinsert", 4],
-	["stopinsert", 5],
-	["messages", 3],
-	["ascii", 2],
-	["source", 2],
-	["echo", 2],
-	["center", 2],
-	["left", 2],
-	["right", 2],
-	["print", 1],
-	["number", 2],
-	["setlocal", 4],
-	["setglobal", 4],
-	["find", 3],
-	["view", 3],
-	["visual", 2],
-	["ex", 2],
-	["drop", 4],
-	["sview", 2],
-	["sbuffer", 2],
-	["next", 1],
-	["previous", 4],
-	["Next", 1],
-	["first", 3],
-	["last", 2],
-	["rewind", 3],
-	["args", 2],
-	["wnext", 2],
-	["wprevious", 2],
-	["make", 3],
-	["vimgrep", 3],
-	["lvimgrep", 2],
-	["lgrep", 3],
-	["cquit", 2],
-	["history", 3],
-	["version", 2],
-	["redraw", 4],
-	["sleep", 2],
-	["filetype", 5],
-	["command", 3],
-	["delcommand", 4],
-	["autocmd", 2],
-	["augroup", 3],
-	["let", 3],
-	["help", 1],
-	["oldfiles", 2],
-	["browse", 3],
-	["undo", 1],
-	["redo", 3],
-	["qall", 2],
-	["quitall", 5],
-	["wqall", 3],
-	["xall", 2],
-	["update", 2],
-	["retab", 3],
-	["fold", 2],
-	["foldopen", 5],
-	["foldclose", 5],
-	["split", 2],
-	["vsplit", 2],
-	["new", 3],
-	["vnew", 3],
-	["only", 2],
-	["close", 3],
-	["resize", 3],
-	["vertical", 4],
-	["ls", 2],
-	["bnext", 2],
-	["bprevious", 2],
-	["bNext", 2],
-	["bdelete", 2],
-	["bfirst", 2],
-	["brewind", 2],
-	["blast", 2],
-	["buffer", 1],
-	["tabnew", 6],
-	["tabedit", 4],
-	["tabclose", 4],
-	["tabonly", 4],
-	["tabnext", 4],
-	["tabprevious", 4],
-	["tabNext", 4],
-	["tabfirst", 6],
-	["tabrewind", 4],
-	["tablast", 4],
-	["tabmove", 4],
-	["tabs", 4],
-	["terminal", 3],
-	["syntax", 2],
-];
-
-// Dim's own commands, for <Tab> on the command line.
+// The commands read before the tables are, for <Tab> on the command line.
 const OWN_COMMANDS = [
-	"files", "grep", "refs", "deps", "dependents", "symbols", "errors", "buffers", "rename", "format", "tree",
-	"terminal", "syntax", "treeadd", "treemove", "treedelete", "treecopy", "oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
+	"oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
 	"abbreviate", "iabbrev", "cnext", "cprevious", "copen", "cclose", "clist",
 ];
-
-const FILE_COMMANDS = new Set([
-	"write", "wq", "xit", "exit", "update", "edit", "split", "vsplit", "new", "vnew", "tabnew", "tabedit",
-	"saveas", "file", "view", "visual", "ex", "drop", "sview", "source",
-]);
 
 // Words that go before a command and change nothing Dim does differently.
 const MODIFIERS = /^(?:sil(?:e(?:nt?)?)?!?|noa(?:utocmd)?|keepj(?:umps)?|keepa(?:lt)?|kee(?:pmarks)?|lockm(?:arks)?|conf(?:irm)?|verb(?:ose)?|nos(?:wapfile)?|uns(?:ilent)?)\s+/;
@@ -7074,7 +6944,7 @@ export class Editor {
 			if (command === undefined) {
 				const name = /[a-zA-Z]*$/.exec(word)![0];
 				base = head.slice(0, head.length - name.length);
-				items = [...new Set([...COMMANDS.map(([full]) => full), ...OWN_COMMANDS, ...this.userCommands.keys(), ...this.pluginCommands()])]
+				items = [...new Set([...Object.keys(vimCommands), ...Object.keys(ownCommands), ...OWN_COMMANDS, ...this.userCommands.keys(), ...this.pluginCommands()])]
 					.filter((full) => full.startsWith(name) && full !== name).sort();
 			} else if (/^set?$|^setl|^setg/.test(command)) {
 				const name = word.replace(/^(no|inv)/, "");
@@ -7475,9 +7345,7 @@ export class Editor {
 			return;
 		}
 
-		const command = COMMANDS.find(
-			([full, min]) => name.length >= min && full.startsWith(name),
-		)?.[0];
+		const command = commandNamed(name);
 		if (command && FILE_COMMANDS.has(command) && !(command === "edit" && arg === "#")) {
 			const expanded = this.expandFile(arg);
 			if (expanded === undefined) {
