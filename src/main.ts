@@ -7,6 +7,7 @@ import {delimiter, dirname, extname, isAbsolute, join, relative, resolve} from "
 import {TermDOM} from "@b9g/termdom";
 
 import {Agent} from "./acp.ts";
+import {Buffer} from "./buffer.ts";
 import {Editor, type Host} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import {Git} from "./git.ts";
@@ -332,7 +333,7 @@ const configError = (!kept && existsSync(config) ? editor.source(config) : undef
 if (kept) {
 	// The editor that is running takes on the code just loaded.
 	editor.host = host;
-	for (const moved of adopt([editor, lsp, git, ...agents], [Editor, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent])) {
+	for (const moved of adopt([editor, lsp, git, ...agents], [Editor, Buffer, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent])) {
 		if (moved instanceof Syntax) {
 			// Its tree was made by the parsers loaded before, and may not be
 			// the shape the new code keeps: it starts over.
@@ -345,6 +346,7 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
+	editor.rehome();
 	pluginErrors.push(...editor.plug(plugins));
 	editor.message = pluginErrors[0] ? {text: pluginErrors[0], error: true} : {text: "Reloaded", error: false};
 } else if (args[0] && isDirectory(args[0])) {

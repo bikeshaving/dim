@@ -1,6 +1,7 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
 import {motions as motionKeys} from "./motions.ts";
 import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
+import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
 import {Edit} from "@b9g/revise/edit.js";
@@ -50,7 +51,7 @@ import {
 	wrapParagraphs,
 	wrapText,
 } from "./text.ts";
-import {detectFiletype, FILETYPES, Syntax} from "./syntax.ts";
+import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {type Entry, FileTree, type FindOptions, type TreeAction} from "./tree.ts";
 
 export type Mode =
@@ -150,7 +151,6 @@ export interface Options {
 	autocomplete: boolean;
 }
 
-const OPEN_ALL_LEVEL = 99;
 const SEARCH_DELAY = 40;
 
 const FOLD_OPENING_MOTIONS = new Set([
@@ -433,38 +433,7 @@ const WINDOW_FIELDS = [
 	"alternate",
 ] as const;
 
-const BUFFER_FIELDS = [
-	"lines",
-	"filename",
-	"filetype",
-	"parsed",
-	"folds",
-	"foldmethod",
-	"foldLines",
-	"foldsRevision",
-	"lastFoldLevel",
-	"undoHistory",
-	"editLog",
-	"initialText",
-	"stepBase",
-	"stepCursor",
-	"group",
-	"groupBefore",
-	"groupVersions",
-	"version",
-	"savedVersion",
-	"changeOpen",
-	"eol",
-	"dos",
-	"marks",
-	"revisionCounter",
-	"ext",
-	"page",
-] as const;
 
-// Counted from the clock, so that code loaded again over a running
-// editor doesn't hand out numbers its buffers have already had.
-let revisions = Date.now();
 
 const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
@@ -479,16 +448,6 @@ interface Around {
 
 const NOTHING_AROUND: Around = {above: new Map(), below: new Map()};
 
-// What a buffer holds for plugins: the lines they asked to have followed,
-// each one's own notes, and their answers, kept until something changes.
-interface Ext {
-	anchors: Array<WeakRef<Anchor>>;
-	data: Record<string, Record<string, unknown>>;
-	// How many logged edits were let go when the history started over.
-	dropped: number;
-	// What plugins last answered about this buffer, by the question.
-	answers?: Record<string, {revision: number; generation: number; value: unknown}>;
-}
 
 // A key a plugin binds, as the keys it's made of.
 interface Bound {
@@ -543,7 +502,7 @@ export interface WindowRect {
 interface EditorWindow {
 	id: number;
 	state: Record<string, unknown>;
-	buffer: Record<string, unknown>;
+	buffer: Buffer;
 }
 
 interface Tab {
@@ -559,11 +518,6 @@ export interface TabLabel {
 	current: boolean;
 }
 
-interface BufferPlace {
-	cursor: Pos;
-	top: number;
-	left: number;
-}
 
 interface Place {
 	focus: Focus;
@@ -651,7 +605,7 @@ function keysToText(keys: string[]): string {
 
 export class Editor {
 	host: Host;
-	lines: string[] = [""];
+	declare lines: Buffer["lines"];
 	cursor: Pos = {line: 0, col: 0};
 	mode: Mode = "normal";
 	options: Options = {
@@ -693,13 +647,13 @@ export class Editor {
 	skip = 0;
 	private wrapCache = new Map<string, number[]>();
 	private screenGoal: {line: number; col: number; offset: number} | undefined;
-	foldmethod: "syntax" | "indent" | "manual" = "syntax";
+	declare foldmethod: Buffer["foldmethod"];
 	clipboard = "unnamedplus";
 	// The clipboard as last written or read, to tell when another program
 	// has put something new there.
 	private copied: string | undefined = undefined;
-	parsed = new Syntax();
-	folds = new Folds();
+	declare parsed: Buffer["parsed"];
+	declare folds: Buffer["folds"];
 	terminal: Terminal | undefined;
 	terminalRows: number | undefined;
 	terminalShownRows = 0;
@@ -709,9 +663,11 @@ export class Editor {
 	currentWindow = 1;
 	private shown = 1;
 	private windowCounter = 1;
-	windows: EditorWindow[] = [{id: 1, state: {}, buffer: {number: 1}}];
+	// The buffer in hand, whose fields the editor reads as its own.
+	buffer = new Buffer(1);
+	windows: EditorWindow[] = [{id: 1, state: {}, buffer: this.buffer}];
 	private windowLayout: Layout = {window: 1};
-	buffers: Array<Record<string, unknown>> = [this.windows[0].buffer];
+	buffers: Buffer[] = [this.buffer];
 	private bufferCounter = 1;
 	tabs: Tab[] = [{windows: this.windows, layout: this.windowLayout, current: 1, previous: this.previous}];
 	tabIndex = 0;
@@ -761,7 +717,7 @@ export class Editor {
 	private insertCtrlX = false;
 	private menuShown = false;
 	private completeTimer: ReturnType<typeof setTimeout> | undefined;
-	private ext: Ext | undefined = undefined;
+	declare private ext: Buffer["ext"];
 	private plugged: Array<{name: string; plugged: Plugged}> = [];
 	private bound: Bound[] = [];
 	private noted: {generation: number; all: Map<string, Diagnostic[]>; files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>} | undefined;
@@ -772,7 +728,7 @@ export class Editor {
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private stopSearch: (() => void) | undefined;
 
-	filename: string | undefined;
+	declare filename: Buffer["filename"];
 	message: Message | undefined;
 	cmdline: Cmdline = {type: ":", text: "", cursor: 0};
 	anchor: Pos = {line: 0, col: 0};
@@ -781,7 +737,7 @@ export class Editor {
 	width = 80;
 	height = 23;
 	registers = new Map<string, Register>();
-	marks = new Map<string, Pos>();
+	declare marks: Buffer["marks"];
 	lastSearch: {pattern: string; forward: boolean} | undefined;
 	highlight = true;
 	recording: {register: string; keys: string[]} | undefined;
@@ -792,33 +748,32 @@ export class Editor {
 		to: {anchor: Pos; cursor: Pos};
 	}> = [];
 	jumps: Array<{path: string | undefined; page?: string; line: number; col: number}> = [];
-	// The name of the buffer in hand, when it's a page a plugin made.
-	page: string | undefined;
+	declare page: Buffer["page"];
 	// Whether a key is being read as Dim's own, a plugin having left it.
 	private own = false;
 	jumpIndex = 0;
-	private lastFoldLevel = OPEN_ALL_LEVEL;
-	private foldLines: string[] | undefined;
-	private foldsRevision = 0;
+	declare private lastFoldLevel: Buffer["lastFoldLevel"];
+	declare private foldLines: Buffer["foldLines"];
+	declare private foldsRevision: Buffer["foldsRevision"];
 	openFoldAtCursor = false;
 	want = 0;
 	private keepWant = false;
 	private scrolled = false;
-	undoHistory = new EditHistory();
-	editLog: LoggedEdit[] = [];
-	initialText = "";
-	private stepBase: string[] | undefined;
-	private stepCursor: Pos = {line: 0, col: 0};
-	private group: Edit | undefined;
-	private groupBefore = 0;
-	private groupVersions = new WeakMap<Edit, {before: number; after: number}>();
-	version = 0;
+	declare undoHistory: Buffer["undoHistory"];
+	declare editLog: Buffer["editLog"];
+	declare initialText: Buffer["initialText"];
+	declare private stepBase: Buffer["stepBase"];
+	declare private stepCursor: Buffer["stepCursor"];
+	declare private group: Buffer["group"];
+	declare private groupBefore: Buffer["groupBefore"];
+	declare private groupVersions: Buffer["groupVersions"];
+	declare version: Buffer["version"];
 	private versionCounter = 0;
-	private revisionCounter = 0;
-	savedVersion = 0;
-	private changeOpen = false;
-	private eol = true;
-	private dos = false;
+	declare private revisionCounter: Buffer["revisionCounter"];
+	declare savedVersion: Buffer["savedVersion"];
+	declare private changeOpen: Buffer["changeOpen"];
+	declare private eol: Buffer["eol"];
+	declare private dos: Buffer["dos"];
 	lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
 	lastSub: {pattern: string; replacement: string} | undefined;
 	private lastParse: {register?: string; count?: number; bodyStart: number} = {
@@ -849,7 +804,7 @@ export class Editor {
 	treeOpen = false;
 	private findOpenedTree = false;
 	focus: Focus = "editor";
-	filetype = "";
+	declare filetype: Buffer["filetype"];
 	syntax = true;
 
 	constructor(host: Host) {
@@ -1484,6 +1439,24 @@ export class Editor {
 		return this as unknown as Record<string, unknown>;
 	}
 
+	// For code loaded over an editor that was made before buffers were
+	// objects. The fields of the buffer in hand were the editor's own then,
+	// and go to that buffer now; an editor made since has nothing to move.
+	rehome(): void {
+		const live = this.fields();
+		const {buffer} = this.windowById(this.shown);
+		for (const name of BUFFER_FIELDS) {
+			if (Object.hasOwn(live, name)) {
+				(buffer as unknown as Record<string, unknown>)[name] = live[name];
+				delete live[name];
+			}
+		}
+		for (const each of new Set([...this.buffers, ...this.allWindows().map((window) => window.buffer)])) {
+			Object.setPrototypeOf(each, Buffer.prototype);
+		}
+		this.buffer = buffer;
+	}
+
 	private windowById(id: number): EditorWindow {
 		return this.windows.find((window) => window.id === id)!;
 	}
@@ -1494,17 +1467,12 @@ export class Editor {
 		for (const name of WINDOW_FIELDS) {
 			window.state[name] = fields[name];
 		}
-		for (const name of BUFFER_FIELDS) {
-			window.buffer[name] = fields[name];
-		}
 	}
 
 	private loadWindow(id: number): void {
 		const window = this.windowById(id);
 		const fields = this.fields();
-		for (const name of BUFFER_FIELDS) {
-			fields[name] = window.buffer[name];
-		}
+		this.buffer = window.buffer;
 		for (const name of WINDOW_FIELDS) {
 			fields[name] = window.state[name];
 		}
@@ -1528,7 +1496,7 @@ export class Editor {
 		return this.allWindows().some((window) => window.id !== this.shown && window.buffer === buffer);
 	}
 
-	private bufferFor(path: string): Record<string, unknown> | undefined {
+	private bufferFor(path: string): Buffer | undefined {
 		const {buffer} = this.windowById(this.shown);
 		const full = resolve(this.cwd(), path);
 		return this.buffers.find((other) =>
@@ -1538,7 +1506,7 @@ export class Editor {
 		);
 	}
 
-	useBuffer(buffer: Record<string, unknown>): void {
+	useBuffer(buffer: Buffer): void {
 		this.saveWindow();
 		const window = this.windowById(this.shown);
 		const old = window.buffer;
@@ -1547,10 +1515,7 @@ export class Editor {
 		}
 		old.place = {cursor: {...this.cursor}, top: this.top, left: this.left} satisfies BufferPlace;
 		window.buffer = buffer;
-		const fields = this.fields();
-		for (const name of BUFFER_FIELDS) {
-			fields[name] = buffer[name];
-		}
+		this.buffer = buffer;
 		const place = buffer.place as BufferPlace | undefined;
 		this.cursor = place ? {...place.cursor} : {line: 0, col: 0};
 		this.anchor = {...this.cursor};
@@ -1573,7 +1538,7 @@ export class Editor {
 			shown.has(buffer) || buffer.page !== undefined || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
 	}
 
-	private withBuffer<T>(buffer: Record<string, unknown>, run: () => T): T {
+	private withBuffer<T>(buffer: Buffer, run: () => T): T {
 		this.saveWindow();
 		const window = this.windowById(this.shown);
 		if (window.buffer === buffer) {
@@ -1593,7 +1558,7 @@ export class Editor {
 		}
 	}
 
-	private bufferChanged(buffer: Record<string, unknown>): boolean {
+	private bufferChanged(buffer: Buffer): boolean {
 		return buffer.version !== buffer.savedVersion && buffer.page === undefined;
 	}
 
@@ -1601,15 +1566,15 @@ export class Editor {
 		return this.filename ?? (this.page !== undefined ? `[${this.page}]` : "[No Name]");
 	}
 
-	bufferName(buffer: Record<string, unknown>): string {
+	bufferName(buffer: Buffer): string {
 		return (buffer.filename as string | undefined) ?? (buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
 	}
 
-	private bufferByNumber(number: number | undefined): Record<string, unknown> | undefined {
+	private bufferByNumber(number: number | undefined): Buffer | undefined {
 		return this.buffers.find((buffer) => buffer.number === number);
 	}
 
-	findBuffer(arg: string): Record<string, unknown> | undefined {
+	findBuffer(arg: string): Buffer | undefined {
 		this.saveWindow();
 		if (/^\d+$/.test(arg)) {
 			const found = this.bufferByNumber(Number(arg));
@@ -1642,7 +1607,7 @@ export class Editor {
 		return matches[0];
 	}
 
-	switchBuffer(buffer: Record<string, unknown>, bang: boolean): boolean {
+	switchBuffer(buffer: Buffer, bang: boolean): boolean {
 		this.saveWindow();
 		if (buffer === this.windowById(this.shown).buffer) {
 			return true;
@@ -1884,48 +1849,20 @@ export class Editor {
 		this.popup = ["```", ...rows, "```"].join("\n");
 	}
 
-	blankBuffer(): Record<string, unknown> {
-		const folds = new Folds();
-		folds.enabled = this.options.foldenable;
-		const buffer: Record<string, unknown> = {
-			number: ++this.bufferCounter,
-			lines: [""],
-			filename: undefined,
-			filetype: "",
-			parsed: new Syntax(),
-			folds,
-			foldmethod: this.foldmethod,
-			foldLines: undefined,
-			foldsRevision: 0,
-			lastFoldLevel: OPEN_ALL_LEVEL,
-			undoHistory: new EditHistory(),
-			editLog: [],
-			initialText: "",
-			stepBase: undefined,
-			stepCursor: {line: 0, col: 0},
-			group: undefined,
-			groupBefore: 0,
-			groupVersions: new WeakMap(),
-			version: 0,
-			savedVersion: 0,
-			changeOpen: false,
-			eol: true,
-			dos: false,
-			marks: new Map(),
-			revisionCounter: ++revisions,
-			ext: undefined,
-			page: undefined,
-		};
+	blankBuffer(): Buffer {
+		const buffer = new Buffer(++this.bufferCounter);
+		buffer.folds.enabled = this.options.foldenable;
+		buffer.foldmethod = this.foldmethod;
 		this.buffers.push(buffer);
 		return buffer;
 	}
 
-	changedBuffers(): Array<Record<string, unknown>> {
+	changedBuffers(): Buffer[] {
 		this.saveWindow();
 		return this.buffers.filter((buffer) => this.bufferChanged(buffer));
 	}
 
-	private showBuffer(buffer: Record<string, unknown>): void {
+	private showBuffer(buffer: Buffer): void {
 		const window = this.windows.find((each) => each.buffer === buffer);
 		if (window) {
 			this.focusWindow(window.id);
@@ -2526,7 +2463,7 @@ export class Editor {
 	}
 
 	// A buffer as one plugin sees it. Its notes there are its own.
-	private pluginBuffer(record: Record<string, unknown>, name: string): PluginBuffer {
+	private pluginBuffer(record: Buffer, name: string): PluginBuffer {
 		const on = <T>(run: (editor: Editor) => T): T => this.withBuffer(record, () => run(this));
 		return {
 			get path() {
@@ -2875,7 +2812,7 @@ export class Editor {
 		}
 		this.lines = content.split("\n");
 		this.version = ++this.versionCounter;
-		this.revisionCounter = ++revisions;
+		this.revisionCounter = nextRevision();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.lastFoldLevel = OPEN_ALL_LEVEL;
 		this.dropFolds();
@@ -3668,7 +3605,7 @@ export class Editor {
 	}
 
 	change(): void {
-		this.revisionCounter = ++revisions;
+		this.revisionCounter = nextRevision();
 		if (!this.stepBase) {
 			this.stepBase = this.lines.slice();
 			this.stepCursor = {...this.cursor};
@@ -3751,7 +3688,7 @@ export class Editor {
 	}
 
 	private applyEdit(edit: Edit): void {
-		this.revisionCounter = ++revisions;
+		this.revisionCounter = nextRevision();
 		const before = this.lines;
 		this.lines = edit.apply(this.lines.join("\n")).split("\n");
 		this.moveMarks(edit, before);
@@ -4252,7 +4189,7 @@ export class Editor {
 
 	// Shows a buffer in a pane beside the one in hand, which keeps the
 	// cursor, unless a pane shows it already.
-	private showBeside(buffer: Record<string, unknown>): void {
+	private showBeside(buffer: Buffer): void {
 		if (this.windows.some((window) => window.buffer === buffer)) {
 			return;
 		}
@@ -4273,7 +4210,7 @@ export class Editor {
 		return near.startsWith("..") || isAbsolute(near) ? path : near;
 	}
 
-	private bufferAt(path: string): Record<string, unknown> | undefined {
+	private bufferAt(path: string): Buffer | undefined {
 		return this.isCurrentFile(path) ? this.windowById(this.shown).buffer : this.bufferFor(path);
 	}
 
@@ -4427,7 +4364,7 @@ export class Editor {
 		return places;
 	}
 
-	private loadBuffer(path: string): Record<string, unknown> | undefined {
+	private loadBuffer(path: string): Buffer | undefined {
 		let content: string | undefined;
 		try {
 			content = this.host.read(path);
@@ -8711,4 +8648,18 @@ function samePlace(place: {anchor: Pos; cursor: Pos}, anchor: Pos, cursor: Pos):
 
 export function byteLength(text: string): number {
 	return new TextEncoder().encode(text).length;
+}
+
+// A buffer's fields read as the editor's own: the editor's lines are the
+// lines of the buffer in hand, and so with the rest.
+for (const name of BUFFER_FIELDS) {
+	Object.defineProperty(Editor.prototype, name, {
+		configurable: true,
+		get(this: Editor) {
+			return this.buffer[name];
+		},
+		set(this: Editor, value: never) {
+			this.buffer[name] = value;
+		},
+	});
 }

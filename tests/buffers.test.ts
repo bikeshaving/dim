@@ -179,3 +179,41 @@ test("% and # in a file name stand for the current and previous file, with :h, :
 	dim.feedKeys(":tabnew<CR>:e %<CR>");
 	assert.match(dim.message?.text ?? "", /E499/);
 });
+
+test("each buffer keeps its own text, history and marks, whichever is in hand", () => {
+	const {dim} = editor();
+	dim.feedKeys("xma:e! b.txt<CR>jdd");
+	assert.deepEqual(dim.lines, ["b1", "b3"]);
+	assert.equal(dim.buffer.filename, "b.txt");
+	assert.deepEqual(dim.buffers.map((buffer) => [buffer.filename, buffer.lines.length, buffer.version !== buffer.savedVersion]), [["a.txt", 3, true], ["b.txt", 2, true]]);
+	dim.feedKeys(":b! a.txt<CR>");
+	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
+	assert.deepEqual(dim.marks.get("a"), {line: 0, col: 0});
+	dim.feedKeys("u");
+	assert.deepEqual(dim.lines, ["a1", "a2", "a3"]);
+	dim.feedKeys(":b! b.txt<CR>u");
+	assert.deepEqual(dim.lines, ["b1", "b2", "b3"]);
+});
+
+test("an editor from before buffers were objects hands its fields to the buffer in hand", () => {
+	const {dim} = editor();
+	dim.feedKeys(":e b.txt<CR>:b a.txt<CR>x");
+	// As such an editor was: the fields its own, and each buffer a plain record.
+	const live = dim as unknown as Record<string, unknown>;
+	const records = dim.buffers.map((buffer) => ({...buffer}));
+	const shown = records[dim.buffers.indexOf(dim.buffer)];
+	for (const key of Object.keys(shown)) {
+		if (key !== "number" && key !== "place") {
+			Object.defineProperty(live, key, {value: (shown as Record<string, unknown>)[key], writable: true, enumerable: true, configurable: true});
+		}
+	}
+	dim.windows[0].buffer = shown as never;
+	dim.buffers = records as never;
+	dim.rehome();
+	assert.equal(Object.hasOwn(live, "lines"), false);
+	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
+	dim.feedKeys("u:b b.txt<CR>");
+	assert.deepEqual(dim.lines, ["b1", "b2", "b3"]);
+	dim.feedKeys(":b a.txt<CR>");
+	assert.deepEqual(dim.lines, ["a1", "a2", "a3"]);
+});
