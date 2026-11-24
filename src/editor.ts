@@ -4936,15 +4936,16 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		const bound = this.own ? undefined : this.bound.find((each) => each.run && each.keys.join("") === key);
-		if (bound) {
+		const bound = this.own ? [] : this.bound.filter((each) => each.run && each.keys.join("") === key);
+		if (bound.length) {
 			const typed = k.keys.slice(0, k.i);
 			// One that changed the text is a change, and a dot repeats it.
 			const parsed: Parsed = {
 				run: () => {
 					const before = this.revisionCounter;
-					if (this.held(() => this.ask(bound.from, undefined, () => bound.run?.(count))) === false) {
-						// The plugin left the key, so it's read again as Dim's own.
+					// Each plugin that binds the key may leave it to the next.
+					if (bound.every((each) => this.held(() => this.ask(each.from, undefined, () => each.run?.(count))) === false)) {
+						// They all left it, so it's read again as Dim's own.
 						this.own = true;
 						try {
 							const ours = this.parseNormal(new KeyReader(typed));

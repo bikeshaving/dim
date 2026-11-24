@@ -172,7 +172,8 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		async run(program, args) {
 			ran.push([program, ...args.slice(0, 2)].join(" "));
 			const output = program === "git" ? "/p\n"
-				: args[1] === "list" ? JSON.stringify([{number: 12, title: "Add two", author: {login: "ada"}, isDraft: false}])
+				: args[1] === "list" ? JSON.stringify([{number: 12, title: "Add two", author: {login: "ada"}, isDraft: false, headRefName: "two", updatedAt: "2026-11-20T10:00:00Z", reviewDecision: "APPROVED"}])
+				: args[1] === "checkout" ? ""
 				: args[1] === "view" ? "12\n"
 				: JSON.stringify(threads);
 			return {output, ok: true};
@@ -181,12 +182,17 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	});
 	editor.feedKeys(":prs<CR>");
 	await settled();
-	assert.deepEqual(editor.picker?.matches.map((match) => `${match.item.label} (${match.item.detail})`), ["#12 Add two (ada)"]);
-	editor.feedKeys("<Esc>");
+	assert.equal(editor.displayName, "[Pull requests]");
+	assert.deepEqual(editor.lines, ["#12 Add two  ada, two, approved, 2026-11-20"]);
+	editor.feedKeys("<CR>");
+	await settled();
+	assert.deepEqual(ran.splice(0), ["gh pr list", "gh pr view", "gh pr checkout", "git fetch --quiet", "git rev-parse --verify"]);
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.displayName, "a.txt");
 
 	editor.feedKeys(":threads<CR>");
 	await settled();
-	assert.deepEqual(ran, ["gh pr list", "gh pr view", "git rev-parse --show-toplevel", "gh api graphql"]);
+	assert.deepEqual(ran, ["gh pr view", "git rev-parse --show-toplevel", "gh api graphql"]);
 	assert.deepEqual(shown(editor), ["one", "two", "| │ ada", "| │ Why two?", "| │ brian", "| │ It follows one.", "three"]);
 	assert.equal(editor.pluginStatus(), "#12");
 	assert.equal(editor.treeFocused, true);

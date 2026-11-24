@@ -1,6 +1,7 @@
 // GitHub, by way of its own program, gh, which holds the login.
 //
-//   :prs [search]   open pull requests; choosing one starts its review
+//   :prs [search]   open pull requests, in the pane; Enter on one starts
+//                   its review
 //   :pr 123         checks out that pull request and starts its review,
 //                   as :review 123 does
 //   :threads        the review threads of this branch's pull request,
@@ -9,7 +10,7 @@
 //   :threads off    puts them away
 import {resolve} from "node:path";
 
-import type {Anchor, Between, Buffer, Dim, Plugged, Row} from "../plugin.ts";
+import type {Anchor, Between, Buffer, Dim, Mark, Plugged, Row} from "../plugin.ts";
 
 interface Thread {
 	path: string;
@@ -46,6 +47,12 @@ const THREADS = `query($owner: String!, $name: String!, $number: Int!) {
 }`;
 
 const WIDTH = 72;
+const PRS = "Pull requests";
+
+interface Listed {
+	version: number;
+	marks: Mark[];
+}
 
 function wrap(text: string): string[] {
 	const lines: string[] = [];
@@ -90,17 +97,37 @@ export default (dim: Dim): Plugged => {
 	return {
 		commands: {
 			async prs(search) {
-				const found = await gh("pr", "list", "--json", "number,title,author,isDraft", ...(search ? ["--search", search] : []));
-				const prs = JSON.parse(found) as Array<{number: number; title: string; author: {login: string}; isDraft: boolean}>;
+				const found = await gh("pr", "list", "--json", "number,title,author,isDraft,headRefName,updatedAt,reviewDecision", ...(search ? ["--search", search] : []));
+				const prs = JSON.parse(found) as Array<{
+					number: number;
+					title: string;
+					author: {login: string};
+					isDraft: boolean;
+					headRefName?: string;
+					updatedAt?: string;
+					reviewDecision?: string;
+				}>;
 				if (!prs.length) {
 					dim.say("No open pull requests");
 					return;
 				}
-				dim.pick("Pull requests", prs.map((pr) => ({
-					label: `#${pr.number} ${pr.title}`,
-					detail: pr.isDraft ? `${pr.author.login}, draft` : pr.author.login,
-					run: `pr ${pr.number}`,
-				})));
+				const width = Math.max(...prs.map((pr) => String(pr.number).length));
+				const marks: Mark[] = [];
+				const lines = prs.map((pr, line) => {
+					let text = "";
+					const part = (group: string, value: string): void => {
+						marks.push([line, group, text.length, text.length + value.length]);
+						text += value;
+					};
+					part("match", `#${pr.number}`.padStart(width + 1));
+					text += ` ${pr.title}  `;
+					const said = pr.isDraft ? "draft" : pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes asked" : "";
+					part("faint", [pr.author.login, pr.headRefName, said, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(", "));
+					return text;
+				});
+				const buffer = dim.page(PRS, lines.join("\n"));
+				buffer.data.listed = {version: buffer.version, marks} satisfies Listed;
+				dim.say(`${prs.length} open pull request${prs.length === 1 ? "" : "s"}; Enter reviews one`);
 			},
 
 			// Its branch is checked out, and the branch it asks to join is
@@ -167,6 +194,25 @@ export default (dim: Dim): Plugged => {
 					label: `${thread.comments[0]?.author}: ${thread.comments[0]?.body.split("\n")[0]}`,
 				})));
 			},
+		},
+
+		keys: {
+			// Anywhere else the key is Dim's own.
+			"<CR>": () => {
+				const buffer = dim.current();
+				if (buffer.page !== PRS) {
+					return false;
+				}
+				const number = /^\s*#(\d+)/.exec(buffer.lines[dim.cursor().line])?.[1];
+				if (number) {
+					dim.run(`pr ${number}`);
+				}
+			},
+		},
+
+		marks(buffer) {
+			const listed = buffer.page === PRS ? (buffer.data.listed as Listed | undefined) : undefined;
+			return listed?.version === buffer.version ? listed.marks : undefined;
 		},
 
 		opened: hold,

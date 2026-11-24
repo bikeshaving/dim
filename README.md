@@ -339,8 +339,9 @@ the newest 2000 commits at most.
 These use GitHub's own program, `gh`, and its login.
 
 `:review 123`, or `:pr 123`, checks out pull request 123 and compares with
-the branch it asks to join. `:prs` lists the open pull requests, and
-choosing one does the same; `:prs words` searches them.
+the branch it asks to join. `:prs` lists the open pull requests in the pane,
+each with its author, branch, and whether it's a draft or approved, and
+`<CR>` on one does the same; `:prs words` searches them.
 
 `:threads` fetches the review threads of the branch's pull request. Each
 shows under the line it's on, and stays with that line as you edit; the tree
