@@ -1,4 +1,5 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
+import {normal as normalKeys} from "./keys.ts";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
 import {Edit} from "@b9g/revise/edit.js";
@@ -603,7 +604,7 @@ interface VisualShape {
 	col: number;
 }
 
-interface Parsed {
+export interface Parsed {
 	run(): void;
 	repeatable?: boolean;
 }
@@ -621,7 +622,7 @@ export interface Cmdline {
 
 const INCOMPLETE = Symbol("incomplete");
 
-class KeyReader {
+export class KeyReader {
 	keys: string[];
 	i = 0;
 	constructor(keys: string[]) {
@@ -714,7 +715,7 @@ export class Editor {
 	tabIndex = 0;
 	private alternate: number | undefined;
 	private area = {width: 80, height: 24};
-	private fileMarks = new Map<string, {path: string; line: number; col: number}>();
+	fileMarks = new Map<string, {path: string; line: number; col: number}>();
 	// Where the cursor last was in each file, to go back there on opening it.
 	private lastPlaces = new Map<string, [number, number]>();
 	private lastInserted = "";
@@ -728,8 +729,8 @@ export class Editor {
 	private lastDir: string | undefined;
 	// Where :earlier and :later last left the text in its history.
 	private travel: {log: LoggedEdit[]; length: number; index: number; end: number; time: number} | undefined;
-	private changeList: Array<{path: string | undefined; line: number; col: number}> = [];
-	private changeAt = 0;
+	changeList: Array<{path: string | undefined; line: number; col: number}> = [];
+	changeAt = 0;
 	// <C-o> in insert mode: one normal command, then back to inserting.
 	private insertOnce: Pos | undefined;
 	private insertLiteral = false;
@@ -797,7 +798,7 @@ export class Editor {
 	private lastFoldLevel = OPEN_ALL_LEVEL;
 	private foldLines: string[] | undefined;
 	private foldsRevision = 0;
-	private openFoldAtCursor = false;
+	openFoldAtCursor = false;
 	private want = 0;
 	private keepWant = false;
 	private scrolled = false;
@@ -817,7 +818,7 @@ export class Editor {
 	private eol = true;
 	private dos = false;
 	private lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
-	private lastSub: {pattern: string; replacement: string} | undefined;
+	lastSub: {pattern: string; replacement: string} | undefined;
 	private lastParse: {register?: string; count?: number; bodyStart: number} = {
 		bodyStart: 0,
 	};
@@ -830,14 +831,14 @@ export class Editor {
 	private insertCount = 1;
 	private insertPrelude: (() => void) | undefined;
 	private repeatingInsert = false;
-	private replaced: Array<string | undefined> = [];
+	replaced: Array<string | undefined> = [];
 	private insertRegister = false;
 	private cmdlineRegister = false;
-	private cmdlineCount: number | undefined;
+	cmdlineCount: number | undefined;
 	history: Record<string, string[]> = {":": [], "/": []};
 	private historyIndex = 0;
-	private lastMacro: string | undefined;
-	private lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
+	lastMacro: string | undefined;
+	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
 	private blockToEnd = false;
 	// Text typed at the top of a block is repeated down these lines.
 	private blockInsert: {from: number; to: number; column: number; append: boolean; start: Pos} | undefined;
@@ -3915,7 +3916,7 @@ export class Editor {
 		return {line, col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1))};
 	}
 
-	private setJump(): void {
+	setJump(): void {
 		const {line, col} = this.cursor;
 		const path = this.filename;
 		const {page} = this;
@@ -3928,7 +3929,7 @@ export class Editor {
 		this.jumpIndex = this.jumps.length;
 	}
 
-	private stepJumps(step: number): void {
+	stepJumps(step: number): void {
 		const atEnd = this.jumpIndex >= this.jumps.length;
 		if (step < 0 && atEnd && this.jumps.length) {
 			this.setJump();
@@ -3959,7 +3960,7 @@ export class Editor {
 		}
 	}
 
-	private goTo(path: string | undefined, line: number, col: number): boolean {
+	goTo(path: string | undefined, line: number, col: number): boolean {
 		if (path !== undefined && isImagePath(path) && this.host.imageData) {
 			this.viewing = path;
 			return false;
@@ -4068,7 +4069,7 @@ export class Editor {
 		return items.flatMap((item) => (item.path === undefined ? [] : [{...item, path: resolve(this.cwd(), item.path)}]));
 	}
 
-	private expandSelection(): void {
+	expandSelection(): void {
 		if (!this.syntax || !this.filetype) {
 			this.error("No syntax tree for this file");
 			return;
@@ -4156,7 +4157,7 @@ export class Editor {
 		);
 	}
 
-	private goToDefinition(kind: LocationKind = "definition"): void {
+	goToDefinition(kind: LocationKind = "definition"): void {
 		const {host} = this;
 		const {line, col} = this.cursor;
 		const name = {
@@ -4310,7 +4311,7 @@ export class Editor {
 		);
 	}
 
-	private showCodeActions(): void {
+	showCodeActions(): void {
 		const {host} = this;
 		const {line, col} = this.cursor;
 		this.askServer(
@@ -4450,7 +4451,7 @@ export class Editor {
 		}
 	}
 
-	private showHover(): void {
+	showHover(): void {
 		const {host} = this;
 		const {line, col} = this.cursor;
 		const notes = this.lineDiagnostics(line).map((note) => `**${note.severity}:** ${note.message}`);
@@ -4836,496 +4837,10 @@ export class Editor {
 			};
 		}
 
-		const op = (operator: string, range: () => Range | null): Parsed => ({
-			repeatable: operator !== "y",
-			run: () => {
-				const r = range();
-				if (r) {
-					this.applyOperator(operator, r, register);
-				}
-			},
-		});
-		const lineRange = (): Range => ({
-			linewise: true,
-			from: this.cursor.line,
-			to: this.moveRows(this.cursor.line, n - 1),
-		});
-		const toEnd = (): Range | null => this.motionRange(this.simpleMotion("$"), count);
-
-		switch (key) {
-			case "x":
-			case "<Del>":
-				return op("d", () => {
-					const {line, col} = this.cursor;
-					const text = this.lines[line];
-					if (text.length === 0) {
-						return null;
-					}
-					return {
-						linewise: false,
-						start: {line, col},
-						end: {line, col: charEnd(text, col, n)},
-					};
-				});
-			case "X":
-				return op("d", () => {
-					const {line, col} = this.cursor;
-					if (col === 0) {
-						return null;
-					}
-					return {
-						linewise: false,
-						start: {line, col: charStart(this.lines[line], col, n)},
-						end: {line, col},
-					};
-				});
-			case "D":
-				return op("d", toEnd);
-			case "C":
-				return op("c", toEnd);
-			case "s":
-				return op("c", () => {
-					const {line, col} = this.cursor;
-					return {
-						linewise: false,
-						start: {line, col},
-						end: {line, col: charEnd(this.lines[line], col, n)},
-					};
-				});
-			case "S":
-				return op("c", lineRange);
-			case "Y":
-				return op("y", lineRange);
-			case "p":
-			case "P":
-				return {repeatable: true, run: () => this.put(register, key === "P", n)};
-			case "J":
-			case "gJ":
-				return {
-					repeatable: true,
-					run: () => {
-						this.join(this.cursor.line, n, key === "J");
-					},
-				};
-			case "r": {
-				let ch = k.next();
-				if (ch === "<Tab>") {
-					ch = "\t";
-				}
-				if (ch !== "<CR>" && !isChar(ch)) {
-					return null;
-				}
-				return {repeatable: true, run: () => this.replaceChars(ch, n)};
-			}
-			case "~":
-				return {
-					repeatable: true,
-					run: () => {
-						const {line, col} = this.cursor;
-						const text = this.lines[line];
-						if (!text.length) {
-							return;
-						}
-						const end = charEnd(text, col, n);
-						this.change();
-						this.lines[line] =
-							text.slice(0, col) + toggleCase(text.slice(col, end)) + text.slice(end);
-						this.cursor = {line, col: end};
-					},
-				};
-			case "u":
-				return {
-					run: () => {
-						this.undo(n);
-						this.openFoldAtCursor = true;
-					},
-				};
-			case "<C-r>":
-				return {
-					run: () => {
-						this.redo(n);
-						this.openFoldAtCursor = true;
-					},
-				};
-			case ".":
-				return {run: () => this.repeatDot(count)};
-			case "i":
-			case "<Insert>":
-				return {repeatable: true, run: () => this.startInsert(n)};
-			case "a":
-				return {
-					repeatable: true,
-					run: () => {
-						const {line, col} = this.cursor;
-						this.cursor.col = charEnd(this.lines[line], col);
-						this.startInsert(n);
-					},
-				};
-			case "I":
-				return {
-					repeatable: true,
-					run: () => {
-						this.cursor.col = leading(this.lines[this.cursor.line]).length;
-						this.startInsert(n);
-					},
-				};
-			case "gI":
-				return {
-					repeatable: true,
-					run: () => {
-						this.cursor.col = 0;
-						this.startInsert(n);
-					},
-				};
-			case "A":
-				return {
-					repeatable: true,
-					run: () => {
-						this.cursor.col = this.lines[this.cursor.line].length;
-						this.startInsert(n);
-					},
-				};
-			case "o":
-			case "O":
-				return {
-					repeatable: true,
-					run: () => {
-						const below = key === "o";
-						this.openLine(below);
-						this.startInsert(n, () => this.openLine(below));
-					},
-				};
-			case "R":
-				return {
-					repeatable: true,
-					run: () => {
-						this.startInsert(n);
-						this.mode = "replace";
-						this.replaced = [];
-					},
-				};
-			case "v":
-				return {run: () => this.startVisual("visual")};
-			case "V":
-				return {run: () => this.startVisual("visual-line")};
-			case "gv":
-				return {
-					run: () => {
-						const last = this.lastVisual;
-						if (!last) {
-							return;
-						}
-						this.mode = last.mode;
-						this.anchor = {...last.anchor};
-						this.cursor = {...last.cursor};
-						this.message = undefined;
-					},
-				};
-			case "<C-v>":
-				return {run: () => this.startVisual("visual-block")};
-			case ":":
-				return {
-					run: () =>
-						this.startCmdline(":", count ? (count === 1 ? "." : `.,.+${count - 1}`) : ""),
-				};
-			case "/":
-			case "?":
-				return {
-					run: () => {
-						this.startCmdline(key);
-						this.cmdlineCount = count;
-					},
-				};
-			case "m": {
-				const name = k.next();
-				if (!/^[a-zA-Z]$/.test(name)) {
-					return null;
-				}
-				return {
-					run: () => {
-						this.marks.set(name, {...this.cursor});
-						if (name < "a" && this.filename !== undefined) {
-							this.fileMarks.set(name, {path: resolve(this.cwd(), this.filename), ...this.cursor});
-						}
-					},
-				};
-			}
-			case "q":
-				if (this.recording) {
-					return {run: () => this.stopRecording()};
-				} else {
-					const name = k.next();
-					if (!/^[a-zA-Z0-9"]$/.test(name)) {
-						return null;
-					}
-					return {run: () => (this.recording = {register: name, keys: []})};
-				}
-			case "@": {
-				const name = k.next();
-				return {run: () => this.playMacro(name === "@" ? this.lastMacro : name, n)};
-			}
-			case "zo":
-			case "zO":
-			case "zc":
-			case "zC":
-			case "za":
-			case "zA":
-			case "zv":
-			case "zx":
-			case "zX":
-			case "zm":
-			case "zM":
-			case "zr":
-			case "zR":
-			case "zn":
-			case "zN":
-			case "zi":
-			case "zd":
-			case "zD":
-			case "zE":
-				return {run: () => this.foldCommand(key, n)};
-			case "<M-o>":
-				return {run: () => this.expandSelection()};
-			case "gb":
-				return {run: () => this.openBufferPicker()};
-			case "gt":
-			case "<C-PageDown>":
-				return {run: () => this.goTab(count === undefined ? this.tabIndex + 1 : count - 1)};
-			case "gT":
-			case "<C-PageUp>":
-				return {run: () => this.goTab(this.tabIndex - n)};
-			case "<C-^>":
-			case "<C-6>":
-				return {
-					run: () => {
-						const buffer = this.findBuffer(count === undefined ? "#" : String(count));
-						if (buffer) {
-							this.switchBuffer(buffer, false);
-						}
-					},
-				};
-			case "<C-s>":
-				return {run: () => this.openSearch("")};
-			case "<C-t>":
-				return {run: () => this.toggleTerminal()};
-			case "gO":
-				return {run: () => this.showSymbols()};
-			case "g!":
-				return {run: () => this.showDiagnostics()};
-			case "gr":
-				return {run: () => this.findReferences()};
-			case "K":
-				return {run: () => this.showHover()};
-			case "gd":
-			case "<C-]>":
-				return {run: () => this.goToDefinition()};
-			case "gD":
-				return {run: () => this.goToDefinition("declaration")};
-			case "gy":
-				return {run: () => this.goToDefinition("typeDefinition")};
-			case "gi":
-				return {run: () => this.goToDefinition("implementation")};
-			case "ga":
-				return {run: () => this.showCodeActions()};
-			case "gp":
-			case "gP":
-				return {
-					repeatable: true,
-					run: () => {
-						const reg = this.getRegister(register ?? '"');
-						const size = this.lines.length;
-						const {line} = this.cursor;
-						this.put(register, key === "gP", n);
-						if (reg?.linewise) {
-							const after = Math.min(this.last, (key === "gP" ? line : this.cursor.line) + this.lines.length - size);
-							this.cursor = {line: after, col: 0};
-						} else if (reg) {
-							this.cursor.col = Math.min(this.lines[this.cursor.line].length, this.cursor.col + 1);
-						}
-					},
-				};
-			case "]p":
-			case "[p":
-				return {
-					repeatable: true,
-					run: () => {
-						const reg = this.getRegister(register ?? '"');
-						if (!reg?.linewise) {
-							this.put(register, key === "[p", n);
-							return;
-						}
-						const rows = reg.text.split("\n");
-						const widths = rows.filter((row) => row.trim()).map((row) => this.indentWidth(leading(row)));
-						const shift = this.indentWidth(leading(this.lines[this.cursor.line])) - Math.min(...widths, Infinity);
-						const text = rows.map((row) =>
-							(row.trim() ? this.makeIndent(Math.max(0, this.indentWidth(leading(row)) + shift)) + row.trimStart() : "")).join("\n");
-						this.registers.set("\u0000", {text, linewise: true});
-						this.put("\u0000", key === "[p", n);
-						this.registers.delete("\u0000");
-					},
-				};
-			case "gn":
-			case "gN":
-				return {
-					run: () => {
-						const match = this.matchNear(key === "gn");
-						if (match) {
-							this.startVisual("visual");
-							this.anchor = match.start;
-							this.cursor = {line: match.end.line, col: Math.max(match.start.col, match.end.col - 1)};
-						}
-					},
-				};
-			case "gf":
-			case "gF":
-				return {run: () => this.goToFile()};
-			case "gx":
-				return {
-					run: () => {
-						const text = this.lines[this.cursor.line];
-						const url = [...text.matchAll(/https?:\/\/[^\s<>"'`)\]]+/g)].find((match) =>
-							match.index <= this.cursor.col && this.cursor.col < match.index + match[0].length)?.[0];
-						const target = url ?? this.fileUnderCursor()?.name;
-						if (!target || !this.host.openExternal) {
-							this.error(target ? "This Dim can't open things outside itself" : "No link under the cursor");
-							return;
-						}
-						this.host.openExternal(target);
-						this.info(`Opened ${target}`);
-					},
-				};
-			case "g;":
-			case "g,":
-				return {
-					run: () => {
-						const index = this.changeAt + (key === "g;" ? -n : n);
-						const change = this.changeList[index];
-						if (!change) {
-							this.error(key === "g;" ? "E662: At start of changelist" : "E663: At end of changelist");
-							return;
-						}
-						this.setJump();
-						if (this.goTo(change.path, change.line, change.col)) {
-							this.changeAt = index;
-						}
-					},
-				};
-			case "g&":
-				return {repeatable: true, run: () => this.ex("%&&")};
-			case "g-":
-				return {run: () => this.undo(n)};
-			case "g+":
-				return {run: () => this.redo(n)};
-			case "g<C-g>":
-				return {
-					run: () => {
-						const text = this.lines.join("\n");
-						const words = text.match(/\S+/g)?.length ?? 0;
-						this.info(`${this.lines.length} lines, ${words} words, ${[...text].length} characters, ${byteLength(text)} bytes`);
-					},
-				};
-			case "zh":
-			case "zl":
-			case "zH":
-			case "zL":
-			case "zs":
-			case "ze":
-				return {
-					run: () => {
-						if (this.options.wrap) {
-							return;
-						}
-						const width = this.textWidth();
-						const column = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
-						const by = key[1].toLowerCase() === key[1] ? n : n * Math.floor(width / 2);
-						this.left = Math.max(0, key === "zs" ? column : key === "ze" ? column - width + 1 : this.left + (key[1].toLowerCase() === "l" ? by : -by));
-					},
-				};
-			case "<C-l>":
-				return {
-					run: () => {
-						this.highlight = false;
-						this.host.redraw?.();
-					},
-				};
-			case "Q":
-				return {run: () => this.playMacro(this.lastMacro, n)};
-			case "]q":
-			case "[q":
-				return {run: () => this.ex(key === "]q" ? `cnext ${n}` : `cprevious ${n}`)};
-			case "]b":
-			case "[b":
-				return {run: () => this.ex(key === "]b" ? `bnext ${n}` : `bprevious ${n}`)};
-			case "] ":
-			case "[ ":
-				return {
-					repeatable: true,
-					run: () => {
-						const {line, col} = this.cursor;
-						this.insertLines(key === "] " ? this.foldEnd(line) + 1 : line, new Array<string>(n).fill(""));
-						this.cursor = {line: key === "] " ? line : line + n, col};
-					},
-				};
-			case "<C-o>":
-				return {run: () => this.stepJumps(-n)};
-			case "<C-i>":
-			case "<Tab>":
-				return {run: () => this.stepJumps(n)};
-			case "zF":
-				return {
-					run: () => {
-						const from = this.cursor.line;
-						this.createFold(from, this.foldEnd(this.moveRows(from, n - 1)));
-					},
-				};
-			case "<C-w>": {
-				const next = k.next();
-				return {run: () => this.windowCommand(next, count)};
-			}
-			case "ZZ":
-				return {run: () => this.ex("x")};
-			case "ZQ":
-				return {run: () => this.ex("q!")};
-			case "<C-g><C-g>":
-				return {
-					run: () => {
-						const name = this.filename ?? "[No Name]";
-						const percent = Math.floor(((this.cursor.line + 1) * 100) / this.lines.length);
-						this.info(
-							`"${name}"${this.modified ? " [Modified]" : ""} ${this.lines.length} line${
-								this.lines.length === 1 ? "" : "s"
-							} --${percent}%--`,
-						);
-					},
-				};
-			case "<C-a>":
-			case "<C-x>":
-				return {
-					repeatable: true,
-					run: () => this.increment(key === "<C-a>" ? n : -n),
-				};
-			case "&":
-				return {
-					repeatable: true,
-					run: () => {
-						if (!this.lastSub) {
-							this.error("E35: No previous regular expression");
-							return;
-						}
-						this.substitute(
-							this.cursor.line,
-							this.cursor.line,
-							this.lastSub.pattern,
-							this.lastSub.replacement,
-							"",
-						);
-					},
-				};
-		}
-		return null;
+		return Object.hasOwn(normalKeys, key) ? normalKeys[key](this, {key, k, count, n, register}) : null;
 	}
 
-	private simpleMotion(key: string): Motion {
+	simpleMotion(key: string): Motion {
 		return this.parseMotion(key, new KeyReader([]))!;
 	}
 
@@ -5424,7 +4939,7 @@ export class Editor {
 	}
 
 	// The match of the last search under the cursor, or the next one.
-	private matchNear(forward: boolean): {start: Pos; end: Pos} | null {
+	matchNear(forward: boolean): {start: Pos; end: Pos} | null {
 		const pattern = this.lastSearch?.pattern;
 		if (!pattern) {
 			this.error("E35: No previous regular expression");
@@ -5454,7 +4969,7 @@ export class Editor {
 	}
 
 	// The file name the cursor is on, with the line that follows it as :12.
-	private fileUnderCursor(): {name: string; line?: number} | undefined {
+	fileUnderCursor(): {name: string; line?: number} | undefined {
 		const text = this.lines[this.cursor.line];
 		for (const match of text.matchAll(/([\w.\/~@+$-]+)(?::(\d+))?/g)) {
 			if (match.index <= this.cursor.col && this.cursor.col < match.index + match[0].length) {
@@ -5466,7 +4981,7 @@ export class Editor {
 
 	// gf opens the file named under the cursor, looking beside this file
 	// and from the working directory, and trying the endings an import leaves off.
-	private goToFile(): void {
+	goToFile(): void {
 		const found = this.fileUnderCursor();
 		if (!found) {
 			this.error("E446: No file name under cursor");
@@ -5670,7 +5185,7 @@ export class Editor {
 		return {linewise: false, start: {line, col}, end: {line: pos.line, col: pos.col + 1}};
 	}
 
-	private motionRange(motion: Motion, count: number | undefined): Range | null {
+	motionRange(motion: Motion, count: number | undefined): Range | null {
 		const from = {...this.cursor};
 		const to = motion.move(from, count, true);
 		if (!to) {
@@ -5730,7 +5245,7 @@ export class Editor {
 		return {linewise: true, from: this.foldStart(from), to: this.foldEnd(to)};
 	}
 
-	private applyOperator(operator: string, whole: Range, register?: string): void {
+	applyOperator(operator: string, whole: Range, register?: string): void {
 		const range = this.wholeFolds(this.wholeChars(whole));
 		const empty = !range.linewise &&
 			range.start.line === range.end.line &&
@@ -5867,7 +5382,7 @@ export class Editor {
 		}
 	}
 
-	private indentWidth(whitespace: string): number {
+	indentWidth(whitespace: string): number {
 		return displayCol(whitespace, whitespace.length, this.options.tabstop);
 	}
 
@@ -5911,7 +5426,7 @@ export class Editor {
 		this.clampCursor();
 	}
 
-	private makeIndent(width: number): string {
+	makeIndent(width: number): string {
 		if (this.options.expandtab) {
 			return " ".repeat(width);
 		}
@@ -5932,7 +5447,7 @@ export class Editor {
 		}
 	}
 
-	private put(register: string | undefined, before: boolean, count: number): void {
+	put(register: string | undefined, before: boolean, count: number): void {
 		const name = register ?? '"';
 		if (name === "_") {
 			return;
@@ -6012,7 +5527,7 @@ export class Editor {
 		return true;
 	}
 
-	private replaceChars(ch: string, count: number): void {
+	replaceChars(ch: string, count: number): void {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		const end = charEnd(text, col, count);
@@ -6029,7 +5544,7 @@ export class Editor {
 		this.cursor = {line, col: col + ch.length * (count - 1)};
 	}
 
-	private increment(amount: number): void {
+	increment(amount: number): void {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		for (const match of text.matchAll(/-?\d+/g)) {
@@ -6052,7 +5567,7 @@ export class Editor {
 		}
 	}
 
-	private openLine(below: boolean): void {
+	openLine(below: boolean): void {
 		this.change();
 		const {line} = this.cursor;
 		let indent = this.options.autoindent ? leading(this.lines[line]) : "";
@@ -6073,7 +5588,7 @@ export class Editor {
 		this.message = undefined;
 	}
 
-	private repeatDot(count: number | undefined): void {
+	repeatDot(count: number | undefined): void {
 		if (!this.dot) {
 			return;
 		}
@@ -6102,7 +5617,7 @@ export class Editor {
 		}
 	}
 
-	private stopRecording(): void {
+	stopRecording(): void {
 		const recording = this.recording!;
 		this.recording = undefined;
 		recording.keys.pop();
@@ -6117,7 +5632,7 @@ export class Editor {
 		}
 	}
 
-	private playMacro(name: string | undefined, count: number): void {
+	playMacro(name: string | undefined, count: number): void {
 		if (!name || this.replaying > 100) {
 			return;
 		}
@@ -7861,7 +7376,7 @@ export class Editor {
 		this.cursor.col = col + chars.length;
 	}
 
-	private startVisual(mode: "visual" | "visual-line" | "visual-block"): void {
+	startVisual(mode: "visual" | "visual-line" | "visual-block"): void {
 		this.mode = mode;
 		this.blockToEnd = false;
 		this.anchor = {...this.cursor};
@@ -8374,7 +7889,7 @@ export class Editor {
 		this.lines.splice(at, 0, ...lines);
 	}
 
-	private startCmdline(type: ":" | "/" | "?", initial = ""): void {
+	startCmdline(type: ":" | "/" | "?", initial = ""): void {
 		this.mode = "cmdline";
 		this.searchOrigin = type !== ":" && this.options.incsearch && !this.treeFocused
 			? {cursor: {...this.cursor}, top: this.top, skip: this.skip, highlight: this.highlight}
@@ -9720,7 +9235,7 @@ export class Editor {
 		this.cursorToClosedFold();
 	}
 
-	private foldCommand(key: string, count: number): void {
+	foldCommand(key: string, count: number): void {
 		this.ensureFolds();
 		this.runFoldCommand(key, count);
 		this.cursorToClosedFold();
@@ -9918,7 +9433,7 @@ export class Editor {
 		this.substitute(from, to, pattern, parts[1] ?? "", flags);
 	}
 
-	private substitute(from: number, to: number, pattern: string, replacement: string, flags: string): void {
+	substitute(from: number, to: number, pattern: string, replacement: string, flags: string): void {
 		const global = flags.includes("g");
 		let source = pattern;
 		if (flags.includes("i")) {
@@ -10034,6 +9549,6 @@ function samePlace(place: {anchor: Pos; cursor: Pos}, anchor: Pos, cursor: Pos):
 		place.cursor.line === cursor.line && place.cursor.col === cursor.col;
 }
 
-function byteLength(text: string): number {
+export function byteLength(text: string): number {
 	return new TextEncoder().encode(text).length;
 }
