@@ -1,6 +1,6 @@
 import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
 import {motions as motionKeys} from "./motions.ts";
-import {normal as normalKeys} from "./keys.ts";
+import {normal as normalKeys, visual as visualKeys} from "./keys.ts";
 import {commands as vimCommands, own as ownCommands} from "./ex.ts";
 
 import {Edit} from "@b9g/revise/edit.js";
@@ -3768,7 +3768,7 @@ export class Editor {
 		this.tell("changed", edit);
 	}
 
-	private insertText(pos: Pos, text: string): Pos {
+	insertText(pos: Pos, text: string): Pos {
 		this.change();
 		const parts = text.split("\n");
 		const line = this.lines[pos.line];
@@ -4102,7 +4102,7 @@ export class Editor {
 		this.expanded.push({from: now, to: {anchor: {...this.anchor}, cursor: {...this.cursor}}});
 	}
 
-	private shrinkSelection(): void {
+	shrinkSelection(): void {
 		const last = this.expanded.pop();
 		if (!last || !samePlace(last.to, this.anchor, this.cursor)) {
 			this.expanded = [];
@@ -5039,7 +5039,7 @@ export class Editor {
 	}
 
 	// The pair a key asks for; < or t starts a tag, typed up to its >.
-	private readSurround(k: KeyReader): [string, string] | null {
+	readSurround(k: KeyReader): [string, string] | null {
 		const ch = k.next();
 		if (ch !== "<" && ch !== "t") {
 			return surroundPair(ch);
@@ -5112,7 +5112,7 @@ export class Editor {
 		};
 	}
 
-	private surround(range: Range, [open, close]: [string, string]): void {
+	surround(range: Range, [open, close]: [string, string]): void {
 		this.change();
 		if (range.linewise) {
 			const indent = leading(this.lines[range.from]);
@@ -5366,7 +5366,7 @@ export class Editor {
 		}
 	}
 
-	private mapRange(range: Range, map: (text: string) => string): void {
+	mapRange(range: Range, map: (text: string) => string): void {
 		this.change();
 		if (range.linewise) {
 			for (let i = range.from; i <= range.to; i++) {
@@ -5434,7 +5434,7 @@ export class Editor {
 		return spanWhitespace(0, width, this.options.tabstop, false);
 	}
 
-	private shiftLines(from: number, to: number, amount: number): void {
+	shiftLines(from: number, to: number, amount: number): void {
 		this.change();
 		const shiftwidth = this.options.shiftwidth || this.options.tabstop;
 		for (let i = from; i <= to; i++) {
@@ -5932,7 +5932,7 @@ export class Editor {
 		return {text: text.slice(start, end), start};
 	}
 
-	private textObject(kind: string, object: string, count: number): Range | null {
+	textObject(kind: string, object: string, count: number): Range | null {
 		const inner = kind === "i";
 		switch (object) {
 			case "w":
@@ -6940,7 +6940,7 @@ export class Editor {
 		this.message = undefined;
 	}
 
-	private exitVisual(): void {
+	exitVisual(): void {
 		const range = this.visualRange();
 		this.lastVisual = {mode: this.mode, anchor: {...this.anchor}, cursor: {...this.cursor}};
 		if (range.linewise) {
@@ -7022,262 +7022,14 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		const operate = (operator: string, linewise = false): Parsed => ({
-			repeatable: operator !== "y" && operator !== "zf",
-			run: () => {
-				let range = this.visualRange();
-				this.exitVisual();
-				if (linewise && !range.linewise) {
-					range = {linewise: true, from: range.start.line, to: range.end.line};
-				}
-				this.applyOperator(operator, range, register);
-			},
-		});
 		if (this.mode === "visual-block") {
 			const block = this.parseBlock(key, k, register);
 			if (block) {
 				return block;
 			}
 		}
-		switch (key) {
-			case "<Esc>":
-			case "<C-c>":
-				return {run: () => this.exitVisual()};
-			case "zf":
-				return operate("zf", true);
-			case "gq":
-				return operate("gq", true);
-			case "gc":
-				return operate("gc", true);
-			case "=":
-				return operate("=", true);
-			case "gw":
-				return operate("gw", true);
-			case "g?":
-				return operate("g?");
-			case "!":
-				return {
-					run: () => {
-						this.exitVisual();
-						this.startCmdline(":", "'<,'>!");
-					},
-				};
-			case "S": {
-				const around = this.readSurround(k);
-				return around && {
-					repeatable: true,
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						this.surround(range, around);
-					},
-				};
-			}
-			case "<C-a>":
-			case "<C-x>":
-			case "g<C-a>":
-			case "g<C-x>":
-				return {
-					repeatable: true,
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
-						const sign = key.endsWith("<C-a>") ? n : -n;
-						for (let line = from; line <= to; line++) {
-							this.cursor = {line, col: !range.linewise && line === from ? range.start.col : 0};
-							this.increment(key[0] === "g" ? sign * (line - from + 1) : sign);
-						}
-						this.cursor = {line: from, col: range.linewise ? 0 : range.start.col};
-					},
-				};
-			case "*":
-			case "#":
-				return {
-					run: () => {
-						const range = this.visualRange();
-						const pattern = escapeVim(this.rangeText(range).split("\n")[0]);
-						this.exitVisual();
-						this.lastSearch = {pattern, forward: key === "*"};
-						this.history["/"].push(pattern);
-						this.highlight = true;
-						const to = this.findPattern(range.linewise ? {line: range.from, col: 0} : range.start, pattern, key === "*", n);
-						if (to) {
-							this.setJump();
-							this.cursor = to;
-						}
-					},
-				};
-			case "<M-o>":
-				return {run: () => this.expandSelection()};
-			case "<M-i>":
-				return {run: () => this.shrinkSelection()};
-			case "zo":
-			case "zO":
-			case "zc":
-			case "zC":
-			case "zd":
-			case "zD":
-				return {
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						const [from, to] = range.linewise
-							? [range.from, range.to]
-							: [range.start.line, range.end.line];
-						this.foldRange(key, from, to);
-					},
-				};
-			case "v":
-			case "V":
-			case "<C-v>": {
-				const mode = key === "v" ? "visual" : key === "V" ? "visual-line" : "visual-block";
-				return {
-					run: () => {
-						if (this.mode === mode) {
-							this.exitVisual();
-						} else {
-							this.mode = mode;
-						}
-					},
-				};
-			}
-			case "o":
-			case "O":
-				return {
-					run: () => {
-						[this.anchor, this.cursor] = [this.cursor, this.anchor];
-					},
-				};
-			case "i":
-			case "a": {
-				const object = k.next();
-				return {
-					run: () => {
-						const range = this.textObject(key, object, n);
-						if (!range) {
-							return;
-						}
-						if (range.linewise) {
-							this.mode = "visual-line";
-							this.anchor = {line: range.from, col: 0};
-							this.cursor = {line: range.to, col: 0};
-						} else {
-							this.anchor = {...range.start};
-							this.cursor = range.end.col > 0
-								? {line: range.end.line, col: range.end.col - 1}
-								: {...range.end};
-						}
-					},
-				};
-			}
-			case "d":
-			case "x":
-			case "<Del>":
-				return operate("d");
-			case "X":
-			case "D":
-				return operate("d", true);
-			case "y":
-				return operate("y");
-			case "Y":
-				return operate("y", true);
-			case "c":
-			case "s":
-				return operate("c");
-			case "C":
-			case "R":
-				return operate("c", true);
-			case "~":
-				return operate("g~");
-			case "u":
-				return operate("gu");
-			case "U":
-				return operate("gU");
-			case ">":
-			case "<":
-				return {
-					repeatable: true,
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						const [from, to] = range.linewise
-							? [range.from, range.to]
-							: [range.start.line, range.end.line];
-						for (let i = 0; i < n; i++) {
-							this.shiftLines(from, to, key === ">" ? 1 : -1);
-						}
-						this.cursor = {line: from, col: firstNonBlank(this.lines[from])};
-					},
-				};
-			case "J":
-			case "gJ":
-				return {
-					repeatable: true,
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						const [from, to] = range.linewise
-							? [range.from, range.to]
-							: [range.start.line, range.end.line];
-						this.join(from, Math.max(2, to - from + 1), key === "J");
-					},
-				};
-			case "r": {
-				let ch = k.next();
-				if (ch === "<Tab>") {
-					ch = "\t";
-				}
-				if (!isChar(ch)) {
-					return null;
-				}
-				return {
-					repeatable: true,
-					run: () => {
-						const range = this.visualRange();
-						this.exitVisual();
-						this.mapRange(range, (text) => text.replace(/[^\n]/g, ch));
-						this.cursor = range.linewise ? {line: range.from, col: 0} : {...range.start};
-					},
-				};
-			}
-			case "p":
-			case "P":
-				return {
-					run: () => {
-						const name = register ?? '"';
-						const reg = this.getRegister(name);
-						if (!reg) {
-							this.error(`E353: Nothing in register ${name}`);
-							return;
-						}
-						const range = this.visualRange();
-						this.exitVisual();
-						const replacedText = this.rangeText(range);
-						this.deleteRange(range);
-						if (range.linewise) {
-							const text = reg.text;
-							this.insertLines(range.from, text.split("\n"));
-							this.cursor = {line: range.from, col: firstNonBlank(this.lines[range.from])};
-						} else {
-							const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
-							const end = this.insertText(range.start, text);
-							this.cursor = reg.linewise
-								? {line: range.start.line + 1, col: 0}
-								: {line: end.line, col: Math.max(0, end.col - 1)};
-						}
-						if (key === "p") {
-							this.setRegister(undefined, replacedText, range.linewise, "delete");
-						}
-					},
-				};
-			case ":":
-				return {
-					run: () => {
-						this.exitVisual();
-						this.startCmdline(":", "'<,'>");
-					},
-				};
+		if (Object.hasOwn(visualKeys, key)) {
+			return visualKeys[key](this, {key, k, count, n, register});
 		}
 		const scroll = this.parseScroll(key, count);
 		if (scroll) {

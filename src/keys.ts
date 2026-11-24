@@ -3,7 +3,7 @@
 import {resolve} from "node:path";
 
 import {byteLength, type Editor, type KeyReader, type Parsed, type Range} from "./editor.ts";
-import {charEnd, charStart, displayCol, isChar, leading, toggleCase} from "./text.ts";
+import {charEnd, charStart, displayCol, escapeVim, firstNonBlank, isChar, leading, toggleCase} from "./text.ts";
 
 // What was typed around a key.
 export interface Typed {
@@ -660,4 +660,326 @@ const SAME: Record<string, string> = {
 
 for (const [key, other] of Object.entries(SAME)) {
 	normal[key] = normal[other];
+}
+
+// An operator over what's selected, which ends the selection.
+function operate(editor: Editor, register: string | undefined, operator: string, linewise = false): Parsed {
+	return {
+		repeatable: operator !== "y" && operator !== "zf",
+		run: () => {
+			let range = editor.visualRange();
+			editor.exitVisual();
+			if (linewise && !range.linewise) {
+				range = {linewise: true, from: range.start.line, to: range.end.line};
+			}
+			editor.applyOperator(operator, range, register);
+		},
+	};
+}
+
+// Visual mode's own keys. A key that isn't here scrolls or moves the end
+// of the selection, as it would move the cursor.
+export const visual: Record<string, Key> = {
+	"<Esc>"(editor) {
+		return {run: () => editor.exitVisual()};
+	},
+
+	"zf"(editor, {register}) {
+		return operate(editor, register, "zf", true);
+	},
+
+	"gq"(editor, {register}) {
+		return operate(editor, register, "gq", true);
+	},
+
+	"gc"(editor, {register}) {
+		return operate(editor, register, "gc", true);
+	},
+
+	"="(editor, {register}) {
+		return operate(editor, register, "=", true);
+	},
+
+	"gw"(editor, {register}) {
+		return operate(editor, register, "gw", true);
+	},
+
+	"g?"(editor, {register}) {
+		return operate(editor, register, "g?");
+	},
+
+	"!"(editor) {
+		return {
+			run: () => {
+				editor.exitVisual();
+				editor.startCmdline(":", "'<,'>!");
+			},
+		};
+	},
+
+	"S"(editor, {k}) {
+		const around = editor.readSurround(k);
+		return around && {
+			repeatable: true,
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				editor.surround(range, around);
+			},
+		};
+	},
+
+	"<C-a>"(editor, {key, n}) {
+		return {
+			repeatable: true,
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				const [from, to] = range.linewise ? [range.from, range.to] : [range.start.line, range.end.line];
+				const sign = key.endsWith("<C-a>") ? n : -n;
+				for (let line = from; line <= to; line++) {
+					editor.cursor = {line, col: !range.linewise && line === from ? range.start.col : 0};
+					editor.increment(key[0] === "g" ? sign * (line - from + 1) : sign);
+				}
+				editor.cursor = {line: from, col: range.linewise ? 0 : range.start.col};
+			},
+		};
+	},
+
+	"*"(editor, {key, n}) {
+		return {
+			run: () => {
+				const range = editor.visualRange();
+				const pattern = escapeVim(editor.rangeText(range).split("\n")[0]);
+				editor.exitVisual();
+				editor.lastSearch = {pattern, forward: key === "*"};
+				editor.history["/"].push(pattern);
+				editor.highlight = true;
+				const to = editor.findPattern(range.linewise ? {line: range.from, col: 0} : range.start, pattern, key === "*", n);
+				if (to) {
+					editor.setJump();
+					editor.cursor = to;
+				}
+			},
+		};
+	},
+
+	"<M-o>"(editor) {
+		return {run: () => editor.expandSelection()};
+	},
+
+	"<M-i>"(editor) {
+		return {run: () => editor.shrinkSelection()};
+	},
+
+	"zo"(editor, {key}) {
+		return {
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.line];
+				editor.foldRange(key, from, to);
+			},
+		};
+	},
+
+	"v"(editor, {key}) {
+		const mode = key === "v" ? "visual" : key === "V" ? "visual-line" : "visual-block";
+		return {
+			run: () => {
+				if (editor.mode === mode) {
+					editor.exitVisual();
+				} else {
+					editor.mode = mode;
+				}
+			},
+		};
+	},
+
+	"o"(editor) {
+		return {
+			run: () => {
+				[editor.anchor, editor.cursor] = [editor.cursor, editor.anchor];
+			},
+		};
+	},
+
+	"i"(editor, {key, k, n}) {
+		const object = k.next();
+		return {
+			run: () => {
+				const range = editor.textObject(key, object, n);
+				if (!range) {
+					return;
+				}
+				if (range.linewise) {
+					editor.mode = "visual-line";
+					editor.anchor = {line: range.from, col: 0};
+					editor.cursor = {line: range.to, col: 0};
+				} else {
+					editor.anchor = {...range.start};
+					editor.cursor = range.end.col > 0
+						? {line: range.end.line, col: range.end.col - 1}
+						: {...range.end};
+				}
+			},
+		};
+	},
+
+	"d"(editor, {register}) {
+		return operate(editor, register, "d");
+	},
+
+	"X"(editor, {register}) {
+		return operate(editor, register, "d", true);
+	},
+
+	"y"(editor, {register}) {
+		return operate(editor, register, "y");
+	},
+
+	"Y"(editor, {register}) {
+		return operate(editor, register, "y", true);
+	},
+
+	"c"(editor, {register}) {
+		return operate(editor, register, "c");
+	},
+
+	"C"(editor, {register}) {
+		return operate(editor, register, "c", true);
+	},
+
+	"~"(editor, {register}) {
+		return operate(editor, register, "g~");
+	},
+
+	"u"(editor, {register}) {
+		return operate(editor, register, "gu");
+	},
+
+	"U"(editor, {register}) {
+		return operate(editor, register, "gU");
+	},
+
+	">"(editor, {key, n}) {
+		return {
+			repeatable: true,
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.line];
+				for (let i = 0; i < n; i++) {
+					editor.shiftLines(from, to, key === ">" ? 1 : -1);
+				}
+				editor.cursor = {line: from, col: firstNonBlank(editor.lines[from])};
+			},
+		};
+	},
+
+	"J"(editor, {key}) {
+		return {
+			repeatable: true,
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				const [from, to] = range.linewise
+					? [range.from, range.to]
+					: [range.start.line, range.end.line];
+				editor.join(from, Math.max(2, to - from + 1), key === "J");
+			},
+		};
+	},
+
+	"r"(editor, {k}) {
+		let ch = k.next();
+		if (ch === "<Tab>") {
+			ch = "\t";
+		}
+		if (!isChar(ch)) {
+			return null;
+		}
+		return {
+			repeatable: true,
+			run: () => {
+				const range = editor.visualRange();
+				editor.exitVisual();
+				editor.mapRange(range, (text) => text.replace(/[^\n]/g, ch));
+				editor.cursor = range.linewise ? {line: range.from, col: 0} : {...range.start};
+			},
+		};
+	},
+
+	"p"(editor, {key, register}) {
+		return {
+			run: () => {
+				const name = register ?? '"';
+				const reg = editor.getRegister(name);
+				if (!reg) {
+					editor.error(`E353: Nothing in register ${name}`);
+					return;
+				}
+				const range = editor.visualRange();
+				editor.exitVisual();
+				const replacedText = editor.rangeText(range);
+				editor.deleteRange(range);
+				if (range.linewise) {
+					const text = reg.text;
+					editor.insertLines(range.from, text.split("\n"));
+					editor.cursor = {line: range.from, col: firstNonBlank(editor.lines[range.from])};
+				} else {
+					const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
+					const end = editor.insertText(range.start, text);
+					editor.cursor = reg.linewise
+						? {line: range.start.line + 1, col: 0}
+						: {line: end.line, col: Math.max(0, end.col - 1)};
+				}
+				if (key === "p") {
+					editor.setRegister(undefined, replacedText, range.linewise, "delete");
+				}
+			},
+		};
+	},
+
+	":"(editor) {
+		return {
+			run: () => {
+				editor.exitVisual();
+				editor.startCmdline(":", "'<,'>");
+			},
+		};
+	},
+};
+
+const SAME_VISUAL: Record<string, string> = {
+	"<C-c>": "<Esc>",
+	"<C-x>": "<C-a>",
+	"g<C-a>": "<C-a>",
+	"g<C-x>": "<C-a>",
+	"#": "*",
+	"zO": "zo",
+	"zc": "zo",
+	"zC": "zo",
+	"zd": "zo",
+	"zD": "zo",
+	"V": "v",
+	"<C-v>": "v",
+	"O": "o",
+	"a": "i",
+	"x": "d",
+	"<Del>": "d",
+	"D": "X",
+	"s": "c",
+	"R": "C",
+	"<": ">",
+	"gJ": "J",
+	"P": "p",
+};
+
+for (const [key, other] of Object.entries(SAME_VISUAL)) {
+	visual[key] = visual[other];
 }
