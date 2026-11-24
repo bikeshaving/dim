@@ -312,9 +312,9 @@ while it's on, and `:review off` ends it. A review stays on for its branch
 the next time Dim opens there.
 
 Beside the file's name, the status line says what the buffer is compared
-with whenever that isn't what's staged: `yours against origin/main` in a
-review, `main against last save` after `:diff saved`, `main against 14:05`
-after `:diff 5m`.
+with whenever that isn't what's staged: `origin/main...yours` in a review,
+as git writes where one branch left another, `main, since last save` after
+`:diff saved`, and `main, since 14:05` after `:diff 5m`.
 
 `:git args` runs any git command, such as `:git commit -m "Fix it"` or
 `:git log --oneline`. Short output shows on the command line and long output

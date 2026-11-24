@@ -231,15 +231,15 @@ test(":diff saved and :diff opened compare with the buffer's own history", () =>
 	assert.deepEqual(editor.lines, ["xb"]);
 	assert.deepEqual(shown(editor), ["xb", "-c"]);
 	assert.equal(editor.message?.text, "1 change since the last save");
-	assert.equal(editor.pluginStatus(), "main against last save");
+	assert.equal(editor.pluginStatus(), "main, since last save");
 	editor.feedKeys(":diff opened<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "xb"]);
-	assert.equal(editor.pluginStatus(), "main against as opened");
+	assert.equal(editor.pluginStatus(), "main, since opened");
 	editor.feedKeys("ccnew<Esc>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
 	editor.feedKeys(":diff 1h<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
-	assert.match(editor.pluginStatus(), /^main against \d\d:\d\d$/);
+	assert.match(editor.pluginStatus(), /^main, since \d\d:\d\d$/);
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
 	assert.equal(editor.pluginStatus(), "main");
