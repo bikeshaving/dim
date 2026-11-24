@@ -350,7 +350,16 @@ export function git(source: Source): Plugin {
 				return state.shown ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
 			},
 
-			status: () => (state.branch && state.review ? `${state.review}...${state.branch}` : state.branch),
+			// The branch, and what the buffer is compared with when that isn't
+			// what's staged: the branch under review, or a time in its past.
+			status() {
+				const since = state.since ?? "git";
+				const against = since === "saved" ? "last save"
+					: since === "opened" ? "as opened"
+					: since === "git" ? state.review
+					: new Date(since).toTimeString().slice(0, 5);
+				return [state.branch, against && `against ${against}`].filter(Boolean).join(" ") || undefined;
+			},
 
 			file(path) {
 				const status = state.status ?? new Map<string, string>();

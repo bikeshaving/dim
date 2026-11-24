@@ -90,7 +90,7 @@ export class Git {
 		for (const ref of name ? [name] : this.mainBranches(root)) {
 			try {
 				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
-				this.reviewed = {name: ref.replace(/^origin\//, ""), commit};
+				this.reviewed = {name: ref, commit};
 				this.remember(root, `${this.branch()}\n${ref}\n`);
 				return this.reviewed.name;
 			} catch {

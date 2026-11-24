@@ -236,7 +236,7 @@ test(":review with a number checks out that pull request and compares with its b
 	await settled();
 	assert.deepEqual(ran, ["gh pr view 12", "gh pr checkout 12", "git fetch --quiet origin", "git rev-parse --verify --quiet"]);
 	assert.deepEqual(reviewed, ["origin/main"]);
-	assert.equal(editor.pluginStatus(), "main...feature");
+	assert.equal(editor.pluginStatus(), "feature against main");
 });
 
 test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {

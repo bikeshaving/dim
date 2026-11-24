@@ -307,9 +307,14 @@ goes back to gutter marks against what's staged.
 `:review [branch]` compares with where your branch left another one instead
 of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 `:changes` all show what the branch changes: a pull request, as its reviewer
-sees it. With no name it picks the remote's main branch. The bottom line
-shows `main...yours` while it's on, staging is off, and `:review off` ends
-it.
+sees it. With no name it picks the remote's main branch. Staging is off
+while it's on, and `:review off` ends it. A review stays on for its branch
+the next time Dim opens there.
+
+Beside the file's name, the status line says what the buffer is compared
+with whenever that isn't what's staged: `yours against origin/main` in a
+review, `main against last save` after `:diff saved`, `main against 14:05`
+after `:diff 5m`.
 
 `:git args` runs any git command, such as `:git commit -m "Fix it"` or
 `:git log --oneline`. Short output shows on the command line and long output
