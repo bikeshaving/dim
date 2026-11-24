@@ -25,6 +25,7 @@ export interface TreeNode {
 	rest?: boolean;
 	// The row that stands for all a folder has that its list leaves out.
 	more?: boolean;
+	faint?: boolean;
 }
 
 // A list with its own shape, as :deps makes: each row finds the rows
@@ -190,7 +191,7 @@ export class FileTree {
 					return {text: `${indent}▾ ${node.name}`, name: indent.length + 2, kind: ""};
 				}
 				if (node.line !== undefined) {
-					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: ""};
+					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.faint};
 				}
 				if (node.directory) {
 					const arrow = (this.finding && !node.rest) || this.expanded.has(node.path) ? "▾ " : "▸ ";
@@ -611,6 +612,7 @@ export class FileTree {
 							line: result ? item.line : undefined,
 							col: result ? item.col : undefined,
 							detail: result ? item.detail : undefined,
+							faint: result ? item.faint : undefined,
 						},
 					});
 					while (index < finder.rows.length && finder.rows[index].depth > depth) {
@@ -621,7 +623,7 @@ export class FileTree {
 							node: {
 								path: place.path ?? join(this.root, below.path), name: below.name, directory: false, depth: below.depth + extra,
 								positions: finder.matches[below.match!].positions.filter((at) => at >= below.from).map((at) => at - below.from),
-								line: place.line, col: place.col, detail: place.detail,
+								line: place.line, col: place.col, detail: place.detail, faint: place.faint,
 							},
 						});
 					}

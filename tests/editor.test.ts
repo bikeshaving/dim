@@ -605,6 +605,29 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	assert.equal(editor.tree?.field, ":refs one");
 });
 
+test(":refs shows imports faint, and files that only import after those that use", async () => {
+	const {editor} = lspEditor({
+		"a.ts": "export const one = 1;\n",
+		"b.ts": "import {\n\tzero,\n\tone,\n} from \"./a.ts\";\n",
+		"c.ts": "import {one} from \"./a.ts\";\nconsole.log(one);\n",
+	}, async () => []);
+	editor.host.references = async () => [
+		{path: "a.ts", line: 0, col: 13},
+		{path: "b.ts", line: 2, col: 1},
+		{path: "c.ts", line: 0, col: 8},
+		{path: "c.ts", line: 1, col: 12},
+	];
+	editor.feedKeys("gr");
+	await new Promise((done) => setImmediate(done));
+	const rows = editor.tree!.rows.flatMap((row) => (row.kind === "node" ? [editor.tree!.rowText(row)] : []));
+	assert.deepEqual(rows.map((row) => `${row.faint ? "faint " : ""}${row.text.trim()}`), [
+		"▾ a.ts", "1  export const one = 1;",
+		"▾ c.ts", "faint 1  import {one} from \"./a.ts\";", "2  console.log(one);",
+		"▾ b.ts", "faint 3  one,",
+	]);
+	assert.equal(editor.message?.text, "2 uses, 2 imports");
+});
+
 test(":refs with a name asks about that word, and :refs alone about the cursor's", async () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo one\n"}, async () => []);
 	const asked: number[][] = [];

@@ -429,6 +429,8 @@ or nothing at all:
   `gi` to the implementation. `<C-o>` and `<C-i>` go back and forward through
   your jumps, across files.
 - `gr` or `:refs` lists every reference in the tree, each line under its file.
+  Lines that only import the name are faint, and files that do nothing but
+  import it come last.
 - `cr` renames the word under the cursor. It opens `:rename old` on the command
   line for you to change. Other files it changes stay open and unsaved, so
   `:wa` saves them and `u` in each undoes it.

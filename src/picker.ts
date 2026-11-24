@@ -8,6 +8,8 @@ export interface PickerItem {
 	matchFrom?: number;
 	boost?: number;
 	run?: () => void;
+	// Of less interest than the rest, and drawn so.
+	faint?: boolean;
 }
 
 export interface PickerMatch {

@@ -510,3 +510,16 @@ export function vimToRegExp(
 export function escapeVim(text: string): string {
 	return text.replace(/[\\^$.*[\]~/]/g, "\\$&");
 }
+
+const BRINGS_IN = /^\s*(?:import\b|export\s+(?:\*|(?:type\s+)?\{)|from\s+\S+\s+import\b|(?:pub\s+)?use\s|using\s|#\s*include\b)|\brequire\s*\(/;
+
+// Whether a line only brings a name into its file or passes it on, as an
+// import does, and doesn't use it. A statement over several lines is read
+// from where it starts.
+export function bringsIn(lines: readonly string[], line: number): boolean {
+	let start = line;
+	while (start > 0 && line - start < 100 && /[{(,]\s*$/.test(lines[start - 1])) {
+		start--;
+	}
+	return BRINGS_IN.test(lines[start] ?? "");
+}

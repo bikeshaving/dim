@@ -23,6 +23,7 @@ import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
 	before,
+	bringsIn,
 	charClass,
 	charEnd,
 	charStart,
@@ -4176,7 +4177,7 @@ export class Editor {
 					return;
 				}
 				const sources = new Map<string, string[]>();
-				const source = (path: string, at: number): string => {
+				const source = (path: string): string[] => {
 					let lines = path === this.filename ? this.lines : sources.get(path);
 					if (!lines) {
 						try {
@@ -4186,14 +4187,28 @@ export class Editor {
 						}
 						sources.set(path, lines);
 					}
-					return (lines[at] ?? "").trim();
+					return lines;
 				};
-				this.showInTree(name ? `:refs ${name}` : ":refs", locations.map((location) => ({
-					label: `${location.line + 1}  ${source(location.path, location.line)}`,
+				// Where the name is only imported matters less than where it's
+				// used: those lines are faint, and files with nothing else
+				// come last.
+				const places = locations.map((location) => ({
+					label: `${location.line + 1}  ${(source(location.path)[location.line] ?? "").trim()}`,
 					path: location.path,
 					line: location.line,
 					col: location.col,
-				})), {keep: true, fixed: true});
+					faint: bringsIn(source(location.path), location.line),
+				}));
+				const used = new Set(places.filter((place) => !place.faint).map((place) => place.path));
+				const imports = places.filter((place) => place.faint).length;
+				this.showInTree(name ? `:refs ${name}` : ":refs", [
+					...places.filter((place) => used.has(place.path)),
+					...places.filter((place) => !used.has(place.path)),
+				], {keep: true, fixed: true});
+				if (imports) {
+					const uses = places.length - imports;
+					this.info(`${uses} use${uses === 1 ? "" : "s"}, ${imports} import${imports === 1 ? "" : "s"}`);
+				}
 			},
 		);
 	}
