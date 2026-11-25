@@ -183,6 +183,13 @@ export class Git {
 			text = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
 			this.restore();
 			if (this.reviewed) {
+				// The other branch may have moved since it was last looked at,
+				// by a push or a fetch, and where this one left it with it.
+				try {
+					this.reviewed.commit = git(root, ["merge-base", this.reviewed.name, "HEAD"]).trim();
+				} catch {
+					// The branch is gone; the comparison stays where it was.
+				}
 				// Everything that differs from the base, committed or not,
 				// in the codes status uses for unstaged changes.
 				const changed = git(root, ["diff", "--name-status", "--no-renames", "-z", this.reviewed.commit]).split("\0");

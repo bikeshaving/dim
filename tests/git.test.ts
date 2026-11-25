@@ -79,6 +79,21 @@ test("reviewing compares with where the branch left another, not with the index"
 		assert.match(git.stage("a.txt", () => "") ?? "", /review off/);
 		assert.throws(() => git.review("nowhere"), /Can't compare with nowhere/);
 
+		// The other branch catching up, as a push makes a remote's do, leaves
+		// nothing to review.
+		run("branch", "pushed");
+		assert.equal(git.review("pushed"), "pushed");
+		run("commit", "-q", "--allow-empty", "-m", "third");
+		run("add", "d.txt");
+		run("commit", "-q", "-m", "fourth");
+		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
+		run("branch", "-f", "pushed", "HEAD");
+		assert.deepEqual([...git.status()], []);
+		assert.equal(git.base("d.txt"), "untracked\n");
+		run("rm", "-q", "--cached", "d.txt");
+		run("commit", "-q", "-m", "fifth");
+		assert.equal(git.review("main"), "main");
+
 		const later = new Git(() => dir);
 		assert.equal(later.base("a.txt"), "one\ntwo\nthree\n");
 		assert.equal(later.reviewing(), "main");
