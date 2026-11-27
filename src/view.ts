@@ -11,6 +11,7 @@ import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
+import * as Tabs from "./tabs.ts";
 import {charWidth, colFromDisplay, displayCol, type ScreenRow} from "./text.ts";
 import * as Windows from "./windows.ts";
 
@@ -1704,7 +1705,7 @@ export function mountView(
 			tabsKey = undefined;
 			return;
 		}
-		const labels = editor.tabLabels();
+		const labels = Tabs.tabLabels(editor);
 		const key = JSON.stringify(labels);
 		if (key === tabsKey) {
 			return;
@@ -2497,7 +2498,7 @@ export function mountView(
 			null |
 			undefined;
 		if (tab) {
-			editor.goTab(Number(tab.dataset.index));
+			Tabs.goTab(editor, Number(tab.dataset.index));
 		}
 	});
 

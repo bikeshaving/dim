@@ -21,6 +21,7 @@ import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
 import type {PickerItem} from "./picker.ts";
+import * as Tabs from "./tabs.ts";
 import {displayCol, escapeVim} from "./text.ts";
 import {
 	type Entry,
@@ -394,11 +395,11 @@ export function treeAction(
 				) {
 					editor.edit(editor.displayPath(path), false);
 				} else {
-					editor.newTab(editor.displayPath(path));
+					Tabs.newTab(editor, editor.displayPath(path));
 				}
 				first ??= editor.tabIndex;
 			}
-			editor.goTab(first!);
+			Tabs.goTab(editor, first!);
 			foundFile(editor, paths[0]);
 			editor.info(
 				paths.length === 1

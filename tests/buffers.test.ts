@@ -3,6 +3,7 @@ import {test} from "node:test";
 
 import * as Buffers from "../src/buffers.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import * as Tabs from "../src/tabs.ts";
 
 const files: Record<string, string> = {
 	"a.txt": "a1\na2\na3\n",
@@ -131,7 +132,7 @@ test(":tabnew opens a tab with its own panes, and gt and gT move between tabs", 
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys(":tabnew<CR>1gt");
 	assert.equal(dim.tabIndex, 0);
-	assert.deepEqual(dim.tabLabels().map((tab) => tab.name), [
+	assert.deepEqual(Tabs.tabLabels(dim).map((tab) => tab.name), [
 		"a.txt",
 		"b.txt",
 		"[No Name]",
@@ -143,7 +144,7 @@ test(":q in a tab's last pane closes the tab, and :tabclose won't close the last
 	dim.feedKeys(":tabe b.txt<CR>x:q<CR>");
 	assert.equal(dim.tabCount, 1);
 	assert.equal(dim.filename, "a.txt");
-	assert.equal(dim.tabLabels()[0].modified, false);
+	assert.equal(Tabs.tabLabels(dim)[0].modified, false);
 	dim.feedKeys(":tabclose<CR>");
 	assert.match(dim.message?.text ?? "", /E784/);
 	dim.feedKeys(":q<CR>");
@@ -158,7 +159,10 @@ test("<C-w>T moves a pane to a new tab, and :tabmove and :tabonly rearrange tabs
 	assert.equal(dim.windowCount, 1);
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys(":tabmove 0<CR>");
-	assert.deepEqual(dim.tabLabels().map((tab) => tab.name), ["b.txt", "a.txt"]);
+	assert.deepEqual(Tabs.tabLabels(dim).map((tab) => tab.name), [
+		"b.txt",
+		"a.txt",
+	]);
 	assert.equal(dim.tabIndex, 0);
 	dim.feedKeys(":tabonly<CR>");
 	assert.equal(dim.tabCount, 1);
@@ -171,7 +175,7 @@ test("tabs showing the same file share its text", () => {
 	dim.feedKeys(":tabe a.txt<CR>dd");
 	dim.feedKeys("gt");
 	assert.deepEqual(dim.lines, ["a2", "a3"]);
-	assert.equal(dim.tabLabels().every((tab) => tab.modified), true);
+	assert.equal(Tabs.tabLabels(dim).every((tab) => tab.modified), true);
 });
 
 test("% and # in a file name stand for the current and previous file, with :h, :t, :r, and :e", () => {

@@ -20,6 +20,7 @@ import {
 	type Split,
 } from "./layout.ts";
 import * as Sidebar from "./sidebar.ts";
+import * as Tabs from "./tabs.ts";
 
 export function openTerminal(editor: Editor, command?: string): void {
 	const shell = editor.host.shell ?? "/bin/sh";
@@ -651,7 +652,7 @@ export function windowCommand(
 			split(editor, "column", undefined, true);
 			return;
 		case "T":
-			editor.windowToTab();
+			Tabs.windowToTab(editor);
 			return;
 		case "o":
 		case "<C-o>":

@@ -47,7 +47,7 @@ import {
 	normal as normalKeys,
 	visual as visualKeys,
 } from "./keys.ts";
-import {equalize, type Layout, removeWindow} from "./layout.ts";
+import type {Layout} from "./layout.ts";
 import type {
 	CodeAction,
 	Completion,
@@ -74,6 +74,7 @@ import type {
 } from "./plugin.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
+import * as Tabs from "./tabs.ts";
 import {
 	applyTextEdits,
 	before,
@@ -1410,152 +1411,6 @@ export class Editor {
 		return true;
 	}
 
-	tabLabels(): TabLabel[] {
-		Windows.saveWindow(this);
-		return this.tabs.map((tab, index) => {
-			const windows = index === this.tabIndex ? this.windows : tab.windows;
-			const current =
-				windows.find(
-					(window) => window.id ===
-						(index === this.tabIndex ? this.currentWindow : tab.current),
-				) ?? windows[0];
-			const name = current.buffer.filename as string | undefined;
-			return {
-				name: name === undefined ? "[No Name]" : name.split("/").at(-1) || name,
-				modified: windows.some((window) =>
-					Buffers.bufferChanged(window.buffer),
-				),
-				current: index === this.tabIndex,
-			};
-		});
-	}
-
-	stashTab(): void {
-		Windows.saveWindow(this);
-		this.tabs[this.tabIndex] = {
-			windows: this.windows,
-			layout: this.windowLayout,
-			current: this.currentWindow,
-			previous: this.previous,
-		};
-	}
-
-	loadTab(index: number): void {
-		const tab = this.tabs[index];
-		this.tabIndex = index;
-		this.windows = tab.windows;
-		this.windowLayout = tab.layout;
-		this.previous = tab.previous;
-		Windows.loadWindow(this, tab.current);
-		this.currentWindow = tab.current;
-		this.focus = "editor";
-		if (this.filename !== undefined) {
-			this.remember(this.filename);
-		}
-	}
-
-	goTab(index: number): void {
-		const count = this.tabs.length;
-		const to = ((index % count) + count) % count;
-		if (to === this.tabIndex) {
-			this.focus = "editor";
-			return;
-		}
-		Windows.leaveMode(this);
-		this.stashTab();
-		this.loadTab(to);
-	}
-
-	newTab(path?: string, window?: EditorWindow): void {
-		Windows.leaveMode(this);
-		this.stashTab();
-		if (!window) {
-			const from = Windows.windowById(this, this.currentWindow);
-			const id = ++this.windowCounter;
-			const start = {line: 0, col: 0};
-			window = {
-				id,
-				state: {
-					...from.state,
-					cursor: start,
-					anchor: start,
-					top: 0,
-					left: 0,
-					jumps: [],
-					expanded: [],
-					alternate: undefined,
-				},
-				buffer: Buffers.blankBuffer(this),
-			};
-		}
-		this.tabs.splice(this.tabIndex + 1, 0, {
-			windows: [window],
-			layout: {window: window.id},
-			current: window.id,
-			previous: {focus: "editor", window: window.id},
-		});
-		this.loadTab(this.tabIndex + 1);
-		if (path) {
-			this.edit(path, false);
-		}
-	}
-
-	windowToTab(): void {
-		if (this.windows.length < 2) {
-			this.error("Already only one pane");
-			return;
-		}
-		Windows.show(this, this.currentWindow);
-		Windows.saveWindow(this);
-		const window = Windows.windowById(this, this.currentWindow);
-		const order = Windows.windowIds(this);
-		const at = order.indexOf(window.id);
-		const next = order[at > 0 ? at - 1 : 1];
-		this.windows = this.windows.filter((other) => other !== window);
-		this.windowLayout = removeWindow(this.windowLayout, window.id)!;
-		equalize(this.windowLayout);
-		Windows.loadWindow(this, next);
-		this.currentWindow = next;
-		this.previous = {focus: "editor", window: next};
-		this.newTab(undefined, window);
-	}
-
-	tabUnsaved(index: number): boolean {
-		Windows.saveWindow(this);
-		const windows = index === this.tabIndex
-			? this.windows
-			: this.tabs[index].windows;
-		const elsewhere = new Set(
-			this.tabs.flatMap((tab, other) =>
-				(other === index
-					? []
-					: other === this.tabIndex ? this.windows : tab.windows))
-				.map((window) => window.buffer),
-		);
-		return windows.some(
-			(window) => Buffers.bufferChanged(window.buffer) &&
-				!elsewhere.has(window.buffer),
-		);
-	}
-
-	closeTab(force: boolean): boolean {
-		if (this.tabs.length < 2) {
-			this.error("E784: Cannot close last tab page");
-			return false;
-		}
-		if (!force && !this.options.hidden && this.tabUnsaved(this.tabIndex)) {
-			this.error("E445: Other window contains changes");
-			return false;
-		}
-		Windows.leaveMode(this);
-		this.stashTab();
-		const index = this.tabIndex;
-		this.tabs.splice(index, 1);
-		this.loadTab(Math.min(index, this.tabs.length - 1));
-		Buffers.prune(this);
-		return true;
-	}
-
 	expandFile(arg: string): string | undefined {
 		let failed = false;
 		const out = arg.replace(
@@ -1603,7 +1458,7 @@ export class Editor {
 			return;
 		}
 		if (this.tabs.length > 1) {
-			this.closeTab(bang);
+			Tabs.closeTab(this, bang);
 			return;
 		}
 		if (this.modified && !bang) {

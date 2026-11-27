@@ -13,6 +13,7 @@ import {
 	samePlace,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Tabs from "./tabs.ts";
 import {
 	charClass,
 	charEnd,
@@ -445,12 +446,15 @@ export const normal: Record<string, Key> = {
 	"gt"(editor, {count}) {
 		return {
 			run: () =>
-				editor.goTab(count === undefined ? editor.tabIndex + 1 : count - 1),
+				Tabs.goTab(
+					editor,
+					count === undefined ? editor.tabIndex + 1 : count - 1,
+				),
 		};
 	},
 
 	"gT"(editor, {n}) {
-		return {run: () => editor.goTab(editor.tabIndex - n)};
+		return {run: () => Tabs.goTab(editor, editor.tabIndex - n)};
 	},
 
 	"<C-^>"(editor, {count}) {

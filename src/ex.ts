@@ -10,6 +10,7 @@ import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
+import * as Tabs from "./tabs.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
 import * as Windows from "./windows.ts";
 
@@ -404,7 +405,7 @@ export const commands: Record<string, Command> = {
 
 	tabdo(editor, {arg}) {
 		for (let tab = 0; tab < editor.tabs.length; tab++) {
-			editor.goTab(tab);
+			Tabs.goTab(editor, tab);
 			editor.ex(arg);
 		}
 	},
@@ -780,19 +781,19 @@ export const commands: Record<string, Command> = {
 	},
 
 	tabnew(editor, {arg}) {
-		editor.newTab(arg || undefined);
+		Tabs.newTab(editor, arg || undefined);
 	},
 
 	tabclose(editor, {bang}) {
-		editor.closeTab(bang);
+		Tabs.closeTab(editor, bang);
 	},
 
 	tabonly(editor, {bang}) {
-		editor.stashTab();
+		Tabs.stashTab(editor);
 		const keep = editor.tabs.filter(
 			(_, index) =>
 				index === editor.tabIndex ||
-			(!bang && !editor.options.hidden && editor.tabUnsaved(index)),
+			(!bang && !editor.options.hidden && Tabs.tabUnsaved(editor, index)),
 		);
 		const current = editor.tabs[editor.tabIndex];
 		editor.tabs = keep;
@@ -805,22 +806,22 @@ export const commands: Record<string, Command> = {
 
 	tabnext(editor, {arg}) {
 		if (arg) {
-			editor.goTab(Number(arg) - 1);
+			Tabs.goTab(editor, Number(arg) - 1);
 		} else {
-			editor.goTab(editor.tabIndex + 1);
+			Tabs.goTab(editor, editor.tabIndex + 1);
 		}
 	},
 
 	tabprevious(editor, {arg}) {
-		editor.goTab(editor.tabIndex - (Number(arg) || 1));
+		Tabs.goTab(editor, editor.tabIndex - (Number(arg) || 1));
 	},
 
 	tabfirst(editor) {
-		editor.goTab(0);
+		Tabs.goTab(editor, 0);
 	},
 
 	tablast(editor) {
-		editor.goTab(editor.tabs.length - 1);
+		Tabs.goTab(editor, editor.tabs.length - 1);
 	},
 
 	tabmove(editor, {arg}) {
@@ -840,7 +841,7 @@ export const commands: Record<string, Command> = {
 				relative ? editor.tabIndex + number : number === 0 ? 0 : number - 1,
 			),
 		);
-		editor.stashTab();
+		Tabs.stashTab(editor);
 		const [tab] = editor.tabs.splice(editor.tabIndex, 1);
 		editor.tabs.splice(to, 0, tab);
 		editor.tabIndex = to;
@@ -848,7 +849,7 @@ export const commands: Record<string, Command> = {
 
 	tabs(editor) {
 		const rows: string[] = [];
-		editor.stashTab();
+		Tabs.stashTab(editor);
 		editor.tabs.forEach((tab, index) => {
 			rows.push(`Tab page ${index + 1}`);
 			for (const window of tab.windows) {
