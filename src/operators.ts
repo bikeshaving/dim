@@ -13,6 +13,7 @@ import {
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
 import * as Language from "./language.ts";
+import * as Objects from "./objects.ts";
 import * as Plugging from "./plugging.ts";
 import * as Screen from "./screen.ts";
 import {
@@ -54,7 +55,7 @@ export function parseOperator(
 	if (operator === "c" && key === "r") {
 		return {
 			run: () => {
-				const word = editor.wordUnderCursor(editor.cursor);
+				const word = Objects.wordUnderCursor(editor, editor.cursor);
 				if (!word || charClass(word.text[0], false) !== 2) {
 					editor.error("E348: No string under cursor");
 					return;
@@ -114,7 +115,10 @@ export function parseOperator(
 	}
 	if (key === "i" || key === "a") {
 		const object = k.next();
-		return {repeatable, run: () => apply(editor.textObject(key, object, n))};
+		return {
+			repeatable,
+			run: () => apply(Objects.textObject(editor, key, object, n)),
+		};
 	}
 	if (operator === "c" && (key === "w" || key === "W")) {
 		const big = key === "W";
@@ -143,7 +147,7 @@ export function parseOperator(
 					return null;
 				}
 				editor.lastSearch = {pattern: text, forward};
-				return editor.findPattern(from, text, forward, c ?? 1);
+				return Objects.findPattern(editor, from, text, forward, c ?? 1);
 			},
 		};
 		return {repeatable, run: () => apply(motionRange(editor, search, total))};
@@ -192,7 +196,7 @@ export function matchNear(
 	if (here) {
 		return here;
 	}
-	const found = editor.findPattern(editor.cursor, pattern, forward, 1);
+	const found = Objects.findPattern(editor, editor.cursor, pattern, forward, 1);
 	return (found && on(found.line, (from) => from === found.col)) ?? null;
 }
 
@@ -289,7 +293,7 @@ export function parseSurround(
 			};
 		} else if (key === "i" || key === "a") {
 			const object = k.next();
-			range = () => editor.textObject(key, object, count);
+			range = () => Objects.textObject(editor, key, object, count);
 		} else {
 			if (key === "g") {
 				key += k.next();
@@ -365,8 +369,8 @@ export function surroundEnds(
 	close: {line: number; from: number; to: number};
 } | null {
 	if (ch === "t") {
-		const outer = editor.tagObject(false, 1);
-		const inner = editor.tagObject(true, 1);
+		const outer = Objects.tagObject(editor, false, 1);
+		const inner = Objects.tagObject(editor, true, 1);
 		if (!outer || !inner || outer.linewise || inner.linewise) {
 			return null;
 		}
@@ -399,7 +403,13 @@ export function surroundEnds(
 	};
 	const bracket = brackets[ch];
 	if (bracket) {
-		const outer = editor.bracketObject(false, bracket[0], bracket[1], 1);
+		const outer = Objects.bracketObject(
+			editor,
+			false,
+			bracket[0],
+			bracket[1],
+			1,
+		);
 		if (!outer || outer.linewise) {
 			return null;
 		}
@@ -412,7 +422,7 @@ export function surroundEnds(
 			close: {line: outer.end.line, from: outer.end.col - 1, to: outer.end.col},
 		};
 	}
-	const inner = editor.quoteObject(true, ch);
+	const inner = Objects.quoteObject(editor, true, ch);
 	if (!inner || inner.linewise) {
 		return null;
 	}
@@ -443,7 +453,7 @@ export function changeWordRange(
 	}
 	let pos: Pos = {line, col: end};
 	for (let i = 1; i < count; i++) {
-		pos = editor.wordEnd(pos, big) ?? pos;
+		pos = Objects.wordEnd(editor, pos, big) ?? pos;
 	}
 	return {
 		linewise: false,

@@ -14,6 +14,7 @@ import {
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
 import * as Language from "./language.ts";
+import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import * as Screen from "./screen.ts";
 import * as Tabs from "./tabs.ts";
@@ -1076,7 +1077,7 @@ export const visual: Record<string, Key> = {
 	},
 
 	"S"(editor, {k}) {
-		const around = Operators.readSurround(editor, k);
+		const around = Operators.readSurround(k);
 		return around && {
 			repeatable: true,
 			run: () => {
@@ -1121,7 +1122,8 @@ export const visual: Record<string, Key> = {
 				editor.lastSearch = {pattern, forward: key === "*"};
 				editor.history["/"].push(pattern);
 				editor.highlight = true;
-				const to = editor.findPattern(
+				const to = Objects.findPattern(
+					editor,
 					range.linewise ? {line: range.from, col: 0} : range.start,
 					pattern,
 					key === "*",
@@ -1200,7 +1202,7 @@ export const visual: Record<string, Key> = {
 		const object = k.next();
 		return {
 			run: () => {
-				const range = editor.textObject(key, object, n);
+				const range = Objects.textObject(editor, key, object, n);
 				if (!range) {
 					return;
 				}

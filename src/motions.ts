@@ -7,6 +7,7 @@ import {resolve} from "node:path";
 import type {Editor, KeyReader, Motion} from "./editor.ts";
 import * as Folding from "./folding.ts";
 import type {Diagnostic} from "./lsp.ts";
+import * as Objects from "./objects.ts";
 import * as Screen from "./screen.ts";
 import {
 	before,
@@ -203,7 +204,7 @@ export const motions: Record<string, MotionKey> = {
 			move: (p, c, op) => {
 				let pos = p;
 				for (let i = 0; i < (c ?? 1); i++) {
-					const next = editor.nextWordStart(pos, big);
+					const next = Objects.nextWordStart(editor, pos, big);
 					if (op && i === (c ?? 1) - 1 && next.line > pos.line) {
 						return {line: pos.line, col: length(editor, pos.line)};
 					}
@@ -219,7 +220,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			move: repeat((p) => {
 				const big = key === "B";
-				let pos = editor.stepBack(p);
+				let pos = Objects.stepBack(editor, p);
 				if (!pos) {
 					return null;
 				}
@@ -231,7 +232,7 @@ export const motions: Record<string, MotionKey> = {
 					if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
 						break;
 					}
-					const back = editor.stepBack(pos);
+					const back = Objects.stepBack(editor, pos);
 					if (!back) {
 						return {line: 0, col: 0};
 					}
@@ -251,7 +252,7 @@ export const motions: Record<string, MotionKey> = {
 	"e"(editor, {key}) {
 		return {
 			kind: "inclusive",
-			move: repeat((p) => editor.wordEnd(p, key === "E")),
+			move: repeat((p) => Objects.wordEnd(editor, p, key === "E")),
 		};
 	},
 
@@ -268,7 +269,7 @@ export const motions: Record<string, MotionKey> = {
 						col--;
 					}
 				}
-				let pos = editor.stepBack({line: p.line, col});
+				let pos = Objects.stepBack(editor, {line: p.line, col});
 				while (pos) {
 					const line = editor.lines[pos.line];
 					if (line.length === 0) {
@@ -277,7 +278,7 @@ export const motions: Record<string, MotionKey> = {
 					if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
 						return pos;
 					}
-					pos = editor.stepBack(pos);
+					pos = Objects.stepBack(editor, pos);
 				}
 				return {line: 0, col: 0};
 			}),
@@ -301,7 +302,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: find.forward ? "inclusive" : "exclusive",
 			move: (p, c) => {
 				editor.lastFind = find;
-				return editor.findChar(p, find, c ?? 1, false);
+				return Objects.findChar(editor, p, find, c ?? 1, false);
 			},
 		};
 	},
@@ -314,7 +315,7 @@ export const motions: Record<string, MotionKey> = {
 		const find = {...last, forward: key === ";" ? last.forward : !last.forward};
 		return {
 			kind: find.forward ? "inclusive" : "exclusive",
-			move: (p, c) => editor.findChar(p, find, c ?? 1, true),
+			move: (p, c) => Objects.findChar(editor, p, find, c ?? 1, true),
 		};
 	},
 
@@ -493,10 +494,13 @@ export const motions: Record<string, MotionKey> = {
 				for (let col = p.col; col < text.length; col++) {
 					const pair = pairs[text[col]];
 					if (pair) {
-						return editor.scanBracket({
-							line: p.line,
-							col,
-						}, pair[0], pair[1], pair[2]);
+						return Objects.scanBracket(
+							editor,
+							{line: p.line, col},
+							pair[0],
+							pair[1],
+							pair[2],
+						);
 					}
 				}
 				return null;
@@ -517,7 +521,8 @@ export const motions: Record<string, MotionKey> = {
 					? editor.lastSearch.forward
 					: !editor.lastSearch.forward;
 				editor.highlight = true;
-				return editor.findPattern(
+				return Objects.findPattern(
+					editor,
 					p,
 					editor.lastSearch.pattern,
 					forward,
@@ -532,7 +537,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: repeat((p) => {
-				const starts = editor.sentenceStarts();
+				const starts = Objects.sentenceStarts(editor);
 				const to = key === ")"
 					? starts.find((start) => before(p, start))
 					: starts.findLast((start) => before(start, p));
@@ -572,7 +577,9 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "exclusive",
 			jump: true,
-			move: repeat((p) => editor.scanBracket(p, open, close, key[0] === "]")),
+			move: repeat((p) =>
+				Objects.scanBracket(editor, p, open, close, key[0] === "]"),
+			),
 		};
 	},
 
@@ -661,7 +668,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: (p, c) => {
-				const word = editor.wordUnderCursor(p);
+				const word = Objects.wordUnderCursor(editor, p);
 				if (!word) {
 					editor.error("E348: No string under cursor");
 					return null;
@@ -672,11 +679,13 @@ export const motions: Record<string, MotionKey> = {
 				editor.lastSearch = {pattern, forward: key.endsWith("*")};
 				editor.history["/"].push(pattern);
 				editor.highlight = true;
-				return editor.findPattern({
-					line: p.line,
-					col: word.start,
-				}, pattern, key.endsWith("*"), c ??
-					1);
+				return Objects.findPattern(
+					editor,
+					{line: p.line, col: word.start},
+					pattern,
+					key.endsWith("*"),
+					c ?? 1,
+				);
 			},
 		};
 	},

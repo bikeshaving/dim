@@ -9,6 +9,7 @@ import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import * as Language from "./language.ts";
+import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
@@ -649,9 +650,13 @@ export const commands: Record<string, Command> = {
 		}
 		Windows.split(editor, "column", help);
 		if (arg && editor.filename === help) {
-			const found = editor.findPattern({line: 0, col: 0}, escapeVim(
-				arg.replace(/^:/, ""),
-			), true, 1);
+			const found = Objects.findPattern(
+				editor,
+				{line: 0, col: 0},
+				escapeVim(arg.replace(/^:/, "")),
+				true,
+				1,
+			);
 			if (found) {
 				editor.cursor = found;
 			}

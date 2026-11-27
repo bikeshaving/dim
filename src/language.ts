@@ -8,6 +8,7 @@ import * as Buffers from "./buffers.ts";
 import {type Editor, listCommand} from "./editor.ts";
 import * as Folding from "./folding.ts";
 import type {Diagnostic, FileEdit, LocationKind, TextEdit} from "./lsp.ts";
+import * as Objects from "./objects.ts";
 import type {PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import type {Note} from "./plugin.ts";
@@ -119,7 +120,7 @@ export function findReferences(editor: Editor, name = ""): void {
 			? undefined
 			: {line: found, col: editor.lines[found].search(word)};
 	} else {
-		name = editor.wordUnderCursor(editor.cursor)?.text ?? "";
+		name = Objects.wordUnderCursor(editor, editor.cursor)?.text ?? "";
 	}
 	if (!at) {
 		editor.error(`${name} isn't in this file`);
