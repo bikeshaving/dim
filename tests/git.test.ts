@@ -338,3 +338,63 @@ test("the main branch is the one the remote says it has, whatever either is call
 		rmSync(away, {recursive: true, force: true});
 	}
 });
+
+test("the log is an outline told from the branch in hand, with every other branch shut", async () => {
+	const {dir, git, run} = repo();
+	const {log} = await import("../src/plugins/log.ts");
+	const commit = (file: string, subject: string): void => {
+		writeFileSync(join(dir, file), `${subject}\n`);
+		run("add", file);
+		run("commit", "-q", "--date=2026-11-24T12:00:00", "-m", subject);
+	};
+	try {
+		// Two commits on work, one on a branch built on it, one on a branch
+		// of its own, and one that main has gained since.
+		run("switch", "-q", "-c", "work");
+		commit("w1.txt", "Work one");
+		commit("w2.txt", "Work two");
+		run("switch", "-q", "-c", "upon");
+		commit("u.txt", "Upon work");
+		run("switch", "-q", "-c", "aside", "main");
+		commit("s.txt", "Aside");
+		run("switch", "-q", "main");
+		commit("m.txt", "Main moves");
+		run("switch", "-q", "work");
+		const editor = new Editor({read: () => "x\n", write: () => {}, exists: () => true, quit: () => {}, cwd: () => dir});
+		editor.setSize(60, 30);
+		editor.plug({log: log(git)});
+		editor.feedKeys(":log<CR>");
+		// Each row ends with its hash, which is no part of what's checked.
+		const page = (): string[] => editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
+		assert.deepEqual(page(), [
+			"▾ work      2 ahead of main, 1 behind",
+			"    Nov 24  Work two",
+			"    Nov 24  Work one",
+			"",
+			"▾ main      1 commit work doesn't have",
+			"    Nov 24  Main moves",
+			"  ▾ earlier   the main branch's history",
+			"      Nov 24  first",
+			"",
+			"▾ aside     1 ahead of main, 1 behind",
+			"    Nov 24  Aside",
+			"",
+			"▾ upon      1 ahead of work",
+			"    Nov 24  Upon work",
+		].map((line) => line.replace("Nov 24  first", `${editor.lines[7].trim().slice(0, 6)}  first`)));
+		// All but the branch in hand are shut, each under a bar that says
+		// what its heading does.
+		assert.deepEqual(editor.folds.list.filter((fold) => fold.closed).map((fold) => [fold.from, fold.to]), [[3, 7], [5, 7], [8, 10], [11, 13]]);
+		assert.equal(editor.foldBar(4)?.count, "▸ main      1 commit work doesn't have");
+		assert.equal(editor.foldBar(9)?.count, "▸ aside     1 ahead of main, 1 behind");
+		// Enter on a bar opens the branch, and on a commit shows it.
+		editor.feedKeys("4j<CR>");
+		assert.equal(editor.displayName, "[Log]");
+		assert.deepEqual(editor.folds.list.map((fold) => fold.closed), [false, true, true, true]);
+		editor.feedKeys("j<CR>");
+		assert.equal(editor.displayName, "[Commit]");
+		assert.match(editor.lines.join("\n"), /Main moves/);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});

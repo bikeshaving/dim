@@ -341,48 +341,47 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` is told from the branch you're on. First comes what it has that the
-main branch doesn't, newest first; then the main branch where it stands,
-with how many commits it has that yours doesn't; then each of your other
-branches, folded under its newest commit. Each commit is a row: its
-day and its subject, and at the pane's right edge, faint, its author, where
-that isn't whoever made most of the commits, and its hash. A subject too
-long to fit before them is cut short; the commit's own page has it whole. Any branches and tags on a
-commit have the line above it to themselves. A line runs down the left for
-each line of history, and an empty line sets one branch off from the next:
+`:log` is an outline of your branches, told from the one you're on. Each
+branch is a heading that says in words where it stands, over its commits:
 
 ```
-    maintenance, origin/maintenance
-●   Nov 26  Read string openers that follow one another once             4986c12e
-┆   ⋯ 7 more commits
-●   Nov 26  End a GIF whose codes name entries its table does not hold   4f0f2636
-│   origin/main, main  3 commits ahead of this branch
-◆   Nov 24  Discard a clipboard reply that is not kept, to its end       99fbec00
+▾ maintenance                    9 ahead of origin/main, 3 behind, 2 not pushed
+  ↑ Nov 26  Read string openers that follow one another once        4986c12e
+  ↑ Nov 26  Hold the full-size pixels images keep to a gigabyte     5c4529aa
+    Nov 26  End a GIF whose codes name entries its table does not…  4f0f2636
 
-    input-hold-timeouts
-●   Nov 26  fixup! Bound what a program in a pty embed can make the em…  04efc65e
-┆   ⋯ 20 more commits
+▸ origin/main                    3 commits maintenance doesn't have
 
-    fix/clipboard-reply-keys
-●   Nov 24  Discard a clipboard reply that is not kept, to its end       fa7e5d74
+▸ input-hold-timeouts            22 ahead of origin/main
+
+▸ fix/clipboard-reply-keys       1 ahead of origin/main, 4 behind
 ```
 
-Your branch's line joins the main branch's row if that's the commit it
-left from, and stops short if the main branch has moved on since.
+- First is the branch you're on, open: the commits it has that the main
+  branch doesn't, newest first, with an arrow on those not pushed yet.
+- Then the main branch, shut. Inside are the commits it has that yours
+  doesn't, and under those its earlier history, shut again.
+- Then your other branches, most recently worked on first, each shut. A
+  branch built on another is measured against that one: `1 ahead of work`.
 
-A run of four or more commits with nothing to mark them out is folded
-between its first and its last, under a bar that says how many it hides;
-Enter, `zo` or `l` on the bar opens it, and `zR` opens them all. Rows aren't
-wrapped or numbered, and they're laid out for the pane as wide as it was
-when the log was made: run `:log` again after resizing it.
+Enter, `zo` or `l` on a shut heading opens it, `zc` inside shuts it again,
+and `zR` opens everything. Enter on a commit shows what it changed, and
+`<C-o>` goes back to the log and then to your file. On the main branch
+itself, with nothing of your own, its history is what's open.
 
-`<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
-and then to your file. What follows `:log` goes to `git log` in place of
-that: `:log --all` for every branch, `:log HEAD` for this branch's whole
-history, `:log main..`, `:log -- src/view.ts`. There, commits that are on
-the main branch are drawn `◆` and the rest `●`. On the main branch itself
-`:log` alone starts at its row and goes on to your other branches, and where
-there are none of those either it's the branch's history. It shows the newest 2000 commits at most.
+A commit's row has its day and subject, and at the pane's right edge,
+faint, its author, where that isn't whoever made most of the commits, and
+its hash. A subject too long to fit is cut short. Rows aren't wrapped or
+numbered, and they're laid out for the pane as wide as it was when the log
+was made: run `:log` again after resizing it.
+
+What follows `:log` goes to `git log`, and the page is then a graph of what
+git lists, with a line down the left for each line of history: `:log --all`
+for every branch, `:log HEAD` for this branch's whole history,
+`:log main..`, `:log -- src/view.ts`. There, branches and tags have the
+line above their commit, commits on the main branch are drawn `◆` and the
+rest `●`, and a run of four or more plain commits is folded between its
+first and last. It shows the newest 2000 commits at most.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other

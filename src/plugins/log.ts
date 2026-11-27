@@ -1,10 +1,10 @@
-// The commits this branch has that the main branch doesn't, newest first,
-// then the main branch, then what your other branches have, each folded
-// under its newest commit. A line runs down the page for each line of
-// history, and long runs are folded away.
+// An outline of the branches, told from the one in hand: what it has that
+// the main branch doesn't, then the main branch, then your other branches,
+// each a heading over its commits and all but the first shut.
 //
 //   :log          that
-//   :log [args]   what git log would list for the args:
+//   :log [args]   what git log would list for the args, with a line down
+//                 the page for each line of history:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
@@ -121,6 +121,19 @@ interface Logged {
 	folds: Array<[number, number, string]>;
 }
 
+// A branch in the outline: its name, where it stands in words, and its
+// commits, with what's nested under them.
+interface Section {
+	name: string;
+	text: string;
+	closed: boolean;
+	commits: string[][];
+	more?: Section;
+}
+
+// How many commits a branch lists at the most.
+const PER = 200;
+
 // How many commits one after another are folded away, at the least.
 const RUN = 3;
 
@@ -164,35 +177,15 @@ export interface Source {
 
 export function log(source: Source): Plugin {
 	return (dim) => {
-		const show = (arg: string): void => {
-			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
+		// What git log lists for the arguments, with a line down the page for
+		// each line of history.
+		const graphed = (asked: string[]): void => {
 			const read = (args: string[]): {records: string[][]; failed?: string} => {
 				const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
 				return ok ? {records: output.split("\n").filter(Boolean).map((line) => line.split("\0"))} : {records: [], failed: output.trim().split("\n")[0] || "git log failed"};
 			};
-			// Unasked, the log is told from the branch in hand: what it has
-			// that the main branch doesn't, then the main branch where it
-			// stands, then what each of your other branches has, folded under
-			// its newest commit. Where there's none of that, or no main
-			// branch, it's this branch's history.
 			const main = source.main?.();
-			let {records, failed} = asked ? read(asked) : {records: [] as string[][]};
-			// Where the main branch's row is, and how far ahead it is.
-			let mainAt = -1;
-			let ahead = 0;
-			if (!asked && main) {
-				const mine = read(["HEAD", "--not", main]);
-				const others = read(["--branches", "--not", main, "HEAD"]);
-				failed = mine.failed ?? others.failed;
-				if (mine.records.length + others.records.length) {
-					mainAt = mine.records.length;
-					records = [...mine.records, ...read(["-n1", main]).records, ...others.records];
-					ahead = Number(source.run(["rev-list", "--count", `HEAD..${main}`]).output) || 0;
-				}
-			}
-			if (!asked && !records.length && !failed) {
-				({records, failed} = read(["HEAD"]));
-			}
+			const {records, failed} = read(asked);
 			if (failed) {
 				dim.fail(failed);
 				return;
@@ -233,17 +226,10 @@ export function log(source: Source): Plugin {
 			const lines: string[] = [];
 			const hashes: string[] = [];
 			const waiting = new Set<string>();
-			// Where each of the other branches starts, after the main one.
-			const starts: number[] = [];
 			let next = 0;
 			commits.forEach(({hash, parents}, index) => {
-				if (index > 0 && !waiting.size) {
-					next++;
-					if (mainAt >= 0 && index > mainAt) {
-						starts.push(index);
-					}
-				}
-				const names = named(records[index][3]) || (index === mainAt ? main ?? "" : "");
+				next += index > 0 && !waiting.size ? 1 : 0;
+				const names = named(records[index][3]);
 				if (names) {
 					// Over the commit, a line goes on up only if it came from above.
 					const lanes = [...rows[index]].map((each) => ("│├┤┼╯╰┴".includes(each) || (waiting.has(hash) && "●◆".includes(each)) ? "│" : " ")).join("");
@@ -255,12 +241,7 @@ export function log(source: Source): Plugin {
 					}
 					marks.push([next, "match", lead.length, lead.length + names.length]);
 					hashes[next] = hash;
-					// The main branch says how much it has that this one doesn't.
-					const more = index === mainAt && ahead ? `  ${ahead} commit${ahead === 1 ? "" : "s"} ahead of this branch` : "";
-					if (more) {
-						marks.push([next, "faint", lead.length + names.length, lead.length + names.length + more.length]);
-					}
-					lines[next++] = lead + names + more;
+					lines[next++] = lead + names;
 				}
 				at.push(next++);
 				waiting.delete(hash);
@@ -298,20 +279,144 @@ export function log(source: Source): Plugin {
 				version: buffer.version,
 				marks,
 				hashes,
-				// Long runs are folded, and each of the other branches whole,
-				// under its newest commit.
-				folds: [
-					...starts.flatMap((from, i): Array<[number, number]> => {
-						const to = (starts[i + 1] ?? commits.length) - 1;
-						return to > from ? [[from, to]] : [];
-					}),
-					...runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])),
-				].map(([from, to]) => {
+				// Long runs are folded.
+				folds: runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])).map(([from, to]) => {
 					const hidden = to - from;
 					return [at[from], at[to], `${rows[from + 1].replace("●", "┆").padEnd(wide)} ⋯ ${hidden} more commit${hidden === 1 ? "" : "s"}`];
 				}),
 			};
 			dim.say(`${records.length}${records.length === MOST ? " newest" : ""} commit${records.length === 1 ? "" : "s"}`);
+		};
+
+		const git = (args: string[]): string | undefined => {
+			const {output, ok} = source.run(args);
+			return ok ? output.trim() : undefined;
+		};
+
+		// The log as an outline, told from the branch in hand: what it has
+		// that the main branch doesn't, then the main branch, then your other
+		// branches. Each is a heading that says in words where it stands,
+		// over its commits, and only the branch in hand is open. It says
+		// whether there was a main branch and a branch in hand to tell it from.
+		const outline = (): boolean => {
+			const main = source.main?.();
+			const here = main && git(["symbolic-ref", "--short", "-q", "HEAD"]);
+			if (!main || !here) {
+				return false;
+			}
+			const commits = (args: string[], most = PER): string[][] =>
+				(git(["log", `-n${most}`, "--format=%H%x00%h%x00%an%x00%as%x00%s", ...args]) ?? "").split("\n").filter(Boolean).map((line) => line.split("\0"));
+			const some = (count: number, what: string): string => `${count} ${what}${count === 1 ? "" : "s"}`;
+			// How many commits each branch has that the main one doesn't, and
+			// the other way about.
+			const names = [...new Set([here, ...(git(["for-each-ref", "refs/heads", "--sort=-committerdate", "--format=%(refname:short)"]) ?? "").split("\n").filter(Boolean)])].filter((name) => name !== main);
+			const stands = new Map(names.map((name) => {
+				const [behind, ahead] = (git(["rev-list", "--left-right", "--count", `${main}...${name}`]) ?? "0\t0").split(/\s+/).map(Number);
+				return [name, {ahead, behind}];
+			}));
+			// A branch is measured against the nearest branch it's built on,
+			// if there is one, and against the main branch if not.
+			const section = (name: string, closed: boolean): Section => {
+				const {ahead, behind} = stands.get(name)!;
+				const under = (git(["for-each-ref", "refs/heads", `--merged=${name}`, "--format=%(refname:short)"]) ?? "").split("\n")
+					.filter((other) => other !== name && stands.has(other) && stands.get(other)!.ahead > 0 && stands.get(other)!.ahead < ahead)
+					.sort((one, other) => stands.get(other)!.ahead - stands.get(one)!.ahead)[0];
+				const own = ahead - (under ? stands.get(under)!.ahead : 0);
+				const text = !ahead ? (behind ? `nothing of its own, ${behind} behind ${main}` : `at ${main}`)
+					: under ? `${own} ahead of ${under}`
+					: `${ahead} ahead of ${main}${behind ? `, ${behind} behind` : ""}`;
+				return {name, text, closed, commits: own ? commits([`${under ?? main}..${name}`]) : []};
+			};
+			const mine = section(here, false);
+			// The commits of this branch that its copy on the remote doesn't have.
+			const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${here}@{upstream}`]);
+			const unpushed = new Set(upstream && upstream !== main ? (git(["rev-list", `-n${PER}`, `${upstream}..${here}`]) ?? "").split("\n") : []);
+			if (unpushed.size > (unpushed.has("") ? 1 : 0) && mine.commits.length) {
+				mine.text += `, ${unpushed.size - (unpushed.has("") ? 1 : 0)} not pushed`;
+			}
+			const {ahead, behind} = stands.get(here)!;
+			// The main branch holds what this one doesn't have yet, over its
+			// earlier history. Where there's nothing of the first it's the
+			// history alone, and that's open if this branch has nothing of
+			// its own to show.
+			const history = (from: string): string[][] => commits(["--first-parent", from]);
+			const trunk: Section = ahead && behind
+				? {
+					name: main,
+					text: `${some(behind, "commit")} ${here} doesn't have`,
+					closed: true,
+					commits: commits([`${here}..${main}`]),
+					more: {name: "earlier", text: "the main branch's history", closed: true, commits: history(git(["merge-base", here, main]) ?? main)},
+				}
+				: {name: main, text: "the main branch's history", closed: ahead > 0, commits: history(main)};
+			const others = names.filter((name) => name !== here).map((name) => section(name, true));
+			const sections = [mine, trunk, ...others.filter((each) => each.commits.length), ...others.filter((each) => !each.commits.length)];
+
+			const all = sections.flatMap((each) => [...each.commits, ...(each.more?.commits ?? [])]);
+			const authors = new Map<string, number>();
+			for (const [, , author] of all) {
+				authors.set(author, (authors.get(author) ?? 0) + 1);
+			}
+			const usual = [...authors].sort((one, other) => other[1] - one[1])[0]?.[0];
+			const year = all.map(([, , , date]) => date.slice(0, 4)).sort().at(-1) ?? "";
+			const across = dim.width();
+			const wide = Math.min(40, Math.max(...sections.flatMap((each) => [each.name.length, each.more?.name.length ?? 0]))) + 3;
+			const lines: string[] = [];
+			const hashes: string[] = [];
+			const marks: Mark[] = [];
+			const folds: Array<[number, number, string]> = [];
+			const write = (each: Section, indent: string, from: number): void => {
+				const body = each.commits.length > 0 || each.more !== undefined;
+				const said = `${each.name.padEnd(wide)}${each.text}`;
+				// A heading with something under it can be shut, and then a
+				// bar stands for it and all it holds.
+				const lead = `${indent}${body ? "▾ " : "  "}`;
+				marks.push([lines.length, "match", lead.length, lead.length + each.name.length], [lines.length, "faint", lead.length + wide, lead.length + said.length]);
+				lines.push(lead + said);
+				for (const [hash, short, author, date, subject] of each.commits) {
+					const line = lines.length;
+					hashes[line] = hash;
+					// An arrow marks a commit that isn't pushed yet.
+					let text = `${indent}  ${each === mine && unpushed.has(hash) ? "↑ " : "  "}`;
+					const part = (group: string, value: string, after: string): void => {
+						marks.push([line, group, text.length, text.length + value.length]);
+						text += value + after;
+					};
+					part("faint", day(date, year), "  ");
+					// The hash ends each row at the pane's edge, after whoever
+					// made the commit, and a subject too long to fit is cut.
+					const end = author === usual ? short : `${author}  ${short}`;
+					const room = Math.max(8, across - text.length - end.length - 2);
+					text += (subject.length > room ? `${subject.slice(0, room - 1)}…` : subject).padEnd(room + 2);
+					part("faint", end, "");
+					lines.push(text);
+				}
+				if (each.more) {
+					write(each.more, `${indent}  `, lines.length - 1);
+				}
+				if (each.closed && body) {
+					folds.push([from, lines.length - 1, `${indent}▸ ${said}`]);
+				}
+			};
+			sections.forEach((each, index) => {
+				// An empty line sets each branch off from the last, and is
+				// what shows over a branch that's shut.
+				if (index) {
+					lines.push("");
+				}
+				write(each, "", lines.length - 1);
+			});
+			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true, line: 0});
+			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes, folds};
+			dim.say(`${mine.name}: ${mine.text}`);
+			return true;
+		};
+
+		const show = (arg: string): void => {
+			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
+			if (asked || !outline()) {
+				graphed(asked ?? ["HEAD"]);
+			}
 		};
 
 		const commit = (buffer: Buffer): void => {

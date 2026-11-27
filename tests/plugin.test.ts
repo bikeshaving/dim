@@ -398,62 +398,28 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.lines.length, 3);
 });
 
-test("the log is told from the branch in hand: its work, the main branch, then the other branches folded", () => {
+test("asked for something, the log is what git lists for it, drawn as a graph with long runs folded", () => {
 	const row = (name: string, parent: string, refs = ""): string => [name, parent, name, refs, "Ann", "2026-11-24", `Subject ${name}`].join("\x00");
-	// Six commits on this branch since it left the main one, which is
-	// master on a remote that isn't origin, and two other branches.
-	const mine = ["tip", "c5", "c4", "c3", "c2", "c1"].map((name, i, all) => row(name, all[i + 1] ?? "base", i === 0 ? "HEAD -> work" : ""));
-	const others = [row("o2", "o1", "other"), row("o1", "old"), row("lone", "base", "single")];
-	const asked: string[][] = [];
+	const names = ["tip", "c5", "c4", "c3", "c2", "c1", "base"];
+	const rows = names.map((name, i) => row(name, names[i + 1] ?? "old", i === 0 ? "HEAD -> work" : name === "base" ? "upstream/master" : ""));
 	const source = {
 		main: () => "upstream/master",
-		run(args: string[]) {
-			asked.push(args);
-			const output = args[0] === "rev-list" ? (args.includes("--count") ? "2" : "base\nold")
-				: args.includes("--branches") ? others.join("\n")
-				: args.includes("-n1") ? row("base", "old", "upstream/master")
-				: args.includes("--not") ? mine.join("\n")
-				: [...mine, row("base", "old", "upstream/master")].join("\n");
-			return {ok: true, output};
-		},
+		run: (args: string[]) => ({ok: true, output: args[0] === "rev-list" ? "base\nold" : rows.join("\n")}),
 	};
 	const editor = editorWith({log: logPlugin(source)});
-	editor.feedKeys(":log<CR>");
-	const logs = asked.filter((args) => args[0] === "log").map((args) => args.slice(args.findIndex((arg) => arg.startsWith("--format")) + 1));
-	assert.deepEqual(logs, [["HEAD", "--not", "upstream/master"], ["--branches", "--not", "upstream/master", "HEAD"], ["-n1", "upstream/master"]]);
-	assert.deepEqual(editor.lines, [
-		"  work",
-		logged("● Nov 24  ", "Subject tip", "tip"),
-		logged("● Nov 24  ", "Subject c5", "c5"),
-		logged("● Nov 24  ", "Subject c4", "c4"),
-		logged("● Nov 24  ", "Subject c3", "c3"),
-		logged("● Nov 24  ", "Subject c2", "c2"),
-		logged("● Nov 24  ", "Subject c1", "c1"),
-		// The main branch, joined to the branch that left it there.
-		"│ upstream/master  2 commits ahead of this branch",
-		logged("◆ Nov 24  ", "Subject base", "base"),
-		"",
-		"  other",
-		logged("● Nov 24  ", "Subject o2", "o2"),
-		logged("● Nov 24  ", "Subject o1", "o1"),
-		"",
-		"  single",
-		logged("● Nov 24  ", "Subject lone", "lone"),
-	]);
-	// A long run shows its first and last commits, and another branch only
-	// its newest; a bar stands for the rest of each.
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[1, 5, true], [11, 12, true]]);
+	editor.feedKeys(":log --all<CR>");
+	assert.deepEqual(editor.lines.slice(0, 2), ["  work", logged("● Nov 24  ", "Subject tip", "tip")]);
+	// What's on the main branch has a mark of its own.
+	assert.deepEqual(editor.lines.slice(-2), ["│ upstream/master", logged("◆ Nov 24  ", "Subject base", "base")]);
+	// A long run shows its first and last commits, and a bar stands for the rest.
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[1, 5, true]]);
 	assert.deepEqual(editor.foldBar(2), {count: "┆ ⋯ 4 more commits", scope: ""});
-	assert.deepEqual(editor.foldBar(12), {count: "┆ ⋯ 1 more commit", scope: ""});
 	// On the bar, Enter opens the run, as zo and l do.
 	editor.feedKeys("jj<CR>");
 	assert.equal(editor.displayName, "[Log]");
-	assert.deepEqual(editor.folds.list.map((fold) => fold.closed), [false, true]);
+	assert.equal(editor.folds.hasClosed, false);
 	editor.feedKeys("zcl");
-	assert.deepEqual(editor.folds.list.map((fold) => fold.closed), [false, true]);
-	// Asked for something, the log is what git lists for it.
-	editor.feedKeys(":log --all<CR>");
-	assert.deepEqual(editor.lines.slice(-2), ["│ upstream/master", logged("◆ Nov 24  ", "Subject base", "base")]);
+	assert.equal(editor.folds.hasClosed, false);
 });
 
 test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
