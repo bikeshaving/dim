@@ -34,6 +34,7 @@ const STYLE = `
 	.rows { flex: 1; overflow: hidden; }
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
+	.row.bar { background-color: #1c2b41; color: #8b949e; }
 	.row.cursorline { background-color: #303030; }
 	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
@@ -178,6 +179,7 @@ const STYLE = `
 		.sign-delete, .sign-delete-above { color: #d70000; }
 		.row.ghost, .row.ghost .nr { color: #b04a50; }
 		.row.cursorline { background-color: #e4e4e4; }
+		.row.bar { background-color: #ddf4ff; color: #57606a; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
@@ -867,6 +869,18 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				if (sign === "add" || sign === "change") {
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
 				}
+			}
+			const bar = editor.isFoldMarker(line) ? editor.foldBar(line) : undefined;
+			if (bar) {
+				const lead = `⋯ ${bar.count}`;
+				const text = (bar.scope ? `${lead}  ${bar.scope}` : lead).slice(0, width);
+				const key = `bar\u0000${gutter}\u0000${text}`;
+				const state = pane.rowState.get(rowElement);
+				const row = state?.key === key && state.row ? state.row : fillRow(rowElement, blank, text, [], text.length, state?.row);
+				pane.rowState.set(rowElement, {key, row});
+				setClass(rowElement, "row bar");
+				markerRows.set(line, {row, indent: 0, marks: [["collapsed", 0, Math.min(text.length, lead.length)]]});
+				return;
 			}
 			if (editor.isFoldMarker(line)) {
 				const shown = editor.foldPreview(line);

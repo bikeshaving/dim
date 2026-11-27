@@ -406,20 +406,21 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": text, "same.txt": text});
 	const closed = (): Array<[number, number]> => editor.folds.list.filter((fold) => fold.closed).map((fold) => [fold.from, fold.to]);
 
-	// Three lines stay on each side of the change. A fold's first two show.
+	// Three lines stay on each side of the change; a fold's first line shows,
+	// and a bar stands for the rest.
 	editor.feedKeys("<Esc>");
-	assert.deepEqual(closed(), [[0, 11], [17, 29]]);
-	assert.equal(editor.foldText(1), "··· 10 more lines");
+	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	assert.deepEqual(editor.foldBar(1), {count: "11 lines", scope: ""});
 
 	// A change inside an opened fold divides it, and the parts stay open.
 	editor.feedKeys("zo5Gx");
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[6, 11, false], [17, 29, true]]);
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[7, 11, false], [18, 29, true]]);
 
 	editor.feedKeys("<C-g>f");
 	assert.equal(editor.folds.hasClosed, false);
 	// Folding again shuts every stretch, the opened ones too.
 	editor.feedKeys("<C-g>f");
-	assert.deepEqual(closed(), [[6, 11], [17, 29]]);
+	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
 	// A file the branch didn't change is read whole.
 	editor.feedKeys(":w<CR>:e same.txt<CR>");

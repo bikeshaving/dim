@@ -7492,6 +7492,9 @@ export class Editor {
 		if (!fold) {
 			return line;
 		}
+		if (fold.given) {
+			return fold.from + 1;
+		}
 		for (let at = fold.from + 1; at <= fold.to; at++) {
 			if (this.lines[at].trim()) {
 				return at;
@@ -7509,7 +7512,32 @@ export class Editor {
 		return count ? `··· ${count} more line${count === 1 ? "" : "s"}` : "";
 	}
 
+	// What the bar over a plugin's closed fold says: how many lines it
+	// hides, and the first line of each block the next line is in whose
+	// start is hidden too, as the header of a hunk in a diff names the
+	// function.
+	foldBar(line: number): {count: string; scope: string} | undefined {
+		const fold = this.folds.closedAt(line);
+		if (!fold?.given) {
+			return undefined;
+		}
+		const hidden = fold.to - fold.from;
+		let scope = "";
+		if (this.syntax && this.filetype && fold.to < this.last) {
+			this.parsed.setFiletype(this.filetype);
+			this.parsed.update(this.lines, this.revisionCounter);
+			scope = this.parsed.contextRanges(fold.to + 1)
+				.filter((block) => block.from > fold.from && block.from <= fold.to)
+				.map((block) => this.lines[block.from].trim().replace(/\s*[{(:[]$/, ""))
+				.join(" › ");
+		}
+		return {count: `${hidden} line${hidden === 1 ? "" : "s"}`, scope};
+	}
+
 	foldIndent(line: number): number {
+		if (this.folds.closedAt(line)?.given) {
+			return 0;
+		}
 		const shown = this.lines[this.foldPreview(line)];
 		return displayCol(shown, shown.length - shown.trimStart().length, this.options.tabstop);
 	}
@@ -7571,6 +7599,7 @@ export class Editor {
 				from,
 				to,
 				depth: 0,
+				given: true,
 				closed: !opened.some((fold) => fold.from <= from && to <= fold.to),
 			})));
 			return;

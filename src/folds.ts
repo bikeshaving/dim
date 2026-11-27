@@ -4,6 +4,9 @@ export interface Fold {
 	depth: number;
 	closed: boolean;
 	closer?: boolean;
+	// A plugin's fold, which is drawn as a bar across the pane and not as
+	// the code's own folds are.
+	given?: boolean;
 }
 
 export interface LineChange {

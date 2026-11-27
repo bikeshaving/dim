@@ -74,8 +74,8 @@ interface Diff {
 const CONTEXT = 3;
 
 // The stretches between changes, less the lines that stay beside each
-// change. A closed fold still shows its first two lines, the second with
-// the count of what's hidden, so those are the last two kept under a change.
+// change. A closed fold still shows its first line, so that's the last one
+// kept under a change.
 export function unchanged(hunks: Hunk[], count: number): Array<[number, number]> {
 	const folds: Array<[number, number]> = [];
 	const fold = (from: number, to: number): void => {
@@ -86,7 +86,7 @@ export function unchanged(hunks: Hunk[], count: number): Array<[number, number]>
 	let from = 0;
 	for (const hunk of hunks) {
 		fold(from, hunk.newStart - 1 - CONTEXT);
-		from = hunk.newStart + hunk.newCount + CONTEXT - 2;
+		from = hunk.newStart + hunk.newCount + CONTEXT - 1;
 	}
 	fold(from, count - 1);
 	return folds;

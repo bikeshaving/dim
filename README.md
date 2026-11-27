@@ -314,8 +314,11 @@ the next time Dim opens there.
 
 In a review, a changed file opens with what hasn't changed folded away,
 three lines left on each side of every change, as a pull request's page
-shows it. The rest is still there: `zo` opens a stretch, `zR` all of them,
-and the language server reads the whole file either way. `<C-g>f` shows
+shows it. A tinted bar stands for each hidden stretch, with how many lines
+it hides and the class and function the next change is in, like
+`⋯ 83 lines  class Folds › closedAt(line: number)`. The rest is still
+there: `zo` or `l` on a bar opens it, `zR` opens them all, and the language
+server reads the whole file either way. `<C-g>f` shows
 every line, or folds them again, in a review or out of one. A file the
 branch didn't change is shown whole.
 
