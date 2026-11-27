@@ -386,3 +386,45 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.deepEqual(ran[2].slice(-1), ["main.."]);
 	assert.equal(editor.lines.length, 2);
 });
+
+test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
+	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
+	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
+	let reviewing: string | undefined = "main";
+	const source = {
+		base: (path: string) => (path.endsWith("a.txt") ? `${before.join("\n")}\n` : `${lines.join("\n")}\n`),
+		branch: () => "feature",
+		status: () => new Map<string, string>(),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+		review: (name?: string) => (reviewing = name ?? "main"),
+		stopReview: () => void (reviewing = undefined),
+		reviewing: () => reviewing,
+	};
+	const text = `${lines.join("\n")}\n`;
+	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": text, "same.txt": text});
+	const closed = (): Array<[number, number]> => editor.folds.list.filter((fold) => fold.closed).map((fold) => [fold.from, fold.to]);
+
+	// Three lines stay on each side of the change. A fold's first two show.
+	editor.feedKeys("<Esc>");
+	assert.deepEqual(closed(), [[0, 11], [17, 29]]);
+	assert.equal(editor.foldText(1), "··· 10 more lines");
+
+	// A change inside an opened fold divides it, and the parts stay open.
+	editor.feedKeys("zo5Gx");
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[6, 11, false], [17, 29, true]]);
+
+	editor.feedKeys("<C-g>f");
+	assert.equal(editor.folds.hasClosed, false);
+	// Folding again shuts every stretch, the opened ones too.
+	editor.feedKeys("<C-g>f");
+	assert.deepEqual(closed(), [[6, 11], [17, 29]]);
+
+	// A file the branch didn't change is read whole.
+	editor.feedKeys(":w<CR>:e same.txt<CR>");
+	assert.equal(editor.folds.hasClosed, false);
+
+	editor.feedKeys(":e a.txt<CR>:review off<CR>");
+	assert.equal(editor.folds.hasClosed, false);
+});

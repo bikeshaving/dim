@@ -11,7 +11,8 @@
 //   ]c [c    the next and the last change
 //   <C-g>d   show or hide deleted lines     <C-g>s   the changed files
 //   <C-g>r   put a change back              <C-g>a   stage it
-//   <C-g>b   who last changed this line
+//   <C-g>b   who last changed this line     <C-g>f   fold away what hasn't
+//                                                    changed, or show it
 import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
@@ -44,6 +45,9 @@ interface State {
 	since?: Since;
 	// Whether deleted lines show in place, above where they were.
 	shown?: boolean;
+	// Whether what hasn't changed is folded away. Until it's said, it is
+	// in a review and isn't otherwise.
+	folded?: boolean;
 }
 
 interface Notes {
@@ -63,6 +67,29 @@ interface Diff {
 	// Worked out when deleted lines are first shown.
 	rows?: Between[];
 	marks?: Mark[];
+	folds?: Array<[number, number]>;
+}
+
+// How many unchanged lines stay in view on each side of a change.
+const CONTEXT = 3;
+
+// The stretches between changes, less the lines that stay beside each
+// change. A closed fold still shows its first two lines, the second with
+// the count of what's hidden, so those are the last two kept under a change.
+export function unchanged(hunks: Hunk[], count: number): Array<[number, number]> {
+	const folds: Array<[number, number]> = [];
+	const fold = (from: number, to: number): void => {
+		if (to - from > 2) {
+			folds.push([from, to]);
+		}
+	};
+	let from = 0;
+	for (const hunk of hunks) {
+		fold(from, hunk.newStart - 1 - CONTEXT);
+		from = hunk.newStart + hunk.newCount + CONTEXT - 2;
+	}
+	fold(from, count - 1);
+	return folds;
 }
 
 const UNITS = {s: 1000, m: 60_000, h: 3_600_000};
@@ -161,6 +188,17 @@ export function git(source: Source): Plugin {
 				found.marks = marks;
 			}
 			return {rows: found.rows, marks: found.marks};
+		};
+
+		const folded = (): boolean => state.folded ?? state.review !== undefined;
+
+		const folds = (buffer: Buffer): Array<[number, number]> | undefined => {
+			const found = diff(buffer);
+			// A file with no changes is read whole.
+			if (!folded() || !found.hunks.length) {
+				return undefined;
+			}
+			return (found.folds ??= unchanged(found.hunks, buffer.lines.length));
 		};
 
 		const startOf = (hunk: Hunk): number => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart);
@@ -289,6 +327,8 @@ export function git(source: Source): Plugin {
 						dim.run(`pr ${arg.replace("#", "")}`);
 						return;
 					}
+					// Each review starts with what hasn't changed folded away.
+					state.folded = undefined;
 					if (arg === "off") {
 						source.stopReview();
 					} else {
@@ -331,6 +371,10 @@ export function git(source: Source): Plugin {
 				"<C-g>d": () => {
 					state.shown = !state.shown;
 				},
+				"<C-g>f": () => {
+					state.folded = !folded();
+					dim.say(state.folded ? "What hasn't changed is folded away" : "Every line shows again");
+				},
 				"<C-g>r": revert,
 				"<C-g>a": stage,
 			},
@@ -341,6 +385,8 @@ export function git(source: Source): Plugin {
 			},
 
 			rows: (buffer) => (state.shown ? inline(buffer).rows : undefined),
+
+			folds,
 
 			marks: (buffer) => (state.shown ? inline(buffer).marks : undefined),
 

@@ -178,6 +178,10 @@ export interface Plugged {
 	// The rows to draw between a buffer's lines. Asked again only after
 	// the text changes or a redraw is called for, so it needn't be quick.
 	rows?(buffer: Buffer): Between[] | undefined;
+	// Stretches of lines to fold away, each from the line that still shows
+	// to the last one hidden. They stand in for the folds the code's shape
+	// gives, and are asked for as rows are.
+	folds?(buffer: Buffer): Array<[from: number, to: number]> | undefined;
 	// What the gutter shows beside each line, and parts of lines to show
 	// as a syntax group. Both are asked as rows are.
 	signs?(buffer: Buffer): Map<number, Sign> | undefined;

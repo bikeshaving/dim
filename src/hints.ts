@@ -44,6 +44,7 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["a", "stage this change"],
 		["r", "undo this change"],
 		["d", "show deleted lines"],
+		["f", "fold what hasn't changed"],
 		["b", "who changed this line"],
 		["<C-g>", "file info"],
 	],

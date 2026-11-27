@@ -492,6 +492,7 @@ export class Editor {
 	declare foldmethod: Buffer["foldmethod"];
 	declare private foldLines: Buffer["foldLines"];
 	declare private foldsRevision: Buffer["foldsRevision"];
+	declare private foldsGiven: Buffer["foldsGiven"];
 	declare private lastFoldLevel: Buffer["lastFoldLevel"];
 	declare private ext: Buffer["ext"];
 
@@ -2191,7 +2192,7 @@ export class Editor {
 	}
 
 	// Every plugin's answer to one question about the buffer in hand.
-	private gather<T>(what: "rows" | "signs" | "marks" | "status"): T[] {
+	private gather<T>(what: "rows" | "folds" | "signs" | "marks" | "status"): T[] {
 		const record = this.windowById(this.shown).buffer;
 		const all: T[] = [];
 		for (const {name, plugged} of this.plugged) {
@@ -7526,6 +7527,12 @@ export class Editor {
 	private dropFolds(): void {
 		this.folds.set([]);
 		this.foldLines = undefined;
+		this.foldsGiven = undefined;
+	}
+
+	// The folds a plugin gives this buffer. Folds made by hand outrank them.
+	private givenFolds(): Array<[number, number]> | undefined {
+		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number]>>("folds")[0];
 	}
 
 	ensureFolds(): void {
@@ -7553,7 +7560,23 @@ export class Editor {
 	}
 
 	private computeFolds(): void {
-		const known = new Map(this.folds.list.map((fold) => [`${fold.from}:${fold.depth}`, fold.closed]));
+		const given = this.givenFolds();
+		const had = this.foldsGiven;
+		this.foldsGiven = given;
+		if (given) {
+			// A plugin's folds start shut. What was opened stays open, however
+			// a change to the text has since divided it.
+			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
+			this.folds.set(given.map(([from, to]) => ({
+				from,
+				to,
+				depth: 0,
+				closed: !opened.some((fold) => fold.from <= from && to <= fold.to),
+			})));
+			return;
+		}
+		// Whether a plugin's fold was open says nothing of the code's own.
+		const known = new Map(had ? [] : this.folds.list.map((fold) => [`${fold.from}:${fold.depth}`, fold.closed]));
 		const syntax = this.syntaxFolds();
 		const folds = syntax.length ? syntax : indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
 		for (const fold of folds) {
@@ -7579,6 +7602,13 @@ export class Editor {
 
 	private settleFolds(): void {
 		this.syncFolds();
+		if (this.foldmethod !== "manual" && this.givenFolds() !== this.foldsGiven) {
+			if (this.foldLines) {
+				this.computeFolds();
+			} else {
+				this.ensureFolds();
+			}
+		}
 		const insert = this.mode === "insert" || this.mode === "replace";
 		if (insert || this.openFoldAtCursor) {
 			if (this.folds.closedAt(this.cursor.line)) {
@@ -7594,6 +7624,7 @@ export class Editor {
 		this.openFoldAtCursor = false;
 		if (
 			this.foldLines &&
+			!this.foldsGiven &&
 			this.foldmethod !== "manual" &&
 			this.options.foldlevel >= OPEN_ALL_LEVEL &&
 			!this.folds.list.some((fold) => fold.closed)

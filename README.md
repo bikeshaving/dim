@@ -290,6 +290,7 @@ The branch shows at the bottom right.
 
 - `d` shows deleted lines in place, in red above where they were, and hides
   them again.
+- `f` folds away what hasn't changed, or shows it again.
 - `a` stages that change alone.
 - `r` undoes it in the buffer (`u` brings it back).
 - `b` shows who last changed the line, and when.
@@ -310,6 +311,13 @@ of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 sees it. With no name it picks the remote's main branch. Staging is off
 while it's on, and `:review off` ends it. A review stays on for its branch
 the next time Dim opens there.
+
+In a review, a changed file opens with what hasn't changed folded away,
+three lines left on each side of every change, as a pull request's page
+shows it. The rest is still there: `zo` opens a stretch, `zR` all of them,
+and the language server reads the whole file either way. `<C-g>f` shows
+every line, or folds them again, in a review or out of one. A file the
+branch didn't change is shown whole.
 
 Beside the file's name, the status line says what the buffer is compared
 with whenever that isn't what's staged: `origin/main...yours` in a review,
@@ -598,6 +606,8 @@ That is all a plugin can add:
 - `rows(buffer)`: rows to draw above or below lines, which are no part of
   the text. Deleted lines in `:diff` are drawn this way, and so are review
   threads.
+- `folds(buffer)`: stretches of lines to fold away, in place of the folds
+  the code's shape gives. A review folds what hasn't changed this way.
 - `signs(buffer)` and `marks(buffer)`: what the gutter shows beside lines,
   and parts of lines to show as a syntax group.
 - `status(buffer)`: a word or two for the status line.
