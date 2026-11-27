@@ -25,27 +25,27 @@ function editor(): Editor {
 test("<C-t> opens a shell, hides it, and shows it again", () => {
 	const dim = editor();
 	dim.feedKeys("<C-t>");
-	assert.deepEqual(dim.terminal, {command: "/bin/zsh", run: 1, open: true});
+	assert.deepEqual(dim.term.pane, {command: "/bin/zsh", run: 1, open: true});
 	assert.equal(dim.focus, "terminal");
 	dim.feedKeys("<C-t>");
-	assert.equal(dim.terminal.open, true);
+	assert.equal(dim.term.pane.open, true);
 	dim.feedKeys("<C-w>k");
 	assert.equal(dim.focus, "editor");
 	dim.feedKeys("<C-t>");
-	assert.equal(dim.terminal?.open, false);
+	assert.equal(dim.term.pane?.open, false);
 	assert.equal(dim.focus, "editor");
 	dim.feedKeys("<C-t>");
-	assert.equal(dim.terminal?.run, 1);
-	assert.equal(dim.terminal?.open, true);
+	assert.equal(dim.term.pane?.run, 1);
+	assert.equal(dim.term.pane?.open, true);
 });
 
 test(":term runs a command, and any key closes it after it exits", () => {
 	const dim = editor();
 	dim.feedKeys(":term make test<CR>");
-	assert.equal(dim.terminal?.command, "make test");
+	assert.equal(dim.term.pane?.command, "make test");
 	Windows.terminalExited(dim, 2);
 	dim.feedKeys("x");
-	assert.equal(dim.terminal, undefined);
+	assert.equal(dim.term.pane, undefined);
 	assert.equal(dim.focus, "editor");
 });
 
@@ -63,26 +63,26 @@ test("<C-w> moves between the tree, the file and the terminal", () => {
 	dim.feedKeys("<C-w>p");
 	assert.equal(dim.focus, "editor");
 	dim.feedKeys("<C-w>j<C-w>.");
-	assert.deepEqual(dim.terminalInput, ["\x17"]);
+	assert.deepEqual(dim.term.input, ["\x17"]);
 	dim.feedKeys("<C-w>:q<CR>");
-	assert.equal(dim.terminal, undefined);
+	assert.equal(dim.term.pane, undefined);
 	assert.equal(dim.focus, "editor");
 });
 
 test("<C-w>+, <C-w>-, :resize and <C-w>= set the terminal's height", () => {
 	const dim = editor();
 	dim.feedKeys("<C-t>");
-	dim.terminalShownRows = 9;
+	dim.term.shownRows = 9;
 	dim.feedKeys("<C-w>+");
-	assert.equal(dim.terminalRows, 10);
+	assert.equal(dim.term.rows, 10);
 	dim.feedKeys("<C-w>-");
-	assert.equal(dim.terminalRows, 8);
+	assert.equal(dim.term.rows, 8);
 	dim.feedKeys("<C-w>:resize 5<CR>");
-	assert.equal(dim.terminalRows, 6);
+	assert.equal(dim.term.rows, 6);
 	dim.feedKeys("<C-w>=");
-	assert.equal(dim.terminalRows, undefined);
+	assert.equal(dim.term.rows, undefined);
 	dim.feedKeys("<C-w>k<C-w>+");
-	assert.equal(dim.terminalRows, undefined);
+	assert.equal(dim.term.rows, undefined);
 });
 
 test("<C-w>h from the terminal goes to the tree", () => {

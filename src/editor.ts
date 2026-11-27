@@ -103,6 +103,7 @@ import {
 import type {Entry} from "./tree.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
+import type {TerminalState} from "./windows.ts";
 
 export type Mode =
 	"normal" |
@@ -978,11 +979,7 @@ export class Editor {
 	pickerClosed: (() => void) | undefined;
 	popup: string | undefined;
 	viewing: string | undefined;
-	terminal: Terminal | undefined;
-	terminalRows: number | undefined;
-	terminalShownRows: number;
-	terminalInput: string[];
-	terminalRuns: number;
+	term: TerminalState;
 	// What the language server has said of each file.
 	diagnostics: Map<string, Diagnostic[]>;
 	// Plugins: what each added, the keys they bind, and what they last answered.
@@ -1126,9 +1123,13 @@ export class Editor {
 			did: undefined,
 		};
 		this.listAt = -1;
-		this.terminalShownRows = 0;
-		this.terminalInput = [];
-		this.terminalRuns = 0;
+		this.term = {
+			shownRows: 0,
+			input: [],
+			runs: 0,
+			pane: undefined,
+			rows: undefined,
+		};
 		this.diagnostics = new Map<string, Diagnostic[]>();
 		this.plugged = [];
 		this.bound = [];
@@ -1183,7 +1184,7 @@ export class Editor {
 	}
 
 	get terminalFocused(): boolean {
-		return this.focus === "terminal" && this.terminal?.open === true;
+		return this.focus === "terminal" && this.term.pane?.open === true;
 	}
 
 	get windowCount(): number {

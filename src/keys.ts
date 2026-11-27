@@ -491,7 +491,7 @@ export const normal: Record<string, Key> = {
 	"<C-t>"(editor) {
 		return {
 			run: () => {
-				const {terminal} = editor;
+				const {pane: terminal} = editor.term;
 				if (!terminal || terminal.exited !== undefined) {
 					Windows.openTerminal(editor);
 				} else if (terminal.open) {

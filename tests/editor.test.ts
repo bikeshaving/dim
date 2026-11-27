@@ -927,7 +927,7 @@ test(":! runs a shell command, filters lines through one, and :r reads its outpu
 	editor.feedKeys(":$r more.txt<CR>:0r!date<CR>");
 	assert.deepEqual(editor.lines, ["today", "c", "today", "b", "a", "x", "y"]);
 	editor.feedKeys(":!wc -l % \\%<CR>");
-	assert.equal(editor.terminal?.command, "wc -l 'a.txt' %");
+	assert.equal(editor.term.pane?.command, "wc -l 'a.txt' %");
 	assert.deepEqual(ran, ["sort", "nope", "date", "date"]);
 });
 

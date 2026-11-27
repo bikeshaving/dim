@@ -627,9 +627,9 @@ export function mountView(
 				drag = (event) => {
 					Windows.moveEdge(editor, id, "bottom", moved(event));
 				};
-			} else if (editor.terminal?.open) {
+			} else if (editor.term.pane?.open) {
 				drag = (event) => {
-					editor.terminalRows = editor.terminalShownRows - moved(event);
+					editor.term.rows = editor.term.shownRows - moved(event);
 				};
 			} else {
 				focus();
@@ -707,17 +707,17 @@ export function mountView(
 			picker?.items.some((item) => item.path !== undefined) === true ||
 			editor.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
-		const terminal = editor.terminal?.open ? editor.terminal : undefined;
+		const terminal = editor.term.pane?.open ? editor.term.pane : undefined;
 		const termHeight = terminal
 			? Math.max(
 				4,
 				Math.min(
 					height - 6,
-					editor.terminalRows ?? Math.floor(height * TERMINAL_SHARE),
+					editor.term.rows ?? Math.floor(height * TERMINAL_SHARE),
 				),
 			)
 			: 0;
-		editor.terminalShownRows = termHeight;
+		editor.term.shownRows = termHeight;
 		setStyle(termPane, "display", terminal ? "flex" : "none");
 		setStyle(termPane, "height", `${termHeight}lh`);
 		areaTop = editor.tabCount > 1 ? 1 : 0;
@@ -1599,7 +1599,7 @@ export function mountView(
 	let embedRun = 0;
 
 	function watchProgram(created: HTMLElement, run: number): void {
-		const current = (): boolean => editor.terminal?.run === run;
+		const current = (): boolean => editor.term.pane?.run === run;
 		created.addEventListener(
 			"close",
 			(event) => {
@@ -1639,14 +1639,14 @@ export function mountView(
 		);
 	}
 
-	if (running && editor.terminal) {
+	if (running && editor.term.pane) {
 		embed = running;
-		embedRun = editor.terminal.run;
+		embedRun = editor.term.pane.run;
 		watchProgram(running, embedRun);
 	}
 
 	function renderTerminal(): void {
-		const {terminal} = editor;
+		const {pane: terminal} = editor.term;
 		if (embed && (!terminal || terminal.run !== embedRun)) {
 			embed.remove();
 			embed = undefined;
@@ -1670,7 +1670,7 @@ export function mountView(
 			: `  [exited ${terminal.exited}, any key closes]`;
 		setText(termStatus, `${name}${state}`);
 		setClass(termStatus, editor.terminalFocused ? "status current" : "status");
-		for (const data of editor.terminalInput.splice(0)) {
+		for (const data of editor.term.input.splice(0)) {
 			try {
 				(embed as unknown as {postMessage(message: string): void}).postMessage(
 					data,
@@ -1739,7 +1739,7 @@ export function mountView(
 	function renderCmd(): void {
 		const split =
 			(editor.sidebar.open && editor.sidebar.tree !== undefined) ||
-			editor.terminal?.open === true ||
+			editor.term.pane?.open === true ||
 			editor.windowCount > 1;
 		if (editor.mode === "cmdline") {
 			const {type, text: value, cursor} = editor.cmdline;
@@ -2426,7 +2426,7 @@ export function mountView(
 			editor.mode !== "cmdline" &&
 			key !== "<C-w>" &&
 			!editor.pending.length &&
-			editor.terminal?.exited === undefined
+			editor.term.pane?.exited === undefined
 		) {
 			return;
 		}

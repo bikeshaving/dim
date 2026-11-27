@@ -26,32 +26,40 @@ import * as Sidebar from "./sidebar.ts";
 import * as Tabs from "./tabs.ts";
 import * as Visual from "./visual.ts";
 
+export interface TerminalState {
+	pane: Terminal | undefined;
+	rows: number | undefined;
+	shownRows: number;
+	input: string[];
+	runs: number;
+}
+
 export function openTerminal(editor: Editor, command?: string): void {
 	const shell = editor.host.shell ?? "/bin/sh";
-	editor.terminal = {
+	editor.term.pane = {
 		command: command?.trim() || shell,
-		run: ++editor.terminalRuns,
+		run: ++editor.term.runs,
 		open: true,
 	};
 	focusPane(editor, "terminal");
 }
 
 export function closeTerminal(editor: Editor): void {
-	editor.terminal = undefined;
+	editor.term.pane = undefined;
 	if (editor.focus === "terminal") {
 		focusPane(editor, "editor");
 	}
 }
 
 export function terminalExited(editor: Editor, code: number): void {
-	if (editor.terminal) {
-		editor.terminal.exited = code;
+	if (editor.term.pane) {
+		editor.term.pane.exited = code;
 	}
 }
 
 export function setTerminalTitle(editor: Editor, title: string): void {
-	if (editor.terminal) {
-		editor.terminal.title = title;
+	if (editor.term.pane) {
+		editor.term.pane.title = title;
 	}
 }
 
@@ -253,7 +261,7 @@ export function resizeCurrent(
 	size: number,
 ): void {
 	if (editor.terminalFocused && axis === "height") {
-		editor.terminalRows = Math.max(1, Math.min(10000, Math.round(size)));
+		editor.term.rows = Math.max(1, Math.min(10000, Math.round(size)));
 	} else {
 		resizeWindow(editor, editor.currentWindow, axis, size);
 	}
@@ -261,7 +269,7 @@ export function resizeCurrent(
 
 export function windowSize(editor: Editor, axis: "width" | "height"): number {
 	if (editor.terminalFocused && axis === "height") {
-		return editor.terminalShownRows;
+		return editor.term.shownRows;
 	}
 	const rect = windowRects(editor, editor.area.width, editor.area.height)
 		.find((each) => each.id === editor.currentWindow);
@@ -483,7 +491,7 @@ export function places(editor: Editor): Place[] {
 			? [{focus: "tree" as const, window: editor.currentWindow}]
 			: []),
 		...windowIds(editor).map((window) => ({focus: "editor" as const, window})),
-		...(editor.terminal?.open
+		...(editor.term.pane?.open
 			? [{focus: "terminal" as const, window: editor.currentWindow}]
 			: []),
 	];
@@ -555,7 +563,7 @@ export function moveFocus(editor: Editor, dx: number, dy: number): void {
 		focusWindow(editor, target.id);
 	} else if (dx < 0 && editor.sidebar.open && editor.sidebar.tree) {
 		focusPane(editor, "tree");
-	} else if (dy > 0 && editor.terminal?.open) {
+	} else if (dy > 0 && editor.term.pane?.open) {
 		focusPane(editor, "terminal");
 	}
 }
@@ -564,7 +572,7 @@ export function terminalKey(editor: Editor, key: string): void {
 	if (editor.pending[0] !== "<C-w>") {
 		if (key === "<C-w>") {
 			editor.pending = ["<C-w>"];
-		} else if (editor.terminal?.exited !== undefined) {
+		} else if (editor.term.pane?.exited !== undefined) {
 			closeTerminal(editor);
 		}
 		return;
@@ -572,7 +580,7 @@ export function terminalKey(editor: Editor, key: string): void {
 	editor.pending = [];
 	switch (key) {
 		case ".":
-			editor.terminalInput.push("\x17");
+			editor.term.input.push("\x17");
 			return;
 		case ":":
 			CommandLine.startCmdline(editor, ":");
@@ -694,7 +702,7 @@ export function windowCommand(
 			return;
 		case "=":
 			equalize(editor.windowLayout);
-			editor.terminalRows = undefined;
+			editor.term.rows = undefined;
 			return;
 		case "q":
 		case "<C-q>":
