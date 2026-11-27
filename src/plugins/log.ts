@@ -1,7 +1,8 @@
-// The commits of this branch and the others here, newest first and each
-// branch's together, with a line down the page for each line of history.
+// The commits that aren't on the remote's main branch yet, newest first
+// and each branch's together, with a line down the page for each line of
+// history and long runs folded away.
 //
-//   :log [args]   your branches, or what git log would list for the args:
+//   :log [args]   that, or what git log would list for the args:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
@@ -115,6 +116,41 @@ interface Logged {
 	marks: Mark[];
 	// The commit on each line.
 	hashes: string[];
+	folds: Array<[number, number, string]>;
+}
+
+// How many commits one after another are folded away, at the least.
+const RUN = 3;
+
+// The runs of commits to fold away: each the only child of the one above
+// it and the only parent listed for it, with nothing to mark it out. A
+// run's first commit and its last stay in view, so a fold starts on the
+// first, whose row still shows, and ends before the last.
+export function runs(commits: Commit[], marked: (line: number) => boolean): Array<[number, number]> {
+	const children = new Map<string, number>();
+	for (const {parents} of commits) {
+		for (const parent of parents) {
+			children.set(parent, (children.get(parent) ?? 0) + 1);
+		}
+	}
+	const follows = (line: number): boolean =>
+		line + 1 < commits.length &&
+		commits[line].parents.length === 1 &&
+		commits[line].parents[0] === commits[line + 1].hash &&
+		children.get(commits[line + 1].hash) === 1 &&
+		!marked(line + 1);
+	const folds: Array<[number, number]> = [];
+	for (let from = 0; from < commits.length; from++) {
+		let last = from;
+		while (follows(last)) {
+			last++;
+		}
+		if (last - 1 - from >= RUN) {
+			folds.push([from, last - 1]);
+		}
+		from = Math.max(from, last - 1);
+	}
+	return folds;
 }
 
 // Git, as much of it as the log asks.
@@ -125,18 +161,39 @@ export interface Source {
 export function log(source: Source): Plugin {
 	return (dim) => {
 		const show = (arg: string): void => {
-			const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["HEAD", "--branches"];
-			const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
-			if (!ok) {
-				dim.fail(output.trim().split("\n")[0] || "git log failed");
+			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
+			const read = (args: string[]): {records: string[][]; failed?: string} => {
+				const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
+				return ok ? {records: output.split("\n").filter(Boolean).map((line) => line.split("\0"))} : {records: [], failed: output.trim().split("\n")[0] || "git log failed"};
+			};
+			// Unasked, the log is the work that isn't on the remote's main
+			// branch yet. Where
+			// there's none, or no such branch, it's this branch's history.
+			const main = trunk();
+			let {records, failed} = asked ? read(asked) : main ? read(["HEAD", "--branches", "--not", main]) : {records: []};
+			if (!asked && !records.length) {
+				({records, failed} = read(["HEAD", "--branches"]));
+			}
+			if (failed) {
+				dim.fail(failed);
 				return;
 			}
-			const records = output.split("\n").filter(Boolean).map((line) => line.split("\0"));
 			if (!records.length) {
 				dim.say("No commits");
 				return;
 			}
-			const rows = graph(records.map(([hash, parents]) => ({hash, parents: parents.split(" ").filter(Boolean)})));
+			// A parent that isn't listed has no row for a line to run down to.
+			const listed = new Set(records.map(([hash]) => hash));
+			const pushed = main ? new Set(source.run(["rev-list", `-n${5 * MOST}`, main]).output.split("\n")) : new Set<string>();
+			// Unasked, a branch's line stops at its oldest commit that isn't
+			// pushed: run on down to where it left the main branch, the lines
+			// of every branch would stand side by side to the foot of the page.
+			const commits = records.map(([hash, parents]) => ({
+				hash,
+				parents: parents.split(" ").filter((parent) => listed.has(parent) && (asked !== undefined || pushed.has(hash) || !pushed.has(parent))),
+			}));
+			// What's on the remote's main branch already has a mark of its own.
+			const rows = graph(commits).map((row, line) => (pushed.has(records[line][0]) ? row.replace("●", "◆") : row));
 			// A row reads as git's one-line log does: the lines of history,
 			// the day, any branches and tags, and the subject. After those,
 			// faint, come whoever made it, if that isn't who made most of
@@ -151,8 +208,23 @@ export function log(source: Source): Plugin {
 			const usual = [...authors].sort((one, other) => other[1] - one[1])[0][0];
 			const year = records[0][5].slice(0, 4);
 			const marks: Mark[] = [];
-			const lines = records.map(([, , short, refs, author, date, subject], line) => {
-				const row = rows[line];
+			// A commit that nothing above it leads down to starts a branch of
+			// its own, and an empty line sets it off from the one before.
+			const at: number[] = [];
+			const waiting = new Set<string>();
+			let gaps = 0;
+			commits.forEach(({hash, parents}, index) => {
+				gaps += index > 0 && !waiting.size ? 1 : 0;
+				at.push(index + gaps);
+				waiting.delete(hash);
+				parents.forEach((parent) => waiting.add(parent));
+			});
+			const lines: string[] = [];
+			const hashes: string[] = [];
+			records.forEach(([hash, , short, refs, author, date, subject], index) => {
+				const row = rows[index];
+				const line = at[index];
+				hashes[line] = hash;
 				// Each column of lines takes a colour, so one can be followed down.
 				for (let col = 0; col < row.length; col += 2) {
 					if (row[col] !== " " || row[col + 1] === "─") {
@@ -174,11 +246,29 @@ export function log(source: Source): Plugin {
 					part("faint", author);
 				}
 				part("faint", short, "");
-				return text;
+				lines[line] = text;
 			});
+			for (let line = 0; line < lines.length; line++) {
+				lines[line] ??= "";
+			}
 			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true});
-			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes: records.map(([hash]) => hash)};
+			(buffer.data as {log?: Logged}).log = {
+				version: buffer.version,
+				marks,
+				hashes,
+				folds: runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])).map(([from, to]) => {
+					const hidden = to - from;
+					return [at[from], at[to], `${rows[from + 1].replace("●", "┆").padEnd(wide)} ⋯ ${hidden} more commit${hidden === 1 ? "" : "s"}`];
+				}),
+			};
 			dim.say(`${records.length}${records.length === MOST ? " newest" : ""} commit${records.length === 1 ? "" : "s"}`);
+		};
+
+		// The remote's main branch, if there's a remote and it has one.
+		const trunk = (): string | undefined => {
+			const head = source.run(["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+			const names = [head.ok ? head.output.trim() : "", "origin/main", "origin/master"];
+			return names.find((name) => name && name !== "origin/HEAD" && source.run(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).ok);
 		};
 
 		const commit = (buffer: Buffer): void => {
@@ -212,6 +302,8 @@ export function log(source: Source): Plugin {
 					commit(buffer);
 				},
 			},
+
+			folds: (buffer) => (buffer.page === LOG ? (buffer.data as {log?: Logged}).log?.folds : undefined),
 
 			marks(buffer) {
 				const logged = buffer.page === LOG ? (buffer.data as {log?: Logged}).log : undefined;

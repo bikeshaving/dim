@@ -7,6 +7,8 @@ export interface Fold {
 	// A plugin's fold, which is drawn as a bar across the pane and not as
 	// the code's own folds are.
 	given?: boolean;
+	// What its bar says, where that isn't how many lines it hides.
+	label?: string;
 }
 
 export interface LineChange {

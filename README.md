@@ -341,27 +341,37 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` shows the commits of the branch you're on and your other branches
-in the pane, newest first, a row each: its day, any branches and tags on
-it, and its subject. After those, faint, come its author, where that isn't
-whoever made most of the commits, and its hash. Each branch's commits stay
-together, and down the left a line runs for each line of history, in its
-own colour, so you can see where branches left and where they were merged:
+`:log` shows the work that isn't on the remote's main branch yet, on the
+branch you're on and your others, newest first. Each commit is a row: its
+day, any branches and tags on it, and its subject, and after those, faint,
+its author, where that isn't whoever made most of the commits, and its
+hash. A branch's commits stay together, a line runs down the left for each
+line of history, and an empty line sets one branch off from the next:
 
 ```
-●      Nov 24  main Long file  456be6e
-│ ●    Nov 24  topic Topic work  41250f6
-●─┼─╮  Nov 23  Merge feature  91bedd2
-│ │ ●  Nov 22  feature Feature two  Bo  bc34164
-●─┴─╯  Nov 21  Add a thing  1eebf02
+●   Nov 26  maintenance Read string openers that follow one another once  4986c12e
+┆   ⋯ 6 more commits
+●   Nov 26  Bound what a program in a pty embed can make the emulator do  61e17882
+│ ● Nov 26  input-hold-timeouts fixup! Bound what a program in a pty embed…  15009cf9
+│ ┆ ⋯ 19 more commits
+│ ● Nov 26  Bound what a program in a pty embed can make the emulator do  d13a8b02
+●─╯ Nov 26  End a GIF whose codes name entries its table does not hold yet  4f0f2636
+
+●   Nov 24  fix/clipboard-reply-keys Discard a clipboard reply that is not kept  fa7e5d74
 ```
 
-Rows aren't wrapped or numbered; a long subject runs off the side. `<CR>`
-on a commit shows what it changed, and `<C-o>` goes back to the log and
-then to your file. What follows `:log` goes to `git log`, in place of your
-branches: `:log --all` for every branch, the remote's too, `:log main..`,
-`:log -n 50`, `:log -- src/view.ts`. It shows the newest 2000 commits at
-most.
+A run of four or more commits with nothing to mark them out is folded
+between its first and its last, under a bar that says how many it hides;
+`zo` or `l` on the bar opens it, and `zR` opens them all. Rows aren't
+wrapped or numbered; a long subject runs off the side.
+
+`<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
+and then to your file. What follows `:log` goes to `git log` in place of
+that: `:log --all` for every branch, `:log HEAD` for this branch's whole
+history, `:log main..`, `:log -- src/view.ts`. There, commits that are on
+the remote's main branch are drawn `◆` and the rest `●`. With no remote, or
+nothing unpushed, `:log` alone is the history of your branches. It shows the
+newest 2000 commits at most.
 
 ## GitHub
 

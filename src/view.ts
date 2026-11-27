@@ -884,7 +884,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 			const bar = editor.isFoldMarker(line) ? editor.foldBar(line) : undefined;
 			if (bar) {
-				const lead = `⋯ ${bar.count}`;
+				const lead = bar.count;
 				const text = (bar.scope ? `${lead}  ${bar.scope}` : lead).slice(0, width);
 				const key = `bar\u0000${gutter}\u0000${text}`;
 				const state = pane.rowState.get(rowElement);

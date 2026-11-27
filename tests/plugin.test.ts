@@ -351,6 +351,10 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	const ran: string[][] = [];
 	const source = {
 		run(args: string[]) {
+			// There's no remote here, so the log is the branch's history.
+			if (args[0].startsWith("rev-")) {
+				return {ok: false, output: ""};
+			}
 			ran.push(args);
 			return args[0] === "log"
 				? {ok: true, output: ["bbbbbbbb\x00aaaaaaaa\x00bbbbbbb\x00HEAD -> main\x00Ann\x002026-11-24\x00Second", "aaaaaaaa\x00\x00aaaaaaa\x00\x00Bo\x002026-11-23\x00First"].join("\n")}
@@ -392,6 +396,46 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.lines.length, 2);
 });
 
+test("the log is the work that isn't pushed, with what's pushed marked and long runs folded", () => {
+	// Seven commits on a branch that left the remote's main at "base".
+	const names = ["tip", "c5", "c4", "c3", "c2", "c1", "base"];
+	const rows = names.map((name, i) => [name, names[i + 1] ?? "gone", name, i === 0 ? "HEAD -> work" : name === "base" ? "origin/main" : "", "Ann", "2026-11-24", `Subject ${name}`].join("\x00"));
+	const asked: string[][] = [];
+	const source = {
+		run(args: string[]) {
+			asked.push(args);
+			return args[0] === "rev-parse" ? {ok: true, output: "origin/main\n"}
+				: args[0] === "rev-list" ? {ok: true, output: "base\ngone\n"}
+				: {ok: true, output: (args.includes("--not") ? rows.slice(0, -1) : rows).join("\n")};
+		},
+	};
+	const editor = editorWith({log: logPlugin(source)});
+	editor.feedKeys(":log<CR>");
+	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-4), ["HEAD", "--branches", "--not", "origin/main"]);
+	assert.equal(editor.lines[0], "● Nov 24  work Subject tip  tip");
+	assert.equal(editor.lines.length, 6);
+	// The run's first and last commits show, and a bar stands for the rest.
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[0, 4, true]]);
+	assert.deepEqual(editor.foldBar(1), {count: "┆ ⋯ 4 more commits", scope: ""});
+	editor.feedKeys("jzo");
+	assert.equal(editor.folds.hasClosed, false);
+	// Asked for more, the log has what's pushed too, under a mark of its own.
+	editor.feedKeys(":log --all<CR>");
+	assert.equal(editor.lines[6], "◆ Nov 24  origin/main Subject base  base");
+});
+
+test("separate branches in the log are set apart by an empty line", () => {
+	const rows = [["a2", "a1", "a2", "HEAD -> one"], ["a1", "gone", "a1", ""], ["b1", "gone", "b1", "two"]]
+		.map((row) => [...row, "Ann", "2026-11-24", `Subject ${row[0]}`].join("\x00"));
+	const source = {
+		run: (args: string[]) => (args[0] === "rev-parse" ? {ok: true, output: "origin/main\n"} : args[0] === "rev-list" ? {ok: true, output: "gone\n"} : {ok: true, output: rows.join("\n")}),
+	};
+	const editor = editorWith({log: logPlugin(source)});
+	editor.feedKeys(":log<CR>");
+	assert.deepEqual(editor.lines, ["● Nov 24  one Subject a2  a2", "● Nov 24  Subject a1  a1", "", "● Nov 24  two Subject b1  b1"]);
+	assert.deepEqual(editor.marksOn(3)[0], ["lane-0", 0, 2]);
+});
+
 test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
@@ -415,7 +459,7 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	// and a bar stands for the rest.
 	editor.feedKeys("<Esc>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
-	assert.deepEqual(editor.foldBar(1), {count: "11 lines", scope: ""});
+	assert.deepEqual(editor.foldBar(1), {count: "⋯ 11 lines", scope: ""});
 	// What the branch deleted shows in place, without :diff being asked for.
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);

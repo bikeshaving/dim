@@ -67,7 +67,7 @@ export class Buffer {
 	foldLines: string[] | undefined;
 	foldsRevision = 0;
 	// The folds a plugin gave when they were last worked out.
-	foldsGiven: Array<[number, number]> | undefined;
+	foldsGiven: Array<[number, number, string?]> | undefined;
 	lastFoldLevel = OPEN_ALL_LEVEL;
 
 	// The text's history. The version changes with each change, and is the

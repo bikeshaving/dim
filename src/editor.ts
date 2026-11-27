@@ -7723,7 +7723,7 @@ export class Editor {
 				.map((block) => this.lines[block.from].trim().replace(/\s*[{(:[]$/, ""))
 				.join(" › ");
 		}
-		return {count: `${hidden} line${hidden === 1 ? "" : "s"}`, scope};
+		return {count: fold.label ?? `⋯ ${hidden} line${hidden === 1 ? "" : "s"}`, scope: fold.label ? "" : scope};
 	}
 
 	foldIndent(line: number): number {
@@ -7751,8 +7751,8 @@ export class Editor {
 	}
 
 	// The folds a plugin gives this buffer. Folds made by hand outrank them.
-	private givenFolds(): Array<[number, number]> | undefined {
-		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number]>>("folds")[0];
+	private givenFolds(): Array<[number, number, string?]> | undefined {
+		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number, string?]>>("folds")[0];
 	}
 
 	ensureFolds(): void {
@@ -7787,9 +7787,10 @@ export class Editor {
 			// A plugin's folds start shut. What was opened stays open, however
 			// a change to the text has since divided it.
 			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
-			this.folds.set(given.map(([from, to]) => ({
+			this.folds.set(given.map(([from, to, label]) => ({
 				from,
 				to,
+				label,
 				depth: 0,
 				given: true,
 				closed: !opened.some((fold) => fold.from <= from && to <= fold.to),

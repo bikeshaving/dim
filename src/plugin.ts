@@ -186,7 +186,9 @@ export interface Plugged {
 	// Stretches of lines to fold away, each from the line that still shows
 	// to the last one hidden. They stand in for the folds the code's shape
 	// gives, and are asked for as rows are.
-	folds?(buffer: Buffer): Array<[from: number, to: number]> | undefined;
+	// A third part is what the bar over the fold says, in place of how
+	// many lines it hides.
+	folds?(buffer: Buffer): Array<[from: number, to: number, label?: string]> | undefined;
 	// What the gutter shows beside each line, and parts of lines to show
 	// as a syntax group. Both are asked as rows are.
 	signs?(buffer: Buffer): Map<number, Sign> | undefined;
