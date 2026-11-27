@@ -62,6 +62,8 @@ export type TreeRow =
 
 export type TreeAction =
 	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"; line?: number; col?: number}
+	// Every file of the rows selected.
+	| {type: "open-all"; paths: string[]}
 	| {type: "close"}
 	| {type: "cmdline"}
 	| {type: "search"; key: string; name: string; count: number}
@@ -211,6 +213,13 @@ export class FileTree {
 				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
 			}
 		}
+	}
+
+	// The files on the rows from one to another, each once.
+	files(from: number, to: number): string[] {
+		const paths = this.rows.slice(from, to + 1).flatMap((row) =>
+			(row.kind === "node" && !row.node.directory && !row.node.more && row.node.key === undefined ? [row.node.path] : []));
+		return [...new Set(paths)];
 	}
 
 	selected(): TreeNode | undefined {

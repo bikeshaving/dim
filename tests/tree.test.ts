@@ -424,3 +424,15 @@ test("rows of the tree are selected and copied as text is, and nothing changes t
 	editor.feedKeys("<C-w>hGyy<C-w>lp");
 	assert.equal(editor.lines[1], "  README.md");
 });
+
+test("Enter on a selection in the tree opens every file selected", () => {
+	const editor = new Editor(host());
+	// Rows: up, root, src/, util/, a.ts, main.ts, package.json, README.md.
+	editor.feedKeys(":tree<CR>3Gljl");
+	editor.feedKeys("3GVG<CR>");
+	assert.equal(editor.mode, "normal");
+	assert.equal(editor.focus, "editor");
+	assert.equal(editor.filename, "src/util/a.ts");
+	assert.deepEqual(editor.openFiles().sort(), ["README.md", "package.json", "src/main.ts", "src/util/a.ts"]);
+	assert.equal(editor.message?.text, "4 files opened");
+});

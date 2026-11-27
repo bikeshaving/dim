@@ -1149,6 +1149,26 @@ export class Editor {
 					}
 				}
 				return;
+			case "open-all": {
+				// Each is read into a buffer, and the first is the one shown.
+				const [first, ...rest] = action.paths;
+				if (first === undefined) {
+					this.error("No files selected");
+					return;
+				}
+				this.focusPane("editor");
+				for (const path of rest) {
+					const shown = this.shownName(path);
+					if (!this.bufferAt(shown)) {
+						this.loadBuffer(shown);
+					}
+				}
+				if (this.openPath(first)) {
+					this.foundFile(first);
+					this.info(`${action.paths.length} file${rest.length ? "s" : ""} opened`);
+				}
+				return;
+			}
 			case "find":
 				this.findInTree();
 				return;
@@ -6750,6 +6770,14 @@ export class Editor {
 			key += k.next();
 		}
 		const tree = this.shown === TREE;
+		// Enter in the tree opens every file selected.
+		if (tree && key === "<CR>") {
+			return {run: () => {
+				const lines = [this.anchor.line, this.cursor.line].sort((one, other) => one - other);
+				this.exitVisual();
+				this.treeDid = {type: "open-all", paths: this.tree!.files(lines[0], lines[1])};
+			}};
+		}
 		if (this.mode === "visual-block" && !tree) {
 			const block = this.parseBlock(key, k, register);
 			if (block) {
