@@ -343,21 +343,25 @@ Dim doesn't open an editor for git.
 
 `:log` shows the work that isn't on the remote's main branch yet, on the
 branch you're on and your others, newest first. Each commit is a row: its
-day, any branches and tags on it, and its subject, and after those, faint,
-its author, where that isn't whoever made most of the commits, and its
-hash. A branch's commits stay together, a line runs down the left for each
-line of history, and an empty line sets one branch off from the next:
+day and its subject, and after those, faint, its author, where that isn't
+whoever made most of the commits, and its hash. Any branches and tags on a
+commit have the line above it to themselves. A branch's commits stay
+together, a line runs down the left for each line of history, and an empty
+line sets one branch off from the next:
 
 ```
-●   Nov 26  maintenance Read string openers that follow one another once  4986c12e
+    maintenance, origin/maintenance
+●   Nov 26  Read string openers that follow one another once  4986c12e
 ┆   ⋯ 6 more commits
 ●   Nov 26  Bound what a program in a pty embed can make the emulator do  61e17882
-│ ● Nov 26  input-hold-timeouts fixup! Bound what a program in a pty embed…  15009cf9
+│   input-hold-timeouts
+│ ● Nov 26  fixup! Bound what a program in a pty embed can make the emulator…  15009cf9
 │ ┆ ⋯ 19 more commits
 │ ● Nov 26  Bound what a program in a pty embed can make the emulator do  d13a8b02
 ●─╯ Nov 26  End a GIF whose codes name entries its table does not hold yet  4f0f2636
 
-●   Nov 24  fix/clipboard-reply-keys Discard a clipboard reply that is not kept  fa7e5d74
+    fix/clipboard-reply-keys
+●   Nov 24  Discard a clipboard reply that is not kept, to its end  fa7e5d74
 ```
 
 A run of four or more commits with nothing to mark them out is folded

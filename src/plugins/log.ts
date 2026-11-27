@@ -210,18 +210,34 @@ export function log(source: Source): Plugin {
 			const marks: Mark[] = [];
 			// A commit that nothing above it leads down to starts a branch of
 			// its own, and an empty line sets it off from the one before.
+			// The branches and tags on a commit have the line above it to
+			// themselves, with the lines of history running through.
 			const at: number[] = [];
+			const lines: string[] = [];
+			const hashes: string[] = [];
 			const waiting = new Set<string>();
-			let gaps = 0;
+			let next = 0;
 			commits.forEach(({hash, parents}, index) => {
-				gaps += index > 0 && !waiting.size ? 1 : 0;
-				at.push(index + gaps);
+				next += index > 0 && !waiting.size ? 1 : 0;
+				const names = named(records[index][3]);
+				if (names) {
+					// Over the commit, a line goes on up only if it came from above.
+					const lanes = [...rows[index]].map((each) => ("│├┤┼╯╰┴".includes(each) || (waiting.has(hash) && "●◆".includes(each)) ? "│" : " ")).join("");
+					const lead = `${lanes.padEnd(wide)} `;
+					for (let col = 0; col < lanes.length; col += 2) {
+						if (lanes[col] !== " ") {
+							marks.push([next, `lane-${(col / 2) % LANES}`, col, col + 2]);
+						}
+					}
+					marks.push([next, "match", lead.length, lead.length + names.length]);
+					hashes[next] = hash;
+					lines[next++] = lead + names;
+				}
+				at.push(next++);
 				waiting.delete(hash);
 				parents.forEach((parent) => waiting.add(parent));
 			});
-			const lines: string[] = [];
-			const hashes: string[] = [];
-			records.forEach(([hash, , short, refs, author, date, subject], index) => {
+			records.forEach(([hash, , short, , author, date, subject], index) => {
 				const row = rows[index];
 				const line = at[index];
 				hashes[line] = hash;
@@ -237,10 +253,6 @@ export function log(source: Source): Plugin {
 					text += value + after;
 				};
 				part("faint", day(date, year));
-				const names = named(refs);
-				if (names) {
-					part("match", names, " ");
-				}
 				text += `${subject}  `;
 				if (author !== usual) {
 					part("faint", author);

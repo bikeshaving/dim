@@ -368,8 +368,10 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.deepEqual(ran[0].slice(-2), ["HEAD", "--branches"]);
 	assert.equal(editor.displayName, "[Log]");
 	// Who made a commit is said only where it isn't who made most of them.
-	assert.deepEqual(editor.lines, ["● Nov 24  main Second  bbbbbbb", "● Nov 23  First  Bo  aaaaaaa"]);
-	assert.deepEqual(editor.marksOn(0), [["lane-0", 0, 2], ["faint", 2, 8], ["match", 10, 14], ["faint", 23, 30]]);
+	// A branch's name has the line over its commit.
+	assert.deepEqual(editor.lines, ["  main", "● Nov 24  Second  bbbbbbb", "● Nov 23  First  Bo  aaaaaaa"]);
+	assert.deepEqual(editor.marksOn(0), [["match", 2, 6]]);
+	assert.deepEqual(editor.marksOn(1), [["lane-0", 0, 2], ["faint", 2, 8], ["faint", 18, 25]]);
 	// It's a table: no line is wrapped or numbered.
 	editor.feedKeys(":set number<CR>");
 	assert.equal(editor.gutterWidth(), 0);
@@ -377,10 +379,10 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	// A page is read, not written: nothing typed changes it.
 	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");
 	assert.equal(editor.message?.text, "E21: [Log] can't be changed");
-	assert.equal(editor.lines[0], "● Nov 24  main Second  bbbbbbb");
+	assert.equal(editor.lines[0], "  main");
 	assert.equal(editor.mode, "normal");
-	assert.deepEqual(editor.marksOn(0).length, 4);
-	editor.feedKeys("yyj");
+	assert.deepEqual(editor.marksOn(0).length, 1);
+	editor.feedKeys("yyjj");
 	assert.equal(editor.modified, false);
 	editor.feedKeys("<CR>");
 	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaaa"]);
@@ -388,12 +390,12 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.lines[0], "commit aaaaaaaa");
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.displayName, "[Log]");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.displayName, "a.txt");
 	editor.feedKeys(":log main..<CR>");
 	assert.deepEqual(ran[2].slice(-1), ["main.."]);
-	assert.equal(editor.lines.length, 2);
+	assert.equal(editor.lines.length, 3);
 });
 
 test("the log is the work that isn't pushed, with what's pushed marked and long runs folded", () => {
@@ -412,16 +414,16 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log<CR>");
 	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-4), ["HEAD", "--branches", "--not", "origin/main"]);
-	assert.equal(editor.lines[0], "● Nov 24  work Subject tip  tip");
-	assert.equal(editor.lines.length, 6);
+	assert.deepEqual(editor.lines.slice(0, 2), ["  work", "● Nov 24  Subject tip  tip"]);
+	assert.equal(editor.lines.length, 7);
 	// The run's first and last commits show, and a bar stands for the rest.
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[0, 4, true]]);
-	assert.deepEqual(editor.foldBar(1), {count: "┆ ⋯ 4 more commits", scope: ""});
-	editor.feedKeys("jzo");
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[1, 5, true]]);
+	assert.deepEqual(editor.foldBar(2), {count: "┆ ⋯ 4 more commits", scope: ""});
+	editor.feedKeys("jjzo");
 	assert.equal(editor.folds.hasClosed, false);
 	// Asked for more, the log has what's pushed too, under a mark of its own.
 	editor.feedKeys(":log --all<CR>");
-	assert.equal(editor.lines[6], "◆ Nov 24  origin/main Subject base  base");
+	assert.deepEqual(editor.lines.slice(-2), ["│ origin/main", "◆ Nov 24  Subject base  base"]);
 });
 
 test("separate branches in the log are set apart by an empty line", () => {
@@ -432,8 +434,8 @@ test("separate branches in the log are set apart by an empty line", () => {
 	};
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log<CR>");
-	assert.deepEqual(editor.lines, ["● Nov 24  one Subject a2  a2", "● Nov 24  Subject a1  a1", "", "● Nov 24  two Subject b1  b1"]);
-	assert.deepEqual(editor.marksOn(3)[0], ["lane-0", 0, 2]);
+	assert.deepEqual(editor.lines, ["  one", "● Nov 24  Subject a2  a2", "● Nov 24  Subject a1  a1", "", "  two", "● Nov 24  Subject b1  b1"]);
+	assert.deepEqual(editor.marksOn(5)[0], ["lane-0", 0, 2]);
 });
 
 test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
