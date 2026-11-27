@@ -11,6 +11,7 @@ import {
 	type Range,
 	samePlace,
 } from "./editor.ts";
+import * as Folding from "./folding.ts";
 import {
 	charClass,
 	charEnd,
@@ -61,7 +62,7 @@ function lineRange(editor: Editor, n: number): Range {
 	return {
 		linewise: true,
 		from: editor.cursor.line,
-		to: editor.moveRows(editor.cursor.line, n - 1),
+		to: Folding.moveRows(editor, editor.cursor.line, n - 1),
 	};
 }
 
@@ -424,9 +425,9 @@ export const normal: Record<string, Key> = {
 	"zo"(editor, {key, n}) {
 		return {
 			run: () => {
-				editor.ensureFolds();
-				editor.runFoldCommand(key, n);
-				editor.cursorToClosedFold();
+				Folding.ensureFolds(editor);
+				Folding.runFoldCommand(editor, key, n);
+				Folding.cursorToClosedFold(editor);
 			},
 		};
 	},
@@ -860,7 +861,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const {line, col} = editor.cursor;
 				editor.insertLines(
-					key === "] " ? editor.foldEnd(line) + 1 : line,
+					key === "] " ? Folding.foldEnd(editor, line) + 1 : line,
 					new Array<string>(n).fill(""),
 				);
 				editor.cursor = {line: key === "] " ? line : line + n, col};
@@ -880,7 +881,11 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				const from = editor.cursor.line;
-				editor.createFold(from, editor.foldEnd(editor.moveRows(from, n - 1)));
+				Folding.createFold(
+					editor,
+					from,
+					Folding.foldEnd(editor, Folding.moveRows(editor, from, n - 1)),
+				);
 			},
 		};
 	},
@@ -1142,7 +1147,7 @@ export const visual: Record<string, Key> = {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
 					: [range.start.line, range.end.line];
-				editor.foldRange(key, from, to);
+				Folding.foldRange(editor, key, from, to);
 			},
 		};
 	},

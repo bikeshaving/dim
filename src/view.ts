@@ -6,6 +6,7 @@ import {
 	isImagePath,
 	type WindowRect,
 } from "./editor.ts";
+import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -853,7 +854,9 @@ export function mountView(
 		const current = line === editor.cursor.line;
 		let label: string;
 		if (relativenumber && !current) {
-			label = String(Math.abs(editor.rowCount(line, editor.cursor.line)));
+			label = String(
+				Math.abs(Folding.rowCount(editor, line, editor.cursor.line)),
+			);
 		} else if (relativenumber && !number) {
 			label = "0";
 		} else {
@@ -1107,7 +1110,9 @@ export function mountView(
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
 				}
 			}
-			const bar = editor.isFoldMarker(line) ? editor.foldBar(line) : undefined;
+			const bar = Folding.isFoldMarker(editor, line)
+				? Folding.foldBar(editor, line)
+				: undefined;
 			if (bar) {
 				const lead = bar.count;
 				const text = (bar.scope ? `${lead}  ${bar.scope}` : lead).slice(
@@ -1128,9 +1133,9 @@ export function mountView(
 				});
 				return;
 			}
-			if (editor.isFoldMarker(line)) {
-				const shown = editor.foldPreview(line);
-				const suffix = editor.foldText(line);
+			if (Folding.isFoldMarker(editor, line)) {
+				const shown = Folding.foldPreview(editor, line);
+				const suffix = Folding.foldText(editor, line);
 				const {out, offsets} = bufferRow(shown);
 				const whole = out.trimEnd();
 				const room = Math.max(0, width - suffix.length - 1);
@@ -1392,7 +1397,7 @@ export function mountView(
 					node: marker.row.text,
 					offset: Math.max(
 						0,
-						Math.min(marker.indent, editor.markerColumn() - editor.left),
+						Math.min(marker.indent, Folding.markerColumn(editor) - editor.left),
 					),
 				};
 			}
@@ -1921,7 +1926,7 @@ export function mountView(
 		ctx.fillStyle = dark ? "#303030" : "#e4e4e4";
 		const bandTop = Math.floor(editor.top / scale);
 		const bandBottom = Math.ceil(
-			(editor.foldEnd(Math.min(editor.last, lastRow)) + 1) / scale,
+			(Folding.foldEnd(editor, Math.min(editor.last, lastRow)) + 1) / scale,
 		);
 		ctx.fillRect(0, bandTop, MAP_WIDTH * 2, Math.max(1, bandBottom - bandTop));
 		const {tabstop} = editor.options;

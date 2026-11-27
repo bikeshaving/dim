@@ -41,7 +41,7 @@ import {
 	own as ownCommands,
 	commands as vimCommands,
 } from "./ex.ts";
-import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
+import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
 import {
 	insert as insertKeys,
@@ -72,7 +72,6 @@ import {Picker, type PickerItem} from "./picker.ts";
 import type {
 	Between,
 	Dim,
-	Folded,
 	Mark,
 	Note,
 	Plugged,
@@ -692,7 +691,7 @@ export interface Cmdline {
 }
 
 // The window the tree's rows are shown in.
-const TREE = 0;
+export const TREE = 0;
 
 // The keys that open a fold, and what each is to the tree on a folder
 // that's shut.
@@ -1510,7 +1509,7 @@ export class Editor {
 		const tree = this.tree!;
 		return this.withWindow(TREE, () => {
 			this.drawTree();
-			this.settleFolds();
+			Folding.settleFolds(this);
 			const result = run();
 			tree.cursor = Math.max(
 				0,
@@ -1662,7 +1661,7 @@ export class Editor {
 				} else {
 					this.normalKey(key);
 				}
-				this.settleFolds();
+				Folding.settleFolds(this);
 				// A fold that was shut is a folder shut: its rows go, and are
 				// read again when it's next opened.
 				const shut = this.folds.list.filter((fold) => fold.closed)
@@ -1671,7 +1670,7 @@ export class Editor {
 					tree.cursor = this.cursor.line;
 					tree.close(shut);
 					this.drawTree();
-					this.settleFolds();
+					Folding.settleFolds(this);
 				}
 				this.clampCursor();
 				this.fixView();
@@ -3137,7 +3136,7 @@ export class Editor {
 			this.lead = 0;
 			this.height = room;
 			this.skip = 0;
-			this.refold();
+			Folding.refold(this);
 			this.top = end ? this.lastTop() : 0;
 			const rows = this.screenRows()
 				.filter((row) => row.line <= this.last)
@@ -3220,7 +3219,7 @@ export class Editor {
 		if ((this.filename ?? this.page) !== path) {
 			return;
 		}
-		this.refold();
+		Folding.refold(this);
 		this.skip = 0;
 		this.scrolled = false;
 		if (forward || jump) {
@@ -3229,7 +3228,7 @@ export class Editor {
 			// Its name goes under the last row of the file left.
 			this.setLead(jump ? 1 : lead + used + 1);
 		} else {
-			const last = this.rowStart(this.last);
+			const last = Folding.rowStart(this, this.last);
 			this.cursor = {line: last, col: firstNonBlank(this.lines[last])};
 			// Its last row goes over the name of the file left.
 			const room = Math.max(0, lead - 1);
@@ -3262,10 +3261,11 @@ export class Editor {
 		}
 		const down =
 			key === "]f" ||
-			(DOWN_KEYS.has(key) && this.rowEnd(this.cursor.line) >= this.last);
+			(DOWN_KEYS.has(key) &&
+				Folding.rowEnd(this, this.cursor.line) >= this.last);
 		const up =
 			key === "[f" ||
-			(UP_KEYS.has(key) && this.rowStart(this.cursor.line) <= 0);
+			(UP_KEYS.has(key) && Folding.rowStart(this, this.cursor.line) <= 0);
 		if (down && at + 1 < this.seriesHere.length) {
 			return () => this.cross(true, key === "]f");
 		}
@@ -3298,12 +3298,12 @@ export class Editor {
 			at >= 0 &&
 			count > 0 &&
 			at + 1 < this.seriesHere.length &&
-			this.top >= this.rowStart(this.last)
+			this.top >= Folding.rowStart(this, this.last)
 		) {
 			this.cross(true);
 			return;
 		}
-		this.top = this.moveRows(this.top, count);
+		this.top = Folding.moveRows(this, this.top, count);
 		this.skip = 0;
 	}
 
@@ -3450,10 +3450,10 @@ export class Editor {
 		) {
 			return done;
 		}
-		let top = this.rowStart(line);
+		let top = Folding.rowStart(this, line);
 		let rows = this.rowIn(line, col);
 		while (top > 0 && rows < want) {
-			top = this.rowStart(top - 1);
+			top = Folding.rowStart(this, top - 1);
 			rows += this.lineHeight(top);
 		}
 		this.top = top;
@@ -4033,7 +4033,7 @@ export class Editor {
 		this.revisionCounter = nextRevision();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.lastFoldLevel = OPEN_ALL_LEVEL;
-		this.dropFolds();
+		Folding.dropFolds(this);
 		if (this.ext) {
 			this.ext.dropped += this.editLog.length;
 		}
@@ -4262,14 +4262,14 @@ export class Editor {
 		}
 		if (this.picker) {
 			this.pickerKey(key);
-			this.settleFolds();
+			Folding.settleFolds(this);
 			this.clampCursor();
 			this.fixView();
 			return;
 		}
 		if (this.subConfirm) {
 			this.confirmKey(key);
-			this.settleFolds();
+			Folding.settleFolds(this);
 			this.clampCursor();
 			this.fixView();
 			return;
@@ -4280,7 +4280,7 @@ export class Editor {
 		}
 		if (this.treeFocused && (this.mode === "normal" || this.selecting)) {
 			this.treeKey(key);
-			this.settleFolds();
+			Folding.settleFolds(this);
 			this.clampCursor();
 			return;
 		}
@@ -4306,7 +4306,7 @@ export class Editor {
 		} else {
 			this.commitStep();
 		}
-		this.settleFolds();
+		Folding.settleFolds(this);
 		this.clampCursor();
 		this.fixView();
 	}
@@ -4367,7 +4367,7 @@ export class Editor {
 			this.cursor.col,
 			this.options.tabstop,
 		);
-		this.settleFolds();
+		Folding.settleFolds(this);
 		this.clampCursor();
 		this.fixView();
 	}
@@ -4381,12 +4381,12 @@ export class Editor {
 		}
 		this.pending = [];
 		this.focusPane("editor");
-		line = this.rowStart(Math.max(0, Math.min(this.last, line)));
+		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
 		this.clampCursor();
-		this.want = this.isFoldMarker(line)
-			? Math.min(column, this.foldIndent(line))
+		this.want = Folding.isFoldMarker(this, line)
+			? Math.min(column, Folding.foldIndent(this, line))
 			: displayCol(
 				this.lines[this.cursor.line],
 				this.cursor.col,
@@ -4399,7 +4399,7 @@ export class Editor {
 		if (this.mode !== "normal" && !this.selecting) {
 			return;
 		}
-		line = this.rowStart(Math.max(0, Math.min(this.last, line)));
+		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		if (this.mode === "normal") {
 			if (line === this.cursor.line && col === this.cursor.col) {
@@ -4456,7 +4456,7 @@ export class Editor {
 		}
 		let percent: string;
 		const rows = this.lines.length - this.folds.hiddenLines;
-		const topRow = this.rowCount(0, this.top);
+		const topRow = Folding.rowCount(this, 0, this.top);
 		if (rows <= this.height) {
 			percent = "All";
 		} else if (this.top === 0) {
@@ -4552,8 +4552,8 @@ export class Editor {
 		if (this.mode === "visual-line") {
 			return {
 				linewise: true,
-				from: this.foldStart(start.line),
-				to: this.foldEnd(end.line),
+				from: Folding.foldStart(this, start.line),
+				to: Folding.foldEnd(this, end.line),
 			};
 		}
 		const endText = this.lines[end.line];
@@ -4618,7 +4618,10 @@ export class Editor {
 			this.options.scrolloff,
 			Math.floor((height - 1) / 2),
 		);
-		this.top = this.rowStart(Math.max(0, Math.min(this.last, this.top)));
+		this.top = Folding.rowStart(
+			this,
+			Math.max(0, Math.min(this.last, this.top)),
+		);
 		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
 		if (this.lead) {
 			// A lead is what's above a file's first line, in a series.
@@ -4687,7 +4690,7 @@ export class Editor {
 		}
 		while (bottom > height - 1 && this.top < line) {
 			bottom -= this.lineHeight(this.top) - this.skip;
-			this.top = this.nextRow(this.top);
+			this.top = Folding.nextRow(this, this.top);
 			this.skip = 0;
 		}
 		const margin = this.topMargin(scrolloff);
@@ -4713,9 +4716,9 @@ export class Editor {
 
 	rowsAfter(line: number, limit: number): number {
 		let rows = 0;
-		for (let next = this.nextRow(line);
+		for (let next = Folding.nextRow(this, line);
 			next <= this.last && rows < limit;
-			next = this.nextRow(next)) {
+			next = Folding.nextRow(this, next)) {
 			rows += this.lineHeight(next);
 		}
 		return Math.min(rows, limit);
@@ -4733,7 +4736,7 @@ export class Editor {
 		);
 		const final = screen[content - 1];
 		const ends =
-			final.line === this.rowStart(this.last) &&
+			final.line === Folding.rowStart(this, this.last) &&
 			final.part === this.lineHeight(final.line) - 1;
 		const low = this.top === 0 && this.skip === 0
 			? 0
@@ -4746,10 +4749,10 @@ export class Editor {
 	}
 
 	topAbove(line: number, part: number, want: number, atMost: boolean): number {
-		let top = this.rowStart(line);
+		let top = Folding.rowStart(this, line);
 		let rows = part;
 		while (top > 0 && rows < want) {
-			const previous = this.rowStart(top - 1);
+			const previous = Folding.rowStart(this, top - 1);
 			const size = this.lineHeight(previous);
 			if (atMost && rows + size > want) {
 				break;
@@ -4761,7 +4764,7 @@ export class Editor {
 	}
 
 	lastTop(): number {
-		const last = this.rowStart(this.last);
+		const last = Folding.rowStart(this, this.last);
 		return this.topAbove(
 			last,
 			0,
@@ -4772,7 +4775,7 @@ export class Editor {
 
 	wrapStarts(line: number): number[] {
 		const text = this.lines[line];
-		if (!this.wraps || text === undefined || this.isFoldMarker(line)) {
+		if (!this.wraps || text === undefined || Folding.isFoldMarker(this, line)) {
 			return [0];
 		}
 		const width = this.textWidth();
@@ -4816,12 +4819,12 @@ export class Editor {
 			return -this.rowsBetween(to, from);
 		}
 		if (!this.wraps && this.bare()) {
-			return this.rowCount(from, to);
+			return Folding.rowCount(this, from, to);
 		}
 		let rows = 0;
 		for (let line = from;
 			line < to && line <= this.last;
-			line = this.nextRow(line)) {
+			line = Folding.nextRow(this, line)) {
 			rows += this.lineHeight(line);
 		}
 		return rows;
@@ -4829,7 +4832,7 @@ export class Editor {
 
 	cursorRow(): number {
 		const {line, col} = this.cursor;
-		return this.rowsBetween(this.top, this.rowStart(line)) -
+		return this.rowsBetween(this.top, Folding.rowStart(this, line)) -
 			this.skip +
 			this.rowIn(line, col);
 	}
@@ -4872,14 +4875,16 @@ export class Editor {
 				}
 			}
 			part = 0;
-			line = this.nextRow(line);
+			line = Folding.nextRow(this, line);
 		}
 		return rows;
 	}
 
 	lineAtRow(top: number, row: number): number {
 		let rows = row;
-		for (let line = top; line <= this.last; line = this.nextRow(line)) {
+		for (let line = top;
+			line <= this.last;
+			line = Folding.nextRow(this, line)) {
 			const size = this.lineHeight(line);
 			if (rows < size) {
 				return line;
@@ -4919,7 +4924,7 @@ export class Editor {
 		let around: Array<{from: number; end: number}> = [];
 		for (; rows < limit; rows++) {
 			const line = this.lineAtRow(top, rows);
-			const next = this.nextRow(line);
+			const next = Folding.nextRow(this, line);
 			const blocks = this.parsed.contextRanges(line)
 				.filter((block) => block.end >= next);
 			if (blocks.length <= rows) {
@@ -4977,16 +4982,16 @@ export class Editor {
 			if (sign > 0) {
 				if (part + 1 < this.wrapStarts(line).length) {
 					part++;
-				} else if (this.rowEnd(line) < this.last) {
-					line = this.nextRow(line);
+				} else if (Folding.rowEnd(this, line) < this.last) {
+					line = Folding.nextRow(this, line);
 					part = 0;
 				} else {
 					break;
 				}
 			} else if (part > 0) {
 				part--;
-			} else if (this.rowStart(line) > 0) {
-				line = this.rowStart(this.rowStart(line) - 1);
+			} else if (Folding.rowStart(this, line) > 0) {
+				line = Folding.rowStart(this, Folding.rowStart(this, line) - 1);
 				part = this.wrapStarts(line).length - 1;
 			} else {
 				break;
@@ -5569,7 +5574,7 @@ export class Editor {
 			}
 			if (stillHere()) {
 				action();
-				this.settleFolds();
+				Folding.settleFolds(this);
 				this.clampCursor();
 				this.want = displayCol(
 					this.lines[this.cursor.line],
@@ -5993,17 +5998,17 @@ export class Editor {
 						const sign = key === "<C-d>" ? 1 : -1;
 						if (
 							sign > 0
-								? this.rowEnd(this.cursor.line) >= this.last
-								: this.rowStart(this.cursor.line) <= 0
+								? Folding.rowEnd(this, this.cursor.line) >= this.last
+								: Folding.rowStart(this, this.cursor.line) <= 0
 						) {
 							return;
 						}
 					this.top = Math.min(
 						this.lastTop(),
-						this.moveRows(this.top, sign * amount),
+						Folding.moveRows(this, this.top, sign * amount),
 					);
 					this.skip = 0;
-					const line = this.moveRows(this.cursor.line, sign * amount);
+					const line = Folding.moveRows(this, this.cursor.line, sign * amount);
 					this.cursor = {line, col: firstNonBlank(this.lines[line])};
 					this.scrolled = true;
 					},
@@ -6018,7 +6023,7 @@ export class Editor {
 						const page = Math.max(1, this.height - 2) * n;
 					this.top = Math.min(
 						this.lastTop(),
-						this.moveRows(this.top, sign * page),
+						Folding.moveRows(this, this.top, sign * page),
 					);
 					this.skip = 0;
 					this.scrolled = true;
@@ -6042,7 +6047,7 @@ export class Editor {
 							this.options.scrolloff,
 							Math.floor((this.height - 1) / 2),
 						);
-						const size = this.lineHeight(this.rowStart(line));
+						const size = this.lineHeight(Folding.rowStart(this, line));
 						if (key === "zz" || key === "z.") {
 						this.top = this.topAbove(
 							line,
@@ -6091,10 +6096,10 @@ export class Editor {
 		const heading =
 			count === undefined &&
 			!(enter && tree.entered(this.cursor.line))
-				? this.headingKey(enter ? "<CR>" : key)
+				? Folding.headingKey(this, enter ? "<CR>" : key)
 				: undefined;
 		if (heading) {
-			return {run: () => this.runFoldCommand(heading, 1)};
+			return {run: () => Folding.runFoldCommand(this, heading, 1)};
 		}
 		const opens = tree.shut(this.cursor.line) ? TREE_OPENERS[key] : undefined;
 		key = opens ?? key;
@@ -6160,10 +6165,10 @@ export class Editor {
 			return this.parseTree(key, k, count, register);
 		}
 		const heading = count === undefined && register === undefined
-			? this.headingKey(key)
+			? Folding.headingKey(this, key)
 			: undefined;
 		if (heading) {
-			return {run: () => this.runFoldCommand(heading, 1)};
+			return {run: () => Folding.runFoldCommand(this, heading, 1)};
 		}
 		const across = count === undefined && register === undefined
 			? this.acrossSeries(key)
@@ -6238,10 +6243,10 @@ export class Editor {
 			return {run: () => this.findInTree()};
 		}
 
-		if (MARKER_KEYS.has(key) && this.isFoldMarker(this.cursor.line)) {
+		if (MARKER_KEYS.has(key) && Folding.isFoldMarker(this, this.cursor.line)) {
 			return {
 				run: () => {
-					const indent = this.foldIndent(this.cursor.line);
+					const indent = Folding.foldIndent(this, this.cursor.line);
 					const at = Math.min(this.want, indent);
 					this.keepWant = true;
 					if (key === "0" || key === "<Home>") {
@@ -6252,7 +6257,7 @@ export class Editor {
 						if (at < indent) {
 							this.want = Math.min(indent, at + n);
 						} else {
-							const line = this.foldPreview(this.cursor.line);
+							const line = Folding.foldPreview(this, this.cursor.line);
 							this.cursor = {line, col: firstNonBlank(this.lines[line])};
 							this.openFoldAtCursor = true;
 							this.keepWant = false;
@@ -6357,7 +6362,11 @@ export class Editor {
 				repeatable,
 				run: () => {
 					const from = this.cursor.line;
-					apply({linewise: true, from, to: this.moveRows(from, n - 1)});
+					apply({
+						linewise: true,
+						from,
+						to: Folding.moveRows(this, from, n - 1),
+					});
 				},
 			};
 		}
@@ -6757,7 +6766,11 @@ export class Editor {
 		if (!this.folds.closedAt(from) && !this.folds.closedAt(to)) {
 			return range;
 		}
-		return {linewise: true, from: this.foldStart(from), to: this.foldEnd(to)};
+		return {
+			linewise: true,
+			from: Folding.foldStart(this, from),
+			to: Folding.foldEnd(this, to),
+		};
 	}
 
 	applyOperator(operator: string, whole: Range, register?: string): void {
@@ -6891,7 +6904,7 @@ export class Editor {
 							? range.end.line - 1
 							: range.end.line,
 					];
-				this.createFold(from, to);
+				Folding.createFold(this, from, to);
 				return;
 			}
 			case "y": {
@@ -7112,7 +7125,7 @@ export class Editor {
 			for (let i = 0; i < count; i++) {
 				all.push(...block);
 			}
-			const at = before ? line : this.foldEnd(line) + 1;
+			const at = before ? line : Folding.foldEnd(this, line) + 1;
 			this.lines.splice(at, 0, ...all);
 			this.cursor = {line: at, col: firstNonBlank(this.lines[at])};
 			return;
@@ -7191,7 +7204,7 @@ export class Editor {
 				(this.options.shiftwidth || this.options.tabstop),
 			);
 		}
-		const at = below ? this.foldEnd(line) + 1 : line;
+		const at = below ? Folding.foldEnd(this, line) + 1 : line;
 		this.lines.splice(at, 0, indent);
 		this.cursor = {line: at, col: indent.length};
 	}
@@ -9800,7 +9813,7 @@ export class Editor {
 				foldmethod[2] === "indent" ||
 				foldmethod[2] === "syntax"
 			) {
-				this.setFoldmethod(foldmethod[2]);
+				Folding.setFoldmethod(this, foldmethod[2]);
 			} else {
 				this.error(
 					`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`,
@@ -9882,534 +9895,9 @@ export class Editor {
 				(this.options[key] as number) = number;
 			}
 		}
-		this.foldOptionsChanged();
+		Folding.foldOptionsChanged(this);
 		if (shown.length) {
 			this.info(shown.join("  "));
-		}
-	}
-
-	foldStart(line: number): number {
-		return this.folds.closedAt(line)?.from ?? line;
-	}
-
-	foldEnd(line: number): number {
-		return this.folds.closedAt(line)?.to ?? line;
-	}
-
-	rowStart(line: number): number {
-		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.from + kept(fold);
-	}
-
-	rowEnd(line: number): number {
-		const fold = this.folds.closedAt(line);
-		return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
-	}
-
-	isFoldMarker(line: number): boolean {
-		const fold = this.folds.closedAt(line);
-		return fold !== undefined && line === fold.from + kept(fold);
-	}
-
-	nextRow(line: number): number {
-		return this.rowEnd(line) + 1;
-	}
-
-	moveRows(line: number, count: number): number {
-		if (!this.folds.hasClosed) {
-			return Math.max(0, Math.min(this.last, line + count));
-		}
-		let at = this.rowStart(Math.max(0, Math.min(this.last, line)));
-		for (let i = 0; i < count && this.rowEnd(at) < this.last; i++) {
-			at = this.nextRow(at);
-		}
-		for (let i = 0; i < -count && at > 0; i++) {
-			at = this.rowStart(at - 1);
-		}
-		return at;
-	}
-
-	rowCount(from: number, to: number): number {
-		if (!this.folds.hasClosed) {
-			return to - from;
-		}
-		return from <= to
-			? to - from - this.folds.hiddenBetween(from, to)
-			: -(from - to - this.folds.hiddenBetween(to, from));
-	}
-
-	foldPreview(line: number): number {
-		const fold = this.folds.closedAt(line);
-		if (!fold) {
-			return line;
-		}
-		if (fold.given) {
-			return fold.from + kept(fold);
-		}
-		for (let at = fold.from + 1; at <= fold.to; at++) {
-			if (this.lines[at].trim()) {
-				return at;
-			}
-		}
-		return fold.from + 1;
-	}
-
-	foldText(line: number): string {
-		const fold = this.folds.closedAt(line);
-		if (!fold) {
-			return "";
-		}
-		const count = fold.to - this.foldPreview(line);
-		return count ? `··· ${count} more line${count === 1 ? "" : "s"}` : "";
-	}
-
-	// What the bar over a plugin's closed fold says: how many lines it
-	// hides, and the first line of each block the next line is in whose
-	// start is hidden too, as the header of a hunk in a diff names the
-	// function.
-	foldBar(line: number): {count: string; scope: string} | undefined {
-		const fold = this.folds.closedAt(line);
-		if (!fold?.given) {
-			return undefined;
-		}
-		const hidden = fold.to - fold.from + 1 - kept(fold);
-		let scope = "";
-		if (this.syntax && this.filetype && fold.to < this.last) {
-			this.parsed.setFiletype(this.filetype);
-			this.parsed.update(this.lines, this.revisionCounter);
-			scope = this.parsed.contextRanges(fold.to + 1)
-				.filter((block) => block.from > fold.from && block.from <= fold.to)
-				.map((block) => this.lines[block.from].trim().replace(/\s*[{(:[]$/, ""))
-				.join(" › ");
-		}
-		return {
-			count: fold.label ?? `⋯ ${hidden} line${hidden === 1 ? "" : "s"}`,
-			scope: fold.label ? "" : scope,
-		};
-	}
-
-	// The fold command a key stands for where a plugin's folds are. Enter
-	// on the bar over one opens what it hides. A fold under a heading is
-	// shut by Enter on the heading, and by h from anywhere inside it.
-	headingKey(key: string): "zo" | "zc" | undefined {
-		if (key !== "<CR>" && key !== "h") {
-			return undefined;
-		}
-		const {line} = this.cursor;
-		const shut = this.folds.closedAt(line);
-		if (key === "<CR>" && shut?.given && this.isFoldMarker(line)) {
-			return "zo";
-		}
-		const chain = this.folds.chain(line);
-		const over = shut ? chain[chain.indexOf(shut) - 1] : chain.at(-1);
-		return over?.whole && (key === "h" || line === over.from)
-			? "zc"
-			: undefined;
-	}
-
-	foldIndent(line: number): number {
-		if (this.folds.closedAt(line)?.given) {
-			return 0;
-		}
-		const shown = this.lines[this.foldPreview(line)];
-		return displayCol(
-			shown,
-			shown.length - shown.trimStart().length,
-			this.options.tabstop,
-		);
-	}
-
-	markerColumn(): number {
-		return Math.min(this.want, this.foldIndent(this.cursor.line));
-	}
-
-	enterFold(): void {
-		if (this.isFoldMarker(this.cursor.line)) {
-			this.cursor = {
-				line: this.foldPreview(this.cursor.line),
-				col: this.cursor.col,
-			};
-		}
-	}
-
-	dropFolds(): void {
-		this.folds.set([]);
-		this.foldLines = undefined;
-		this.foldsGiven = undefined;
-	}
-
-	// The folds a plugin gives this buffer. Folds made by hand outrank them.
-	givenFolds(): Folded[] | undefined {
-		if (this.shown === TREE) {
-			return this.tree?.folds();
-		}
-		return this.foldmethod === "manual"
-			? undefined
-			: this.gather<Folded[]>("folds")[0];
-	}
-
-	ensureFolds(): void {
-		if (this.foldLines) {
-			this.syncFolds();
-			return;
-		}
-		this.foldLines = this.lines.slice();
-		this.foldsRevision = this.revisionCounter;
-		if (this.foldmethod !== "manual") {
-			this.computeFolds();
-		}
-	}
-
-	syntaxFolds(): Fold[] {
-		if (this.foldmethod !== "syntax" || !this.syntax || !this.filetype) {
-			return [];
-		}
-		this.parsed.setFiletype(this.filetype);
-		this.parsed.update(this.lines, this.revisionCounter);
-		const folds: Fold[] = this.parsed.foldRanges()
-			.map(({
-				from,
-				to,
-				closer,
-			}) => ({from, to, depth: 0, closed: false, closer}));
-		const scratch = new Folds();
-		scratch.set(folds);
-		return scratch.list;
-	}
-
-	computeFolds(): void {
-		const given = this.givenFolds();
-		const had = this.foldsGiven;
-		this.foldsGiven = given;
-		if (given) {
-			// A plugin's folds start shut unless they say otherwise. After
-			// that what was opened stays open, however a change to the text
-			// has since divided it.
-			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
-			this.folds.set(
-				given.map(({from, to, label, whole, open}) => ({
-					from,
-					to,
-					label,
-					whole,
-					depth: 0,
-					given: true,
-					closed: open === undefined && had
-						? !opened.some((fold) => fold.from <= from && to <= fold.to)
-						: !open,
-				})),
-			);
-			return;
-		}
-		// Whether a plugin's fold was open says nothing of the code's own.
-		const known = new Map(
-			had
-				? []
-				: this.folds.list.map((fold) => [
-					`${fold.from}:${fold.depth}`,
-					fold.closed,
-				]),
-		);
-		const syntax = this.syntaxFolds();
-		const folds = syntax.length
-			? syntax
-			: indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
-		for (const fold of folds) {
-			fold.closed =
-				known.get(`${fold.from}:${fold.depth}`) ??
-				fold.depth > this.options.foldlevel;
-		}
-		this.folds.set(folds);
-	}
-
-	syncFolds(): void {
-		if (!this.foldLines || this.foldsRevision === this.revisionCounter) {
-			return;
-		}
-		this.foldsRevision = this.revisionCounter;
-		const change = patchLines(this.foldLines, this.lines);
-		if (!change) {
-			return;
-		}
-		this.folds.shift(change);
-		if (this.foldmethod !== "manual") {
-			this.computeFolds();
-		}
-	}
-
-	// Takes the folds a plugin gives, if they aren't the ones it gave last.
-	refold(): void {
-		if (this.foldmethod !== "manual" && this.givenFolds() !== this.foldsGiven) {
-			if (this.foldLines) {
-				this.computeFolds();
-			} else {
-				this.ensureFolds();
-			}
-		}
-	}
-
-	settleFolds(): void {
-		this.syncFolds();
-		this.refold();
-		const insert = this.mode === "insert" || this.mode === "replace";
-		if (insert || this.openFoldAtCursor) {
-			if (this.folds.closedAt(this.cursor.line)) {
-				this.enterFold();
-				this.openChain(this.cursor.line);
-			}
-		} else {
-			const line = this.rowStart(
-				Math.max(0, Math.min(this.last, this.cursor.line)),
-			);
-			if (line !== this.cursor.line) {
-				this.cursor = {line, col: this.cursor.col};
-			}
-		}
-		this.openFoldAtCursor = false;
-		if (
-			this.foldLines &&
-			!this.foldsGiven &&
-			this.foldmethod !== "manual" &&
-			this.options.foldlevel >= OPEN_ALL_LEVEL &&
-			!this.folds.list.some((fold) => fold.closed)
-		) {
-			this.dropFolds();
-		}
-	}
-
-	openChain(line: number): void {
-		for (const fold of this.folds.chain(line)) {
-			fold.closed &&= line > fold.to;
-		}
-		this.folds.rebuild();
-	}
-
-	setFoldmethod(method: "syntax" | "indent" | "manual"): void {
-		if (method === this.foldmethod) {
-			return;
-		}
-		this.foldmethod = method;
-		if (method !== "manual") {
-			this.dropFolds();
-			this.foldOptionsChanged();
-		}
-	}
-
-	foldOptionsChanged(): void {
-		const {foldenable, foldlevel} = this.options;
-		const levelChanged = foldlevel !== this.lastFoldLevel;
-		this.lastFoldLevel = foldlevel;
-		if (this.folds.enabled !== foldenable) {
-			this.folds.enabled = foldenable;
-			this.folds.rebuild();
-		}
-		if (
-			this.foldmethod !== "manual" &&
-			!this.foldLines &&
-			foldlevel < OPEN_ALL_LEVEL
-		) {
-			this.ensureFolds();
-		} else if (this.foldmethod !== "manual" && this.foldLines) {
-			this.computeFolds();
-		}
-		if (levelChanged && this.foldLines) {
-			this.folds.applyLevel(foldlevel);
-		}
-		this.cursorToClosedFold();
-	}
-
-	createFold(from: number, to: number): void {
-		this.ensureFolds();
-		this.foldmethod = "manual";
-		if (to > from) {
-			this.folds.add(from, to);
-			this.setFoldEnable(true);
-			this.cursorToClosedFold();
-		}
-	}
-
-	setFoldEnable(enabled: boolean): void {
-		this.options.foldenable = enabled;
-		if (this.folds.enabled !== enabled) {
-			this.folds.enabled = enabled;
-			this.folds.rebuild();
-		}
-	}
-
-	cursorToClosedFold(): void {
-		const fold = this.folds.closedAt(this.cursor.line);
-		if (fold && this.cursor.line > fold.from + kept(fold)) {
-			this.cursor = {
-				line: fold.from + kept(fold),
-				col: this.wantCol(fold.from + kept(fold)),
-			};
-		}
-	}
-
-	foldRange(key: string, from: number, to: number): void {
-		this.ensureFolds();
-		const {folds} = this;
-		const targets = new Set<Fold>();
-		const each = (visit: (line: number) => void): void => {
-			for (let line = from; line <= to; line = this.nextRow(line)) {
-				visit(line);
-			}
-		};
-		switch (key) {
-			case "zo":
-				each((line) => {
-					const closed = folds.closedAt(line);
-					if (closed) {
-						targets.add(closed);
-					}
-				});
-				if (!targets.size && !folds.overlapping(from, to).length) {
-					this.error("E490: No fold found");
-				}
-				for (const fold of targets) {
-					fold.closed = false;
-				}
-				break;
-			case "zO":
-				if (!folds.overlapping(from, to).length) {
-					this.error("E490: No fold found");
-				}
-				for (const fold of folds.overlapping(from, to)) {
-					fold.closed = false;
-				}
-				break;
-			case "zc":
-				each((line) => {
-					const chain = folds.chain(line);
-					const closed = folds.closedAt(line);
-					const target = closed
-						? chain[chain.indexOf(closed) - 1]
-						: chain[chain.length - 1];
-					if (target) {
-						targets.add(target);
-					}
-				});
-				if (!targets.size && !folds.closedAt(from)) {
-					this.error("E490: No fold found");
-				}
-				for (const fold of targets) {
-					fold.closed = true;
-				}
-				this.setFoldEnable(true);
-				break;
-			case "zC":
-				if (!folds.overlapping(from, to).length) {
-					this.error("E490: No fold found");
-				}
-				for (const fold of folds.overlapping(from, to)) {
-					fold.closed = true;
-				}
-				this.setFoldEnable(true);
-				break;
-			case "zd":
-			case "zD":
-				each((line) => {
-					const chain = folds.chain(line);
-					const closed = folds.closedAt(line);
-					const target = key === "zD"
-						? chain[0]
-						: closed ?? chain[chain.length - 1];
-					if (target) {
-						targets.add(target);
-					}
-				});
-				if (!targets.size) {
-					this.error("E490: No fold found");
-					return;
-				}
-				this.foldmethod = "manual";
-				folds.list = folds.list.filter((fold) => {
-					if (targets.has(fold)) {
-						return false;
-					}
-					return key === "zd" ||
-						![...targets].some(
-							(target) => target.from <= fold.from && fold.to <= target.to,
-						);
-				});
-				break;
-		}
-		folds.rebuild();
-		this.cursorToClosedFold();
-	}
-
-	runFoldCommand(key: string, count: number): void {
-		const {folds, options} = this;
-		const line = this.cursor.line;
-		const setLevel = (level: number): void => {
-			options.foldlevel = Math.max(0, level);
-			this.lastFoldLevel = options.foldlevel;
-			folds.applyLevel(options.foldlevel);
-			this.setFoldEnable(true);
-		};
-		switch (key) {
-			case "zo":
-				this.enterFold();
-				for (let i = 0; i < count; i++) {
-					this.foldRange("zo", this.cursor.line, this.cursor.line);
-				}
-				return;
-			case "zc":
-				for (let i = 0; i < count; i++) {
-					this.foldRange(
-						"zc",
-						this.foldStart(this.cursor.line),
-						this.foldStart(this.cursor.line),
-					);
-				}
-				return;
-			case "zO":
-			case "zC":
-			case "zd":
-			case "zD":
-				this.foldRange(key, line, line);
-				return;
-			case "za":
-				this.foldRange(folds.closedAt(line) ? "zo" : "zc", line, line);
-				return;
-			case "zA":
-				this.foldRange(folds.closedAt(line) ? "zO" : "zC", line, line);
-				return;
-			case "zv":
-				this.openChain(line);
-				return;
-			case "zx":
-				folds.applyLevel(options.foldlevel);
-				this.openChain(line);
-				return;
-			case "zX":
-				folds.applyLevel(options.foldlevel);
-				return;
-			case "zm":
-				setLevel(Math.min(options.foldlevel, folds.deepest) - count);
-				return;
-			case "zM":
-				setLevel(0);
-				return;
-			case "zr":
-				setLevel(Math.min(folds.deepest, options.foldlevel + count));
-				return;
-			case "zR":
-				setLevel(OPEN_ALL_LEVEL);
-				return;
-			case "zn":
-				this.setFoldEnable(false);
-				return;
-			case "zN":
-				this.setFoldEnable(true);
-				return;
-			case "zi":
-				this.setFoldEnable(!options.foldenable);
-				return;
-			case "zE":
-				this.foldmethod = "manual";
-				folds.set([]);
-				return;
 		}
 	}
 

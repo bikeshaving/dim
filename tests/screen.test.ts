@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Folding from "../src/folding.ts";
 
 const host: Host = {
 	read: () => undefined,
@@ -126,7 +127,7 @@ function check(editor: Editor): void {
 		} else {
 			assert.deepEqual(
 				[b.line, b.part],
-				[editor.nextRow(a.line), 0],
+				[Folding.nextRow(editor, a.line), 0],
 				"the next line follows a finished one",
 			);
 		}
@@ -161,7 +162,7 @@ function check(editor: Editor): void {
 		row < margin &&
 		rows[margin].line <= last
 	) {
-		const above = editor.lineHeight(editor.rowStart(editor.top - 1));
+		const above = editor.lineHeight(Folding.rowStart(editor, editor.top - 1));
 		const part = editor.partOf(cursor, editor.cursor.col);
 		const fits =
 			row - part + above + editor.lineHeight(cursor) - 1 <= height - 1;

@@ -5,6 +5,7 @@
 import {resolve} from "node:path";
 
 import type {Editor, KeyReader, Motion} from "./editor.ts";
+import * as Folding from "./folding.ts";
 import type {Diagnostic} from "./lsp.ts";
 import {
 	before,
@@ -40,12 +41,15 @@ function vertical(editor: Editor, sign: number): Motion {
 		move: (p, c) => {
 			if (
 				sign > 0
-					? editor.rowEnd(p.line) >= editor.last
-					: editor.rowStart(p.line) <= 0
+					? Folding.rowEnd(editor, p.line) >= editor.last
+					: Folding.rowStart(editor, p.line) <= 0
 			) {
 				return null;
 			}
-			return {line: editor.moveRows(p.line, sign * (c ?? 1)), col: p.col};
+			return {
+				line: Folding.moveRows(editor, p.line, sign * (c ?? 1)),
+				col: p.col,
+			};
 		},
 	};
 }
@@ -57,12 +61,12 @@ function lineStart(editor: Editor, sign: number): Motion {
 		move: (p, c) => {
 			if (
 				sign > 0
-					? editor.rowEnd(p.line) >= editor.last
-					: editor.rowStart(p.line) <= 0
+					? Folding.rowEnd(editor, p.line) >= editor.last
+					: Folding.rowStart(editor, p.line) <= 0
 			) {
 				return null;
 			}
-			const line = editor.moveRows(p.line, sign * (c ?? 1));
+			const line = Folding.moveRows(editor, p.line, sign * (c ?? 1));
 			return {line, col: firstNonBlank(editor.lines[line])};
 		},
 	};
@@ -353,12 +357,12 @@ export const motions: Record<string, MotionKey> = {
 				if (key === "H") {
 					line = Math.max(
 						screen[low].line,
-						editor.moveRows(editor.top, (c ?? 1) - 1),
+						Folding.moveRows(editor, editor.top, (c ?? 1) - 1),
 					);
 				} else if (key === "L") {
 					line = c === undefined
 						? screen[high].line
-						: editor.moveRows(bottom, 1 - c);
+						: Folding.moveRows(editor, bottom, 1 - c);
 				} else {
 					line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? editor.top;
 				}
@@ -372,8 +376,8 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "linewise",
 			move: (p) => {
-				editor.ensureFolds();
-				const end = editor.foldEnd(p.line);
+				Folding.ensureFolds(editor);
+				const end = Folding.foldEnd(editor, p.line);
 				const fold = editor.folds.list.find(
 					(candidate) => candidate.from > end,
 				);
@@ -386,8 +390,8 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "linewise",
 			move: (p) => {
-				editor.ensureFolds();
-				const start = editor.foldStart(p.line);
+				Folding.ensureFolds(editor);
+				const start = Folding.foldStart(editor, p.line);
 				const ends = editor
 					.folds.list.filter((candidate) => candidate.to < start)
 					.map((candidate) => candidate.to);
@@ -431,7 +435,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			jump: true,
 			move: (p) => {
-				editor.ensureFolds();
+				Folding.ensureFolds(editor);
 				const chain = editor.folds.chain(p.line).reverse();
 				const fold = chain.find((candidate) =>
 					(key === "[z" ? candidate.from < p.line : candidate.to > p.line));
@@ -577,7 +581,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: repeat((p) => {
-				editor.ensureFolds();
+				Folding.ensureFolds(editor);
 				const edges = editor
 					.folds.list.map((fold) => (key[1] === "m" ? fold.from : fold.to))
 					.sort((a, b) => a - b);

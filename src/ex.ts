@@ -5,6 +5,7 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
+import * as Folding from "./folding.ts";
 import {detectFiletype} from "./syntax.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
 
@@ -1115,15 +1116,15 @@ export const commands: Record<string, Command> = {
 	},
 
 	fold(editor, {from, to}) {
-		editor.createFold(from, to);
+		Folding.createFold(editor, from, to);
 	},
 
 	foldopen(editor, {bang, from, to}) {
-		editor.foldRange(bang ? "zO" : "zo", from, to);
+		Folding.foldRange(editor, bang ? "zO" : "zo", from, to);
 	},
 
 	foldclose(editor, {bang, from, to}) {
-		editor.foldRange(bang ? "zC" : "zc", from, to);
+		Folding.foldRange(editor, bang ? "zC" : "zc", from, to);
 	},
 
 	terminal(editor, {arg}) {

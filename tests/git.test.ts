@@ -7,6 +7,7 @@ import {test} from "node:test";
 
 import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import * as Folding from "../src/folding.ts";
 import {Git, searchPattern} from "../src/git.ts";
 import {git as gitPlugin, type Source} from "../src/plugins/git.ts";
 
@@ -491,11 +492,11 @@ test("the log is an outline told from the branch in hand, with every other branc
 			[[4, 7], [6, 7], [8, 9], [10, 11]],
 		);
 		assert.equal(
-			editor.foldBar(4)?.count,
+			Folding.foldBar(editor, 4)?.count,
 			"▸ main      1 commit work doesn't have",
 		);
 		assert.equal(
-			editor.foldBar(8)?.count,
+			Folding.foldBar(editor, 8)?.count,
 			"▸ aside     1 ahead of main, 1 behind",
 		);
 		// A shut branch is one row: this branch's heading and two commits,
@@ -526,7 +527,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		editor.feedKeys("ggjh");
 		assert.deepEqual(shut(), [true, true, true, true, true]);
 		assert.equal(
-			editor.foldBar(0)?.count,
+			Folding.foldBar(editor, 0)?.count,
 			"▸ work      2 ahead of main, 1 behind",
 		);
 		// The fold keys do the same.

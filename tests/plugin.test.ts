@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {Edit} from "@b9g/revise/edit.js";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Folding from "../src/folding.ts";
 import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
 import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
@@ -636,7 +637,10 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 		editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
 		[[1, 5, true]],
 	);
-	assert.deepEqual(editor.foldBar(2), {count: "┆ ⋯ 4 more commits", scope: ""});
+	assert.deepEqual(Folding.foldBar(editor, 2), {
+		count: "┆ ⋯ 4 more commits",
+		scope: "",
+	});
 	// On the bar, Enter opens the run, as zo and l do.
 	editor.feedKeys("jj<CR>");
 	assert.equal(editor.displayName, "[Log]");
@@ -679,7 +683,10 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	// and a bar stands for the rest.
 	editor.feedKeys("<Esc>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
-	assert.deepEqual(editor.foldBar(1), {count: "⋯ 11 lines", scope: ""});
+	assert.deepEqual(Folding.foldBar(
+		editor,
+		1,
+	), {count: "⋯ 11 lines", scope: ""});
 	// What the branch deleted shows in place, without :diff being asked for.
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);

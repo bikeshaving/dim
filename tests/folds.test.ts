@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Folding from "../src/folding.ts";
 import {Folds, indentFolds, patchLines} from "../src/folds.ts";
 
 const host: Host = {
@@ -40,7 +41,7 @@ function rows(editor: Editor, count: number): number[] {
 	const out: number[] = [];
 	for (let i = 0, line = editor.top; i < count && line <= editor.last; i++) {
 		out.push(line);
-		line = editor.nextRow(line);
+		line = Folding.nextRow(editor, line);
 	}
 	return out;
 }
@@ -92,13 +93,13 @@ test("nothing is folded when a file opens", () => {
 test("zc closes the fold and leaves the cursor on its count row", () => {
 	const editor = edit(CODE, "jjzc");
 	assert.equal(editor.cursor.line, 2);
-	assert.equal(editor.isFoldMarker(2), true);
+	assert.equal(Folding.isFoldMarker(editor, 2), true);
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
-	assert.equal(editor.isFoldMarker(2), true);
-	assert.equal(editor.isFoldMarker(1), false);
-	assert.equal(editor.foldPreview(2), 2);
-	assert.equal(editor.foldText(1), "··· 1 more line");
-	assert.equal(editor.foldText(0), "");
+	assert.equal(Folding.isFoldMarker(editor, 2), true);
+	assert.equal(Folding.isFoldMarker(editor, 1), false);
+	assert.equal(Folding.foldPreview(editor, 2), 2);
+	assert.equal(Folding.foldText(editor, 1), "··· 1 more line");
+	assert.equal(Folding.foldText(editor, 0), "");
 });
 
 test("zc on a line in no fold is an error", () => {
@@ -158,15 +159,15 @@ test("j and k stop on the count row and then step past the fold", () => {
 test("on the count row, h and l move through the indent, l past it opens the fold, and dd takes the whole fold", () => {
 	const moving = edit(CODE, "jzcjl");
 	assert.equal(moving.folds.hasClosed, true);
-	assert.equal(moving.markerColumn(), 1);
+	assert.equal(Folding.markerColumn(moving), 1);
 	moving.feedKeys("l");
-	assert.equal(moving.markerColumn(), 2);
+	assert.equal(Folding.markerColumn(moving), 2);
 	moving.feedKeys("hh");
-	assert.equal(moving.markerColumn(), 0);
+	assert.equal(Folding.markerColumn(moving), 0);
 	moving.feedKeys("^");
-	assert.equal(moving.markerColumn(), 2);
+	assert.equal(Folding.markerColumn(moving), 2);
 	moving.feedKeys("kj");
-	assert.equal(moving.markerColumn(), 2);
+	assert.equal(Folding.markerColumn(moving), 2);
 	moving.feedKeys("l");
 	assert.equal(moving.folds.hasClosed, false);
 	assert.deepEqual(moving.cursor, {line: 2, col: 2});
@@ -416,14 +417,15 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 				);
 			}
 			assert.equal(
-				editor.rowStart(editor.cursor.line),
+				Folding.rowStart(editor, editor.cursor.line),
 				editor.cursor.line,
 				key,
 			);
-			assert.equal(editor.rowStart(editor.top), editor.top, key);
+			assert.equal(Folding.rowStart(editor, editor.top), editor.top, key);
 			assert.ok(editor.cursor.line >= editor.top, key);
 			assert.ok(
-				editor.rowCount(editor.top, editor.cursor.line) < editor.height,
+				Folding.rowCount(editor, editor.top, editor.cursor.line) <
+				editor.height,
 				key,
 			);
 		}
@@ -456,8 +458,8 @@ test("syntax folds close from the line that opens a block and leave its closer",
 	assert.equal(editor.folds.closedAt(0)?.from, 0);
 	assert.equal(editor.folds.closedAt(3)?.to, 3);
 	assert.deepEqual(rows(editor, 99).slice(0, 3), [0, 1, 4]);
-	assert.equal(editor.foldPreview(1), 1);
-	assert.equal(editor.foldText(0), "··· 2 more lines");
+	assert.equal(Folding.foldPreview(editor, 1), 1);
+	assert.equal(Folding.foldText(editor, 0), "··· 2 more lines");
 });
 
 test("syntax folds nest, and a fold is kept when a line above changes", () => {
@@ -562,7 +564,7 @@ test("random edits keep syntax folds in bounds", () => {
 				);
 			}
 			assert.equal(
-				editor.rowStart(editor.cursor.line),
+				Folding.rowStart(editor, editor.cursor.line),
 				editor.cursor.line,
 				key,
 			);
@@ -573,8 +575,8 @@ test("random edits keep syntax folds in bounds", () => {
 test("the count row shows the fold's first non-empty line, and opening it lands there", () => {
 	const text = "function f() {\n\n  first();\n  second();\n  third();\n}\n";
 	const editor = typed(text, "zc");
-	assert.equal(editor.foldPreview(1), 2);
-	assert.equal(editor.foldText(1), "··· 2 more lines");
+	assert.equal(Folding.foldPreview(editor, 1), 2);
+	assert.equal(Folding.foldText(editor, 1), "··· 2 more lines");
 	editor.feedKeys("jzo");
 	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys("ggzcj^l");
@@ -670,5 +672,5 @@ test("a shrunken header keeps the outermost line, and the cursor keeps room for 
 	editor.feedKeys(`G${"<C-e>".repeat(20)}`);
 	editor.feedKeys("k");
 	assert.equal(editor.cursor.line, 46);
-	assert.ok(editor.rowCount(editor.top, editor.cursor.line) >= 2);
+	assert.ok(Folding.rowCount(editor, editor.top, editor.cursor.line) >= 2);
 });
