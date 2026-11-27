@@ -135,7 +135,7 @@ function check(editor: Editor): void {
 	}
 	for (const row of rows) {
 		if (row.line <= last) {
-			const fold = editor.folds.closedAt(row.line);
+			const fold = editor.buffer.folds.closedAt(row.line);
 			assert.ok(
 				!fold || row.line <= fold.from + 1,
 				`line ${row.line} shows though a fold hides it`,
@@ -144,7 +144,7 @@ function check(editor: Editor): void {
 	}
 	const cursor = editor.cursor.line;
 	assert.ok(cursor >= 0 && cursor <= last, "the cursor is in the file");
-	const fold = editor.folds.closedAt(cursor);
+	const fold = editor.buffer.folds.closedAt(cursor);
 	assert.ok(
 		!fold || cursor <= fold.from + 1,
 		"the cursor isn't hidden in a fold",
@@ -199,7 +199,7 @@ function check(editor: Editor): void {
 	}
 	if (lines.length) {
 		const first = rows[lines.length].line;
-		const all = editor.parsed.contextRanges(first);
+		const all = editor.buffer.parsed.contextRanges(first);
 		const onward = all.filter((block) => block.end > first).length;
 		const count = lines.length + skipped;
 		assert.equal(lines[0], all[0].from, "the header keeps the outermost block");

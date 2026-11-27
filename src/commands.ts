@@ -229,16 +229,16 @@ export function exOne(editor: Editor, input: string): void {
 		const out = shellOutput(
 			editor,
 			command,
-			editor.lines.slice(range[0], range[1] + 1).join("\n") + "\n",
+			editor.buffer.lines.slice(range[0], range[1] + 1).join("\n") + "\n",
 		);
 		if (out) {
 			editor.change();
-			editor.lines.splice(range[0], range[1] - range[0] + 1, ...out);
-			if (!editor.lines.length) {
-				editor.lines.push("");
+			editor.buffer.lines.splice(range[0], range[1] - range[0] + 1, ...out);
+			if (!editor.buffer.lines.length) {
+				editor.buffer.lines.push("");
 			}
 			const line = Math.min(range[0], editor.last);
-			editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+			editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 			editor.info(`${range[1] - range[0] + 1} lines filtered`);
 		}
 		return;
@@ -252,7 +252,7 @@ export function exOne(editor: Editor, input: string): void {
 			editor.setJump();
 			editor.cursor = {
 				line: range[1],
-				col: firstNonBlank(editor.lines[range[1]]),
+				col: firstNonBlank(editor.buffer.lines[range[1]]),
 			};
 		}
 		return;
@@ -266,7 +266,7 @@ export function exOne(editor: Editor, input: string): void {
 			to,
 			(name[0] === ">" ? 1 : -1) * name.length,
 		);
-		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
 		return;
 	}
 	if (name === "&" || name === "~") {
@@ -346,17 +346,19 @@ export function exOne(editor: Editor, input: string): void {
 }
 
 export function write(editor: Editor, arg: string, bang: boolean): boolean {
-	if (!arg && editor.page !== undefined) {
-		editor.error(`E382: [${editor.page}] isn't a file; :w {file} saves a copy`);
+	if (!arg && editor.buffer.page !== undefined) {
+		editor.error(
+			`E382: [${editor.buffer.page}] isn't a file; :w {file} saves a copy`,
+		);
 		return false;
 	}
-	const path = arg || editor.filename;
+	const path = arg || editor.buffer.filename;
 	if (!path) {
 		editor.error("E32: No file name");
 		return false;
 	}
 	const isNew = !editor.host.exists(path);
-	if (arg && arg !== editor.filename && !bang && !isNew) {
+	if (arg && arg !== editor.buffer.filename && !bang && !isNew) {
 		editor.error("E13: File exists (add ! to override)");
 		return false;
 	}
@@ -372,17 +374,17 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 		);
 		return false;
 	}
-	if (!editor.filename) {
-		editor.filename = path;
+	if (!editor.buffer.filename) {
+		editor.buffer.filename = path;
 	}
-	if (path === editor.filename) {
-		editor.savedVersion = editor.version;
+	if (path === editor.buffer.filename) {
+		editor.buffer.savedVersion = editor.buffer.version;
 		editor.markSaved();
 		editor.saveUndo(path);
 		editor.saveSession();
 	}
 	editor.info(
-		`"${path}" ${isNew ? "[New] " : ""}${editor.lines.length}L, ${byteLength(text)}B written`,
+		`"${path}" ${isNew ? "[New] " : ""}${editor.buffer.lines.length}L, ${byteLength(text)}B written`,
 	);
 	const said = editor.ui.message;
 	fire(editor, "BufWritePost", path);
@@ -391,7 +393,7 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 }
 
 export function edit(editor: Editor, arg: string, bang: boolean): void {
-	const path = arg || editor.filename;
+	const path = arg || editor.buffer.filename;
 	if (!path) {
 		editor.error("E32: No file name");
 		return;
@@ -407,7 +409,7 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 	if (
 		editor.modified &&
 		!bang &&
-		(path === editor.filename ||
+		(path === editor.buffer.filename ||
 			(!editor.options.hidden && !Buffers.bufferShared(editor)))
 	) {
 		editor.error("E37: No write since last change (add ! to override)");
@@ -639,7 +641,7 @@ export function global(
 	const found: number[] = [];
 	for (let line = range[0]; line <= range[1]; line++) {
 		regexp.lastIndex = 0;
-		if (regexp.test(editor.lines[line]) !== inverse) {
+		if (regexp.test(editor.buffer.lines[line]) !== inverse) {
 			found.push(line);
 		}
 	}
@@ -653,10 +655,10 @@ export function global(
 		if (line + offset < 0 || line + offset > editor.last) {
 			continue;
 		}
-		const size = editor.lines.length;
+		const size = editor.buffer.lines.length;
 		editor.cursor = {line: line + offset, col: 0};
 		ex(editor, command);
-		offset += editor.lines.length - size;
+		offset += editor.buffer.lines.length - size;
 	}
 }
 
@@ -667,11 +669,11 @@ export function shellCommand(editor: Editor, text: string): string | undefined {
 		editor.error("Type a shell command after !");
 		return undefined;
 	}
-	if (/(^|[^\\])%/.test(command) && !editor.filename) {
+	if (/(^|[^\\])%/.test(command) && !editor.buffer.filename) {
 		editor.error("E499: Empty file name for '%'");
 		return undefined;
 	}
-	const name = `'${(editor.filename ?? "").replaceAll("'", "'\\''")}'`;
+	const name = `'${(editor.buffer.filename ?? "").replaceAll("'", "'\\''")}'`;
 	return command.replace(/\\%|%/g, (found) => (found === "%" ? name : "%"));
 }
 
@@ -709,7 +711,7 @@ export function set(editor: Editor, arg: string): void {
 	const foldmethod = /^(?:foldmethod|fdm)(\?|=(.*))?$/.exec(arg);
 	if (foldmethod) {
 		if (foldmethod[1] === undefined || foldmethod[1] === "?") {
-			editor.info(`  foldmethod=${editor.foldmethod}`);
+			editor.info(`  foldmethod=${editor.buffer.foldmethod}`);
 		} else if (
 			foldmethod[2] === "manual" ||
 			foldmethod[2] === "indent" ||
@@ -731,13 +733,13 @@ export function set(editor: Editor, arg: string): void {
 			);
 			return;
 		}
-		editor.filetype = filetype[1];
+		editor.buffer.filetype = filetype[1];
 		return;
 	}
 	if (
 		arg === "ft?" || arg === "filetype?" || arg === "ft" || arg === "filetype"
 	) {
-		editor.info(`  filetype=${editor.filetype}`);
+		editor.info(`  filetype=${editor.buffer.filetype}`);
 		return;
 	}
 	if (!arg || arg === "all") {

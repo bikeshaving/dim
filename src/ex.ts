@@ -216,7 +216,9 @@ export const FILE_COMMANDS = new Set([
 // Vim's commands.
 export const commands: Record<string, Command> = {
 	write(editor, {arg, bang, range, from, to}) {
-		const lines = range ? editor.lines.slice(from, to + 1) : editor.lines;
+		const lines = range
+			? editor.buffer.lines.slice(from, to + 1)
+			: editor.buffer.lines;
 		const pipe = /^!(.*)$/.exec(arg);
 		if (pipe) {
 			const out = Commands.shellOutput(
@@ -231,7 +233,7 @@ export const commands: Record<string, Command> = {
 		}
 		const append = /^>>\s*(.*)$/.exec(arg);
 		if (append || (range && arg)) {
-			const path = append ? append[1] || editor.filename : arg;
+			const path = append ? append[1] || editor.buffer.filename : arg;
 			if (!path) {
 				editor.error("E32: No file name");
 				return;
@@ -258,20 +260,20 @@ export const commands: Record<string, Command> = {
 		if (!arg) {
 			editor.error("E471: Argument required");
 		} else if (Commands.write(editor, arg, bang)) {
-			editor.filename = arg;
-			editor.savedVersion = editor.version;
+			editor.buffer.filename = arg;
+			editor.buffer.savedVersion = editor.buffer.version;
 			editor.markSaved();
-			editor.filetype = detectFiletype(arg, editor.lines[0]);
+			editor.buffer.filetype = detectFiletype(arg, editor.buffer.lines[0]);
 		}
 	},
 
 	file(editor, {arg}) {
 		if (arg) {
-			editor.filename = arg;
-			editor.filetype = detectFiletype(arg, editor.lines[0]);
+			editor.buffer.filename = arg;
+			editor.buffer.filetype = detectFiletype(arg, editor.buffer.lines[0]);
 		}
 		editor.info(
-			`"${editor.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.lines.length)}%--`,
+			`"${editor.buffer.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.buffer.lines.length)}%--`,
 		);
 	},
 
@@ -284,14 +286,14 @@ export const commands: Record<string, Command> = {
 			editor.error("E191: Argument must be a letter or forward/backward quote");
 			return;
 		}
-		editor.marks.set(arg === "`" ? "'" : arg, {line: to, col: 0});
+		editor.buffer.marks.set(arg === "`" ? "'" : arg, {line: to, col: 0});
 	},
 
 	delmarks(editor, {arg, bang}) {
 		if (bang) {
-			for (const mark of [...editor.marks.keys()]) {
+			for (const mark of [...editor.buffer.marks.keys()]) {
 				if (/^[a-z]$/.test(mark)) {
-					editor.marks.delete(mark);
+					editor.buffer.marks.delete(mark);
 				}
 			}
 			return;
@@ -300,7 +302,7 @@ export const commands: Record<string, Command> = {
 			for (let code = (one ?? low).charCodeAt(0);
 				code <= (one ?? high).charCodeAt(0);
 				code++) {
-				editor.marks.delete(String.fromCharCode(code));
+				editor.buffer.marks.delete(String.fromCharCode(code));
 			}
 		}
 	},
@@ -325,7 +327,7 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		editor.closeChange();
-		const log = editor.editLog;
+		const log = editor.buffer.editLog;
 		const span =
 			count *
 			({
@@ -351,12 +353,12 @@ export const commands: Record<string, Command> = {
 			);
 			return;
 		}
-		let text = editor.lines.join("\n");
+		let text = editor.buffer.lines.join("\n");
 		for (let at = log.length - 1; at >= index; at--) {
 			text = log[at].edit.invert().apply(text);
 		}
 		editor.change();
-		editor.lines = text.split("\n");
+		editor.buffer.lines = text.split("\n");
 		editor.closeChange();
 		Screen.clampCursor(editor);
 		editor.repeat.travel = index === end
@@ -424,7 +426,7 @@ export const commands: Record<string, Command> = {
 
 	startinsert(editor, {bang}) {
 		if (bang) {
-			editor.cursor.col = editor.lines[editor.cursor.line].length;
+			editor.cursor.col = editor.buffer.lines[editor.cursor.line].length;
 		}
 		Insert.startInsert(editor, 1);
 	},
@@ -459,7 +461,7 @@ export const commands: Record<string, Command> = {
 
 	ascii(editor) {
 		const code =
-			editor.lines[editor.cursor.line].codePointAt(editor.cursor.col);
+			editor.buffer.lines[editor.cursor.line].codePointAt(editor.cursor.col);
 		editor.info(
 			code === undefined
 				? "NUL"
@@ -485,17 +487,17 @@ export const commands: Record<string, Command> = {
 			Number(arg) || (command === "left" ? 0 : editor.options.textwidth || 80);
 		editor.change();
 		for (let line = from; line <= to; line++) {
-			const text = editor.lines[line].trim();
+			const text = editor.buffer.lines[line].trim();
 			const room = Math.max(0, width - text.length);
-			editor.lines[line] = command === "left"
+			editor.buffer.lines[line] = command === "left"
 				? " ".repeat(width) + text
 				: " ".repeat(command === "center" ? Math.floor(room / 2) : room) + text;
 		}
-		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
 	},
 
 	print(editor, {command, from, to}) {
-		const rows = editor.lines.slice(from, to + 1).map((text, index) =>
+		const rows = editor.buffer.lines.slice(from, to + 1).map((text, index) =>
 			command === "number"
 				? `${String(from + index + 1).padStart(3)} ${text}`
 				: text);
@@ -504,7 +506,7 @@ export const commands: Record<string, Command> = {
 		} else {
 			editor.ui.popup = ["```", ...rows, "```"].join("\n");
 		}
-		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
 	},
 
 	setlocal(editor, {arg}) {
@@ -624,7 +626,7 @@ export const commands: Record<string, Command> = {
 		);
 		if (parts) {
 			const pattern = parts[2] === "<buffer>"
-				? editor.filename ?? ""
+				? editor.buffer.filename ?? ""
 				: parts[2];
 			editor.ex.autocmds.push({
 				events: parts[1].split(","),
@@ -666,7 +668,7 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		Windows.split(editor, "column", help);
-		if (arg && editor.filename === help) {
+		if (arg && editor.buffer.filename === help) {
 			const found = Objects.findPattern(
 				editor,
 				{line: 0, col: 0},
@@ -980,7 +982,7 @@ export const commands: Record<string, Command> = {
 			editor.setRegister(register, editor.rangeText(r), true, "delete");
 			editor.deleteRange(r);
 			const line = Math.min(start, editor.last);
-			editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+			editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 		} else {
 			editor.setRegister(register, editor.rangeText(r), true, "yank");
 		}
@@ -1009,7 +1011,10 @@ export const commands: Record<string, Command> = {
 		if (lines?.length) {
 			const first = line.trim().startsWith("0") ? 0 : at + 1;
 			Visual.insertLines(editor, first, lines);
-			editor.cursor = {line: first, col: firstNonBlank(editor.lines[first])};
+			editor.cursor = {
+				line: first,
+				col: firstNonBlank(editor.buffer.lines[first]),
+			};
 		}
 	},
 
@@ -1021,7 +1026,7 @@ export const commands: Record<string, Command> = {
 		}
 		Visual.insertLines(editor, to + 1, register.text.split("\n"));
 		const line = to + register.text.split("\n").length;
-		editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+		editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 	},
 
 	retab(editor, {arg, bang, range}) {
@@ -1058,7 +1063,7 @@ export const commands: Record<string, Command> = {
 			(has("i") ? line.toLowerCase() : line);
 		const number = (line: string): number =>
 			Number(/-?\d+/.exec(line)?.[0] ?? -Infinity);
-		let sorted = editor.lines.slice(first, final + 1).sort((a, b) =>
+		let sorted = editor.buffer.lines.slice(first, final + 1).sort((a, b) =>
 			has("n")
 				? number(a) - number(b)
 				: key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
@@ -1071,7 +1076,7 @@ export const commands: Record<string, Command> = {
 			);
 		}
 		editor.change();
-		editor.lines.splice(first, final - first + 1, ...sorted);
+		editor.buffer.lines.splice(first, final - first + 1, ...sorted);
 		editor.cursor = {line: first, col: 0};
 	},
 
@@ -1083,10 +1088,14 @@ export const commands: Record<string, Command> = {
 		}
 		const count = to - from + 1;
 		if (command !== "move") {
-			Visual.insertLines(editor, target + 1, editor.lines.slice(from, to + 1));
+			Visual.insertLines(
+				editor,
+				target + 1,
+				editor.buffer.lines.slice(from, to + 1),
+			);
 			editor.cursor = {
 				line: target + count,
-				col: firstNonBlank(editor.lines[target + count]),
+				col: firstNonBlank(editor.buffer.lines[target + count]),
 			};
 			return;
 		}
@@ -1095,12 +1104,12 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		editor.change();
-		const moved = editor.lines.splice(from, count);
+		const moved = editor.buffer.lines.splice(from, count);
 		const at = target < from ? target + 1 : target + 1 - count;
-		editor.lines.splice(at, 0, ...moved);
+		editor.buffer.lines.splice(at, 0, ...moved);
 		editor.cursor = {
 			line: at + count - 1,
-			col: firstNonBlank(editor.lines[at + count - 1]),
+			col: firstNonBlank(editor.buffer.lines[at + count - 1]),
 		};
 	},
 
@@ -1127,10 +1136,10 @@ export const commands: Record<string, Command> = {
 		}
 		let offset = 0;
 		for (let line = from; line <= to && line + offset <= editor.last; line++) {
-			const size = editor.lines.length;
+			const size = editor.buffer.lines.length;
 			editor.cursor = {line: line + offset, col: 0};
 			run();
-			offset += editor.lines.length - size;
+			offset += editor.buffer.lines.length - size;
 		}
 	},
 
@@ -1148,10 +1157,10 @@ export const commands: Record<string, Command> = {
 	},
 
 	marks(editor) {
-		const rows = [...editor.marks]
+		const rows = [...editor.buffer.marks]
 			.sort(([a], [b]) => (a < b ? -1 : 1))
 			.map(([name, mark]) =>
-				` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.lines[mark.line] ?? "").trim().slice(0, 50)}`,
+				` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.buffer.lines[mark.line] ?? "").trim().slice(0, 50)}`,
 			);
 		editor.ui.popup =
 			["```", "mark   line  col text", ...rows, "```"].join("\n");
@@ -1267,7 +1276,7 @@ export const own: Record<string, Command> = {
 		// open a step at a time.
 		const name = arg.trim();
 		const dependents = command === "dependents";
-		const given = name ? editor.expandFile(name) : editor.filename;
+		const given = name ? editor.expandFile(name) : editor.buffer.filename;
 		if (given === undefined) {
 			if (!name) {
 				editor.error("E32: No file name");
@@ -1282,8 +1291,8 @@ export const own: Record<string, Command> = {
 			return;
 		}
 		const {host} = editor;
-		const current = editor.filename;
-		const lines = editor.lines;
+		const current = editor.buffer.filename;
+		const lines = editor.buffer.lines;
 		const graph = new ModuleGraph({
 			read: (file) => (file === current ? lines.join("\n") : host.read(file)),
 			exists: (file) => host.exists(file),
@@ -1329,7 +1338,8 @@ export const own: Record<string, Command> = {
 		Language.askServer(editor,
 			`Renaming to ${name}...`,
 			host.rename &&
-			((path) => host.rename!(path, editor.lines.join("\n"), line, col, name)),
+			((path) =>
+				host.rename!(path, editor.buffer.lines.join("\n"), line, col, name)),
 			(files) => {
 				const places = Language.applyFileEdits(editor, files);
 				if (!places) {

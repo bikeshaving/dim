@@ -44,7 +44,7 @@ function check(
 	cursor?: [number, number],
 ): void {
 	const editor = edit(text, keys);
-	assert.equal(editor.lines.join("\n"), expected);
+	assert.equal(editor.buffer.lines.join("\n"), expected);
 	if (cursor) {
 		assert.deepEqual([editor.cursor.line, editor.cursor.col], cursor);
 	}
@@ -203,7 +203,7 @@ test("scrolling keys work in visual mode and grow the selection", () => {
 	assert.equal(editor.mode, "visual-line");
 	assert.equal(editor.cursor.line, 9);
 	editor.feedKeys("d");
-	assert.equal(editor.lines[0], "line 10");
+	assert.equal(editor.buffer.lines[0], "line 10");
 	editor.feedKeys("v<C-f><C-b><C-e>zz");
 	assert.equal(editor.mode, "visual");
 });
@@ -285,7 +285,7 @@ test("files: write, quit and edit", () => {
 	const host = fakeHost({"a.txt": "one\ntwo\n"});
 	const editor = new Editor(host);
 	editor.open("a.txt");
-	assert.deepEqual(editor.lines, ["one", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
 	assert.equal(editor.ui.message?.text, '"a.txt" 2L, 8B');
 
 	editor.feedKeys("x:q<CR>");
@@ -306,7 +306,7 @@ test("files: write, quit and edit", () => {
 	assert.equal(host.quitCount, 2);
 
 	editor.feedKeys(":e!<CR>");
-	assert.deepEqual(editor.lines, ["ne", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["ne", "two"]);
 
 	editor.feedKeys("x:wq<CR>");
 	assert.equal(host.files.get("a.txt"), "e\ntwo\n");
@@ -328,10 +328,10 @@ test("files: new files, no name and line endings", () => {
 	assert.equal(editor.ui.message?.text, "E32: No file name");
 	editor.feedKeys("ihi<Esc>:w new.txt<CR>");
 	assert.equal(host.files.get("new.txt"), "hi\n");
-	assert.equal(editor.filename, "new.txt");
+	assert.equal(editor.buffer.filename, "new.txt");
 
 	editor.open("dos.txt");
-	assert.deepEqual(editor.lines, ["a", "b"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "b"]);
 	editor.feedKeys("x:w<CR>");
 	assert.equal(host.files.get("dos.txt"), "\r\nb\r\n");
 
@@ -426,34 +426,31 @@ test("indentation follows the file", () => {
 		shiftwidth: 2,
 	});
 	assert.equal(detectIndent(["a", "b"]), undefined);
-	assert.deepEqual(openFile("f() {\n\treturn 1;\n}", "j>>o2<Esc>").lines, [
-		"f() {",
-		"\t\treturn 1;",
-		"\t\t2",
-		"}",
-	]);
 	assert.deepEqual(
-		openFile("f() {\n    return 1;\n}", "j>>A<Tab>x<Esc>").lines,
+		openFile("f() {\n\treturn 1;\n}", "j>>o2<Esc>").buffer.lines,
+		["f() {", "\t\treturn 1;", "\t\t2", "}"],
+	);
+	assert.deepEqual(
+		openFile("f() {\n    return 1;\n}", "j>>A<Tab>x<Esc>").buffer.lines,
 		["f() {", "        return 1;   x", "}"],
 	);
 });
 
 test("backspace deletes spaces back to the last indent stop", () => {
-	assert.deepEqual(openFile("a\n    b\n        c", "jjI<BS><Esc>").lines, [
+	assert.deepEqual(
+		openFile("a\n    b\n        c", "jjI<BS><Esc>").buffer.lines,
+		["a", "    b", "    c"],
+	);
+	assert.deepEqual(openFile("a\n    b\n      c", "jjI<BS><Esc>").buffer.lines, [
 		"a",
 		"    b",
 		"    c",
 	]);
-	assert.deepEqual(openFile("a\n    b\n      c", "jjI<BS><Esc>").lines, [
-		"a",
-		"    b",
-		"    c",
-	]);
-	assert.deepEqual(openFile("a\n    b", ":set sts=0<CR>jI<BS><Esc>").lines, [
-		"a",
-		"   b",
-	]);
-	assert.deepEqual(openFile("a\n    b", "jA <BS><BS>c<Esc>").lines, [
+	assert.deepEqual(
+		openFile("a\n    b", ":set sts=0<CR>jI<BS><Esc>").buffer.lines,
+		["a", "   b"],
+	);
+	assert.deepEqual(openFile("a\n    b", "jA <BS><BS>c<Esc>").buffer.lines, [
 		"a",
 		"    c",
 	]);
@@ -480,18 +477,18 @@ test("dragging the mouse selects text", () => {
 	editor.drag(1, 3);
 	assert.equal(editor.mode, "visual");
 	editor.feed("d");
-	assert.deepEqual(editor.lines, ["one  five"]);
+	assert.deepEqual(editor.buffer.lines, ["one  five"]);
 });
 
 test("double-click selects a word and triple-click a line", () => {
 	const editor = edit("one two three\nfour", "");
 	editor.selectAt(0, 5, 2);
 	editor.feed("d");
-	assert.deepEqual(editor.lines, ["one  three", "four"]);
+	assert.deepEqual(editor.buffer.lines, ["one  three", "four"]);
 	editor.selectAt(1, 0, 3);
 	assert.equal(editor.mode, "visual-line");
 	editor.feed("d");
-	assert.deepEqual(editor.lines, ["one  three"]);
+	assert.deepEqual(editor.buffer.lines, ["one  three"]);
 });
 
 test("edits treat an emoji as one character", () => {
@@ -587,10 +584,10 @@ test("gd opens another file and <C-o> returns to the first", async () => {
 	);
 	editor.feedKeys("j<C-]>");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.filename, "b.ts");
+	assert.equal(editor.buffer.filename, "b.ts");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("<C-o>");
-	assert.equal(editor.filename, "a.ts");
+	assert.equal(editor.buffer.filename, "a.ts");
 	assert.equal(editor.cursor.line, 1);
 });
 
@@ -602,7 +599,7 @@ test("with nohidden, gd will not leave a file with unsaved changes", async () =>
 	editor.feedKeys(":set nohidden<CR>x");
 	editor.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.filename, "a.ts");
+	assert.equal(editor.buffer.filename, "a.ts");
 	assert.equal(editor.ui.message?.error, true);
 	assert.equal(editor.ui.message?.text.startsWith("E37"), true);
 });
@@ -638,11 +635,11 @@ test("gd opens a closed fold it lands in", async () => {
 		async () => [{path: "a.ts", line: 2, col: 2}],
 	);
 	editor.feedKeys("jzcgg");
-	assert.equal(editor.folds.hasClosed, true);
+	assert.equal(editor.buffer.folds.hasClosed, true);
 	editor.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
 	assert.equal(editor.cursor.line, 2);
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
 test("wrap keeps the view at the left edge and nowrap scrolls sideways", () => {
@@ -806,7 +803,7 @@ test("the tree's field holds the command, and editing it there runs another", as
 	assert.equal(editor.sidebar.tree?.typing, false);
 	assert.deepEqual(shown(editor), ["a.ts"]);
 	editor.feedKeys("<CR>");
-	assert.equal(editor.filename, "a.ts");
+	assert.equal(editor.buffer.filename, "a.ts");
 });
 
 test("gO lists symbols", async () => {
@@ -883,7 +880,7 @@ test("<M-o> grows a selection by syntax and <M-i> steps back", () => {
 	dim.feedKeys("<M-i>");
 	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 18]);
 	dim.feedKeys("d");
-	assert.equal(dim.lines[0], "const a = foo();");
+	assert.equal(dim.buffer.lines[0], "const a = foo();");
 });
 
 test("<M-i> back past the first step returns to normal mode", () => {
@@ -915,36 +912,50 @@ test(":! runs a shell command, filters lines through one, and :r reads its outpu
 	Screen.setSize(editor, 80, 23);
 	editor.open("a.txt");
 	editor.feedKeys(":%!sort<CR>");
-	assert.deepEqual(editor.lines, ["a", "b", "c"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "b", "c"]);
 	editor.feedKeys(":2,3!nope<CR>");
-	assert.deepEqual(editor.lines, ["a", "b", "c"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "b", "c"]);
 	assert.equal(editor.ui.message?.text, "sh: nope: not found");
 	editor.feedKeys("u");
-	assert.deepEqual(editor.lines, ["c", "b", "a"]);
+	assert.deepEqual(editor.buffer.lines, ["c", "b", "a"]);
 	editor.feedKeys(":r !date<CR>");
-	assert.deepEqual(editor.lines, ["c", "today", "b", "a"]);
+	assert.deepEqual(editor.buffer.lines, ["c", "today", "b", "a"]);
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys(":$r more.txt<CR>:0r!date<CR>");
-	assert.deepEqual(editor.lines, ["today", "c", "today", "b", "a", "x", "y"]);
+	assert.deepEqual(editor.buffer.lines, [
+		"today",
+		"c",
+		"today",
+		"b",
+		"a",
+		"x",
+		"y",
+	]);
 	editor.feedKeys(":!wc -l % \\%<CR>");
 	assert.equal(editor.term.pane?.command, "wc -l 'a.txt' %");
 	assert.deepEqual(ran, ["sort", "nope", "date", "date"]);
 });
 
 test(":g and :v run a command on matching lines", () => {
-	assert.deepEqual(edit("a1\nb\na2\nc\na3", ":g/a/d<CR>").lines, ["b", "c"]);
-	assert.deepEqual(edit("a1\nb\na2\nc", ":v/a/d<CR>").lines, ["a1", "a2"]);
-	assert.deepEqual(edit("a1\nb\na2", ":g/a/s/a/x/<CR>").lines, [
+	assert.deepEqual(edit("a1\nb\na2\nc\na3", ":g/a/d<CR>").buffer.lines, [
+		"b",
+		"c",
+	]);
+	assert.deepEqual(edit("a1\nb\na2\nc", ":v/a/d<CR>").buffer.lines, [
+		"a1",
+		"a2",
+	]);
+	assert.deepEqual(edit("a1\nb\na2", ":g/a/s/a/x/<CR>").buffer.lines, [
 		"x1",
 		"b",
 		"x2",
 	]);
-	assert.deepEqual(edit("a\nb\na", ":g/a/normal Aq<CR>").lines, [
+	assert.deepEqual(edit("a\nb\na", ":g/a/normal Aq<CR>").buffer.lines, [
 		"aq",
 		"b",
 		"aq",
 	]);
-	assert.deepEqual(edit("a\nb\na", ":g/a/t.<CR>").lines, [
+	assert.deepEqual(edit("a\nb\na", ":g/a/t.<CR>").buffer.lines, [
 		"a",
 		"a",
 		"b",
@@ -952,41 +963,56 @@ test(":g and :v run a command on matching lines", () => {
 		"a",
 	]);
 	const editor = edit("a1\nb\na2", ":g/a/d<CR>u");
-	assert.deepEqual(editor.lines, ["a1", "b", "a2"]);
+	assert.deepEqual(editor.buffer.lines, ["a1", "b", "a2"]);
 	assert.match(edit("a", ":g/zzz/d<CR>").ui.message?.text ?? "", /E486/);
 });
 
 test(":sort, :m, :t and :normal work on line ranges", () => {
-	assert.deepEqual(edit("c\nb\na\nb", ":sort<CR>").lines, ["a", "b", "b", "c"]);
-	assert.deepEqual(edit("c\nb\na\nb", ":sort u<CR>").lines, ["a", "b", "c"]);
-	assert.deepEqual(edit("c\nb\na", ":sort!<CR>").lines, ["c", "b", "a"]);
-	assert.deepEqual(edit("x10\nx9\nx100", ":sort n<CR>").lines, [
+	assert.deepEqual(edit("c\nb\na\nb", ":sort<CR>").buffer.lines, [
+		"a",
+		"b",
+		"b",
+		"c",
+	]);
+	assert.deepEqual(edit("c\nb\na\nb", ":sort u<CR>").buffer.lines, [
+		"a",
+		"b",
+		"c",
+	]);
+	assert.deepEqual(edit("c\nb\na", ":sort!<CR>").buffer.lines, ["c", "b", "a"]);
+	assert.deepEqual(edit("x10\nx9\nx100", ":sort n<CR>").buffer.lines, [
 		"x9",
 		"x10",
 		"x100",
 	]);
-	assert.deepEqual(edit("z\nc\nb\na", ":2,3sort<CR>").lines, [
+	assert.deepEqual(edit("z\nc\nb\na", ":2,3sort<CR>").buffer.lines, [
 		"z",
 		"b",
 		"c",
 		"a",
 	]);
-	assert.deepEqual(edit("a\nb\nc", ":1m$<CR>").lines, ["b", "c", "a"]);
-	assert.deepEqual(edit("a\nb\nc", ":3m0<CR>").lines, ["c", "a", "b"]);
-	assert.deepEqual(edit("a\nb\nc", ":2,3m0<CR>").lines, ["b", "c", "a"]);
-	assert.deepEqual(edit("a\nb\nc", ":1t.<CR>").lines, ["a", "a", "b", "c"]);
-	assert.deepEqual(edit("a\nb\nc", ":1,2co$<CR>").lines, [
+	assert.deepEqual(edit("a\nb\nc", ":1m$<CR>").buffer.lines, ["b", "c", "a"]);
+	assert.deepEqual(edit("a\nb\nc", ":3m0<CR>").buffer.lines, ["c", "a", "b"]);
+	assert.deepEqual(edit("a\nb\nc", ":2,3m0<CR>").buffer.lines, ["b", "c", "a"]);
+	assert.deepEqual(edit("a\nb\nc", ":1t.<CR>").buffer.lines, [
+		"a",
+		"a",
+		"b",
+		"c",
+	]);
+	assert.deepEqual(edit("a\nb\nc", ":1,2co$<CR>").buffer.lines, [
 		"a",
 		"b",
 		"c",
 		"a",
 		"b",
 	]);
-	assert.deepEqual(edit(
-		"a\nb\nc",
-		":%normal Ax<CR>",
-	).lines, ["ax", "bx", "cx"]);
-	assert.deepEqual(edit("a\nb\nc", ":2,3normal dd<CR>").lines, ["a"]);
+	assert.deepEqual(edit("a\nb\nc", ":%normal Ax<CR>").buffer.lines, [
+		"ax",
+		"bx",
+		"cx",
+	]);
+	assert.deepEqual(edit("a\nb\nc", ":2,3normal dd<CR>").buffer.lines, ["a"]);
 	const editor = edit("a\nb", "yyma:registers<CR>");
 	assert.match(editor.ui.popup ?? "", /"0 {3}a$/m);
 	editor.feedKeys("<Esc>:marks<CR>");
@@ -998,7 +1024,7 @@ test("gc comments lines out and back in, in the file's own style", () => {
 		const editor = new Editor(fakeHost({"a.ts": text}));
 		editor.open("a.ts");
 		editor.feedKeys(keys);
-		return editor.lines;
+		return editor.buffer.lines;
 	};
 	assert.deepEqual(ts("a\n  b\n", "gcc"), ["// a", "  b"]);
 	assert.deepEqual(ts("  a\n\n    b\n", "gcG"), ["  // a", "", "  //   b"]);
@@ -1009,7 +1035,7 @@ test("gc comments lines out and back in, in the file's own style", () => {
 		const editor = new Editor(fakeHost({[name]: "x\n"}));
 		editor.open(name);
 		editor.feedKeys("gcc");
-		return editor.lines;
+		return editor.buffer.lines;
 	};
 	assert.deepEqual(other("a.py"), ["# x"]);
 	assert.deepEqual(other("a.html"), ["<!-- x -->"]);
@@ -1018,40 +1044,44 @@ test("gc comments lines out and back in, in the file's own style", () => {
 	const html = new Editor(fakeHost({"a.html": "<!-- x -->\n"}));
 	html.open("a.html");
 	html.feedKeys("gcc");
-	assert.deepEqual(html.lines, ["x"]);
+	assert.deepEqual(html.buffer.lines, ["x"]);
 });
 
 test("it and at select a tag pair, and d/ deletes up to a match", () => {
-	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhdit").lines, [
+	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhdit").buffer.lines, [
 		"<a><b></b> x</a>",
 	]);
-	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhdat").lines, ["<a> x</a>"]);
-	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhd2it").lines, ["<a></a>"]);
+	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhdat").buffer.lines, [
+		"<a> x</a>",
+	]);
+	assert.deepEqual(edit("<a><b>hi</b> x</a>", "fhd2it").buffer.lines, [
+		"<a></a>",
+	]);
 	assert.deepEqual(
-		edit('<div class="a>b">\n  one\n</div>', "jcitnew<Esc>").lines,
+		edit('<div class="a>b">\n  one\n</div>', "jcitnew<Esc>").buffer.lines,
 		['<div class="a>b">new</div>'],
 	);
-	assert.deepEqual(edit("<p>a <br/> b</p>", "fadit").lines, ["<p></p>"]);
-	assert.deepEqual(edit("one two three", "d/thr<CR>").lines, ["three"]);
-	assert.deepEqual(edit("one two three", "$d?tw<CR>").lines, ["one e"]);
-	assert.deepEqual(edit("a\nb x\nc x", "d/x<CR>j0.").lines, ["x", "x"]);
-	assert.deepEqual(edit("one two", "c/two<CR>1 <Esc>").lines, ["1 two"]);
+	assert.deepEqual(edit("<p>a <br/> b</p>", "fadit").buffer.lines, ["<p></p>"]);
+	assert.deepEqual(edit("one two three", "d/thr<CR>").buffer.lines, ["three"]);
+	assert.deepEqual(edit("one two three", "$d?tw<CR>").buffer.lines, ["one e"]);
+	assert.deepEqual(edit("a\nb x\nc x", "d/x<CR>j0.").buffer.lines, ["x", "x"]);
+	assert.deepEqual(edit("one two", "c/two<CR>1 <Esc>").buffer.lines, ["1 two"]);
 });
 
 test("<C-n> and <C-p> complete the word being typed from the buffer, nearest first", () => {
 	const editor = edit("format formula\nx\nfortune", "jA fo<C-n>");
-	assert.equal(editor.lines[1], "x format");
+	assert.equal(editor.buffer.lines[1], "x format");
 	assert.equal(editor.ui.popup, "```menu\n> format\n  formula\n  fortune\n```");
 	editor.feedKeys("<C-n>");
-	assert.equal(editor.lines[1], "x formula");
+	assert.equal(editor.buffer.lines[1], "x formula");
 	editor.feedKeys("<C-n><C-n>");
-	assert.equal(editor.lines[1], "x fo");
+	assert.equal(editor.buffer.lines[1], "x fo");
 	editor.feedKeys("<C-p>");
-	assert.equal(editor.lines[1], "x fortune");
+	assert.equal(editor.buffer.lines[1], "x fortune");
 	editor.feedKeys(" fort<C-p><Esc>");
-	assert.equal(editor.lines[1], "x fortune fortune");
+	assert.equal(editor.buffer.lines[1], "x fortune fortune");
 	editor.feedKeys("u");
-	assert.equal(editor.lines[1], "x");
+	assert.equal(editor.buffer.lines[1], "x");
 	assert.equal(
 		edit("abc", "Azz<C-n>").ui.message?.text,
 		"No word to complete with",
@@ -1059,32 +1089,36 @@ test("<C-n> and <C-p> complete the word being typed from the buffer, nearest fir
 });
 
 test("mappings turn keys into other keys, per mode", () => {
-	assert.deepEqual(edit("a b c", ":nnoremap Q dw<CR>QQ").lines, ["c"]);
-	assert.deepEqual(edit("a b c", ":nmap <lt>Space>x dw<CR> x").lines, ["b c"]);
-	assert.deepEqual(edit(
-		"abc",
-		":inoremap jk <lt>Esc><CR>Axjk",
-	).lines, ["abcx"]);
+	assert.deepEqual(edit("a b c", ":nnoremap Q dw<CR>QQ").buffer.lines, ["c"]);
+	assert.deepEqual(edit("a b c", ":nmap <lt>Space>x dw<CR> x").buffer.lines, [
+		"b c",
+	]);
+	assert.deepEqual(edit("abc", ":inoremap jk <lt>Esc><CR>Axjk").buffer.lines, [
+		"abcx",
+	]);
 	assert.equal(edit("abc", ":inoremap jk <lt>Esc><CR>Axjk").mode, "normal");
-	assert.deepEqual(edit("abc", ":inoremap jk <lt>Esc><CR>Ajxjjk").lines, [
-		"abcjxj",
-	]);
-	assert.deepEqual(edit("a b", ":nnoremap j dw<CR>:nnoremap Q j<CR>Q").lines, [
-		"a b",
-	]);
-	assert.deepEqual(edit(
-		"a b",
-		":nnoremap x dw<CR>:nmap Q x<CR>Q",
-	).lines, ["b"]);
-	assert.deepEqual(edit("a b", ":vnoremap Q d<CR>vQ").lines, [" b"]);
-	assert.deepEqual(edit("a b", ":nnoremap Q dw<CR>:nunmap Q<CR>Q").lines, [
-		"a b",
-	]);
 	assert.deepEqual(
-		edit("a b c", ":nnoremap gz dw<CR>:nnoremap gzz dd<CR>gzx").lines,
+		edit("abc", ":inoremap jk <lt>Esc><CR>Ajxjjk").buffer.lines,
+		["abcjxj"],
+	);
+	assert.deepEqual(
+		edit("a b", ":nnoremap j dw<CR>:nnoremap Q j<CR>Q").buffer.lines,
+		["a b"],
+	);
+	assert.deepEqual(
+		edit("a b", ":nnoremap x dw<CR>:nmap Q x<CR>Q").buffer.lines,
+		["b"],
+	);
+	assert.deepEqual(edit("a b", ":vnoremap Q d<CR>vQ").buffer.lines, [" b"]);
+	assert.deepEqual(
+		edit("a b", ":nnoremap Q dw<CR>:nunmap Q<CR>Q").buffer.lines,
+		["a b"],
+	);
+	assert.deepEqual(
+		edit("a b c", ":nnoremap gz dw<CR>:nnoremap gzz dd<CR>gzx").buffer.lines,
 		[" c"],
 	);
-	assert.deepEqual(edit("abc", ":nnoremap Q x<CR>dQ").lines, ["abc"]);
+	assert.deepEqual(edit("abc", ":nnoremap Q x<CR>dQ").buffer.lines, ["abc"]);
 });
 
 test("a file changed on disk loads into a buffer with nothing unsaved", () => {
@@ -1093,12 +1127,12 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	editor.open("a.txt");
 	assert.deepEqual(editor.openFiles(), ["a.txt"]);
 	editor.fileChanged("a.txt", "one\n2\nthree\n");
-	assert.deepEqual(editor.lines, ["one", "2", "three"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "2", "three"]);
 	assert.equal(editor.modified, false);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.lines, ["one", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
 	editor.fileChanged("a.txt", "other\n");
-	assert.deepEqual(editor.lines, ["one", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
 	assert.match(
 		editor.ui.message?.text ?? "",
 		/changed on disk and has unsaved changes/,
@@ -1126,59 +1160,74 @@ test("<C-v> selects a block: delete, change, insert, append, yank and put", () =
 	editor.feedKeys("<C-v>");
 	assert.equal(editor.mode, "normal");
 	editor.feedKeys("gvd");
-	assert.deepEqual(editor.lines, ["bcd", "fgh", "ijkl"]);
+	assert.deepEqual(editor.buffer.lines, ["bcd", "fgh", "ijkl"]);
 	check(text, "l<C-v>jjIx<Esc>u", text);
 });
 
 test("| runs commands one after another, and stops at the first that fails", () => {
-	assert.deepEqual(edit("b\na\nc", ":sort | 1d<CR>").lines, ["b", "c"]);
-	assert.deepEqual(edit("b\na\nc", ":nosuch | 1d<CR>").lines, ["b", "a", "c"]);
-	assert.deepEqual(edit("a b", ":s/a\\|b/x/g<CR>").lines, ["x x"]);
-	assert.deepEqual(edit("a\nb", ":g/a/s/a/x/ | s/x/y/<CR>").lines, ["y", "b"]);
+	assert.deepEqual(edit("b\na\nc", ":sort | 1d<CR>").buffer.lines, ["b", "c"]);
+	assert.deepEqual(edit("b\na\nc", ":nosuch | 1d<CR>").buffer.lines, [
+		"b",
+		"a",
+		"c",
+	]);
+	assert.deepEqual(edit("a b", ":s/a\\|b/x/g<CR>").buffer.lines, ["x x"]);
+	assert.deepEqual(edit("a\nb", ":g/a/s/a/x/ | s/x/y/<CR>").buffer.lines, [
+		"y",
+		"b",
+	]);
 });
 
 test("ex addresses take a search, and more commands run on lines", () => {
-	assert.deepEqual(edit("a\nb\nc\nd", ":/c/d<CR>").lines, ["a", "b", "d"]);
-	assert.deepEqual(edit("a\nb\nc\nd", ":/b/,/c/d<CR>").lines, ["a", "d"]);
-	assert.equal(edit("a\nb\nc", ":=<CR>").ui.message?.text, "3");
-	assert.equal(edit("a\nb\nc", ":2p<CR>").ui.message?.text, "b");
-	assert.deepEqual(edit("  a", ":center 9<CR>").lines, ["    a"]);
-	assert.deepEqual(edit("a", ":right 4<CR>").lines, ["   a"]);
-	assert.deepEqual(edit("   a", ":left<CR>").lines, ["a"]);
-	const marked = edit("a\nb\nc", ":2mark x<CR>:'xd<CR>");
-	assert.deepEqual(marked.lines, ["a", "c"]);
-	assert.deepEqual(edit("a\nb\nc", "jmxgg:delmarks x<CR>:'xd<CR>").lines, [
+	assert.deepEqual(edit("a\nb\nc\nd", ":/c/d<CR>").buffer.lines, [
 		"a",
 		"b",
-		"c",
+		"d",
 	]);
+	assert.deepEqual(edit(
+		"a\nb\nc\nd",
+		":/b/,/c/d<CR>",
+	).buffer.lines, ["a", "d"]);
+	assert.equal(edit("a\nb\nc", ":=<CR>").ui.message?.text, "3");
+	assert.equal(edit("a\nb\nc", ":2p<CR>").ui.message?.text, "b");
+	assert.deepEqual(edit("  a", ":center 9<CR>").buffer.lines, ["    a"]);
+	assert.deepEqual(edit("a", ":right 4<CR>").buffer.lines, ["   a"]);
+	assert.deepEqual(edit("   a", ":left<CR>").buffer.lines, ["a"]);
+	const marked = edit("a\nb\nc", ":2mark x<CR>:'xd<CR>");
+	assert.deepEqual(marked.buffer.lines, ["a", "c"]);
+	assert.deepEqual(
+		edit("a\nb\nc", "jmxgg:delmarks x<CR>:'xd<CR>").buffer.lines,
+		["a", "b", "c"],
+	);
 	assert.deepEqual(
 		edit(
 			"abc",
 			":let mapleader = \",\"<CR>:nnoremap <lt>leader>x dd<CR>,x",
-		).lines,
+		).buffer.lines,
 		[""],
 	);
-	assert.deepEqual(edit("abc", ":command Wipe %d<CR>:Wipe<CR>").lines, [""]);
+	assert.deepEqual(edit("abc", ":command Wipe %d<CR>:Wipe<CR>").buffer.lines, [
+		"",
+	]);
 	assert.deepEqual(
-		edit("b\na", ":command -nargs=* S sort <lt>args><CR>:S u<CR>").lines,
+		edit("b\na", ":command -nargs=* S sort <lt>args><CR>:S u<CR>").buffer.lines,
 		["a", "b"],
 	);
-	assert.deepEqual(edit("", ":iab teh the<CR>iteh cat teh<Esc>").lines, [
+	assert.deepEqual(edit("", ":iab teh the<CR>iteh cat teh<Esc>").buffer.lines, [
 		"the cat teh",
 	]);
-	assert.deepEqual(edit("a\nb", ":silent 2d<CR>").lines, ["a"]);
+	assert.deepEqual(edit("a\nb", ":silent 2d<CR>").buffer.lines, ["a"]);
 	assert.deepEqual(
-		edit("a\nb", ":set nocompatible mouse=a tw=40<CR>:2d<CR>").lines,
+		edit("a\nb", ":set nocompatible mouse=a tw=40<CR>:2d<CR>").buffer.lines,
 		["a"],
 	);
 	assert.deepEqual(edit("a\nb", "yy:@\"<CR>").ui.message?.error, true);
-	assert.deepEqual(edit("2d\nb\nc", "yy:@\"<CR>").lines, ["2d", "c"]);
+	assert.deepEqual(edit("2d\nb\nc", "yy:@\"<CR>").buffer.lines, ["2d", "c"]);
 });
 
 test(":earlier and :later move through the text by the clock", () => {
 	const editor = edit("one", "");
-	const log = (editor as unknown as {editLog: Array<{time: number}>}).editLog;
+	const log = editor.buffer.editLog;
 	editor.feedKeys("Atwo<Esc>");
 	editor.feedKeys("Athree<Esc>");
 	const now = Date.now();
@@ -1187,20 +1236,20 @@ test(":earlier and :later move through the text by the clock", () => {
 	for (const logged of log.slice(1, -1)) {
 		logged.time = now - 60000;
 	}
-	const text = editor.lines[0];
+	const text = editor.buffer.lines[0];
 	assert.equal(text, "onetwothree");
 	editor.feedKeys(":earlier 30s<CR>");
-	assert.notEqual(editor.lines[0], text);
-	const middle = editor.lines[0];
+	assert.notEqual(editor.buffer.lines[0], text);
+	const middle = editor.buffer.lines[0];
 	editor.feedKeys(":earlier 5m<CR>");
-	assert.equal(editor.lines[0], "one");
+	assert.equal(editor.buffer.lines[0], "one");
 	editor.feedKeys(":later 290s<CR>");
-	assert.equal(editor.lines[0], middle);
+	assert.equal(editor.buffer.lines[0], middle);
 	editor.feedKeys(":later 1h<CR>");
-	assert.equal(editor.lines[0], text);
+	assert.equal(editor.buffer.lines[0], text);
 	editor.feedKeys("u");
-	assert.equal(editor.lines[0], middle);
-	assert.equal(edit("a", "xu:earlier 1<CR>").lines[0], "a");
+	assert.equal(editor.buffer.lines[0], middle);
+	assert.equal(edit("a", "xu:earlier 1<CR>").buffer.lines[0], "a");
 });
 
 test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find", () => {
@@ -1219,16 +1268,16 @@ test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find",
 	const editor = new Editor(host);
 	editor.open("a.txt");
 	editor.feedKeys(":saveas b.txt<CR>");
-	assert.equal(editor.filename, "b.txt");
+	assert.equal(editor.buffer.filename, "b.txt");
 	assert.equal(host.files.get("b.txt"), "one\ntwo\n");
 	assert.equal(editor.modified, false);
 	editor.feedKeys(":2w part.txt<CR>:1w >> part.txt<CR>");
 	assert.equal(host.files.get("part.txt"), "two\none\n");
 	editor.feedKeys(":cd sub<CR>");
 	assert.equal(cwd, "/work/sub");
-	assert.equal(editor.filename, "../b.txt");
+	assert.equal(editor.buffer.filename, "../b.txt");
 	editor.feedKeys(":cd -<CR>");
-	assert.equal(editor.filename, "b.txt");
+	assert.equal(editor.buffer.filename, "b.txt");
 	editor.feedKeys(":cd<CR>");
 	assert.equal(cwd, "/home/me");
 	editor.feedKeys(":cd /work<CR>:source init<CR>");
@@ -1237,7 +1286,7 @@ test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find",
 	editor.feedKeys(":autocmd BufWritePre *.txt %s/one/1/e<CR>:w<CR>");
 	assert.equal(host.files.get("b.txt"), "1\ntwo\n");
 	editor.feedKeys(":find deep/b.txt<CR>");
-	assert.equal(editor.filename, "src/deep/b.txt");
+	assert.equal(editor.buffer.filename, "src/deep/b.txt");
 });
 
 test("surround: ys adds a pair, cs changes it, ds removes it, S wraps a selection", () => {
@@ -1322,9 +1371,9 @@ test("gf opens the file under the cursor", () => {
 	const editor = new Editor(host);
 	editor.open("src/a.ts");
 	editor.feedKeys("fbgf");
-	assert.equal(editor.filename, "src/b.ts");
+	assert.equal(editor.buffer.filename, "src/b.ts");
 	editor.feedKeys("<C-o>jfngf");
-	assert.equal(editor.filename, "notes.md");
+	assert.equal(editor.buffer.filename, "notes.md");
 	assert.equal(editor.cursor.line, 1);
 });
 
@@ -1383,19 +1432,19 @@ test("mappings wait only so long for a longer one", async () => {
 		":set timeoutlen=20<CR>:nnoremap gz x<CR>:nnoremap gzz dd<CR>",
 	);
 	editor.feedKeys("gz");
-	assert.deepEqual(editor.lines, ["abc"]);
+	assert.deepEqual(editor.buffer.lines, ["abc"]);
 	await new Promise((done) => setTimeout(done, 60));
-	assert.deepEqual(editor.lines, ["bc"]);
+	assert.deepEqual(editor.buffer.lines, ["bc"]);
 });
 
 test("marks stay on their text as lines are added and removed around them", () => {
 	const editor = edit("a\nb\nc\nd", "jjmxggOnew<Esc>");
 	editor.feedKeys("'x");
-	assert.equal(editor.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
 	editor.feedKeys("ggdd'x");
-	assert.equal(editor.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
 	editor.feedKeys("uu'x");
-	assert.equal(editor.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
 	check("one two three", "wmxgg0iab <Esc>`xD", "ab one ");
 });
 
@@ -1405,14 +1454,14 @@ test("capital marks name a file, and registers % : / . hold what they should", (
 	const editor = new Editor(host);
 	editor.open("a.txt");
 	editor.feedKeys("jmA:e b.txt<CR>'A");
-	assert.equal(editor.filename, "a.txt");
+	assert.equal(editor.buffer.filename, "a.txt");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("\"%p");
-	assert.equal(editor.lines[1], "ta.txtwo");
+	assert.equal(editor.buffer.lines[1], "ta.txtwo");
 	editor.feedKeys("ohello<Esc>o<C-r>.<Esc>");
-	assert.equal(editor.lines[3], "hello");
+	assert.equal(editor.buffer.lines[3], "hello");
 	editor.feedKeys("/one<CR>:s/one/<C-r>//<CR>");
-	assert.equal(editor.lines[0], "one");
+	assert.equal(editor.buffer.lines[0], "one");
 });
 
 test("history, places and undo come back in the next run", () => {
@@ -1451,7 +1500,7 @@ test("history, places and undo come back in the next run", () => {
 	second.open("a.txt");
 	assert.equal(second.cursor.line, 1);
 	second.feedKeys("u");
-	assert.deepEqual(second.lines, ["one", "two", "three"]);
+	assert.deepEqual(second.buffer.lines, ["one", "two", "three"]);
 	second.feedKeys(":<Up>");
 	assert.equal(second.command.line.text, "set undofile");
 	second.feedKeys("<Esc><C-r>:diff opened<CR>");
@@ -1464,7 +1513,7 @@ test("history, places and undo come back in the next run", () => {
 	third.feedKeys(":set undofile<CR>");
 	third.open("a.txt");
 	third.feedKeys("u");
-	assert.deepEqual(third.lines, ["changed"]);
+	assert.deepEqual(third.buffer.lines, ["changed"]);
 });
 
 test("the completion menu: language server, lines, files, and following the typing", async () => {
@@ -1485,27 +1534,27 @@ test("the completion menu: language server, lines, files, and following the typi
 	editor.open("src/a.ts");
 	editor.feedKeys("jA<C-x><C-o>");
 	await new Promise((done) => setTimeout(done, 0));
-	assert.equal(editor.lines[1], "valueOf");
+	assert.equal(editor.buffer.lines[1], "valueOf");
 	assert.match(
 		editor.ui.popup ?? "",
 		/> valueOf {2}method\n {2}value {2}variable/,
 	);
 	editor.feedKeys("<C-n>");
-	assert.equal(editor.lines[1], "value");
+	assert.equal(editor.buffer.lines[1], "value");
 	editor.feedKeys("<C-e>");
-	assert.equal(editor.lines[1], "val");
+	assert.equal(editor.buffer.lines[1], "val");
 	editor.feedKeys("<C-n><C-y>;<Esc>");
-	assert.equal(editor.lines[1], "value;");
+	assert.equal(editor.buffer.lines[1], "value;");
 	assert.equal(editor.mode, "normal");
 	editor.feedKeys("ocon<C-x><C-l><Esc>");
-	assert.equal(editor.lines[2], "const value = 1;");
+	assert.equal(editor.buffer.lines[2], "const value = 1;");
 	editor.feedKeys("o./a<C-x><C-f><C-n><Esc>");
-	assert.equal(editor.lines[3], "./about/");
+	assert.equal(editor.buffer.lines[3], "./about/");
 	editor.feedKeys(":set autocomplete<CR>ova");
 	assert.match(editor.ui.popup ?? "", / {2}value/);
-	assert.equal(editor.lines[4], "va");
+	assert.equal(editor.buffer.lines[4], "va");
 	editor.feedKeys("<C-n><Esc>");
-	assert.equal(editor.lines[4], "value");
+	assert.equal(editor.buffer.lines[4], "value");
 	editor.feedKeys("of(<C-s>");
 	await new Promise((done) => setTimeout(done, 0));
 	assert.match(editor.ui.popup ?? "", /f\(a: number\)/);
@@ -1531,13 +1580,13 @@ test(":s flags: c asks at each match, n counts, e keeps quiet; \\u and \\U chang
 	const editor = edit("a a a\na", ":%s/a/b/gc<CR>");
 	assert.match(editor.ui.message?.text ?? "", /replace with b/);
 	editor.feedKeys("yny");
-	assert.deepEqual(editor.lines, ["b a b", "a"]);
+	assert.deepEqual(editor.buffer.lines, ["b a b", "a"]);
 	editor.feedKeys("q");
-	assert.deepEqual(editor.lines, ["b a b", "a"]);
+	assert.deepEqual(editor.buffer.lines, ["b a b", "a"]);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.lines, ["a a a", "a"]);
+	assert.deepEqual(editor.buffer.lines, ["a a a", "a"]);
 	editor.feedKeys(":%s/a/b/gc<CR>na");
-	assert.deepEqual(editor.lines, ["a b b", "b"]);
+	assert.deepEqual(editor.buffer.lines, ["a b b", "b"]);
 	assert.equal(
 		edit("a a\na", ":%s/a//gn<CR>").ui.message?.text,
 		"3 matches on 2 lines",
@@ -1557,13 +1606,16 @@ test("pasting over a selection replaces it", () => {
 		editor.paste(pasted);
 		return editor;
 	};
-	assert.deepEqual(paste("foo bar baz", "wviw", "XY").lines, ["foo XY baz"]);
-	assert.deepEqual(paste(
-		"a\nb\nc",
-		"jV",
-		"X\nY\n",
-	).lines, ["a", "X", "Y", "c"]);
-	assert.deepEqual(paste("abc\ndef\nghi", "l<C-v>j", "Z").lines, [
+	assert.deepEqual(paste("foo bar baz", "wviw", "XY").buffer.lines, [
+		"foo XY baz",
+	]);
+	assert.deepEqual(paste("a\nb\nc", "jV", "X\nY\n").buffer.lines, [
+		"a",
+		"X",
+		"Y",
+		"c",
+	]);
+	assert.deepEqual(paste("abc\ndef\nghi", "l<C-v>j", "Z").buffer.lines, [
 		"aZc",
 		"df",
 		"ghi",
@@ -1571,7 +1623,7 @@ test("pasting over a selection replaces it", () => {
 	const editor = paste("foo bar", "yiwwviw", "XY");
 	assert.equal(editor.mode, "normal");
 	editor.feedKeys("P");
-	assert.deepEqual(editor.lines, ["foo XfooY"]);
+	assert.deepEqual(editor.buffer.lines, ["foo XfooY"]);
 });
 
 test("a command typed from visual mode keeps its selection showing until it runs", () => {
@@ -1583,7 +1635,7 @@ test("a command typed from visual mode keeps its selection showing until it runs
 		to: 2,
 	});
 	dim.feedKeys("d<CR>");
-	assert.deepEqual(dim.lines, ["a", "d"]);
+	assert.deepEqual(dim.buffer.lines, ["a", "d"]);
 	assert.equal(Visual.shownSelection(dim), undefined);
 	dim.feedKeys(":");
 	assert.equal(Visual.shownSelection(dim), undefined);

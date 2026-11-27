@@ -22,7 +22,9 @@ export function setLead(editor: Editor, rows: number): void {
 
 // Where the file in hand comes in the series, if it's in it.
 export function seriesAt(editor: Editor): number {
-	return editor.seriesHere.indexOf(editor.filename ?? editor.page ?? "");
+	return editor.seriesHere.indexOf(
+		editor.buffer.filename ?? editor.buffer.page ?? "",
+	);
 }
 
 // What a pane with so many rows to spare shows of another file: its
@@ -129,7 +131,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 	} else {
 		Commands.edit(editor, path, false);
 	}
-	if ((editor.filename ?? editor.page) !== path) {
+	if ((editor.buffer.filename ?? editor.buffer.page) !== path) {
 		return;
 	}
 	Folding.refold(editor);
@@ -142,7 +144,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		setLead(editor, jump ? 1 : lead + used + 1);
 	} else {
 		const last = Folding.rowStart(editor, editor.last);
-		editor.cursor = {line: last, col: firstNonBlank(editor.lines[last])};
+		editor.cursor = {line: last, col: firstNonBlank(editor.buffer.lines[last])};
 		// Its last row goes over the name of the file left.
 		const room = Math.max(0, lead - 1);
 		setLead(editor, 0);
@@ -165,7 +167,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 	// The message line says which file this is now.
 	const series = editor.seriesHere;
 	editor.info(
-		`"${path}" ${editor.lines.length} line${editor.lines.length === 1 ? "" : "s"}, ${series.indexOf(path) + 1} of ${series.length}`,
+		`"${path}" ${editor.buffer.lines.length} line${editor.buffer.lines.length === 1 ? "" : "s"}, ${series.indexOf(path) + 1} of ${series.length}`,
 	);
 }
 

@@ -925,7 +925,7 @@ export function mountView(
 		offsets: number[];
 		columns: number;
 	} {
-		const source = editor.lines[line];
+		const source = editor.buffer.lines[line];
 		const {tabstop, list, wrap} = editor.options;
 		const trailing = list ? source.replace(/ +$/, "").length : source.length;
 		const start = editor.left;
@@ -1160,7 +1160,7 @@ export function mountView(
 					? whole.slice(0, room)
 					: whole;
 				const text = suffix ? `${code} ${suffix}` : code || " ";
-				const source = editor.lines[shown];
+				const source = editor.buffer.lines[shown];
 				const indent = Math.min(
 					code.length,
 					offsets[source.length - source.trimStart().length] ?? 0,
@@ -1172,8 +1172,8 @@ export function mountView(
 					: fillRow(rowElement, blank, text, [], text.length, state?.row);
 				pane.rowState.set(rowElement, {key, row});
 				setClass(rowElement, "row folded");
-				const spans = editor.syntax && editor.filetype
-					? editor.parsed.spans(shown, shown)
+				const spans = editor.syntax && editor.buffer.filetype
+					? editor.buffer.parsed.spans(shown, shown)
 					: [];
 				const marks = spans.map((piece): Mark => [
 					piece.group === "special" ? "special-syntax" : piece.group,
@@ -1186,7 +1186,7 @@ export function mountView(
 				markerRows.set(line, {row, indent, marks});
 				return;
 			}
-			const source = editor.lines[line];
+			const source = editor.buffer.lines[line];
 			const last = at.to >= source.length;
 			// A file's row in the tree ends with how many lines it has.
 			const count = pane === side ? Sidebar.treeCount(editor, line) : "";
@@ -1282,7 +1282,7 @@ export function mountView(
 		if (colorcolumn > 0) {
 			// The column is marked where text reaches it.
 			for (const line of rows.keys()) {
-				const text = editor.lines[line];
+				const text = editor.buffer.lines[line];
 				const col = colFromDisplay(text, colorcolumn - 1, tabstop);
 				if (col < text.length) {
 					mark("column", line, col, col + 1);
@@ -1290,10 +1290,10 @@ export function mountView(
 			}
 		}
 
-		if (editor.syntax && editor.filetype) {
-			editor.parsed.setFiletype(editor.filetype);
-			editor.parsed.update(editor.lines, editor.revision);
-			for (const piece of editor.parsed.spans(top, bottom)) {
+		if (editor.syntax && editor.buffer.filetype) {
+			editor.buffer.parsed.setFiletype(editor.buffer.filetype);
+			editor.buffer.parsed.update(editor.buffer.lines, editor.revision);
+			for (const piece of editor.buffer.parsed.spans(top, bottom)) {
 				mark(
 					piece.group === "special" ? "special-syntax" : piece.group,
 					piece.line,
@@ -1304,7 +1304,7 @@ export function mountView(
 		}
 
 		for (const line of rows.keys()) {
-			const source = editor.lines[line];
+			const source = editor.buffer.lines[line];
 			const {list} = editor.options;
 			const trailing = source.replace(/ +$/, "").length;
 			for (let i = 0; i < source.length; i++) {
@@ -1328,7 +1328,7 @@ export function mountView(
 					const from = line === note.line ? note.col : 0;
 					const to = line === note.endLine
 						? Math.max(note.endCol, from + 1)
-						: editor.lines[line]?.length ?? 0;
+						: editor.buffer.lines[line]?.length ?? 0;
 					mark(`note-${note.severity}`, line, from, to);
 				}
 			}
@@ -1339,7 +1339,7 @@ export function mountView(
 			: undefined;
 		if (search) {
 			for (const line of rows.keys()) {
-				for (const match of editor.lines[line].matchAll(search)) {
+				for (const match of editor.buffer.lines[line].matchAll(search)) {
 					if (match[0].length) {
 						mark("search", line, match.index, match.index + match[0].length);
 					}
@@ -1357,7 +1357,7 @@ export function mountView(
 		if (selection) {
 			const {range, block} = selection;
 			for (const line of rows.keys()) {
-				const length = editor.lines[line].length;
+				const length = editor.buffer.lines[line].length;
 				if (block) {
 					const [from, to] = Visual.blockCols(editor, line, block);
 					if (line >= block.from && line <= block.to && to > from) {
@@ -1425,7 +1425,7 @@ export function mountView(
 				.get(editor.cursor.line)
 				?.find((each) => col >= each.from && (each.last || col < each.to));
 			if (segment) {
-				const source = editor.lines[editor.cursor.line];
+				const source = editor.buffer.lines[editor.cursor.line];
 				const length = segment.row.text.data.length;
 				let offset = offsetOf(segment, col);
 				const insert = editor.mode === "insert" || editor.mode === "replace";
@@ -1489,7 +1489,10 @@ export function mountView(
 			for (const part of above) {
 				row = glimpse(Math.max(0, row), part);
 			}
-			nameRow(all[lead - 1], editor.filename ?? editor.page ?? "");
+			nameRow(
+				all[lead - 1],
+				editor.buffer.filename ?? editor.buffer.page ?? "",
+			);
 		}
 		let row =
 			lead + pane.screen.filter((each) => each.line <= editor.last).length;
@@ -1510,7 +1513,7 @@ export function mountView(
 		const at = pane.screen[row];
 		const line = at && at.line <= editor.last ? at.line : editor.last;
 		const start = at && at.line <= editor.last
-			? displayCol(editor.lines[line], at.from, editor.options.tabstop)
+			? displayCol(editor.buffer.lines[line], at.from, editor.options.tabstop)
 			: 0;
 		const column =
 			x -
@@ -1873,7 +1876,7 @@ export function mountView(
 		const key =
 			visible
 				.map((line) =>
-					`${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.lines[line]}`,
+					`${line}\u0000${gutterLabel(line, gutter)?.text ?? ""}\u0000${editor.buffer.lines[line]}`,
 				)
 				.join("\u0001") +
 			`\u0002${skipped}` +
@@ -1903,7 +1906,7 @@ export function mountView(
 				);
 				row.dataset.line = String(line);
 				const marks = editor
-					.parsed.spans(line, line)
+					.buffer.parsed.spans(line, line)
 					.map((piece): Mark => [
 						piece.group === "special" ? "special-syntax" : piece.group,
 						offsets[piece.from] ?? 0,
@@ -1944,7 +1947,7 @@ export function mountView(
 		}
 		const ctx = pane.minimap.getContext("2d")!;
 		const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-		const scale = Math.max(1, editor.lines.length / height);
+		const scale = Math.max(1, editor.buffer.lines.length / height);
 		const errors = new Set(
 			notes
 				.filter((note) => note.severity === "error")
@@ -1968,7 +1971,7 @@ export function mountView(
 			for (let line = first; line <= end; line++) {
 				error ||= errors.has(line);
 			}
-			const source = editor.lines[first];
+			const source = editor.buffer.lines[first];
 			const indent = displayCol(
 				source,
 				source.length - source.trimStart().length,
@@ -2017,7 +2020,7 @@ export function mountView(
 			1,
 			Math.floor(pickerPreview.getBoundingClientRect().height),
 		);
-		if (path !== previewPath || path === editor.filename) {
+		if (path !== previewPath || path === editor.buffer.filename) {
 			previewPath = path;
 			previewVersion++;
 			let content: string | undefined;
@@ -2026,8 +2029,8 @@ export function mountView(
 			} catch (_err) {
 				content = undefined;
 			}
-			previewLines = path === editor.filename && path !== undefined
-				? editor.lines
+			previewLines = path === editor.buffer.filename && path !== undefined
+				? editor.buffer.lines
 				: content === undefined || content.includes("\u0000")
 				? []
 				: content.split("\n");
@@ -2320,16 +2323,20 @@ export function mountView(
 	}
 
 	let sentRevision = editor.revision;
-	let sentFile = editor.filename;
+	let sentFile = editor.buffer.filename;
 
 	function tellServer(): void {
-		if (editor.revision === sentRevision && editor.filename === sentFile) {
+		if (
+			editor.revision === sentRevision && editor.buffer.filename === sentFile
+		) {
 			return;
 		}
 		sentRevision = editor.revision;
-		sentFile = editor.filename;
-		if (editor.filename !== undefined) {
-			editor.host.textChanged?.(editor.filename, () => editor.lines.join("\n"));
+		sentFile = editor.buffer.filename;
+		if (editor.buffer.filename !== undefined) {
+			editor.host.textChanged?.(editor.buffer.filename, () =>
+				editor.buffer.lines.join("\n"),
+			);
 		}
 	}
 
@@ -2452,7 +2459,7 @@ export function mountView(
 
 	function jumpFromMap(event: MouseEvent): void {
 		const box = pane.minimap.getBoundingClientRect();
-		const scale = Math.max(1, editor.lines.length / (box.height * 2));
+		const scale = Math.max(1, editor.buffer.lines.length / (box.height * 2));
 		const y = Math.max(0, Math.min(box.height - 1, event.clientY - box.top));
 		editor.click(Math.min(editor.last, Math.floor(y * 2 * scale)), 0);
 		editor.feed("zz");

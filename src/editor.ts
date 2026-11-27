@@ -49,7 +49,7 @@ import {
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
-import {Buffer, BUFFER_FIELDS, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
+import {Buffer, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
 import type {CommandLineState} from "./cmdline.ts";
@@ -845,42 +845,11 @@ export interface ClipboardState {
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
-	// The buffer in hand, and the others. Each of the buffer's fields reads as
-	// the editor's own.
+	// The buffer in hand, and the others.
 	buffer: Buffer;
 	buffers: Buffer[];
 	bufferCounter: number;
-	declare lines: Buffer["lines"];
-	declare filename: Buffer["filename"];
-	declare filetype: Buffer["filetype"];
-	declare page: Buffer["page"];
-	declare tabular: Buffer["tabular"];
-	declare eol: Buffer["eol"];
-	declare dos: Buffer["dos"];
-	declare marks: Buffer["marks"];
-	declare parsed: Buffer["parsed"];
-	declare folds: Buffer["folds"];
-	declare foldmethod: Buffer["foldmethod"];
-	declare foldLines: Buffer["foldLines"];
-	declare foldsRevision: Buffer["foldsRevision"];
-	declare foldsGiven: Buffer["foldsGiven"];
-	declare lastFoldLevel: Buffer["lastFoldLevel"];
-	declare ext: Buffer["ext"];
-	// The text's history: a version for each state the text has had, the steps
-	// undo takes, and every edit as it was made.
-	declare version: Buffer["version"];
-	declare savedVersion: Buffer["savedVersion"];
 	versionCounter: number;
-	declare revisionCounter: Buffer["revisionCounter"];
-	declare undoHistory: Buffer["undoHistory"];
-	declare editLog: Buffer["editLog"];
-	declare initialText: Buffer["initialText"];
-	declare stepBase: Buffer["stepBase"];
-	declare stepCursor: Buffer["stepCursor"];
-	declare group: Buffer["group"];
-	declare groupBefore: Buffer["groupBefore"];
-	declare groupVersions: Buffer["groupVersions"];
-	declare changeOpen: Buffer["changeOpen"];
 	repeat: RepeatState;
 	// The pane in hand: where its cursor is and what part of the buffer it shows.
 	// These are kept for each pane, and swapped as the pane in hand changes.
@@ -1155,11 +1124,12 @@ export class Editor {
 	}
 
 	get modified(): boolean {
-		return this.version !== this.savedVersion && this.page === undefined;
+		return this.buffer.version !== this.buffer.savedVersion &&
+			this.buffer.page === undefined;
 	}
 
 	get revision(): number {
-		return this.revisionCounter;
+		return this.buffer.revisionCounter;
 	}
 
 	get treeFocused(): boolean {
@@ -1178,7 +1148,7 @@ export class Editor {
 
 	// The series the buffer in hand is part of, if it's in one.
 	get seriesHere(): string[] {
-		const name = this.filename ?? this.page;
+		const name = this.buffer.filename ?? this.buffer.page;
 		return (name !== undefined &&
 			[...this.plugins.series.values()].find((series) =>
 				series.includes(name),
@@ -1187,8 +1157,8 @@ export class Editor {
 	}
 
 	get displayName(): string {
-		return this.filename ??
-			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
+		return this.buffer.filename ??
+			(this.buffer.page !== undefined ? `[${this.buffer.page}]` : "[No Name]");
 	}
 
 	get tabCount(): number {
@@ -1197,20 +1167,20 @@ export class Editor {
 
 	get untouched(): boolean {
 		return (
-			this.filename === undefined &&
-			this.version === 0 &&
-			this.lines.length === 1 &&
-			this.lines[0] === ""
+			this.buffer.filename === undefined &&
+			this.buffer.version === 0 &&
+			this.buffer.lines.length === 1 &&
+			this.buffer.lines[0] === ""
 		);
 	}
 
 	get last(): number {
-		return this.lines.length - 1;
+		return this.buffer.lines.length - 1;
 	}
 
 	// Whether long lines go on to further rows.
 	get wraps(): boolean {
-		return this.options.wrap && !this.tabular;
+		return this.options.wrap && !this.buffer.tabular;
 	}
 
 	get selecting(): boolean {
@@ -1220,7 +1190,7 @@ export class Editor {
 	}
 
 	get fileDiagnostics(): Diagnostic[] {
-		const {filename} = this;
+		const {filename} = this.buffer;
 		const reported =
 			(filename !== undefined && this.language.diagnostics.get(filename)) ||
 			NO_NOTES;
@@ -1298,18 +1268,18 @@ export class Editor {
 		if (!state || !this.options.undofile) {
 			return;
 		}
-		const text = this.lines.join("\n");
+		const text = this.buffer.lines.join("\n");
 		try {
 			state.save(
 				`undo/${encodeURIComponent(resolve(this.cwd(), path))}`,
 				JSON.stringify({
 					length: text.length,
 					hash: hashText(text),
-					log: this.editLog.slice(-MAX_KEPT_EDITS)
+					log: this.buffer.editLog.slice(-MAX_KEPT_EDITS)
 						.map((logged) => [logged.time, logged.edit.parts]),
-					undo: this.undoHistory.undoStack.slice(-MAX_KEPT_EDITS)
+					undo: this.buffer.undoHistory.undoStack.slice(-MAX_KEPT_EDITS)
 						.map((edit) => edit.parts),
-					redo: this.undoHistory.redoStack.map((edit) => edit.parts),
+					redo: this.buffer.undoHistory.redoStack.map((edit) => edit.parts),
 				}),
 			);
 		} catch (_err) {
@@ -1333,18 +1303,22 @@ export class Editor {
 				undo: Array<Array<string | number>>;
 				redo: Array<Array<string | number>>;
 			} | null;
-			const text = this.lines.join("\n");
+			const text = this.buffer.lines.join("\n");
 			if (
 				!saved || saved.length !== text.length || saved.hash !== hashText(text)
 			) {
 				return;
 			}
-			this.editLog = saved.log.map(([time, parts]) => ({
+			this.buffer.editLog = saved.log.map(([time, parts]) => ({
 				time,
 				edit: new Edit(parts),
 			}));
-			this.undoHistory.undoStack = saved.undo.map((parts) => new Edit(parts));
-			this.undoHistory.redoStack = saved.redo.map((parts) => new Edit(parts));
+			this.buffer.undoHistory.undoStack = saved.undo.map((parts) =>
+				new Edit(parts),
+			);
+			this.buffer.undoHistory.redoStack = saved.redo.map((parts) =>
+				new Edit(parts),
+			);
 		} catch (_err) {
 			// A history that won't read is left behind.
 		}
@@ -1352,20 +1326,20 @@ export class Editor {
 
 	// Marks stay on their text as it is edited around them.
 	moveMarks(edit: Edit, before: string[]): void {
-		for (const [name, mark] of this.marks) {
+		for (const [name, mark] of this.buffer.marks) {
 			if (mark.line < before.length) {
-				this.marks.set(
+				this.buffer.marks.set(
 					name,
-					posAt(this.lines, movedOffset(edit, offsetOf(before, mark))),
+					posAt(this.buffer.lines, movedOffset(edit, offsetOf(before, mark))),
 				);
 			}
 		}
-		if (this.ext?.anchors.length) {
-			this.ext.anchors = this.ext.anchors.filter((kept) => {
+		if (this.buffer.ext?.anchors.length) {
+			this.buffer.ext.anchors = this.buffer.ext.anchors.filter((kept) => {
 				const anchor = kept.deref();
 				if (anchor && anchor.line < before.length) {
 					anchor.line = posAt(
-						this.lines,
+						this.buffer.lines,
 						movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0})),
 					).line;
 				}
@@ -1384,7 +1358,9 @@ export class Editor {
 	}
 
 	openPath(path: string): boolean {
-		if (this.filename && resolve(this.cwd(), this.filename) === path) {
+		if (
+			this.buffer.filename && resolve(this.cwd(), this.buffer.filename) === path
+		) {
 			return true;
 		}
 		if (this.modified && !this.options.hidden && !Buffers.bufferShared(this)) {
@@ -1404,7 +1380,7 @@ export class Editor {
 					return escaped;
 				}
 				const name = sign === "%"
-					? this.filename
+					? this.buffer.filename
 					: Buffers.bufferByNumber(this, this.alternate)?.filename as string |
 						undefined;
 				if (name === undefined) {
@@ -1484,11 +1460,11 @@ export class Editor {
 	}
 
 	text(): string {
-		if (this.lines.length === 1 && this.lines[0] === "") {
+		if (this.buffer.lines.length === 1 && this.buffer.lines[0] === "") {
 			return "";
 		}
-		const newline = this.dos ? "\r\n" : "\n";
-		return this.lines.join(newline) + (this.eol ? newline : "");
+		const newline = this.buffer.dos ? "\r\n" : "\n";
+		return this.buffer.lines.join(newline) + (this.buffer.eol ? newline : "");
 	}
 
 	open(path: string): void {
@@ -1503,7 +1479,7 @@ export class Editor {
 			this.error(`"${path}" ${(error as Error).message}`);
 			return;
 		}
-		if (path !== this.filename) {
+		if (path !== this.buffer.filename) {
 			const other = Buffers.bufferFor(this, path);
 			if (other) {
 				Buffers.useBuffer(this, other);
@@ -1511,24 +1487,26 @@ export class Editor {
 			}
 			if (
 				Buffers.bufferShared(this) ||
-				this.filename !== undefined ||
+				this.buffer.filename !== undefined ||
 				this.modified
 			) {
 				Buffers.useBuffer(this, Buffers.blankBuffer(this));
 			}
 		}
-		this.filename = path;
+		this.buffer.filename = path;
 		this.top = 0;
 		this.left = 0;
 		this.cursor = {line: 0, col: 0};
-		this.marks.clear();
+		this.buffer.marks.clear();
 		if (content === undefined) {
 			this.load("");
-			this.eol = true;
+			this.buffer.eol = true;
 			this.info(`"${path}" [New]`);
 		} else {
 			this.load(content);
-			this.info(`"${path}" ${this.lines.length}L, ${byteLength(content)}B`);
+			this.info(
+				`"${path}" ${this.buffer.lines.length}L, ${byteLength(content)}B`,
+			);
 		}
 		if (content !== undefined) {
 			this.loadUndo(path);
@@ -1538,12 +1516,12 @@ export class Editor {
 				this.openFoldAtCursor = true;
 			}
 		}
-		const indent = detectIndent(this.lines);
+		const indent = detectIndent(this.buffer.lines);
 		if (indent) {
 			this.options.expandtab = indent.expandtab;
 			this.options.shiftwidth = indent.shiftwidth;
 		}
-		this.filetype = detectFiletype(path, this.lines[0]);
+		this.buffer.filetype = detectFiletype(path, this.buffer.lines[0]);
 		this.remember(path);
 		Language.startServer(this);
 		Plugging.tell(this, "opened");
@@ -1554,7 +1532,7 @@ export class Editor {
 				: ["BufRead", "BufReadPost", "BufEnter"]) {
 				Commands.fire(this, event, path);
 			}
-			Commands.fire(this, "FileType", this.filetype);
+			Commands.fire(this, "FileType", this.buffer.filetype);
 			this.ui.message = said;
 		}
 	}
@@ -1608,13 +1586,13 @@ export class Editor {
 		if (!above.size || line > this.last) {
 			return NO_ROWS;
 		}
-		const fold = this.folds.closedAt(line);
+		const fold = this.buffer.folds.closedAt(line);
 		return fold && line !== fold.from ? NO_ROWS : above.get(line) ?? NO_ROWS;
 	}
 
 	rowsBelow(line: number): Row[] {
 		const {below} = this.around();
-		return !below.size || line > this.last || this.folds.closedAt(line)
+		return !below.size || line > this.last || this.buffer.folds.closedAt(line)
 			? NO_ROWS
 			: below.get(line) ?? NO_ROWS;
 	}
@@ -1680,30 +1658,30 @@ export class Editor {
 	// Gives the buffer in hand new text, as its file has it: the text is
 	// unchanged from here, and its history starts over.
 	load(content: string): void {
-		this.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
-		if (this.dos) {
+		this.buffer.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
+		if (this.buffer.dos) {
 			content = content.replaceAll("\r\n", "\n");
 		}
-		this.eol = content.endsWith("\n");
-		if (this.eol) {
+		this.buffer.eol = content.endsWith("\n");
+		if (this.buffer.eol) {
 			content = content.slice(0, -1);
 		}
-		this.lines = content.split("\n");
-		this.version = ++this.versionCounter;
-		this.revisionCounter = nextRevision();
+		this.buffer.lines = content.split("\n");
+		this.buffer.version = ++this.versionCounter;
+		this.buffer.revisionCounter = nextRevision();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
-		this.lastFoldLevel = OPEN_ALL_LEVEL;
+		this.buffer.lastFoldLevel = OPEN_ALL_LEVEL;
 		Folding.dropFolds(this);
-		if (this.ext) {
-			this.ext.dropped += this.editLog.length;
+		if (this.buffer.ext) {
+			this.buffer.ext.dropped += this.buffer.editLog.length;
 		}
-		this.undoHistory = new EditHistory();
-		this.editLog = [];
-		this.initialText = this.lines.join("\n");
-		this.stepBase = undefined;
-		this.group = undefined;
-		this.changeOpen = false;
-		this.savedVersion = this.version;
+		this.buffer.undoHistory = new EditHistory();
+		this.buffer.editLog = [];
+		this.buffer.initialText = this.buffer.lines.join("\n");
+		this.buffer.stepBase = undefined;
+		this.buffer.group = undefined;
+		this.buffer.changeOpen = false;
+		this.buffer.savedVersion = this.buffer.version;
 	}
 
 	feedKeys(text: string): void {
@@ -1730,7 +1708,7 @@ export class Editor {
 				this.mode = "normal";
 				Screen.clampCursor(this);
 			}
-			this.error(`E21: [${this.page}] can't be changed`);
+			this.error(`E21: [${this.buffer.page}] can't be changed`);
 		}
 	}
 
@@ -1877,8 +1855,8 @@ export class Editor {
 			const eol = text.endsWith("\n");
 			const next = (eol ? text.slice(0, -1) : text).split("\n");
 			if (
-				next.length === this.lines.length &&
-				next.every((line, index) => line === this.lines[index])
+				next.length === this.buffer.lines.length &&
+				next.every((line, index) => line === this.buffer.lines[index])
 			) {
 				return;
 			}
@@ -1890,10 +1868,10 @@ export class Editor {
 			}
 			this.closeChange();
 			this.change();
-			this.lines = next;
+			this.buffer.lines = next;
 			this.closeChange();
-			this.eol = eol;
-			this.savedVersion = this.version;
+			this.buffer.eol = eol;
+			this.buffer.savedVersion = this.buffer.version;
 			this.markSaved();
 			Screen.clampCursor(this);
 			this.info(`"${name}" changed on disk; loaded it (u undoes)`);
@@ -2010,7 +1988,7 @@ export class Editor {
 		// Outside insert mode a paste goes after the cursor, as p does, so
 		// that pasting again carries on from the end of the last.
 		const typing = this.mode === "insert" || this.mode === "replace";
-		const line = this.lines[this.cursor.line];
+		const line = this.buffer.lines[this.cursor.line];
 		const at = typing || !line
 			? this.cursor
 			: {line: this.cursor.line, col: this.cursor.col + 1};
@@ -2026,7 +2004,7 @@ export class Editor {
 			this.closeChange();
 		}
 		this.want = displayCol(
-			this.lines[this.cursor.line],
+			this.buffer.lines[this.cursor.line],
 			this.cursor.col,
 			this.options.tabstop,
 		);
@@ -2045,13 +2023,17 @@ export class Editor {
 		this.keys.pending = [];
 		Windows.focusPane(this, "editor");
 		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
-		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
+		const col = colFromDisplay(
+			this.buffer.lines[line],
+			column,
+			this.options.tabstop,
+		);
 		this.cursor = {line, col};
 		Screen.clampCursor(this);
 		this.want = Folding.isFoldMarker(this, line)
 			? Math.min(column, Folding.foldIndent(this, line))
 			: displayCol(
-				this.lines[this.cursor.line],
+				this.buffer.lines[this.cursor.line],
 				this.cursor.col,
 				this.options.tabstop,
 			);
@@ -2063,7 +2045,11 @@ export class Editor {
 			return;
 		}
 		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
-		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
+		const col = colFromDisplay(
+			this.buffer.lines[line],
+			column,
+			this.options.tabstop,
+		);
 		if (this.mode === "normal") {
 			if (line === this.cursor.line && col === this.cursor.col) {
 				return;
@@ -2073,7 +2059,7 @@ export class Editor {
 		this.cursor = {line, col};
 		Screen.clampCursor(this);
 		this.want = displayCol(
-			this.lines[this.cursor.line],
+			this.buffer.lines[this.cursor.line],
 			this.cursor.col,
 			this.options.tabstop,
 		);
@@ -2137,7 +2123,7 @@ export class Editor {
 		} else {
 			Screen.clampCursor(this);
 			this.want = displayCol(
-				this.lines[this.cursor.line],
+				this.buffer.lines[this.cursor.line],
 				this.cursor.col,
 				this.options.tabstop,
 			);
@@ -2146,26 +2132,28 @@ export class Editor {
 
 	change(): void {
 		// A page is its plugin's to write, and no one else's.
-		if (this.page !== undefined && !this.plugins.writing) {
+		if (this.buffer.page !== undefined && !this.plugins.writing) {
 			throw FIXED;
 		}
-		this.revisionCounter = nextRevision();
-		if (!this.stepBase) {
-			this.stepBase = this.lines.slice();
-			this.stepCursor = {...this.cursor};
+		this.buffer.revisionCounter = nextRevision();
+		if (!this.buffer.stepBase) {
+			this.buffer.stepBase = this.buffer.lines.slice();
+			this.buffer.stepCursor = {...this.cursor};
 		}
-		if (this.changeOpen) {
+		if (this.buffer.changeOpen) {
 			return;
 		}
-		this.changeOpen = true;
-		this.groupBefore = this.version;
-		this.version = ++this.versionCounter;
-		this.marks.set(".", {...this.cursor});
+		this.buffer.changeOpen = true;
+		this.buffer.groupBefore = this.buffer.version;
+		this.buffer.version = ++this.versionCounter;
+		this.buffer.marks.set(".", {...this.cursor});
 		const last = this.repeat.changeList.at(-1);
 		if (
-			!last || last.path !== this.filename || last.line !== this.cursor.line
+			!last ||
+			last.path !== this.buffer.filename ||
+			last.line !== this.cursor.line
 		) {
-			this.repeat.changeList.push({path: this.filename, ...this.cursor});
+			this.repeat.changeList.push({path: this.buffer.filename, ...this.cursor});
 			if (this.repeat.changeList.length > 100) {
 				this.repeat.changeList.shift();
 			}
@@ -2174,94 +2162,101 @@ export class Editor {
 	}
 
 	commitStep(): void {
-		const base = this.stepBase;
+		const base = this.buffer.stepBase;
 		if (!base) {
 			return;
 		}
-		this.stepBase = undefined;
-		const edit = lineEdit(base, this.lines, this.stepCursor);
+		this.buffer.stepBase = undefined;
+		const edit = lineEdit(base, this.buffer.lines, this.buffer.stepCursor);
 		if (!edit) {
 			return;
 		}
-		this.editLog.push({time: Date.now(), edit});
+		this.buffer.editLog.push({time: Date.now(), edit});
 		this.moveMarks(edit, base);
-		this.group = this.group ? this.group.compose(edit) : edit;
+		this.buffer.group = this.buffer.group
+			? this.buffer.group.compose(edit)
+			: edit;
 		Plugging.tell(this, "changed", edit);
 	}
 
 	closeChange(): void {
 		this.commitStep();
-		if (!this.changeOpen) {
+		if (!this.buffer.changeOpen) {
 			return;
 		}
-		this.changeOpen = false;
-		const group = this.group;
-		this.group = undefined;
+		this.buffer.changeOpen = false;
+		const group = this.buffer.group;
+		this.buffer.group = undefined;
 		if (
 			!group ||
 			group.operations().every((operation) => operation.type === "retain")
 		) {
-			this.version = this.groupBefore;
+			this.buffer.version = this.buffer.groupBefore;
 			return;
 		}
-		this.undoHistory.append(group);
-		this.undoHistory.checkpoint();
-		this.groupVersions.set(group, {
-			before: this.groupBefore,
-			after: this.version,
+		this.buffer.undoHistory.append(group);
+		this.buffer.undoHistory.checkpoint();
+		this.buffer.groupVersions.set(group, {
+			before: this.buffer.groupBefore,
+			after: this.buffer.version,
 		});
 	}
 
 	undo(count: number): void {
-		if (this.page !== undefined) {
+		if (this.buffer.page !== undefined) {
 			throw FIXED;
 		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
-			const inverse = this.undoHistory.undo();
+			const inverse = this.buffer.undoHistory.undo();
 			if (!inverse) {
 				this.info("Already at oldest change");
 				return;
 			}
-			const original =
-				this.undoHistory.redoStack[this.undoHistory.redoStack.length - 1];
+			const original = this.buffer.undoHistory.redoStack[this.buffer.undoHistory.redoStack.length -
+				1];
 			this.applyEdit(inverse);
-			this.version =
-				this.groupVersions.get(original)?.before ?? ++this.versionCounter;
+			this.buffer.version =
+				this.buffer.groupVersions.get(
+					original,
+				)?.before ?? ++this.versionCounter;
 		}
 	}
 
 	redo(count: number): void {
-		if (this.page !== undefined) {
+		if (this.buffer.page !== undefined) {
 			throw FIXED;
 		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
-			const edit = this.undoHistory.redo();
+			const edit = this.buffer.undoHistory.redo();
 			if (!edit) {
 				this.info("Already at newest change");
 				return;
 			}
 			this.applyEdit(edit);
-			this.version =
-				this.groupVersions.get(edit)?.after ?? ++this.versionCounter;
+			this.buffer.version =
+				this.buffer.groupVersions.get(edit)?.after ?? ++this.versionCounter;
 		}
 	}
 
 	applyEdit(edit: Edit): void {
-		this.revisionCounter = nextRevision();
-		const before = this.lines;
-		this.lines = edit.apply(this.lines.join("\n")).split("\n");
+		this.buffer.revisionCounter = nextRevision();
+		const before = this.buffer.lines;
+		this.buffer.lines = edit.apply(this.buffer.lines.join("\n")).split("\n");
 		this.moveMarks(edit, before);
-		this.editLog.push({time: Date.now(), edit});
+		this.buffer.editLog.push({time: Date.now(), edit});
 		const first = edit
 			.operations()
 			.find((operation) => operation.type !== "retain");
 		if (first) {
 			let offset = first.start;
 			let line = 0;
-			while (line < this.lines.length - 1 && offset > this.lines[line].length) {
-				offset -= this.lines[line].length + 1;
+			while (
+				line < this.buffer.lines.length - 1 &&
+				offset > this.buffer.lines[line].length
+			) {
+				offset -= this.buffer.lines[line].length + 1;
 				line++;
 			}
 			this.cursor = {line, col: offset};
@@ -2272,15 +2267,15 @@ export class Editor {
 	insertText(pos: Pos, text: string): Pos {
 		this.change();
 		const parts = text.split("\n");
-		const line = this.lines[pos.line];
+		const line = this.buffer.lines[pos.line];
 		const head = line.slice(0, pos.col);
 		const tail = line.slice(pos.col);
 		if (parts.length === 1) {
-			this.lines[pos.line] = head + text + tail;
+			this.buffer.lines[pos.line] = head + text + tail;
 			return {line: pos.line, col: pos.col + text.length};
 		}
 		const last = parts[parts.length - 1];
-		this.lines.splice(
+		this.buffer.lines.splice(
 			pos.line,
 			1,
 			head + parts[0],
@@ -2292,32 +2287,36 @@ export class Editor {
 
 	rangeText(range: Range): string {
 		if (range.linewise) {
-			return this.lines.slice(range.from, range.to + 1).join("\n");
+			return this.buffer.lines.slice(range.from, range.to + 1).join("\n");
 		}
 		const {start, end} = range;
 		if (start.line === end.line) {
-			return this.lines[start.line].slice(start.col, end.col);
+			return this.buffer.lines[start.line].slice(start.col, end.col);
 		}
 		return [
-			this.lines[start.line].slice(start.col),
-			...this.lines.slice(start.line + 1, end.line),
-			this.lines[end.line].slice(0, end.col),
+			this.buffer.lines[start.line].slice(start.col),
+			...this.buffer.lines.slice(start.line + 1, end.line),
+			this.buffer.lines[end.line].slice(0, end.col),
 		].join("\n");
 	}
 
 	deleteRange(range: Range): void {
 		this.change();
 		if (range.linewise) {
-			this.lines.splice(range.from, range.to - range.from + 1);
-			if (this.lines.length === 0) {
-				this.lines.push("");
+			this.buffer.lines.splice(range.from, range.to - range.from + 1);
+			if (this.buffer.lines.length === 0) {
+				this.buffer.lines.push("");
 			}
 			return;
 		}
 		const {start, end} = range;
-		const head = this.lines[start.line].slice(0, start.col);
-		const tail = this.lines[end.line].slice(end.col);
-		this.lines.splice(start.line, end.line - start.line + 1, head + tail);
+		const head = this.buffer.lines[start.line].slice(0, start.col);
+		const tail = this.buffer.lines[end.line].slice(end.col);
+		this.buffer.lines.splice(
+			start.line,
+			end.line - start.line + 1,
+			head + tail,
+		);
 	}
 
 	setRegister(
@@ -2400,7 +2399,7 @@ export class Editor {
 			this.readClipboard();
 		}
 		const fixed = name === "%"
-			? this.filename
+			? this.buffer.filename
 			: name === "#"
 ? Buffers.bufferByNumber(this, this.alternate)?.filename as string | undefined
 			: name === ":"
@@ -2415,22 +2414,22 @@ export class Editor {
 	}
 
 	getMark(name: string): Pos | undefined {
-		const mark = this.marks.get(name === "`" ? "'" : name);
+		const mark = this.buffer.marks.get(name === "`" ? "'" : name);
 		if (!mark) {
 			return undefined;
 		}
 		const line = Math.min(this.last, mark.line);
 		return {
 			line,
-			col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1)),
+			col: Math.min(mark.col, Math.max(0, this.buffer.lines[line].length - 1)),
 		};
 	}
 
 	setJump(): void {
 		const {line, col} = this.cursor;
-		const path = this.filename;
-		const {page} = this;
-		this.marks.set("'", {line, col});
+		const path = this.buffer.filename;
+		const {page} = this.buffer;
+		this.buffer.marks.set("'", {line, col});
 		this.jumps = this.jumps.filter(
 			(jump) => jump.path !== path || jump.page !== page || jump.line !== line,
 		);
@@ -2456,7 +2455,7 @@ export class Editor {
 			return;
 		}
 		// A page is gone back to as a file is, while it's still there.
-		if (jump.path === undefined && jump.page !== this.page) {
+		if (jump.path === undefined && jump.page !== this.buffer.page) {
 			const page = jump.page === undefined
 				? undefined
 				: this.buffers.find((buffer) => buffer.page === jump.page);
@@ -2482,7 +2481,7 @@ export class Editor {
 			this.ui.viewing = path;
 			return false;
 		}
-		if (path !== undefined && path !== this.filename) {
+		if (path !== undefined && path !== this.buffer.filename) {
 			if (
 				this.modified && !this.options.hidden && !Buffers.bufferShared(this)
 			) {
@@ -2543,7 +2542,7 @@ export class Editor {
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
 				this.want = displayCol(
-					this.lines[this.cursor.line],
+					this.buffer.lines[this.cursor.line],
 					this.cursor.col,
 					this.options.tabstop,
 				);
@@ -2560,21 +2559,21 @@ export class Editor {
 	}
 
 	expandSelection(): void {
-		if (!this.syntax || !this.filetype) {
+		if (!this.syntax || !this.buffer.filetype) {
 			this.error("No syntax tree for this file");
 			return;
 		}
-		this.parsed.setFiletype(this.filetype);
-		this.parsed.update(this.lines, this.revisionCounter);
+		this.buffer.parsed.setFiletype(this.buffer.filetype);
+		this.buffer.parsed.update(this.buffer.lines, this.buffer.revisionCounter);
 		const visual = this.selecting;
 		const [low, high] = visual && before(this.cursor, this.anchor)
 			? [this.cursor, this.anchor]
 			: [this.anchor, this.cursor];
 		const start = visual ? low : this.cursor;
 		const end = visual
-			? {line: high.line, col: charEnd(this.lines[high.line], high.col)}
+			? {line: high.line, col: charEnd(this.buffer.lines[high.line], high.col)}
 			: this.cursor;
-		const found = this.parsed.enclosing(start, end);
+		const found = this.buffer.parsed.enclosing(start, end);
 		if (!found) {
 			return;
 		}
@@ -2591,7 +2590,7 @@ export class Editor {
 			? {line: found.end.line, col: found.end.col - 1}
 			: {
 				line: found.end.line - 1,
-				col: Math.max(0, this.lines[found.end.line - 1].length - 1),
+				col: Math.max(0, this.buffer.lines[found.end.line - 1].length - 1),
 			};
 		if (!visual) {
 			Visual.startVisual(this, "visual");
@@ -2644,9 +2643,9 @@ export class Editor {
 		const buffer = Buffers.blankBuffer(this);
 		const level = this.options.foldlevel;
 		Buffers.withBuffer(this, buffer, () => {
-			this.filename = path;
+			this.buffer.filename = path;
 			this.load(content ?? "\n");
-			this.filetype = detectFiletype(path, this.lines[0]);
+			this.buffer.filetype = detectFiletype(path, this.buffer.lines[0]);
 		});
 		this.options.foldlevel = level;
 		return buffer;
@@ -2691,7 +2690,7 @@ export class Editor {
 		this.afterCommand();
 		if (once && this.mode === "normal") {
 			// The cursor was pulled back off the end of the line; put it there again.
-			const end = this.lines[this.cursor.line].length;
+			const end = this.buffer.lines[this.cursor.line].length;
 			if (
 				(this.cursor.line === once.line &&
 					this.cursor.col === once.col - 1 &&
@@ -2733,7 +2732,7 @@ export class Editor {
 					);
 					this.skip = 0;
 					const line = Folding.moveRows(this, this.cursor.line, sign * amount);
-					this.cursor = {line, col: firstNonBlank(this.lines[line])};
+					this.cursor = {line, col: firstNonBlank(this.buffer.lines[line])};
 					this.scrolled = true;
 					},
 				};
@@ -2799,7 +2798,7 @@ export class Editor {
 						}
 					this.skip = 0;
 					if (key.length > 2 || key === "z." || key === "z-") {
-						this.cursor.col = firstNonBlank(this.lines[line]);
+						this.cursor.col = firstNonBlank(this.buffer.lines[line]);
 					}
 					this.scrolled = true;
 					this.keepWant = false;
@@ -2866,7 +2865,7 @@ export class Editor {
 			// One that changed the text is a change, and a dot repeats it.
 			const parsed: Parsed = {
 				run: () => {
-					const before = this.revisionCounter;
+					const before = this.buffer.revisionCounter;
 					// Each plugin that binds the key may leave it to the next.
 					if (
 						bound.every(
@@ -2894,7 +2893,7 @@ export class Editor {
 						}
 						return;
 					}
-					parsed.repeatable = this.revisionCounter !== before;
+					parsed.repeatable = this.buffer.revisionCounter !== before;
 				},
 			};
 			return parsed;
@@ -2944,7 +2943,7 @@ export class Editor {
 							this.want = Math.min(indent, at + n);
 						} else {
 							const line = Folding.foldPreview(this, this.cursor.line);
-							this.cursor = {line, col: firstNonBlank(this.lines[line])};
+							this.cursor = {line, col: firstNonBlank(this.buffer.lines[line])};
 							this.openFoldAtCursor = true;
 							this.keepWant = false;
 						}
@@ -3031,7 +3030,10 @@ export class Editor {
 					const line = Math.max(0, Math.min(this.last, to.line));
 					return {
 						line,
-						col: Math.max(0, Math.min(this.lines[line].length, to.col ?? 0)),
+						col: Math.max(
+							0,
+							Math.min(this.buffer.lines[line].length, to.col ?? 0),
+						),
 					};
 				},
 			};
@@ -3080,18 +3082,4 @@ export function samePlace(
 
 export function byteLength(text: string): number {
 	return new TextEncoder().encode(text).length;
-}
-
-// A buffer's fields read as the editor's own: the editor's lines are the
-// lines of the buffer in hand, and so with the rest.
-for (const name of BUFFER_FIELDS) {
-	Object.defineProperty(Editor.prototype, name, {
-		configurable: true,
-		get(this: Editor) {
-			return this.buffer[name];
-		},
-		set(this: Editor, value: never) {
-			this.buffer[name] = value;
-		},
-	});
 }

@@ -143,7 +143,7 @@ test("go on a file in :deps opens it, and a cycle goes no further", () => {
 		"  ▸ node:path  join",
 	]);
 	editor.feedKeys("kgo");
-	assert.equal(editor.filename, "src/text.ts");
+	assert.equal(editor.buffer.filename, "src/text.ts");
 	assert.equal(editor.layout.focus, "tree");
 });
 

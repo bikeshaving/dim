@@ -204,7 +204,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			? Objects.wordUnderCursor(editor, editor.cursor)?.text
 			: key === "<C-a>"
 			? /\S+/.exec(
-				editor.lines[editor.cursor.line].slice(editor.cursor.col),
+				editor.buffer.lines[editor.cursor.line].slice(editor.cursor.col),
 			)?.[0]
 			: editor.getRegister(key)?.text.split("\n")[0];
 		if (text) {
@@ -233,7 +233,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 				search(editor, text, cmd.type === "/", editor.command.count ?? 1);
 			}
 			editor.want = displayCol(
-				editor.lines[editor.cursor.line],
+				editor.buffer.lines[editor.cursor.line],
 				editor.cursor.col,
 				editor.options.tabstop,
 			);

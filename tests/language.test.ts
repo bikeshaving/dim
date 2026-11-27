@@ -111,16 +111,16 @@ test("cr asks for a new name, then renames in this file and in others, which sta
 	assert.equal(dim.command.line?.text, "rename old");
 	dim.feedKeys("<C-w>fresh<CR>");
 	await settle();
-	assert.deepEqual(dim.lines, ["const fresh = 1;", "fresh;"]);
+	assert.deepEqual(dim.buffer.lines, ["const fresh = 1;", "fresh;"]);
 	assert.match(dim.ui.message?.text ?? "", /Renamed 3 places in 2 files/);
 	const b = Buffers.bufferList(dim).find((buffer) => buffer.name === "b.ts");
 	assert.equal(b?.modified, true);
 	dim.feedKeys(":b b.ts<CR>");
-	assert.deepEqual(dim.lines, ["import {fresh} from './a';"]);
+	assert.deepEqual(dim.buffer.lines, ["import {fresh} from './a';"]);
 	dim.feedKeys("u");
-	assert.deepEqual(dim.lines, ["import {old} from './a';"]);
+	assert.deepEqual(dim.buffer.lines, ["import {old} from './a';"]);
 	dim.feedKeys("<C-^>u");
-	assert.deepEqual(dim.lines, ["const old = 1;", "old;"]);
+	assert.deepEqual(dim.buffer.lines, ["const old = 1;", "old;"]);
 });
 
 test("ga lists fixes, the server's preferred one first, and applies the one you pick", async () => {
@@ -133,14 +133,14 @@ test("ga lists fixes, the server's preferred one first, and applies the one you 
 	]);
 	dim.feedKeys("<CR>");
 	await settle();
-	assert.equal(dim.lines[0], "const fix = 1;");
+	assert.equal(dim.buffer.lines[0], "const fix = 1;");
 });
 
 test("gq formats with the server when there is one, and wraps text when there isn't", async () => {
 	const {dim, formats} = editor();
 	dim.feedKeys("gqj");
 	await settle();
-	assert.deepEqual(dim.lines, ["// tidy", "const old = 1;", "old;"]);
+	assert.deepEqual(dim.buffer.lines, ["// tidy", "const old = 1;", "old;"]);
 	dim.feedKeys(":format<CR>");
 	await settle();
 	assert.deepEqual(formats.map((each) => (each as unknown[])[0]), [
@@ -148,7 +148,7 @@ test("gq formats with the server when there is one, and wraps text when there is
 		undefined,
 	]);
 	dim.feedKeys(":e notes.txt<CR>gqq");
-	assert.deepEqual(dim.lines, [
+	assert.deepEqual(dim.buffer.lines, [
 		"one two three four five six seven eight nine ten eleven twelve thirteen",
 		"fourteen fifteen sixteen",
 	]);

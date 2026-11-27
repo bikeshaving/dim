@@ -98,7 +98,7 @@ export function insertKey(editor: Editor, key: string): void {
 			key === "<Tab>" ||
 			(isChar(key) && !/[\p{L}\p{N}_]/u.test(key)))
 	) {
-		const text = editor.lines[editor.cursor.line];
+		const text = editor.buffer.lines[editor.cursor.line];
 		const word = /[\p{L}\p{N}_]+$/u.exec(text.slice(0, editor.cursor.col))?.[0];
 		const full = word === undefined
 			? undefined
@@ -106,7 +106,7 @@ export function insertKey(editor: Editor, key: string): void {
 		if (word !== undefined && full !== undefined) {
 			editor.change();
 			const start = editor.cursor.col - word.length;
-			editor.lines[editor.cursor.line] =
+			editor.buffer.lines[editor.cursor.line] =
 				text.slice(0, start) + full + text.slice(editor.cursor.col);
 			editor.cursor.col = start + full.length;
 		}
@@ -115,7 +115,7 @@ export function insertKey(editor: Editor, key: string): void {
 	wrapTyped(editor, key);
 	completeTyped(editor, key);
 	editor.want = displayCol(
-		editor.lines[editor.cursor.line],
+		editor.buffer.lines[editor.cursor.line],
 		editor.cursor.col,
 		editor.options.tabstop,
 	);
@@ -125,7 +125,7 @@ export function insertKey(editor: Editor, key: string): void {
 export function wrapTyped(editor: Editor, key: string): void {
 	const {textwidth, tabstop} = editor.options;
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (
 		!textwidth ||
 		!isChar(key) ||
@@ -142,7 +142,12 @@ export function wrapTyped(editor: Editor, key: string): void {
 	}
 	const tail = text.slice(at + 1);
 	editor.change();
-	editor.lines.splice(line, 1, text.slice(0, at).trimEnd(), indent + tail);
+	editor.buffer.lines.splice(
+		line,
+		1,
+		text.slice(0, at).trimEnd(),
+		indent + tail,
+	);
 	editor.cursor = {line: line + 1, col: indent.length + tail.length};
 }
 
@@ -174,13 +179,13 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 		editor.cursor.col > block.start.col
 	) {
 		const {tabstop} = editor.options;
-		const typed = editor.lines[block.start.line].slice(
+		const typed = editor.buffer.lines[block.start.line].slice(
 			block.start.col,
 			editor.cursor.col,
 		);
 		editor.change();
 		for (let i = block.from; i <= Math.min(block.to, editor.last); i++) {
-			let text = editor.lines[i];
+			let text = editor.buffer.lines[i];
 			const width = displayCol(text, text.length, tabstop);
 			if (block.column !== Infinity && width < block.column) {
 				if (!block.append) {
@@ -191,19 +196,19 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 			const at = block.column === Infinity
 				? text.length
 				: colFromDisplay(text, block.column, tabstop);
-			editor.lines[i] = text.slice(0, at) + typed + text.slice(at);
+			editor.buffer.lines[i] = text.slice(0, at) + typed + text.slice(at);
 		}
 		editor.cursor = {line: block.start.line, col: block.start.col + 1};
 	}
 	editor.mode = "normal";
-	Commands.fire(editor, "InsertLeave", editor.filename);
-	editor.marks.set("^", {...editor.cursor});
+	Commands.fire(editor, "InsertLeave", editor.buffer.filename);
+	editor.buffer.marks.set("^", {...editor.cursor});
 	editor.cursor.col = charStart(
-		editor.lines[editor.cursor.line],
+		editor.buffer.lines[editor.cursor.line],
 		editor.cursor.col,
 	);
 	editor.want = displayCol(
-		editor.lines[editor.cursor.line],
+		editor.buffer.lines[editor.cursor.line],
 		editor.cursor.col,
 		editor.options.tabstop,
 	);
@@ -211,7 +216,7 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 
 export function wordBefore(editor: Editor): string {
 	return /[\p{L}\p{N}_]*$/u.exec(
-		editor.lines[editor.cursor.line].slice(0, editor.cursor.col),
+		editor.buffer.lines[editor.cursor.line].slice(0, editor.cursor.col),
 	)![0];
 }
 
@@ -230,14 +235,14 @@ export function wordItems(editor: Editor, prefix: string): Completion[] {
 		}
 	};
 	collect(
-		editor.lines.map((other, index) =>
+		editor.buffer.lines.map((other, index) =>
 			(index === line
 				? other.slice(0, col - prefix.length) + " " + other.slice(col)
 				: other)),
 		line,
 	);
 	for (const buffer of editor.buffers) {
-		if (Array.isArray(buffer.lines) && buffer.lines !== editor.lines) {
+		if (Array.isArray(buffer.lines) && buffer.lines !== editor.buffer.lines) {
 			collect(buffer.lines as string[], undefined);
 		}
 	}
@@ -274,12 +279,12 @@ export function startCompletion(
 export function stepCompletion(editor: Editor, step: number): void {
 	const state = editor.insert.completion!;
 	const {line} = state;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const size = state.items.length + 1;
 	state.index = (((state.index + step) % size) + size) % size;
 	const word = state.items[state.index]?.insert ?? state.prefix;
 	editor.change();
-	editor.lines[line] =
+	editor.buffer.lines[line] =
 		text.slice(0, state.start) + word + text.slice(state.end);
 	state.end = state.start + word.length;
 	editor.cursor = {line, col: state.end};
@@ -323,9 +328,9 @@ export function completeWord(editor: Editor, step: number): void {
 // <C-x><C-l> finishes the line with another line that starts the same.
 export function completeLine(editor: Editor): void {
 	const {line, col} = editor.cursor;
-	const prefix = editor.lines[line].slice(0, col).trimStart();
+	const prefix = editor.buffer.lines[line].slice(0, col).trimStart();
 	const lines = new Set(
-		editor.lines.filter((_, index) => index !== line)
+		editor.buffer.lines.filter((_, index) => index !== line)
 			.map((text) => text.trim())
 			.filter((text) => text.length > prefix.length && text.startsWith(prefix)),
 	);
@@ -344,15 +349,16 @@ export function completeLine(editor: Editor): void {
 // <C-x><C-f> finishes the file name being typed.
 export function completeFile(editor: Editor): void {
 	const {line, col} = editor.cursor;
-	const word =
-		/[^\s"'`(){}[\]<>=,;]*$/.exec(editor.lines[line].slice(0, col))![0];
+	const word = /[^\s"'`(){}[\]<>=,;]*$/.exec(
+		editor.buffer.lines[line].slice(0, col),
+	)![0];
 	const slash = word.lastIndexOf("/");
 	const dir = word.slice(0, slash + 1);
 	const name = word.slice(slash + 1);
 	const {home} = editor.host;
-	const base = editor.filename === undefined
+	const base = editor.buffer.filename === undefined
 		? editor.cwd()
-		: dirname(resolve(editor.cwd(), editor.filename));
+		: dirname(resolve(editor.cwd(), editor.buffer.filename));
 	let entries: Entry[] = [];
 	for (const root of dir.startsWith("~/") && home
 		? [home + dir.slice(1)]
@@ -387,7 +393,8 @@ export function completeFile(editor: Editor): void {
 // <C-x><C-o> asks the language server what could go here. When asked
 // for while typing, its answers join the words already on offer.
 export function completeFromServer(editor: Editor, typing = false): void {
-	const {host, filename, revision} = editor;
+	const {host, revision} = editor;
+	const {filename} = editor.buffer;
 	const {line, col} = editor.cursor;
 	const prefix = wordBefore(editor);
 	// A language server and plugins are asked alike, and what each
@@ -398,7 +405,9 @@ export function completeFromServer(editor: Editor, typing = false): void {
 		filename !== undefined &&
 		host.hasLanguageServer?.(filename)
 	) {
-		asked.push(host.completion(filename, editor.lines.join("\n"), line, col));
+		asked.push(
+			host.completion(filename, editor.buffer.lines.join("\n"), line, col),
+		);
 	}
 	const record = Windows.windowById(editor, editor.layout.shown).buffer;
 	for (const {name, plugged} of editor.plugins.plugged) {
@@ -430,7 +439,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 	if (!typing) {
 		editor.info("Completing...");
 	}
-	const here = (): boolean => editor.filename === filename &&
+	const here = (): boolean => editor.buffer.filename === filename &&
 		editor.revision === revision &&
 		editor.mode === "insert" &&
 		editor.cursor.line === line &&
@@ -520,7 +529,7 @@ export function completeTyped(editor: Editor, key: string): void {
 
 export function insertEdit(editor: Editor, key: string): void {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (editor.insert.register) {
 		editor.insert.register = false;
 		const register = editor.getRegister(key);
@@ -580,7 +589,8 @@ export function insertEdit(editor: Editor, key: string): void {
 	}
 	if (key === "<C-s>") {
 		// <C-s> shows what the call being typed takes.
-		const {host, filename, revision} = editor;
+		const {host, revision} = editor;
+		const {filename} = editor.buffer;
 		if (
 			!host.signature ||
 			filename === undefined ||
@@ -590,10 +600,10 @@ export function insertEdit(editor: Editor, key: string): void {
 			return;
 		}
 		const {line, col} = editor.cursor;
-		host.signature(filename, editor.lines.join("\n"), line, col).then(
+		host.signature(filename, editor.buffer.lines.join("\n"), line, col).then(
 			(text) => {
 				if (
-					editor.filename !== filename ||
+					editor.buffer.filename !== filename ||
 					editor.revision !== revision ||
 					editor.cursor.line !== line ||
 					editor.cursor.col !== col
@@ -636,9 +646,9 @@ export function insertEdit(editor: Editor, key: string): void {
 			false,
 		);
 		if (opener && opener.line < line) {
-			const indent = leading(editor.lines[opener.line]);
+			const indent = leading(editor.buffer.lines[opener.line]);
 			editor.change();
-			editor.lines[line] = indent + key;
+			editor.buffer.lines[line] = indent + key;
 			editor.cursor.col = indent.length + 1;
 			return;
 		}
@@ -666,7 +676,7 @@ export function insertEdit(editor: Editor, key: string): void {
 
 export function typeText(editor: Editor, chars: string): void {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	editor.change();
 	if (editor.mode === "replace") {
 		let end = col;
@@ -677,9 +687,9 @@ export function typeText(editor: Editor, chars: string): void {
 			);
 			end = next;
 		}
-		editor.lines[line] = text.slice(0, col) + chars + text.slice(end);
+		editor.buffer.lines[line] = text.slice(0, col) + chars + text.slice(end);
 	} else {
-		editor.lines[line] = text.slice(0, col) + chars + text.slice(col);
+		editor.buffer.lines[line] = text.slice(0, col) + chars + text.slice(col);
 	}
 	editor.cursor.col = col + chars.length;
 }

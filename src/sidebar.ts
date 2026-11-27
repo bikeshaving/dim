@@ -126,8 +126,8 @@ export function drawTree(editor: Editor): void {
 		editor.sidebar.drawn = tree.rows;
 		const text = tree.rows.map((row) => tree.rowText(row).text);
 		if (
-			text.length !== editor.lines.length ||
-			text.some((row, line) => row !== editor.lines[line])
+			text.length !== editor.buffer.lines.length ||
+			text.some((row, line) => row !== editor.buffer.lines[line])
 		) {
 			editor.load(text.join("\n"));
 		}
@@ -139,11 +139,11 @@ export function drawTree(editor: Editor): void {
 			line,
 			col: Math.min(
 				row ? tree.rowText(row).name : 0,
-				Math.max(0, editor.lines[line].length - 1),
+				Math.max(0, editor.buffer.lines[line].length - 1),
 			),
 		};
 		editor.want = displayCol(
-			editor.lines[line],
+			editor.buffer.lines[line],
 			editor.cursor.col,
 			editor.options.tabstop,
 		);
@@ -322,7 +322,7 @@ export function treeKey(editor: Editor, key: string): void {
 			Folding.settleFolds(editor);
 			// A fold that was shut is a folder shut: its rows go, and are
 			// read again when it's next opened.
-			const shut = editor.folds.list.filter((fold) => fold.closed)
+			const shut = editor.buffer.folds.list.filter((fold) => fold.closed)
 				.map((fold) => fold.from);
 			if (shut.length) {
 				tree.cursor = editor.cursor.line;
@@ -368,7 +368,7 @@ export function treeAction(
 					)
 				) {
 					editor.want = displayCol(
-						editor.lines[editor.cursor.line],
+						editor.buffer.lines[editor.cursor.line],
 						editor.cursor.col,
 						editor.options.tabstop,
 					);
@@ -528,9 +528,9 @@ export function findInTree(editor: Editor, query = "", typing = true): void {
 		editor.error("This Dim can't list files");
 		return;
 	}
-	const current = editor.filename === undefined
+	const current = editor.buffer.filename === undefined
 		? undefined
-		: resolve(editor.cwd(), editor.filename);
+		: resolve(editor.cwd(), editor.buffer.filename);
 	const rank = new Map(
 		editor.session.recent.map((path, index) => [path, index]),
 	);
@@ -660,14 +660,14 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			takeTreeError(editor);
 			return;
 		case "treefind": {
-			if (!editor.filename) {
+			if (!editor.buffer.filename) {
 				editor.error("No file to find in the tree");
 				return;
 			}
-			const path = resolve(editor.cwd(), editor.filename);
+			const path = resolve(editor.cwd(), editor.buffer.filename);
 			openTree(editor);
 			if (editor.sidebar.tree && !editor.sidebar.tree.reveal(path)) {
-				editor.error(`${editor.filename} isn't in the tree`);
+				editor.error(`${editor.buffer.filename} isn't in the tree`);
 			}
 			return;
 		}

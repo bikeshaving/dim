@@ -32,22 +32,22 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 }
 
 const shown = (dim: Editor, id: number): string | undefined =>
-	Windows.withWindow(dim, id, () => dim.filename);
+	Windows.withWindow(dim, id, () => dim.buffer.filename);
 
 test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move between them", () => {
 	const {dim} = editor();
 	dim.feedKeys(":vsplit b.txt<CR>");
 	assert.equal(dim.windowCount, 2);
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.buffer.filename, "b.txt");
 	const [left, right] = Windows.windowIds(dim);
 	assert.equal(dim.layout.current, left);
 	assert.equal(shown(dim, right), "a.txt");
 	dim.feedKeys("jj<C-w>l");
 	assert.equal(dim.layout.current, right);
-	assert.equal(dim.filename, "a.txt");
+	assert.equal(dim.buffer.filename, "a.txt");
 	assert.equal(dim.cursor.line, 0);
 	dim.feedKeys("<C-w>h");
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.buffer.filename, "b.txt");
 	assert.equal(dim.cursor.line, 2);
 });
 
@@ -79,7 +79,7 @@ test("two windows on one file share its text and undo, but not the cursor", () =
 	dim.feedKeys("<C-w>v");
 	const [left, right] = Windows.windowIds(dim);
 	dim.feedKeys("Gdd");
-	assert.deepEqual(Windows.withWindow(dim, right, () => dim.lines), [
+	assert.deepEqual(Windows.withWindow(dim, right, () => dim.buffer.lines), [
 		"a1",
 		"a2",
 	]);
@@ -88,7 +88,7 @@ test("two windows on one file share its text and undo, but not the cursor", () =
 	assert.equal(dim.cursor.line, 0);
 	assert.equal(dim.modified, true);
 	dim.feedKeys("u");
-	assert.deepEqual(Windows.withWindow(dim, left, () => dim.lines), [
+	assert.deepEqual(Windows.withWindow(dim, left, () => dim.buffer.lines), [
 		"a1",
 		"a2",
 		"a3",
@@ -100,15 +100,15 @@ test("editing another file in one window leaves the other window alone", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>vx:e b.txt<CR>");
 	const [, right] = Windows.windowIds(dim);
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.buffer.filename, "b.txt");
 	assert.equal(shown(dim, right), "a.txt");
-	assert.deepEqual(Windows.withWindow(dim, right, () => dim.lines), [
+	assert.deepEqual(Windows.withWindow(dim, right, () => dim.buffer.lines), [
 		"1",
 		"a2",
 		"a3",
 	]);
 	dim.feedKeys(":e a.txt<CR>");
-	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
+	assert.deepEqual(dim.buffer.lines, ["1", "a2", "a3"]);
 });
 
 test("with nohidden, :q closes the window, and only refuses when its changes would be lost", () => {
@@ -118,10 +118,10 @@ test("with nohidden, :q closes the window, and only refuses when its changes wou
 	assert.match(dim.ui.message?.text ?? "", /E37/);
 	dim.feedKeys("u<C-w>vx:q<CR>");
 	assert.equal(dim.windowCount, 2);
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.buffer.filename, "b.txt");
 	dim.feedKeys(":q!<CR>");
 	assert.equal(dim.windowCount, 1);
-	assert.equal(dim.filename, "a.txt");
+	assert.equal(dim.buffer.filename, "a.txt");
 	assert.equal(quits.length, 0);
 	dim.feedKeys(":q<CR>");
 	assert.equal(quits.length, 1);
@@ -134,7 +134,7 @@ test("with nohidden, :only closes the other windows unless they hold changes", (
 	assert.match(dim.ui.message?.text ?? "", /E445/);
 	dim.feedKeys(":only!<CR>");
 	assert.equal(dim.windowCount, 1);
-	assert.equal(dim.filename, "a.txt");
+	assert.equal(dim.buffer.filename, "a.txt");
 });
 
 test(":qa refuses while any window has changes, and :wqa writes them all", () => {
@@ -153,11 +153,11 @@ test("<C-w>c can't close the last window, and <C-w>n opens an empty one", () => 
 	assert.match(dim.ui.message?.text ?? "", /E444/);
 	dim.feedKeys("<C-w>n");
 	assert.equal(dim.windowCount, 2);
-	assert.equal(dim.filename, undefined);
-	assert.deepEqual(dim.lines, [""]);
+	assert.equal(dim.buffer.filename, undefined);
+	assert.deepEqual(dim.buffer.lines, [""]);
 	dim.feedKeys("<C-w>c");
 	assert.equal(dim.windowCount, 1);
-	assert.equal(dim.filename, "a.txt");
+	assert.equal(dim.buffer.filename, "a.txt");
 });
 
 test("<C-w>w goes through the tree, each window, and the terminal", () => {
@@ -183,7 +183,7 @@ test("<C-v> in the finder opens the pick beside the current file", () => {
 	dim.openPicker("Files", [{label: "b.txt", path: "b.txt"}]);
 	dim.feedKeys("<C-v>");
 	assert.equal(dim.windowCount, 2);
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.buffer.filename, "b.txt");
 	assert.equal(shown(dim, Windows.windowIds(dim)[1]), "a.txt");
 });
 
@@ -250,19 +250,19 @@ test("p puts what another program copied, until dim yanks or deletes something i
 		clipboard: () => system,
 	});
 	dim.feedKeys(":e a.txt<CR>p");
-	assert.equal(dim.lines[0], "ooutsidene");
+	assert.equal(dim.buffer.lines[0], "ooutsidene");
 	dim.feedKeys("x");
 	dim.feedKeys("p");
-	assert.equal(dim.lines[0], "ooutsidnee");
+	assert.equal(dim.buffer.lines[0], "ooutsidnee");
 	system = "line\n";
 	dim.feedKeys("p");
-	assert.deepEqual(dim.lines.slice(0, 2), ["ooutsidnee", "line"]);
+	assert.deepEqual(dim.buffer.lines.slice(0, 2), ["ooutsidnee", "line"]);
 	dim.feedKeys("yiwj");
 	system = "other";
 	dim.feedKeys('"+P');
-	assert.equal(dim.lines[2], "othertwo");
+	assert.equal(dim.buffer.lines[2], "othertwo");
 	dim.feedKeys(":set clipboard=<CR>yiw");
 	system = "again";
 	dim.feedKeys("P");
-	assert.equal(dim.lines[2], "othertwoothertwo");
+	assert.equal(dim.buffer.lines[2], "othertwoothertwo");
 });

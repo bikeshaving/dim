@@ -47,8 +47,8 @@ export function loadTab(editor: Editor, index: number): void {
 	Windows.loadWindow(editor, tab.current);
 	editor.layout.current = tab.current;
 	editor.layout.focus = "editor";
-	if (editor.filename !== undefined) {
-		editor.remember(editor.filename);
+	if (editor.buffer.filename !== undefined) {
+		editor.remember(editor.buffer.filename);
 	}
 }
 

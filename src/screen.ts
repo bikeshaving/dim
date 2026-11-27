@@ -21,11 +21,12 @@ export interface ScreenState {
 
 export function gutterWidth(editor: Editor): number {
 	if (
-		editor.tabular || (!editor.options.number && !editor.options.relativenumber)
+		editor.buffer.tabular ||
+		(!editor.options.number && !editor.options.relativenumber)
 	) {
 		return 0;
 	}
-	return Math.max(3, String(editor.lines.length).length) + 1;
+	return Math.max(3, String(editor.buffer.lines.length).length) + 1;
 }
 
 export function textWidth(editor: Editor): number {
@@ -46,7 +47,7 @@ export function scrollLines(editor: Editor, count: number): void {
 
 export function ruler(editor: Editor): {position: string; percent: string} {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	let column: string;
 	if (text.length === 0) {
 		column = "0-1";
@@ -55,7 +56,7 @@ export function ruler(editor: Editor): {position: string; percent: string} {
 		column = display === col ? `${col + 1}` : `${col + 1}-${display + 1}`;
 	}
 	let percent: string;
-	const rows = editor.lines.length - editor.folds.hiddenLines;
+	const rows = editor.buffer.lines.length - editor.buffer.folds.hiddenLines;
 	const topRow = Folding.rowCount(editor, 0, editor.top);
 	if (rows <= editor.height) {
 		percent = "All";
@@ -71,7 +72,7 @@ export function ruler(editor: Editor): {position: string; percent: string} {
 
 export function cursorColumn(editor: Editor): number {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const {tabstop} = editor.options;
 	const column = displayCol(text, col, tabstop);
 	const insert = editor.mode === "insert" || editor.mode === "replace";
@@ -83,13 +84,13 @@ export function cursorColumn(editor: Editor): number {
 
 export function clampCursor(editor: Editor): void {
 	const line = Math.max(0, Math.min(editor.last, editor.cursor.line));
-	const length = editor.lines[line].length;
+	const length = editor.buffer.lines[line].length;
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	const max = insert ? length : Math.max(0, length - 1);
 	const col = Math.max(0, Math.min(max, editor.cursor.col));
 	editor.cursor = {
 		line,
-		col: insideChar(editor.lines[line], col) ? col - 1 : col,
+		col: insideChar(editor.buffer.lines[line], col) ? col - 1 : col,
 	};
 }
 
@@ -125,7 +126,7 @@ export function fixView(editor: Editor): void {
 				.find((other) => other.between === undefined) ??
 			screen.slice(0, row).findLast((other) => other.between === undefined);
 		if (target) {
-			const text = editor.lines[target.line];
+			const text = editor.buffer.lines[target.line];
 			const end = target.to < text.length
 				? target.to - 1
 				: Math.max(0, text.length - 1);
@@ -149,7 +150,7 @@ export function fixView(editor: Editor): void {
 	const width = textWidth(editor);
 	const column = cursorColumn(editor);
 	const start = displayCol(
-		editor.lines[editor.cursor.line],
+		editor.buffer.lines[editor.cursor.line],
 		editor.cursor.col,
 		editor.options.tabstop,
 	);
@@ -268,7 +269,7 @@ export function lastTop(editor: Editor): number {
 }
 
 export function wrapStarts(editor: Editor, line: number): number[] {
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (
 		!editor.wraps || text === undefined || Folding.isFoldMarker(editor, line)
 	) {
@@ -345,7 +346,7 @@ export function screenRows(editor: Editor): ScreenRow[] {
 			continue;
 		}
 		const starts = wrapStarts(editor, line);
-		const length = editor.lines[line].length;
+		const length = editor.buffer.lines[line].length;
 		const above = editor.rowsAbove(line);
 		const below = editor.rowsBelow(line);
 		const size = above.length + starts.length + below.length;
@@ -399,14 +400,14 @@ export function stickyLines(
 	if (
 		!editor.options.stickyscroll ||
 		!editor.syntax ||
-		!editor.filetype ||
+		!editor.buffer.filetype ||
 		top <= 0 ||
 		room <= 0
 	) {
 		return {lines: [], skipped: 0};
 	}
-	editor.parsed.setFiletype(editor.filetype);
-	editor.parsed.update(editor.lines, editor.revision);
+	editor.buffer.parsed.setFiletype(editor.buffer.filetype);
+	editor.buffer.parsed.update(editor.buffer.lines, editor.revision);
 	// Each row of the header covers a line, or a closed fold, and holds a
 	// block only while the block goes on past it. So the header grows by
 	// a row as a block's first line slides under it, and gives the row
@@ -417,7 +418,7 @@ export function stickyLines(
 	for (; rows < limit; rows++) {
 		const line = lineAtRow(editor, top, rows);
 		const next = Folding.nextRow(editor, line);
-		const blocks = editor.parsed.contextRanges(line)
+		const blocks = editor.buffer.parsed.contextRanges(line)
 			.filter((block) => block.end >= next);
 		if (blocks.length <= rows) {
 			break;
@@ -435,7 +436,7 @@ export function stickyLines(
 	if (rows === limit) {
 		const held = new Set(around.map((block) => block.from));
 		around.push(
-			...editor.parsed.contextRanges(below)
+			...editor.buffer.parsed.contextRanges(below)
 				.filter((block) => !held.has(block.from)),
 		);
 		around.sort((a, b) => a.from - b.from);
@@ -450,11 +451,13 @@ export function stickyLines(
 }
 
 export function topMargin(editor: Editor, scrolloff: number): number {
-	if (!editor.options.stickyscroll || !editor.syntax || !editor.filetype) {
+	if (
+		!editor.options.stickyscroll || !editor.syntax || !editor.buffer.filetype
+	) {
 		return scrolloff;
 	}
-	editor.parsed.setFiletype(editor.filetype);
-	return editor.parsed.parses
+	editor.buffer.parsed.setFiletype(editor.buffer.filetype);
+	return editor.buffer.parsed.parses
 		? Math.min(MAX_STICKY, Math.floor((editor.height - 1) / 2))
 		: scrolloff;
 }
@@ -468,7 +471,7 @@ export function screenStep(
 	const {tabstop} = editor.options;
 	let line = p.line;
 	let part = partOf(editor, line, p.col);
-	const here = editor.lines[line];
+	const here = editor.buffer.lines[line];
 	const goal = editor.screen.goal;
 	const offset = goal && goal.line === p.line && goal.col === p.col
 		? goal.offset
@@ -498,7 +501,7 @@ export function screenStep(
 	if (!moved) {
 		return null;
 	}
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const starts = wrapStarts(editor, line);
 	const base = displayCol(text, starts[part], tabstop);
 	const end = part + 1 < starts.length
@@ -513,7 +516,7 @@ export function screenStep(
 }
 
 export function wantCol(editor: Editor, line: number): number {
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	const max = insert ? text.length : Math.max(0, text.length - 1);
 	return Math.min(

@@ -96,8 +96,8 @@ test("o opens folders and files", () => {
 		"README.md",
 	]);
 	editor.feedKeys("jjo");
-	assert.equal(editor.filename, "src/main.ts");
-	assert.deepEqual(editor.lines, ["main"]);
+	assert.equal(editor.buffer.filename, "src/main.ts");
+	assert.deepEqual(editor.buffer.lines, ["main"]);
 	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("<C-w>w");
 	assert.equal(editor.layout.focus, "tree");
@@ -118,7 +118,7 @@ test("go previews, O opens everything, X closes everything", () => {
 		"README.md",
 	]);
 	editor.feedKeys("jjgo");
-	assert.equal(editor.filename, "src/util/a.ts");
+	assert.equal(editor.buffer.filename, "src/util/a.ts");
 	assert.equal(editor.layout.focus, "tree");
 	editor.feedKeys("PjX");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
@@ -128,7 +128,7 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
 	editor.feedKeys(":set nohidden<CR>x:Tree<CR>jo");
-	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.buffer.filename, "README.md");
 	assert.equal(
 		editor.ui.message?.text,
 		"E37: No write since last change (add ! to override)",
@@ -183,7 +183,7 @@ test("double-clicking a file opens it", () => {
 		(r) => r.kind === "node" && r.node.name === "README.md",
 	);
 	Sidebar.clickTree(editor, row, 3, 2);
-	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.buffer.filename, "README.md");
 });
 
 test("Ctrl-n toggles the tree from the file and from the tree", () => {
@@ -210,7 +210,7 @@ test("Ctrl-n still moves down in visual mode", () => {
 	const editor = new Editor(host());
 	editor.load("a\nb\nc");
 	editor.feedKeys("V<C-n>d");
-	assert.deepEqual(editor.lines, ["c"]);
+	assert.deepEqual(editor.buffer.lines, ["c"]);
 });
 
 test("<C-p> opens the tree with a search, and the tree sorts itself to show the best match first", () => {
@@ -233,11 +233,11 @@ test("<C-p> opens the tree with a search, and the tree sorts itself to show the 
 	editor.feedKeys("<Down>");
 	assert.equal(editor.sidebar.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("<CR>");
-	assert.equal(editor.filename, "src/main.ts");
+	assert.equal(editor.buffer.filename, "src/main.ts");
 	assert.equal(editor.sidebar.open, false);
-	assert.deepEqual(editor.lines, ["main"]);
+	assert.deepEqual(editor.buffer.lines, ["main"]);
 	editor.feedKeys("<C-o>");
-	assert.equal(editor.filename, "package.json");
+	assert.equal(editor.buffer.filename, "package.json");
 });
 
 test("recent files come first, and the file you're in comes last", () => {
@@ -260,7 +260,7 @@ test("Esc leaves the search, and closes the tree when the search opened it", () 
 	editor.open("README.md");
 	editor.feedKeys("<C-p>dd<Esc>");
 	assert.equal(editor.sidebar.open, false);
-	assert.deepEqual(editor.lines, ["# Hi"]);
+	assert.deepEqual(editor.buffer.lines, ["# Hi"]);
 	editor.feedKeys(":tree<CR>/main<Esc>");
 	assert.equal(editor.sidebar.open, true);
 	assert.equal(editor.sidebar.tree!.finder, undefined);
@@ -288,7 +288,7 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 	editor.feedKeys("<C-w>h");
 	assert.equal(editor.sidebar.tree!.typing, true);
 	editor.feedKeys("<Down><CR>");
-	assert.equal(editor.filename, "src/util/a.ts");
+	assert.equal(editor.buffer.filename, "src/util/a.ts");
 	assert.equal(editor.sidebar.open, true);
 	assert.equal(editor.sidebar.tree!.finder, undefined);
 	assert.equal(editor.sidebar.tree!.selected()?.name, "a.ts");
@@ -298,7 +298,7 @@ test("with nohidden, the search keeps unsaved changes safe", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
 	editor.feedKeys(":set nohidden<CR>x<C-p>main<CR>");
-	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.buffer.filename, "README.md");
 	assert.equal(editor.ui.message?.text.startsWith("E37"), true);
 });
 
@@ -319,13 +319,13 @@ test("s opens a file beside the current one, and gi opens one below and stays in
 	editor.feedKeys(":tree<CR>ojjgi");
 	assert.equal(editor.windowCount, 2);
 	assert.equal(editor.layout.focus, "tree");
-	assert.equal(editor.filename, "src/main.ts");
+	assert.equal(editor.buffer.filename, "src/main.ts");
 	editor.feedKeys("Gs");
 	assert.equal(editor.windowCount, 3);
 	assert.equal(editor.layout.focus, "editor");
-	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.buffer.filename, "README.md");
 	const files = Windows.windowIds(editor)
-		.map((id) => Windows.withWindow(editor, id, () => editor.filename));
+		.map((id) => Windows.withWindow(editor, id, () => editor.buffer.filename));
 	assert.deepEqual(files, ["README.md", "src/main.ts", "package.json"]);
 });
 
@@ -511,7 +511,7 @@ test("an open folder is a fold: Enter, h, l and the fold keys open and shut it",
 	assert.equal(name(), "README.md");
 	// Enter on a file still opens it.
 	editor.feedKeys("3Gljj<CR>");
-	assert.equal(editor.filename, "src/main.ts");
+	assert.equal(editor.buffer.filename, "src/main.ts");
 });
 
 test("rows of the tree are selected as text is, and y copies their paths", () => {
@@ -523,16 +523,16 @@ test("rows of the tree are selected as text is, and y copies their paths", () =>
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 	editor.feedKeys("<C-w>l\"0p");
-	assert.deepEqual(editor.lines.slice(1, 3), ["src", "package.json"]);
+	assert.deepEqual(editor.buffer.lines.slice(1, 3), ["src", "package.json"]);
 	// A selection left in the tree ends there, and the pane has none.
 	editor.feedKeys("u<C-w>hvj<C-w>l");
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.layout.focus, "editor");
 	// yy copies a row's path, and a folder's files aren't named beside it.
 	editor.feedKeys("<C-w>h3GlGyy<C-w>lp");
-	assert.equal(editor.lines[1], "README.md");
+	assert.equal(editor.buffer.lines[1], "README.md");
 	editor.feedKeys("u<C-w>h3GyG<C-w>lp");
-	assert.deepEqual(editor.lines.slice(1, 4), [
+	assert.deepEqual(editor.buffer.lines.slice(1, 4), [
 		"src",
 		"package.json",
 		"README.md",
@@ -644,7 +644,7 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	assert.equal(editor.layout.focus, "editor");
 	// Each is in a tab of its own, and the first is the one in hand. The
 	// tab there was had nothing in it, so the first file took it.
-	assert.equal(editor.filename, "src/util/a.ts");
+	assert.equal(editor.buffer.filename, "src/util/a.ts");
 	assert.deepEqual(
 		Tabs.tabLabels(editor).map((tab) => [tab.name, tab.current]),
 		[
@@ -658,5 +658,5 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	// With a file in hand already, every one selected gets a new tab.
 	editor.feedKeys("<C-w>hGV<CR>");
 	assert.equal(Tabs.tabLabels(editor).length, 5);
-	assert.equal(editor.filename, "README.md");
+	assert.equal(editor.buffer.filename, "README.md");
 });

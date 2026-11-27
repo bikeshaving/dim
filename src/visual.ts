@@ -31,7 +31,7 @@ import {
 export function blockSpan(editor: Editor): BlockSpan {
 	const {tabstop} = editor.options;
 	const edges = (pos: Pos): [number, number] => {
-		const text = editor.lines[pos.line];
+		const text = editor.buffer.lines[pos.line];
 		const left = displayCol(text, pos.col, tabstop);
 		return [
 			left,
@@ -57,7 +57,7 @@ export function blockCols(
 	line: number,
 	span: BlockSpan,
 ): [number, number] {
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const {tabstop} = editor.options;
 	const from = colFromDisplay(text, span.left, tabstop);
 	const to = span.right === Infinity
@@ -109,7 +109,7 @@ export function visualRange(editor: Editor): Range {
 			to: Folding.foldEnd(editor, end.line),
 		};
 	}
-	const endText = editor.lines[end.line];
+	const endText = editor.buffer.lines[end.line];
 	if (end.col >= endText.length && end.line < editor.last) {
 		return {
 			linewise: false,
@@ -142,14 +142,14 @@ export function exitVisual(editor: Editor): void {
 		cursor: {...editor.cursor},
 	};
 	if (range.linewise) {
-		editor.marks.set("<", {line: range.from, col: 0});
-		editor.marks.set(">", {
+		editor.buffer.marks.set("<", {line: range.from, col: 0});
+		editor.buffer.marks.set(">", {
 			line: range.to,
-			col: Math.max(0, editor.lines[range.to].length - 1),
+			col: Math.max(0, editor.buffer.lines[range.to].length - 1),
 		});
 	} else {
-		editor.marks.set("<", {...range.start});
-		editor.marks.set(">", {
+		editor.buffer.marks.set("<", {...range.start});
+		editor.buffer.marks.set(">", {
 			line: range.end.line,
 			col: Math.max(0, range.end.col - 1),
 		});
@@ -295,7 +295,7 @@ export function parseBlock(
 		const rows: string[] = [];
 		for (let i = span.from; i <= span.to; i++) {
 			const [from, to] = blockCols(editor, i, span);
-			rows.push(editor.lines[i].slice(from, to));
+			rows.push(editor.buffer.lines[i].slice(from, to));
 		}
 		return rows.join("\n");
 	};
@@ -303,21 +303,21 @@ export function parseBlock(
 		editor.change();
 		for (let i = span.from; i <= span.to; i++) {
 			const [from, to] = blockCols(editor, i, span);
-			const line = editor.lines[i];
-			editor.lines[i] =
+			const line = editor.buffer.lines[i];
+			editor.buffer.lines[i] =
 				line.slice(0, from) + change(line.slice(from, to)) + line.slice(to);
 		}
 		editor.cursor = {
 			line: span.from,
-			col: colFromDisplay(editor.lines[span.from], span.left, tabstop),
+			col: colFromDisplay(editor.buffer.lines[span.from], span.left, tabstop),
 		};
 	};
 	const insert = (span: BlockSpan, column: number, append: boolean): void => {
 		editor.change();
-		let line = editor.lines[span.from];
+		let line = editor.buffer.lines[span.from];
 		const width = displayCol(line, line.length, tabstop);
 		if (append && column !== Infinity && width < column) {
-			line = editor.lines[span.from] = line + " ".repeat(column - width);
+			line = editor.buffer.lines[span.from] = line + " ".repeat(column - width);
 		}
 		const start = {
 			line: span.from,
@@ -341,7 +341,7 @@ export function parseBlock(
 				run: () => {
 					editor.cursor.col = Math.max(
 						0,
-						editor.lines[editor.cursor.line].length - 1,
+						editor.buffer.lines[editor.cursor.line].length - 1,
 					);
 					editor.blockToEnd = true;
 				},
@@ -362,7 +362,11 @@ export function parseBlock(
 					editor.setRegister(register, text(span), false, "yank", true);
 					editor.cursor = {
 						line: span.from,
-						col: colFromDisplay(editor.lines[span.from], span.left, tabstop),
+						col: colFromDisplay(
+							editor.buffer.lines[span.from],
+							span.left,
+							tabstop,
+						),
 					};
 				},
 			};
@@ -458,9 +462,13 @@ export function parseBlock(
 
 export function insertLines(editor: Editor, at: number, lines: string[]): void {
 	editor.change();
-	if (editor.lines.length === 1 && editor.lines[0] === "" && at === 0) {
-		editor.lines.splice(0, 1, ...lines);
+	if (
+		editor.buffer.lines.length === 1 &&
+		editor.buffer.lines[0] === "" &&
+		at === 0
+	) {
+		editor.buffer.lines.splice(0, 1, ...lines);
 		return;
 	}
-	editor.lines.splice(at, 0, ...lines);
+	editor.buffer.lines.splice(at, 0, ...lines);
 }

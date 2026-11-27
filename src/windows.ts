@@ -326,8 +326,8 @@ export function focusWindow(editor: Editor, id: number): void {
 	show(editor, id);
 	editor.layout.current = id;
 	editor.layout.focus = "editor";
-	if (editor.filename !== undefined) {
-		editor.remember(editor.filename);
+	if (editor.buffer.filename !== undefined) {
+		editor.remember(editor.buffer.filename);
 	}
 	if (editor.sidebar.tree) {
 		editor.sidebar.tree.zoomed = false;

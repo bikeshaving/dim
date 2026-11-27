@@ -11,25 +11,25 @@ import * as Screen from "./screen.ts";
 import {displayCol} from "./text.ts";
 
 export function foldStart(editor: Editor, line: number): number {
-	return editor.folds.closedAt(line)?.from ?? line;
+	return editor.buffer.folds.closedAt(line)?.from ?? line;
 }
 
 export function foldEnd(editor: Editor, line: number): number {
-	return editor.folds.closedAt(line)?.to ?? line;
+	return editor.buffer.folds.closedAt(line)?.to ?? line;
 }
 
 export function rowStart(editor: Editor, line: number): number {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	return !fold || line === fold.from ? line : fold.from + kept(fold);
 }
 
 export function rowEnd(editor: Editor, line: number): number {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
 }
 
 export function isFoldMarker(editor: Editor, line: number): boolean {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	return fold !== undefined && line === fold.from + kept(fold);
 }
 
@@ -38,7 +38,7 @@ export function nextRow(editor: Editor, line: number): number {
 }
 
 export function moveRows(editor: Editor, line: number, count: number): number {
-	if (!editor.folds.hasClosed) {
+	if (!editor.buffer.folds.hasClosed) {
 		return Math.max(0, Math.min(editor.last, line + count));
 	}
 	let at = rowStart(editor, Math.max(0, Math.min(editor.last, line)));
@@ -52,16 +52,16 @@ export function moveRows(editor: Editor, line: number, count: number): number {
 }
 
 export function rowCount(editor: Editor, from: number, to: number): number {
-	if (!editor.folds.hasClosed) {
+	if (!editor.buffer.folds.hasClosed) {
 		return to - from;
 	}
 	return from <= to
-		? to - from - editor.folds.hiddenBetween(from, to)
-		: -(from - to - editor.folds.hiddenBetween(to, from));
+		? to - from - editor.buffer.folds.hiddenBetween(from, to)
+		: -(from - to - editor.buffer.folds.hiddenBetween(to, from));
 }
 
 export function foldPreview(editor: Editor, line: number): number {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	if (!fold) {
 		return line;
 	}
@@ -69,7 +69,7 @@ export function foldPreview(editor: Editor, line: number): number {
 		return fold.from + kept(fold);
 	}
 	for (let at = fold.from + 1; at <= fold.to; at++) {
-		if (editor.lines[at].trim()) {
+		if (editor.buffer.lines[at].trim()) {
 			return at;
 		}
 	}
@@ -77,7 +77,7 @@ export function foldPreview(editor: Editor, line: number): number {
 }
 
 export function foldText(editor: Editor, line: number): string {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	if (!fold) {
 		return "";
 	}
@@ -93,18 +93,23 @@ export function foldBar(
 	editor: Editor,
 	line: number,
 ): {count: string; scope: string} | undefined {
-	const fold = editor.folds.closedAt(line);
+	const fold = editor.buffer.folds.closedAt(line);
 	if (!fold?.given) {
 		return undefined;
 	}
 	const hidden = fold.to - fold.from + 1 - kept(fold);
 	let scope = "";
-	if (editor.syntax && editor.filetype && fold.to < editor.last) {
-		editor.parsed.setFiletype(editor.filetype);
-		editor.parsed.update(editor.lines, editor.revisionCounter);
-		scope = editor.parsed.contextRanges(fold.to + 1)
+	if (editor.syntax && editor.buffer.filetype && fold.to < editor.last) {
+		editor.buffer.parsed.setFiletype(editor.buffer.filetype);
+		editor.buffer.parsed.update(
+			editor.buffer.lines,
+			editor.buffer.revisionCounter,
+		);
+		scope = editor.buffer.parsed.contextRanges(fold.to + 1)
 			.filter((block) => block.from > fold.from && block.from <= fold.to)
-			.map((block) => editor.lines[block.from].trim().replace(/\s*[{(:[]$/, ""))
+			.map((block) =>
+				editor.buffer.lines[block.from].trim().replace(/\s*[{(:[]$/, ""),
+			)
 			.join(" › ");
 	}
 	return {
@@ -124,20 +129,20 @@ export function headingKey(
 		return undefined;
 	}
 	const {line} = editor.cursor;
-	const shut = editor.folds.closedAt(line);
+	const shut = editor.buffer.folds.closedAt(line);
 	if (key === "<CR>" && shut?.given && isFoldMarker(editor, line)) {
 		return "zo";
 	}
-	const chain = editor.folds.chain(line);
+	const chain = editor.buffer.folds.chain(line);
 	const over = shut ? chain[chain.indexOf(shut) - 1] : chain.at(-1);
 	return over?.whole && (key === "h" || line === over.from) ? "zc" : undefined;
 }
 
 export function foldIndent(editor: Editor, line: number): number {
-	if (editor.folds.closedAt(line)?.given) {
+	if (editor.buffer.folds.closedAt(line)?.given) {
 		return 0;
 	}
-	const shown = editor.lines[foldPreview(editor, line)];
+	const shown = editor.buffer.lines[foldPreview(editor, line)];
 	return displayCol(
 		shown,
 		shown.length - shown.trimStart().length,
@@ -159,9 +164,9 @@ export function enterFold(editor: Editor): void {
 }
 
 export function dropFolds(editor: Editor): void {
-	editor.folds.set([]);
-	editor.foldLines = undefined;
-	editor.foldsGiven = undefined;
+	editor.buffer.folds.set([]);
+	editor.buffer.foldLines = undefined;
+	editor.buffer.foldsGiven = undefined;
 }
 
 // The folds a plugin gives this buffer. Folds made by hand outrank them.
@@ -169,30 +174,37 @@ export function givenFolds(editor: Editor): Folded[] | undefined {
 	if (editor.layout.shown === TREE) {
 		return editor.sidebar.tree?.folds();
 	}
-	return editor.foldmethod === "manual"
+	return editor.buffer.foldmethod === "manual"
 		? undefined
 		: Plugging.gather<Folded[]>(editor, "folds")[0];
 }
 
 export function ensureFolds(editor: Editor): void {
-	if (editor.foldLines) {
+	if (editor.buffer.foldLines) {
 		syncFolds(editor);
 		return;
 	}
-	editor.foldLines = editor.lines.slice();
-	editor.foldsRevision = editor.revisionCounter;
-	if (editor.foldmethod !== "manual") {
+	editor.buffer.foldLines = editor.buffer.lines.slice();
+	editor.buffer.foldsRevision = editor.buffer.revisionCounter;
+	if (editor.buffer.foldmethod !== "manual") {
 		computeFolds(editor);
 	}
 }
 
 export function syntaxFolds(editor: Editor): Fold[] {
-	if (editor.foldmethod !== "syntax" || !editor.syntax || !editor.filetype) {
+	if (
+		editor.buffer.foldmethod !== "syntax" ||
+		!editor.syntax ||
+		!editor.buffer.filetype
+	) {
 		return [];
 	}
-	editor.parsed.setFiletype(editor.filetype);
-	editor.parsed.update(editor.lines, editor.revisionCounter);
-	const folds: Fold[] = editor.parsed.foldRanges()
+	editor.buffer.parsed.setFiletype(editor.buffer.filetype);
+	editor.buffer.parsed.update(
+		editor.buffer.lines,
+		editor.buffer.revisionCounter,
+	);
+	const folds: Fold[] = editor.buffer.parsed.foldRanges()
 		.map(({from, to, closer}) => ({from, to, depth: 0, closed: false, closer}));
 	const scratch = new Folds();
 	scratch.set(folds);
@@ -201,14 +213,16 @@ export function syntaxFolds(editor: Editor): Fold[] {
 
 export function computeFolds(editor: Editor): void {
 	const given = givenFolds(editor);
-	const had = editor.foldsGiven;
-	editor.foldsGiven = given;
+	const had = editor.buffer.foldsGiven;
+	editor.buffer.foldsGiven = given;
 	if (given) {
 		// A plugin's folds start shut unless they say otherwise. After
 		// that what was opened stays open, however a change to the text
 		// has since divided it.
-		const opened = had ? editor.folds.list.filter((fold) => !fold.closed) : [];
-		editor.folds.set(
+		const opened = had
+			? editor.buffer.folds.list.filter((fold) => !fold.closed)
+			: [];
+		editor.buffer.folds.set(
 			given.map(({from, to, label, whole, open}) => ({
 				from,
 				to,
@@ -227,7 +241,7 @@ export function computeFolds(editor: Editor): void {
 	const known = new Map(
 		had
 			? []
-			: editor.folds.list.map((fold) => [
+			: editor.buffer.folds.list.map((fold) => [
 				`${fold.from}:${fold.depth}`,
 				fold.closed,
 			]),
@@ -236,7 +250,7 @@ export function computeFolds(editor: Editor): void {
 	const folds = syntax.length
 		? syntax
 		: indentFolds(
-			editor.lines,
+			editor.buffer.lines,
 			editor.options.shiftwidth,
 			editor.options.tabstop,
 		);
@@ -245,20 +259,23 @@ export function computeFolds(editor: Editor): void {
 			known.get(`${fold.from}:${fold.depth}`) ??
 			fold.depth > editor.options.foldlevel;
 	}
-	editor.folds.set(folds);
+	editor.buffer.folds.set(folds);
 }
 
 export function syncFolds(editor: Editor): void {
-	if (!editor.foldLines || editor.foldsRevision === editor.revisionCounter) {
+	if (
+		!editor.buffer.foldLines ||
+		editor.buffer.foldsRevision === editor.buffer.revisionCounter
+	) {
 		return;
 	}
-	editor.foldsRevision = editor.revisionCounter;
-	const change = patchLines(editor.foldLines, editor.lines);
+	editor.buffer.foldsRevision = editor.buffer.revisionCounter;
+	const change = patchLines(editor.buffer.foldLines, editor.buffer.lines);
 	if (!change) {
 		return;
 	}
-	editor.folds.shift(change);
-	if (editor.foldmethod !== "manual") {
+	editor.buffer.folds.shift(change);
+	if (editor.buffer.foldmethod !== "manual") {
 		computeFolds(editor);
 	}
 }
@@ -266,9 +283,10 @@ export function syncFolds(editor: Editor): void {
 // Takes the folds a plugin gives, if they aren't the ones it gave last.
 export function refold(editor: Editor): void {
 	if (
-		editor.foldmethod !== "manual" && givenFolds(editor) !== editor.foldsGiven
+		editor.buffer.foldmethod !== "manual" &&
+		givenFolds(editor) !== editor.buffer.foldsGiven
 	) {
-		if (editor.foldLines) {
+		if (editor.buffer.foldLines) {
 			computeFolds(editor);
 		} else {
 			ensureFolds(editor);
@@ -281,7 +299,7 @@ export function settleFolds(editor: Editor): void {
 	refold(editor);
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	if (insert || editor.openFoldAtCursor) {
-		if (editor.folds.closedAt(editor.cursor.line)) {
+		if (editor.buffer.folds.closedAt(editor.cursor.line)) {
 			enterFold(editor);
 			openChain(editor, editor.cursor.line);
 		}
@@ -296,31 +314,31 @@ export function settleFolds(editor: Editor): void {
 	}
 	editor.openFoldAtCursor = false;
 	if (
-		editor.foldLines &&
-		!editor.foldsGiven &&
-		editor.foldmethod !== "manual" &&
+		editor.buffer.foldLines &&
+		!editor.buffer.foldsGiven &&
+		editor.buffer.foldmethod !== "manual" &&
 		editor.options.foldlevel >= OPEN_ALL_LEVEL &&
-		!editor.folds.list.some((fold) => fold.closed)
+		!editor.buffer.folds.list.some((fold) => fold.closed)
 	) {
 		dropFolds(editor);
 	}
 }
 
 export function openChain(editor: Editor, line: number): void {
-	for (const fold of editor.folds.chain(line)) {
+	for (const fold of editor.buffer.folds.chain(line)) {
 		fold.closed &&= line > fold.to;
 	}
-	editor.folds.rebuild();
+	editor.buffer.folds.rebuild();
 }
 
 export function setFoldmethod(
 	editor: Editor,
 	method: "syntax" | "indent" | "manual",
 ): void {
-	if (method === editor.foldmethod) {
+	if (method === editor.buffer.foldmethod) {
 		return;
 	}
-	editor.foldmethod = method;
+	editor.buffer.foldmethod = method;
 	if (method !== "manual") {
 		dropFolds(editor);
 		foldOptionsChanged(editor);
@@ -329,32 +347,32 @@ export function setFoldmethod(
 
 export function foldOptionsChanged(editor: Editor): void {
 	const {foldenable, foldlevel} = editor.options;
-	const levelChanged = foldlevel !== editor.lastFoldLevel;
-	editor.lastFoldLevel = foldlevel;
-	if (editor.folds.enabled !== foldenable) {
-		editor.folds.enabled = foldenable;
-		editor.folds.rebuild();
+	const levelChanged = foldlevel !== editor.buffer.lastFoldLevel;
+	editor.buffer.lastFoldLevel = foldlevel;
+	if (editor.buffer.folds.enabled !== foldenable) {
+		editor.buffer.folds.enabled = foldenable;
+		editor.buffer.folds.rebuild();
 	}
 	if (
-		editor.foldmethod !== "manual" &&
-		!editor.foldLines &&
+		editor.buffer.foldmethod !== "manual" &&
+		!editor.buffer.foldLines &&
 		foldlevel < OPEN_ALL_LEVEL
 	) {
 		ensureFolds(editor);
-	} else if (editor.foldmethod !== "manual" && editor.foldLines) {
+	} else if (editor.buffer.foldmethod !== "manual" && editor.buffer.foldLines) {
 		computeFolds(editor);
 	}
-	if (levelChanged && editor.foldLines) {
-		editor.folds.applyLevel(foldlevel);
+	if (levelChanged && editor.buffer.foldLines) {
+		editor.buffer.folds.applyLevel(foldlevel);
 	}
 	cursorToClosedFold(editor);
 }
 
 export function createFold(editor: Editor, from: number, to: number): void {
 	ensureFolds(editor);
-	editor.foldmethod = "manual";
+	editor.buffer.foldmethod = "manual";
 	if (to > from) {
-		editor.folds.add(from, to);
+		editor.buffer.folds.add(from, to);
 		setFoldEnable(editor, true);
 		cursorToClosedFold(editor);
 	}
@@ -362,14 +380,14 @@ export function createFold(editor: Editor, from: number, to: number): void {
 
 export function setFoldEnable(editor: Editor, enabled: boolean): void {
 	editor.options.foldenable = enabled;
-	if (editor.folds.enabled !== enabled) {
-		editor.folds.enabled = enabled;
-		editor.folds.rebuild();
+	if (editor.buffer.folds.enabled !== enabled) {
+		editor.buffer.folds.enabled = enabled;
+		editor.buffer.folds.rebuild();
 	}
 }
 
 export function cursorToClosedFold(editor: Editor): void {
-	const fold = editor.folds.closedAt(editor.cursor.line);
+	const fold = editor.buffer.folds.closedAt(editor.cursor.line);
 	if (fold && editor.cursor.line > fold.from + kept(fold)) {
 		editor.cursor = {
 			line: fold.from + kept(fold),
@@ -385,7 +403,7 @@ export function foldRange(
 	to: number,
 ): void {
 	ensureFolds(editor);
-	const {folds} = editor;
+	const {folds} = editor.buffer;
 	const targets = new Set<Fold>();
 	const each = (visit: (line: number) => void): void => {
 		for (let line = from; line <= to; line = nextRow(editor, line)) {
@@ -459,7 +477,7 @@ export function foldRange(
 				editor.error("E490: No fold found");
 				return;
 			}
-			editor.foldmethod = "manual";
+			editor.buffer.foldmethod = "manual";
 			folds.list = folds.list.filter((fold) => {
 				if (targets.has(fold)) {
 					return false;
@@ -480,11 +498,12 @@ export function runFoldCommand(
 	key: string,
 	count: number,
 ): void {
-	const {folds, options} = editor;
+	const {options} = editor;
+	const {folds} = editor.buffer;
 	const line = editor.cursor.line;
 	const setLevel = (level: number): void => {
 		options.foldlevel = Math.max(0, level);
-		editor.lastFoldLevel = options.foldlevel;
+		editor.buffer.lastFoldLevel = options.foldlevel;
 		folds.applyLevel(options.foldlevel);
 		setFoldEnable(editor, true);
 	};
@@ -549,7 +568,7 @@ export function runFoldCommand(
 			setFoldEnable(editor, !options.foldenable);
 			return;
 		case "zE":
-			editor.foldmethod = "manual";
+			editor.buffer.foldmethod = "manual";
 			folds.set([]);
 			return;
 	}

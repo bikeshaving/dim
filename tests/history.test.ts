@@ -19,17 +19,23 @@ function edit(text: string, keys: string): Editor {
 }
 
 test("one vim change is one undo step", () => {
-	assert.deepEqual(edit("abc def", "ccfoo<Esc>u").lines, ["abc def"]);
-	assert.deepEqual(edit("abc def", "cwxy<Esc>wcwzz<Esc>u").lines, ["xy def"]);
-	assert.deepEqual(edit("a", "3ofoo<Esc>u").lines, ["a"]);
-	assert.deepEqual(edit("a\nb\nc", "qqA!<Esc>jq2@qu").lines, ["a!", "b!", "c"]);
-	assert.deepEqual(edit("a b c", "x..uu").lines, [" b c"]);
+	assert.deepEqual(edit("abc def", "ccfoo<Esc>u").buffer.lines, ["abc def"]);
+	assert.deepEqual(edit("abc def", "cwxy<Esc>wcwzz<Esc>u").buffer.lines, [
+		"xy def",
+	]);
+	assert.deepEqual(edit("a", "3ofoo<Esc>u").buffer.lines, ["a"]);
+	assert.deepEqual(edit("a\nb\nc", "qqA!<Esc>jq2@qu").buffer.lines, [
+		"a!",
+		"b!",
+		"c",
+	]);
+	assert.deepEqual(edit("a b c", "x..uu").buffer.lines, [" b c"]);
 });
 
 test("an insert that changes nothing leaves the buffer unmodified", () => {
 	const editor = edit("abc", "i<Esc>");
 	assert.equal(editor.modified, false);
-	assert.equal(editor.undoHistory.canUndo(), false);
+	assert.equal(editor.buffer.undoHistory.canUndo(), false);
 	editor.feedKeys("ix<BS><Esc>");
 	assert.equal(editor.modified, false);
 });
@@ -39,7 +45,7 @@ test("undo returns to where the change was", () => {
 	editor.feedKeys("u");
 	assert.deepEqual(editor.cursor, {line: 2, col: 0});
 	editor.feedKeys("G$<C-r>");
-	assert.deepEqual(editor.lines, ["one", "two", "", "four"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "", "four"]);
 	assert.equal(editor.cursor.line, 2);
 });
 
@@ -136,18 +142,18 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 			sequence.push(key);
 			editor.feedKeys(key);
 			assert.equal(
-				replay(editor.initialText, editor.editLog),
-				editor.lines.join("\n"),
+				replay(editor.buffer.initialText, editor.buffer.editLog),
+				editor.buffer.lines.join("\n"),
 				`seed ${seed} after ${JSON.stringify(sequence)}`,
 			);
 		}
 		editor.feedKeys("<Esc>");
-		while (editor.undoHistory.canUndo()) {
+		while (editor.buffer.undoHistory.canUndo()) {
 			editor.feedKeys("u");
 		}
 		assert.equal(
-			editor.lines.join("\n"),
-			editor.initialText,
+			editor.buffer.lines.join("\n"),
+			editor.buffer.initialText,
 			`seed ${seed} undo all`,
 		);
 		assert.equal(editor.modified, false, `seed ${seed} modified`);

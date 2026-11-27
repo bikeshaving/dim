@@ -70,9 +70,9 @@ test("the editor's revision changes with every edit inside one insert", async ()
 	}
 	const syntax = new Syntax();
 	syntax.setFiletype("javascript");
-	syntax.update(editor.lines, editor.revision);
+	syntax.update(editor.buffer.lines, editor.revision);
 	const spans = syntax.spans(0, 1).map((s) =>
-		`${s.line}:${editor.lines[s.line].slice(s.from, s.to)}=${s.group}`);
+		`${s.line}:${editor.buffer.lines[s.line].slice(s.from, s.to)}=${s.group}`);
 	assert.ok(spans.includes("0:const=statement"), JSON.stringify(spans));
 	assert.ok(spans.includes("1:1=constant"), JSON.stringify(spans));
 });

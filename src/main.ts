@@ -568,7 +568,7 @@ if (!kept) {
 	});
 }
 lsp.onDiagnostics = (path, items) => {
-	const current = editor.filename;
+	const current = editor.buffer.filename;
 	Language.setDiagnostics(
 		editor,
 		current === undefined ? path : shownPath(current, path),

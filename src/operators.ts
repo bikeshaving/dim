@@ -62,7 +62,7 @@ export function parseOperator(
 					editor.error("E348: No string under cursor");
 					return;
 				}
-				const text = editor.lines[editor.cursor.line];
+				const text = editor.buffer.lines[editor.cursor.line];
 				if (
 					editor.cursor.col < word.start ||
 					editor.cursor.col >= word.start + word.text.length ||
@@ -182,7 +182,7 @@ export function matchNear(
 		at: number,
 		where: (from: number, to: number) => boolean,
 	): {start: Pos; end: Pos} | undefined => {
-		for (const match of editor.lines[at].matchAll(regexp)) {
+		for (const match of editor.buffer.lines[at].matchAll(regexp)) {
 			if (
 				match[0].length && where(match.index, match.index + match[0].length)
 			) {
@@ -206,7 +206,7 @@ export function matchNear(
 export function fileUnderCursor(
 	editor: Editor,
 ): {name: string; line?: number} | undefined {
-	const text = editor.lines[editor.cursor.line];
+	const text = editor.buffer.lines[editor.cursor.line];
 	for (const match of text.matchAll(/([\w./~@+$-]+)(?::(\d+))?/g)) {
 		if (
 			match.index <= editor.cursor.col &&
@@ -233,25 +233,25 @@ export function reindent(editor: Editor, from: number, to: number): void {
 			(bare.match(/[)\]}]/g)?.length ?? 0);
 	};
 	let above = from - 1;
-	while (above >= 0 && !editor.lines[above].trim()) {
+	while (above >= 0 && !editor.buffer.lines[above].trim()) {
 		above--;
 	}
 	let width = above < 0
 		? 0
-		: indentWidth(editor, leading(editor.lines[above])) +
-			Math.sign(net(editor.lines[above])) * step;
+		: indentWidth(editor, leading(editor.buffer.lines[above])) +
+			Math.sign(net(editor.buffer.lines[above])) * step;
 	editor.change();
 	for (let line = from; line <= to; line++) {
-		const text = editor.lines[line].trim();
+		const text = editor.buffer.lines[line].trim();
 		if (!text) {
-			editor.lines[line] = "";
+			editor.buffer.lines[line] = "";
 			continue;
 		}
 		const own = Math.max(0, width - (/^[)\]}]/.test(text) ? step : 0));
-		editor.lines[line] = makeIndent(editor, own) + text;
+		editor.buffer.lines[line] = makeIndent(editor, own) + text;
 		width = Math.max(0, own + Math.sign(net(text)) * step);
 	}
-	editor.cursor = {line: from, col: firstNonBlank(editor.lines[from])};
+	editor.cursor = {line: from, col: firstNonBlank(editor.buffer.lines[from])};
 }
 
 // The pair a key asks for; < or t starts a tag, typed up to its >.
@@ -286,7 +286,7 @@ export function parseSurround(
 		if (key === "s") {
 			range = () => {
 				const {line} = editor.cursor;
-				const text = editor.lines[line];
+				const text = editor.buffer.lines[line];
 				return {
 					linewise: false,
 					start: {line, col: firstNonBlank(text)},
@@ -332,8 +332,8 @@ export function parseSurround(
 				[ends.close, around[1]],
 				[ends.open, around[0]],
 			] as const) {
-				const line = editor.lines[end.line];
-				editor.lines[end.line] =
+				const line = editor.buffer.lines[end.line];
+				editor.buffer.lines[end.line] =
 					line.slice(0, end.from) + text.trim() + line.slice(end.to);
 			}
 			editor.cursor = {line: ends.open.line, col: ends.open.from};
@@ -347,15 +347,15 @@ export function surround(editor: Editor, range: Range, [open, close]: [
 ]): void {
 	editor.change();
 	if (range.linewise) {
-		const indent = leading(editor.lines[range.from]);
-		editor.lines.splice(range.to + 1, 0, indent + close.trim());
-		editor.lines.splice(range.from, 0, indent + open.trim());
+		const indent = leading(editor.buffer.lines[range.from]);
+		editor.buffer.lines.splice(range.to + 1, 0, indent + close.trim());
+		editor.buffer.lines.splice(range.from, 0, indent + open.trim());
 		editor.cursor = {line: range.from, col: indent.length};
 		return;
 	}
 	let {end} = range;
 	if (end.col === 0 && end.line > range.start.line) {
-		end = {line: end.line - 1, col: editor.lines[end.line - 1].length};
+		end = {line: end.line - 1, col: editor.buffer.lines[end.line - 1].length};
 	}
 	editor.insertText(end, close);
 	editor.insertText(range.start, open);
@@ -382,7 +382,7 @@ export function surroundEnds(
 				from: outer.start.col,
 				to: inner.start.line === outer.start.line
 					? inner.start.col
-					: editor.lines[outer.start.line].length,
+					: editor.buffer.lines[outer.start.line].length,
 			},
 			close: {
 				line: outer.end.line,
@@ -444,7 +444,7 @@ export function changeWordRange(
 	count: number,
 ): Range | null {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (col >= text.length || /\s/.test(text[col])) {
 		return motionRange(editor, editor.simpleMotion(big ? "W" : "w"), count);
 	}
@@ -489,13 +489,17 @@ export function motionRange(
 	if (motion.kind === "inclusive") {
 		end = {line: end.line, col: end.col + 1};
 	} else if (end.line > start.line && end.col === 0) {
-		const atIndent = start.col <= leading(editor.lines[start.line]).length;
-		end = {line: end.line - 1, col: editor.lines[end.line - 1].length};
+		const atIndent =
+			start.col <= leading(editor.buffer.lines[start.line]).length;
+		end = {line: end.line - 1, col: editor.buffer.lines[end.line - 1].length};
 		if (atIndent && end.line >= start.line) {
 			return {linewise: true, from: start.line, to: end.line};
 		}
 	}
-	end = {line: end.line, col: Math.min(end.col, editor.lines[end.line].length)};
+	end = {
+		line: end.line,
+		col: Math.min(end.col, editor.buffer.lines[end.line].length),
+	};
 	return {linewise: false, start, end};
 }
 
@@ -508,19 +512,21 @@ export function wholeChars(editor: Editor, range: Range): Range {
 		...range,
 		start: {
 			line: start.line,
-			col: insideChar(editor.lines[start.line], start.col)
+			col: insideChar(editor.buffer.lines[start.line], start.col)
 				? start.col - 1
 				: start.col,
 		},
 		end: {
 			line: end.line,
-			col: insideChar(editor.lines[end.line], end.col) ? end.col + 1 : end.col,
+			col: insideChar(editor.buffer.lines[end.line], end.col)
+				? end.col + 1
+				: end.col,
 		},
 	};
 }
 
 export function wholeFolds(editor: Editor, range: Range): Range {
-	if (!editor.folds.hasClosed) {
+	if (!editor.buffer.folds.hasClosed) {
 		return range;
 	}
 	let from: number;
@@ -533,7 +539,9 @@ export function wholeFolds(editor: Editor, range: Range): Range {
 			? range.end.line - 1
 			: range.end.line;
 	}
-	if (!editor.folds.closedAt(from) && !editor.folds.closedAt(to)) {
+	if (
+		!editor.buffer.folds.closedAt(from) && !editor.buffer.folds.closedAt(to)
+	) {
 		return range;
 	}
 	return {
@@ -595,8 +603,11 @@ export function applyOperator(
 						: range.end.line,
 				];
 			// Comments the lines out, or back in when every one of them already is.
-			const [open, close] = commentMarks(editor.filetype, editor.filename);
-			const lines = editor.lines.slice(from, to + 1);
+			const [open, close] = commentMarks(
+				editor.buffer.filetype,
+				editor.buffer.filename,
+			);
+			const lines = editor.buffer.lines.slice(from, to + 1);
 			const real = lines.filter((line) => line.trim());
 			if (!real.length) {
 				return;
@@ -618,14 +629,17 @@ export function applyOperator(
 					if (close) {
 						body = body.slice(0, body.lastIndexOf(close)).replace(/ $/, "");
 					}
-					editor.lines[from + i] =
+					editor.buffer.lines[from + i] =
 						line.slice(0, start) + body.replace(/^ /, "");
 				} else {
-					editor.lines[from +
+					editor.buffer.lines[from +
 						i] = `${line.slice(0, indent)}${open} ${line.slice(indent)}${close && ` ${close}`}`;
 				}
 			}
-			editor.cursor = {line: from, col: firstNonBlank(editor.lines[from])};
+			editor.cursor = {
+				line: from,
+				col: firstNonBlank(editor.buffer.lines[from]),
+			};
 			return;
 		}
 		case "=":
@@ -650,11 +664,11 @@ export function applyOperator(
 			} else {
 				const at = {...editor.cursor};
 				const wrapped = wrapParagraphs(
-					editor.lines.slice(from, to + 1),
+					editor.buffer.lines.slice(from, to + 1),
 					editor.options.textwidth || 79,
 				);
 				editor.change();
-				editor.lines.splice(from, to - from + 1, ...wrapped);
+				editor.buffer.lines.splice(from, to - from + 1, ...wrapped);
 				editor.cursor = at;
 			}
 			return;
@@ -711,7 +725,7 @@ export function applyOperator(
 			editor.deleteRange(range);
 			if (range.linewise) {
 				const line = Math.min(range.from, editor.last);
-				editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+				editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 			} else {
 				editor.cursor = {...range.start};
 			}
@@ -729,9 +743,13 @@ export function applyOperator(
 			editor.change();
 			if (range.linewise) {
 				const indent = editor.options.autoindent
-					? leading(editor.lines[range.from])
+					? leading(editor.buffer.lines[range.from])
 					: "";
-				editor.lines.splice(range.from, range.to - range.from + 1, indent);
+				editor.buffer.lines.splice(
+					range.from,
+					range.to - range.from + 1,
+					indent,
+				);
 				editor.cursor = {line: range.from, col: indent.length};
 			} else {
 				editor.deleteRange(range);
@@ -746,7 +764,10 @@ export function applyOperator(
 				? [range.from, range.to]
 				: [range.start.line, range.end.line];
 			shiftLines(editor, from, to, operator === ">" ? 1 : -1);
-			editor.cursor = {line: from, col: firstNonBlank(editor.lines[from])};
+			editor.cursor = {
+				line: from,
+				col: firstNonBlank(editor.buffer.lines[from]),
+			};
 			return;
 		}
 		case "g~":
@@ -774,16 +795,17 @@ export function mapRange(
 	editor.change();
 	if (range.linewise) {
 		for (let i = range.from; i <= range.to; i++) {
-			editor.lines[i] = map(editor.lines[i]);
+			editor.buffer.lines[i] = map(editor.buffer.lines[i]);
 		}
 		return;
 	}
 	const {start, end} = range;
 	for (let i = start.line; i <= end.line; i++) {
-		const text = editor.lines[i];
+		const text = editor.buffer.lines[i];
 		const s = i === start.line ? start.col : 0;
 		const e = i === end.line ? end.col : text.length;
-		editor.lines[i] = text.slice(0, s) + map(text.slice(s, e)) + text.slice(e);
+		editor.buffer.lines[i] =
+			text.slice(0, s) + map(text.slice(s, e)) + text.slice(e);
 	}
 }
 
@@ -816,7 +838,7 @@ export function retab(
 	const {expandtab} = editor.options;
 	let changed = false;
 	for (let i = from; i <= to; i++) {
-		const text = editor.lines[i];
+		const text = editor.buffer.lines[i];
 		const result = text.replace(/[ \t]+/g, (run, index: number) => {
 			if (!run.includes("\t") && (!bang || run.length < 2)) {
 				return run;
@@ -830,7 +852,7 @@ export function retab(
 				editor.change();
 				changed = true;
 			}
-			editor.lines[i] = result;
+			editor.buffer.lines[i] = result;
 		}
 	}
 	editor.options.tabstop = tabstop;
@@ -853,7 +875,7 @@ export function shiftLines(
 	editor.change();
 	const shiftwidth = editor.options.shiftwidth || editor.options.tabstop;
 	for (let i = from; i <= to; i++) {
-		const text = editor.lines[i];
+		const text = editor.buffer.lines[i];
 		if (text === "") {
 			continue;
 		}
@@ -862,7 +884,8 @@ export function shiftLines(
 			0,
 			indentWidth(editor, indent) + amount * shiftwidth,
 		);
-		editor.lines[i] = makeIndent(editor, width) + text.slice(indent.length);
+		editor.buffer.lines[i] =
+			makeIndent(editor, width) + text.slice(indent.length);
 	}
 }
 
@@ -889,7 +912,7 @@ export function put(
 		const width = Math.max(
 			...rows.map((row) => displayCol(row, row.length, tabstop)),
 		);
-		const first = editor.lines[line];
+		const first = editor.buffer.lines[line];
 		const column = displayCol(
 			first,
 			before ? col : charEnd(first, col),
@@ -898,9 +921,9 @@ export function put(
 		rows.forEach((row, index) => {
 			const at = line + index;
 			if (at > editor.last) {
-				editor.lines.push("");
+				editor.buffer.lines.push("");
 			}
-			let text = editor.lines[at];
+			let text = editor.buffer.lines[at];
 			const have = displayCol(text, text.length, tabstop);
 			if (have < column) {
 				text += " ".repeat(column - have);
@@ -909,12 +932,12 @@ export function put(
 			const pad = from < text.length
 				? " ".repeat(width - displayCol(row, row.length, tabstop))
 				: "";
-			editor.lines[at] =
+			editor.buffer.lines[at] =
 				text.slice(0, from) + (row + pad).repeat(count) + text.slice(from);
 		});
 		editor.cursor = {
 			line,
-			col: colFromDisplay(editor.lines[line], column, tabstop),
+			col: colFromDisplay(editor.buffer.lines[line], column, tabstop),
 		};
 		return;
 	}
@@ -925,12 +948,12 @@ export function put(
 			all.push(...block);
 		}
 		const at = before ? line : Folding.foldEnd(editor, line) + 1;
-		editor.lines.splice(at, 0, ...all);
-		editor.cursor = {line: at, col: firstNonBlank(editor.lines[at])};
+		editor.buffer.lines.splice(at, 0, ...all);
+		editor.cursor = {line: at, col: firstNonBlank(editor.buffer.lines[at])};
 		return;
 	}
 	const text = reg.text.repeat(count);
-	const at = before ? col : charEnd(editor.lines[line], col);
+	const at = before ? col : charEnd(editor.buffer.lines[line], col);
 	editor.insertText({line, col: at}, text);
 	editor.cursor = text.includes("\n")
 		? {line, col: at}
@@ -948,10 +971,10 @@ export function join(
 		return false;
 	}
 	editor.change();
-	let text = editor.lines[line];
+	let text = editor.buffer.lines[line];
 	let col = 0;
 	for (let i = line + 1; i <= last; i++) {
-		let next = editor.lines[i];
+		let next = editor.buffer.lines[i];
 		col = text.length;
 		if (spaces) {
 			next = next.replace(/^\s+/, "");
@@ -965,14 +988,14 @@ export function join(
 		}
 		text += next;
 	}
-	editor.lines.splice(line, last - line + 1, text);
+	editor.buffer.lines.splice(line, last - line + 1, text);
 	editor.cursor = {line, col};
 	return true;
 }
 
 export function increment(editor: Editor, amount: number): void {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	for (const match of text.matchAll(/-?\d+/g)) {
 		const start = match.index;
 		const end = start + match[0].length;
@@ -987,7 +1010,7 @@ export function increment(editor: Editor, amount: number): void {
 		}
 		const value = String(Number(digits) + amount);
 		editor.change();
-		editor.lines[line] = text.slice(0, offset) + value + text.slice(end);
+		editor.buffer.lines[line] = text.slice(0, offset) + value + text.slice(end);
 		editor.cursor = {line, col: offset + value.length - 1};
 		return;
 	}
@@ -996,9 +1019,13 @@ export function increment(editor: Editor, amount: number): void {
 export function openLine(editor: Editor, below: boolean): void {
 	editor.change();
 	const {line} = editor.cursor;
-	let indent = editor.options.autoindent ? leading(editor.lines[line]) : "";
+	let indent = editor.options.autoindent
+		? leading(editor.buffer.lines[line])
+		: "";
 	if (
-		below && editor.options.autoindent && /[([{]\s*$/.test(editor.lines[line])
+		below &&
+		editor.options.autoindent &&
+		/[([{]\s*$/.test(editor.buffer.lines[line])
 	) {
 		indent = makeIndent(
 			editor,
@@ -1007,6 +1034,6 @@ export function openLine(editor: Editor, below: boolean): void {
 		);
 	}
 	const at = below ? Folding.foldEnd(editor, line) + 1 : line;
-	editor.lines.splice(at, 0, indent);
+	editor.buffer.lines.splice(at, 0, indent);
 	editor.cursor = {line: at, col: indent.length};
 }

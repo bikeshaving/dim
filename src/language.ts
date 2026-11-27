@@ -39,7 +39,8 @@ export function askServer<T>(
 	send: ((filename: string) => Promise<T>) | undefined,
 	done: (result: T) => void,
 ): void {
-	const {host, filename, revision} = editor;
+	const {host, revision} = editor;
+	const {filename} = editor.buffer;
 	if (!send) {
 		editor.error("This Dim has no language servers");
 		return;
@@ -52,7 +53,7 @@ export function askServer<T>(
 	const waiting = {text, error: false};
 	editor.ui.message = waiting;
 	const stillHere = (): boolean =>
-		editor.filename === filename &&
+		editor.buffer.filename === filename &&
 		editor.revision === revision &&
 		editor.mode === "normal" &&
 		editor.cursor.line === line &&
@@ -66,7 +67,7 @@ export function askServer<T>(
 			Folding.settleFolds(editor);
 			Screen.clampCursor(editor);
 			editor.want = displayCol(
-				editor.lines[editor.cursor.line],
+				editor.buffer.lines[editor.cursor.line],
 				editor.cursor.col,
 				editor.options.tabstop,
 			);
@@ -96,7 +97,7 @@ export function goToDefinition(
 		`Looking for the ${name}...`,
 		host.definition &&
 		((path) =>
-			host.definition!(path, editor.lines.join("\n"), line, col, kind)),
+			host.definition!(path, editor.buffer.lines.join("\n"), line, col, kind)),
 		(locations) => {
 			const target = locations[0];
 			if (!target) {
@@ -125,10 +126,10 @@ export function findReferences(editor: Editor, name = ""): void {
 		const word = new RegExp(
 			`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
 		);
-		const found = editor.lines.findIndex((text) => word.test(text));
+		const found = editor.buffer.lines.findIndex((text) => word.test(text));
 		at = found < 0
 			? undefined
-			: {line: found, col: editor.lines[found].search(word)};
+			: {line: found, col: editor.buffer.lines[found].search(word)};
 	} else {
 		name = Objects.wordUnderCursor(editor, editor.cursor)?.text ?? "";
 	}
@@ -140,7 +141,8 @@ export function findReferences(editor: Editor, name = ""): void {
 	askServer(editor,
 		"Looking for references...",
 		host.references &&
-		((path) => host.references!(path, editor.lines.join("\n"), line, col)),
+		((path) =>
+			host.references!(path, editor.buffer.lines.join("\n"), line, col)),
 		(locations) => {
 			if (!locations.length) {
 				editor.error("No references found");
@@ -148,7 +150,9 @@ export function findReferences(editor: Editor, name = ""): void {
 			}
 			const sources = new Map<string, string[]>();
 			const source = (path: string): string[] => {
-				let lines = path === editor.filename ? editor.lines : sources.get(path);
+				let lines = path === editor.buffer.filename
+					? editor.buffer.lines
+					: sources.get(path);
 				if (!lines) {
 					try {
 						lines = (host.read(path) ?? "").split("\n");
@@ -196,7 +200,8 @@ export function formatLines(
 	editor: Editor,
 	lines: [number, number] | undefined,
 ): void {
-	const {host, filename} = editor;
+	const {host} = editor;
+	const {filename} = editor.buffer;
 	if (
 		filename === undefined ||
 		!host.format ||
@@ -208,16 +213,16 @@ export function formatLines(
 		}
 		const [from, to] = lines;
 		const wrapped = wrapParagraphs(
-			editor.lines.slice(from, to + 1),
+			editor.buffer.lines.slice(from, to + 1),
 			editor.options.textwidth || 79,
 		);
 		editor.change();
-		editor.lines.splice(from, to - from + 1, ...wrapped);
+		editor.buffer.lines.splice(from, to - from + 1, ...wrapped);
 		editor.cursor = {
 			line: Math.min(editor.last, from + wrapped.length - 1),
 			col: 0,
 		};
-		editor.cursor.col = firstNonBlank(editor.lines[editor.cursor.line]);
+		editor.cursor.col = firstNonBlank(editor.buffer.lines[editor.cursor.line]);
 		return;
 	}
 	const options = {
@@ -226,7 +231,8 @@ export function formatLines(
 	};
 	askServer(editor,
 		"Formatting...",
-		(path) => host.format!(path, editor.lines.join("\n"), lines, options),
+		(path) =>
+			host.format!(path, editor.buffer.lines.join("\n"), lines, options),
 		(edits) => {
 			if (!applyLines(editor, edits)) {
 				editor.info("Already formatted");
@@ -236,21 +242,22 @@ export function formatLines(
 }
 
 export function isCurrentFile(editor: Editor, path: string): boolean {
-	return editor.filename !== undefined &&
-		resolve(editor.cwd(), path) === resolve(editor.cwd(), editor.filename);
+	return editor.buffer.filename !== undefined &&
+		resolve(editor.cwd(), path) ===
+		resolve(editor.cwd(), editor.buffer.filename);
 }
 
 export function applyLines(editor: Editor, edits: TextEdit[]): boolean {
-	const next = applyTextEdits(editor.lines, edits);
+	const next = applyTextEdits(editor.buffer.lines, edits);
 	if (
-		next.length === editor.lines.length &&
-		next.every((line, index) => line === editor.lines[index])
+		next.length === editor.buffer.lines.length &&
+		next.every((line, index) => line === editor.buffer.lines[index])
 	) {
 		return false;
 	}
 	editor.closeChange();
 	editor.change();
-	editor.lines = next;
+	editor.buffer.lines = next;
 	editor.closeChange();
 	Screen.clampCursor(editor);
 	return true;
@@ -274,7 +281,10 @@ export function applyFileEdits(editor: Editor, files: FileEdit[]): number {
 		}
 		Buffers.withBuffer(editor, buffer, () => {
 			applyLines(editor, file.edits);
-			editor.host.startLanguageServer?.(file.path, editor.lines.join("\n"));
+			editor.host.startLanguageServer?.(
+				file.path,
+				editor.buffer.lines.join("\n"),
+			);
 		});
 		places += file.edits.length;
 	}
@@ -282,16 +292,21 @@ export function applyFileEdits(editor: Editor, files: FileEdit[]): number {
 }
 
 export function startServer(editor: Editor): void {
-	if (editor.filename !== undefined) {
-		editor.host.startLanguageServer?.(editor.filename, editor.lines.join("\n"));
+	if (editor.buffer.filename !== undefined) {
+		editor.host.startLanguageServer?.(
+			editor.buffer.filename,
+			editor.buffer.lines.join("\n"),
+		);
 	}
 }
 
 export function showSymbols(editor: Editor, query = ""): void {
-	const {host, filename} = editor;
+	const {host} = editor;
+	const {filename} = editor.buffer;
 	askServer(editor,
 		"Looking for symbols...",
-		host.symbols && ((path) => host.symbols!(path, editor.lines.join("\n"))),
+		host.symbols &&
+		((path) => host.symbols!(path, editor.buffer.lines.join("\n"))),
 		(symbols) => {
 			if (!symbols.length) {
 				editor.error("No symbols found");
@@ -364,8 +379,11 @@ export function showDiagnostics(editor: Editor, query = ""): void {
 		});
 		return;
 	}
-	if (editor.filename !== undefined) {
-		editor.host.startLanguageServer?.(editor.filename, editor.lines.join("\n"));
+	if (editor.buffer.filename !== undefined) {
+		editor.host.startLanguageServer?.(
+			editor.buffer.filename,
+			editor.buffer.lines.join("\n"),
+		);
 	}
 	editor.info("No errors or warnings reported yet");
 }

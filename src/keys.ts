@@ -86,7 +86,7 @@ export const normal: Record<string, Key> = {
 	"x"(editor, {n, register}) {
 		return op(editor, register, "d", () => {
 			const {line, col} = editor.cursor;
-			const text = editor.lines[line];
+			const text = editor.buffer.lines[line];
 			if (text.length === 0) {
 				return null;
 			}
@@ -106,7 +106,7 @@ export const normal: Record<string, Key> = {
 			}
 			return {
 				linewise: false,
-				start: {line, col: charStart(editor.lines[line], col, n)},
+				start: {line, col: charStart(editor.buffer.lines[line], col, n)},
 				end: {line, col},
 			};
 		});
@@ -126,7 +126,7 @@ export const normal: Record<string, Key> = {
 			return {
 				linewise: false,
 				start: {line, col},
-				end: {line, col: charEnd(editor.lines[line], col, n)},
+				end: {line, col: charEnd(editor.buffer.lines[line], col, n)},
 			};
 		});
 	},
@@ -167,18 +167,23 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				const {line, col} = editor.cursor;
-				const text = editor.lines[line];
+				const text = editor.buffer.lines[line];
 				const end = charEnd(text, col, n);
 				if ([...text.slice(col, end)].length < n) {
 					return;
 				}
 				editor.change();
 				if (ch === "<CR>") {
-					editor.lines.splice(line, 1, text.slice(0, col), text.slice(end));
+					editor.buffer.lines.splice(
+						line,
+						1,
+						text.slice(0, col),
+						text.slice(end),
+					);
 					editor.cursor = {line: line + 1, col: 0};
 					return;
 				}
-				editor.lines[line] =
+				editor.buffer.lines[line] =
 					text.slice(0, col) + ch.repeat(n) + text.slice(end);
 				editor.cursor = {line, col: col + ch.length * (n - 1)};
 			},
@@ -190,13 +195,13 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				const {line, col} = editor.cursor;
-				const text = editor.lines[line];
+				const text = editor.buffer.lines[line];
 				if (!text.length) {
 					return;
 				}
 				const end = charEnd(text, col, n);
 				editor.change();
-				editor.lines[line] =
+				editor.buffer.lines[line] =
 					text.slice(0, col) +
 					toggleCase(text.slice(col, end)) +
 					text.slice(end);
@@ -247,7 +252,10 @@ export const normal: Record<string, Key> = {
 						: editor.cursor.col + shape.col;
 					editor.cursor = {
 						line,
-						col: Math.max(0, Math.min(col, editor.lines[line].length - 1)),
+						col: Math.max(
+							0,
+							Math.min(col, editor.buffer.lines[line].length - 1),
+						),
 					};
 				}
 				const keys = [
@@ -278,7 +286,7 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				const {line, col} = editor.cursor;
-				editor.cursor.col = charEnd(editor.lines[line], col);
+				editor.cursor.col = charEnd(editor.buffer.lines[line], col);
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -288,7 +296,8 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.cursor.col = leading(editor.lines[editor.cursor.line]).length;
+				editor.cursor.col =
+					leading(editor.buffer.lines[editor.cursor.line]).length;
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -308,7 +317,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.cursor.col = editor.lines[editor.cursor.line].length;
+				editor.cursor.col = editor.buffer.lines[editor.cursor.line].length;
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -390,10 +399,10 @@ export const normal: Record<string, Key> = {
 		}
 		return {
 			run: () => {
-				editor.marks.set(name, {...editor.cursor});
-				if (name < "a" && editor.filename !== undefined) {
+				editor.buffer.marks.set(name, {...editor.cursor});
+				if (name < "a" && editor.buffer.filename !== undefined) {
 					editor.session.fileMarks.set(name, {
-						path: resolve(editor.cwd(), editor.filename),
+						path: resolve(editor.cwd(), editor.buffer.filename),
 						...editor.cursor,
 					});
 				}
@@ -532,7 +541,8 @@ export const normal: Record<string, Key> = {
 				Language.askServer(editor,
 					"Looking up the docs...",
 					host.hover &&
-					((path) => host.hover!(path, editor.lines.join("\n"), line, col)),
+					((path) =>
+						host.hover!(path, editor.buffer.lines.join("\n"), line, col)),
 					(text) => {
 						const parts = [...notes, ...(text ? [text] : [])];
 						if (parts.length) {
@@ -571,7 +581,7 @@ export const normal: Record<string, Key> = {
 					"Looking for fixes...",
 					host.codeActions &&
 					((path) =>
-						host.codeActions!(path, editor.lines.join("\n"), line, col)),
+						host.codeActions!(path, editor.buffer.lines.join("\n"), line, col)),
 					(actions) => {
 						if (!actions.length) {
 							editor.info("No fixes or actions here");
@@ -628,20 +638,20 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				const reg = editor.getRegister(register ?? '"');
-				const size = editor.lines.length;
+				const size = editor.buffer.lines.length;
 				const {line} = editor.cursor;
 				Operators.put(editor, register, key === "gP", n);
 				if (reg?.linewise) {
 					const after = Math.min(
 						editor.last,
 						(key === "gP" ? line : editor.cursor.line) +
-						editor.lines.length -
+						editor.buffer.lines.length -
 						size,
 					);
 					editor.cursor = {line: after, col: 0};
 				} else if (reg) {
 					editor.cursor.col = Math.min(
-						editor.lines[editor.cursor.line].length,
+						editor.buffer.lines[editor.cursor.line].length,
 						editor.cursor.col + 1,
 					);
 				}
@@ -665,7 +675,7 @@ export const normal: Record<string, Key> = {
 				const shift =
 					Operators.indentWidth(
 						editor,
-						leading(editor.lines[editor.cursor.line]),
+						leading(editor.buffer.lines[editor.cursor.line]),
 					) - Math.min(...widths, Infinity);
 				const text = rows
 					.map((row) =>
@@ -718,9 +728,9 @@ export const normal: Record<string, Key> = {
 					name = home + name.slice(1);
 				}
 				const roots = [
-					editor.filename === undefined
+					editor.buffer.filename === undefined
 						? editor.cwd()
-						: dirname(resolve(editor.cwd(), editor.filename)),
+						: dirname(resolve(editor.cwd(), editor.buffer.filename)),
 					editor.cwd(),
 				];
 				const stem = name.replace(/\.(js|jsx|mjs)$/, "");
@@ -749,7 +759,7 @@ export const normal: Record<string, Key> = {
 							if (
 								editor.goTo(path, found.line ?? editor.cursor.line, 0) &&
 								found.line === undefined &&
-								path !== editor.filename
+								path !== editor.buffer.filename
 							) {
 								editor.cursor = {line: 0, col: 0};
 							}
@@ -765,7 +775,7 @@ export const normal: Record<string, Key> = {
 	"gx"(editor) {
 		return {
 			run: () => {
-				const text = editor.lines[editor.cursor.line];
+				const text = editor.buffer.lines[editor.cursor.line];
 				const url = [...text.matchAll(/https?:\/\/[^\s<>"'`)\]]+/g)].find(
 					(match) =>
 						match.index <= editor.cursor.col &&
@@ -822,10 +832,10 @@ export const normal: Record<string, Key> = {
 	"g<C-g>"(editor) {
 		return {
 			run: () => {
-				const text = editor.lines.join("\n");
+				const text = editor.buffer.lines.join("\n");
 				const words = text.match(/\S+/g)?.length ?? 0;
 				editor.info(
-					`${editor.lines.length} lines, ${words} words, ${[...text].length} characters, ${byteLength(text)} bytes`,
+					`${editor.buffer.lines.length} lines, ${words} words, ${[...text].length} characters, ${byteLength(text)} bytes`,
 				);
 			},
 		};
@@ -839,7 +849,7 @@ export const normal: Record<string, Key> = {
 				}
 				const width = Screen.textWidth(editor);
 				const column = displayCol(
-					editor.lines[editor.cursor.line],
+					editor.buffer.lines[editor.cursor.line],
 					editor.cursor.col,
 					editor.options.tabstop,
 				);
@@ -937,13 +947,13 @@ export const normal: Record<string, Key> = {
 	"<C-g><C-g>"(editor) {
 		return {
 			run: () => {
-				const name = editor.filename ?? "[No Name]";
+				const name = editor.buffer.filename ?? "[No Name]";
 				const percent = Math.floor(
-					((editor.cursor.line + 1) * 100) / editor.lines.length,
+					((editor.cursor.line + 1) * 100) / editor.buffer.lines.length,
 				);
 				editor.info(
-					`"${name}"${editor.modified ? " [Modified]" : ""} ${editor.lines.length} line${
-						editor.lines.length === 1 ? "" : "s"
+					`"${name}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} line${
+						editor.buffer.lines.length === 1 ? "" : "s"
 					} --${percent}%--`,
 				);
 			},
@@ -1281,7 +1291,10 @@ export const visual: Record<string, Key> = {
 				for (let i = 0; i < n; i++) {
 					Operators.shiftLines(editor, from, to, key === ">" ? 1 : -1);
 				}
-				editor.cursor = {line: from, col: firstNonBlank(editor.lines[from])};
+				editor.cursor = {
+					line: from,
+					col: firstNonBlank(editor.buffer.lines[from]),
+				};
 			},
 		};
 	},
@@ -1339,7 +1352,7 @@ export const visual: Record<string, Key> = {
 					Visual.insertLines(editor, range.from, text.split("\n"));
 					editor.cursor = {
 						line: range.from,
-						col: firstNonBlank(editor.lines[range.from]),
+						col: firstNonBlank(editor.buffer.lines[range.from]),
 					};
 				} else {
 					const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
@@ -1422,7 +1435,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 				(editor.options.shiftwidth || editor.options.tabstop),
 			);
 			const closes = tail.trimStart()[0] === PAIRS[opened[0][0]];
-			editor.lines.splice(
+			editor.buffer.lines.splice(
 				line,
 				1,
 				head,
@@ -1432,7 +1445,12 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			editor.cursor = {line: line + 1, col: deeper.length};
 			return;
 		}
-		editor.lines.splice(line, 1, head.trim() === "" ? "" : head, indent + tail);
+		editor.buffer.lines.splice(
+			line,
+			1,
+			head.trim() === "" ? "" : head,
+			indent + tail,
+		);
 		editor.cursor = {line: line + 1, col: indent.length};
 	},
 
@@ -1441,7 +1459,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	},
 
 	"<C-e>"(editor, {key, line, col, text}) {
-		const other = editor.lines[line + (key === "<C-e>" ? 1 : -1)];
+		const other = editor.buffer.lines[line + (key === "<C-e>" ? 1 : -1)];
 		const {tabstop} = editor.options;
 		const at = other === undefined
 			? -1
@@ -1459,7 +1477,8 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			const original = editor.insert.replaced.pop() ?? "";
 			const previous = charStart(text, col);
 			editor.change();
-			editor.lines[line] = text.slice(0, previous) + original + text.slice(col);
+			editor.buffer.lines[line] =
+				text.slice(0, previous) + original + text.slice(col);
 			editor.cursor.col = previous;
 			return;
 		}
@@ -1467,7 +1486,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			editor.options.autopairs && col > 0 && PAIRS[text[col - 1]] === text[col]
 		) {
 			editor.change();
-			editor.lines[line] = text.slice(0, col - 1) + text.slice(col + 1);
+			editor.buffer.lines[line] = text.slice(0, col - 1) + text.slice(col + 1);
 			editor.cursor.col = col - 1;
 			return;
 		}
@@ -1488,12 +1507,12 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 				}
 			}
 			editor.change();
-			editor.lines[line] = text.slice(0, start) + text.slice(col);
+			editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
 			editor.cursor.col = start;
 		} else if (line > 0) {
 			editor.change();
-			const previous = editor.lines[line - 1];
-			editor.lines.splice(line - 1, 2, previous + text);
+			const previous = editor.buffer.lines[line - 1];
+			editor.buffer.lines.splice(line - 1, 2, previous + text);
 			editor.cursor = {line: line - 1, col: previous.length};
 		}
 	},
@@ -1501,10 +1520,11 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	"<Del>"(editor, {line, col, text}) {
 		if (col < text.length) {
 			editor.change();
-			editor.lines[line] = text.slice(0, col) + text.slice(charEnd(text, col));
+			editor.buffer.lines[line] =
+				text.slice(0, col) + text.slice(charEnd(text, col));
 		} else if (line < editor.last) {
 			editor.change();
-			editor.lines.splice(line, 2, text + editor.lines[line + 1]);
+			editor.buffer.lines.splice(line, 2, text + editor.buffer.lines[line + 1]);
 		}
 	},
 
@@ -1530,7 +1550,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			start > 0 && cls !== 0 && charClass(text[start - 1], false) === cls
 		) start--;
 		editor.change();
-		editor.lines[line] = text.slice(0, start) + text.slice(col);
+		editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
 		editor.cursor.col = start;
 	},
 
@@ -1542,14 +1562,17 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 		const indent = leading(text).length;
 		const start = col > indent ? indent : 0;
 		editor.change();
-		editor.lines[line] = text.slice(0, start) + text.slice(col);
+		editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
 		editor.cursor.col = start;
 	},
 
 	"<C-t>"(editor, {key, line, col, text}) {
 		const before = text.length;
 		Operators.shiftLines(editor, line, line, key === "<C-t>" ? 1 : -1);
-		editor.cursor.col = Math.max(0, col + editor.lines[line].length - before);
+		editor.cursor.col = Math.max(
+			0,
+			col + editor.buffer.lines[line].length - before,
+		);
 	},
 
 	"<C-r>"(editor) {
@@ -1570,7 +1593,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			editor.cursor = {
 				line: target,
 				col: colFromDisplay(
-					editor.lines[target],
+					editor.buffer.lines[target],
 					editor.want,
 					editor.options.tabstop,
 				),

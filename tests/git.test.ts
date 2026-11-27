@@ -175,7 +175,7 @@ const shown = (editor: Editor): string[] =>
 		.filter((row) => row.line <= editor.last)
 		.map((row) =>
 			row.between === undefined
-				? editor.lines[row.line].slice(row.from, row.to)
+				? editor.buffer.lines[row.line].slice(row.from, row.to)
 				: `-${row.between.text}`);
 
 function gitEditor(
@@ -224,7 +224,7 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 	editor.feedKeys("[c");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("ggd]c");
-	assert.deepEqual(editor.lines, ["c", "d", "new", "e"]);
+	assert.deepEqual(editor.buffer.lines, ["c", "d", "new", "e"]);
 	editor.feedKeys("u");
 	editor.feedKeys("ggOtop<Esc>");
 	assert.equal(Plugging.sign(editor, 0), "add");
@@ -242,13 +242,13 @@ test("<C-g> shows, undoes and stages one change", () => {
 		"diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n",
 	]);
 	editor.feedKeys("<C-g>r");
-	assert.deepEqual(editor.lines, ["a", "b", "c"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "b", "c"]);
 	assert.equal(Plugging.sign(editor, 1), undefined);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.lines, ["a", "B", "c"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "B", "c"]);
 	editor.feedKeys("<C-g>r");
 	editor.feedKeys("u.");
-	assert.deepEqual(editor.lines, ["a", "b", "c"]);
+	assert.deepEqual(editor.buffer.lines, ["a", "b", "c"]);
 	editor.feedKeys("u");
 	editor.feedKeys("<C-g>b");
 	assert.equal(editor.ui.message?.text, "abc Dim: first");
@@ -291,7 +291,7 @@ test(":diff marks the words a changed line gained, and hides the sign of lines s
 test(":diff saved and :diff opened compare with the buffer's own history", () => {
 	const {editor} = gitEditor("a\nb\nc\n", "a\nb\nc\n");
 	editor.feedKeys("ddix<Esc>:w<CR>jdd:diff saved<CR>");
-	assert.deepEqual(editor.lines, ["xb"]);
+	assert.deepEqual(editor.buffer.lines, ["xb"]);
 	assert.deepEqual(shown(editor), ["xb", "-c"]);
 	assert.equal(editor.ui.message?.text, "1 change since the last save");
 	assert.equal(Plugging.pluginStatus(editor), "main, since last save");
@@ -387,7 +387,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	);
 	assert.deepEqual(editor.sidebar.tree!.selected()?.positions, [9, 10, 11]);
 	editor.feedKeys("<CR>");
-	assert.equal(editor.filename, "b.ts");
+	assert.equal(editor.buffer.filename, "b.ts");
 	assert.deepEqual(editor.cursor, {line: 1, col: 6});
 });
 
@@ -465,7 +465,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
 		const page = (): string[] =>
-			editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
+			editor.buffer.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
 		assert.deepEqual(
 			page(),
 			[
@@ -484,14 +484,14 @@ test("the log is an outline told from the branch in hand, with every other branc
 			].map((line) =>
 				line.replace(
 					"Nov 24  first",
-					`${editor.lines[7].trim().slice(0, 6)}  first`,
+					`${editor.buffer.lines[7].trim().slice(0, 6)}  first`,
 				)),
 		);
 		// All but the branch in hand are shut, each under a bar that says
 		// what its heading does.
 		assert.deepEqual(
 			editor
-				.folds.list.filter((fold) => fold.closed)
+				.buffer.folds.list.filter((fold) => fold.closed)
 				.map((fold) => [fold.from, fold.to]),
 			[[4, 7], [6, 7], [8, 9], [10, 11]],
 		);
@@ -519,7 +519,8 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// Enter on a bar opens the branch.
 		editor.feedKeys("4j<CR>");
 		assert.equal(editor.displayName, "[Log]");
-		const shut = (): boolean[] => editor.folds.list.map((fold) => fold.closed);
+		const shut = (): boolean[] =>
+			editor.buffer.folds.list.map((fold) => fold.closed);
 		assert.deepEqual(shut(), [false, false, true, true, true]);
 		// Enter on an open heading shuts it, and h does from under it,
 		// leaving the cursor on its bar.
@@ -542,13 +543,13 @@ test("the log is an outline told from the branch in hand, with every other branc
 		editor.feedKeys("j<CR>");
 		const short = run("rev-parse", "--short", "main").trim();
 		assert.equal(editor.displayName, `[${short}]`);
-		assert.match(editor.lines.join("\n"), /Main moves/);
+		assert.match(editor.buffer.lines.join("\n"), /Main moves/);
 		assert.deepEqual(editor.seriesHere, [short, `${short}:m.txt`]);
 		assert.equal(Plugging.pluginStatus(editor), `commit ${short}`);
 		// Past the end of the first page is the file, every line of it new.
 		editor.feedKeys("Gj");
 		assert.equal(editor.displayName, `[${short}:m.txt]`);
-		assert.deepEqual(editor.lines, ["Main moves"]);
+		assert.deepEqual(editor.buffer.lines, ["Main moves"]);
 		assert.equal(Plugging.sign(editor, 0), "add");
 		// It's a copy to read, and the log is a step back.
 		editor.feedKeys("x");

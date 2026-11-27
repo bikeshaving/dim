@@ -119,35 +119,3 @@ export class Buffer {
 		this.number = number;
 	}
 }
-
-// The fields the editor reads as its own.
-export const BUFFER_FIELDS = [
-	"lines",
-	"filename",
-	"filetype",
-	"parsed",
-	"folds",
-	"foldmethod",
-	"foldLines",
-	"foldsRevision",
-	"foldsGiven",
-	"lastFoldLevel",
-	"undoHistory",
-	"editLog",
-	"initialText",
-	"stepBase",
-	"stepCursor",
-	"group",
-	"groupBefore",
-	"groupVersions",
-	"version",
-	"savedVersion",
-	"changeOpen",
-	"eol",
-	"dos",
-	"marks",
-	"revisionCounter",
-	"ext",
-	"page",
-	"tabular",
-] as const;

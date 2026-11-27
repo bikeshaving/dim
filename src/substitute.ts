@@ -11,7 +11,7 @@ export function confirmNext(editor: Editor): void {
 	}
 	for (; state.line <= state.to; state.line++, state.col = 0) {
 		state.regexp.lastIndex = state.col;
-		const match = state.regexp.exec(editor.lines[state.line]);
+		const match = state.regexp.exec(editor.buffer.lines[state.line]);
 		if (match && match[0].length) {
 			state.match = match;
 			editor.cursor = {line: state.line, col: match.index};
@@ -37,7 +37,7 @@ export function confirmKey(editor: Editor, key: string): void {
 	const state = editor.ex.subConfirm!;
 	const replace = (): void => {
 		const match = state.match!;
-		const text = editor.lines[state.line];
+		const text = editor.buffer.lines[state.line];
 		const pieces = (text.slice(0, match.index) +
 			state.expand(
 				match[0],
@@ -46,7 +46,7 @@ export function confirmKey(editor: Editor, key: string): void {
 		const col = pieces[pieces.length - 1].length;
 		pieces[pieces.length - 1] += text.slice(match.index + match[0].length);
 		editor.change();
-		editor.lines.splice(state.line, 1, ...pieces);
+		editor.buffer.lines.splice(state.line, 1, ...pieces);
 		state.line += pieces.length - 1;
 		state.to += pieces.length - 1;
 		state.col = col;
@@ -172,7 +172,7 @@ export function substitute(
 	const result: string[] = [];
 	for (let line = from; line <= to; line++) {
 		let count = 0;
-		const replaced = editor.lines[line].replace(
+		const replaced = editor.buffer.lines[line].replace(
 			regexp,
 			(match: string, ...args: unknown[]) => {
 				count++;
@@ -206,9 +206,9 @@ export function substitute(
 		return;
 	}
 	editor.change();
-	editor.lines.splice(from, to - from + 1, ...result);
+	editor.buffer.lines.splice(from, to - from + 1, ...result);
 	const line = from + lastChanged;
-	editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+	editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 	if (total > 2) {
 		editor.info(
 			`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`,

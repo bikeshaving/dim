@@ -96,7 +96,7 @@ function editor(): Editor {
 test("space still moves after an operator", () => {
 	const dim = editor();
 	dim.feedKeys("d ");
-	assert.equal(dim.lines[0], "ne");
+	assert.equal(dim.buffer.lines[0], "ne");
 });
 
 test("an image never replaces the file, and any key closes it", () => {
@@ -104,11 +104,11 @@ test("an image never replaces the file, and any key closes it", () => {
 	dim.host.imageData = () => "data:image/png;base64,";
 	dim.feedKeys("x:e pic.png<CR>");
 	assert.equal(dim.ui.viewing, "pic.png");
-	assert.equal(dim.filename, "a.ts");
-	assert.equal(dim.lines[0], "ne");
+	assert.equal(dim.buffer.filename, "a.ts");
+	assert.equal(dim.buffer.lines[0], "ne");
 	dim.feedKeys("x");
 	assert.equal(dim.ui.viewing, undefined);
-	assert.equal(dim.lines[0], "ne");
+	assert.equal(dim.buffer.lines[0], "ne");
 });
 
 test("each word uses its own letters", () => {

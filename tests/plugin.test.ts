@@ -43,7 +43,7 @@ const shown = (editor: Editor): string[] =>
 		.map((row) =>
 			row.between
 				? `| ${row.between.text}`
-				: editor.lines[row.line].slice(row.from, row.to));
+				: editor.buffer.lines[row.line].slice(row.from, row.to));
 
 // A row of the log in a pane 80 across: the hash ends it at the pane's edge.
 const logged = (lead: string, subject: string, end: string): string => lead +
@@ -177,9 +177,9 @@ test("a buffer hands plugins its changes as edits, and takes edits back as one u
 
 	const text = buffer.text();
 	buffer.apply(Edit.builder(text).retain(text.length).insert("\nfour").build());
-	assert.deepEqual(editor.lines, ["new", "xne", "two", "three", "four"]);
+	assert.deepEqual(editor.buffer.lines, ["new", "xne", "two", "three", "four"]);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.lines, ["new", "xne", "two", "three"]);
+	assert.deepEqual(editor.buffer.lines, ["new", "xne", "two", "three"]);
 
 	editor.feedKeys(":w<CR>");
 	assert.equal(seen.at(-1), "saved /p/a.txt");
@@ -279,7 +279,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	editor.feedKeys(":prs<CR>");
 	await settled();
 	assert.equal(editor.displayName, "[Pull requests]");
-	assert.deepEqual(editor.lines, [
+	assert.deepEqual(editor.buffer.lines, [
 		"#12 Add two  ada, two, approved, 2026-11-20",
 	]);
 	editor.feedKeys("<CR>");
@@ -397,15 +397,15 @@ test("a plugin's keys and motions run, a key that changes text repeats, and a mo
 	editor.feedKeys("3<C-g>x");
 	assert.equal(editor.ui.message?.text, "x 3");
 	editor.feedKeys("gz.");
-	assert.equal(editor.lines[0], "!!one");
+	assert.equal(editor.buffer.lines[0], "!!one");
 	editor.feedKeys("uu]q");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("ggd]q");
-	assert.deepEqual(editor.lines, ["three"]);
+	assert.deepEqual(editor.buffer.lines, ["three"]);
 	editor.feedKeys("d]w");
-	assert.deepEqual(editor.lines, ["ree"]);
+	assert.deepEqual(editor.buffer.lines, ["ree"]);
 	editor.feedKeys("g~~>><<");
-	assert.deepEqual(editor.lines, ["REE"]);
+	assert.deepEqual(editor.buffer.lines, ["REE"]);
 	assert.equal(Plugging.sign(editor, 1), "add");
 	assert.deepEqual(Plugging.marksOn(editor, 0), [["strong", 0, 2]]);
 	assert.equal(Plugging.fileTone(editor, "/p/a.txt"), "new");
@@ -519,9 +519,9 @@ test("a plugin's words are offered beside a language server's", async () => {
 	);
 	editor.feedKeys("A<C-x><C-o>");
 	await settled();
-	assert.equal(editor.lines[0], "onward");
+	assert.equal(editor.buffer.lines[0], "onward");
 	editor.feedKeys("<C-n>");
-	assert.equal(editor.lines[0], "onwards!");
+	assert.equal(editor.buffer.lines[0], "onwards!");
 });
 
 test("the log draws a line down the page for each line of history", () => {
@@ -576,7 +576,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.displayName, "[Log]");
 	// Who made a commit is said only where it isn't who made most of them.
 	// A branch's name has the line over its commit.
-	assert.deepEqual(editor.lines, [
+	assert.deepEqual(editor.buffer.lines, [
 		"  main",
 		logged("● Nov 24  ", "Second", "bbbbbbb"),
 		logged("● Nov 23  ", "First", "Bo  aaaaaaa"),
@@ -594,7 +594,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	// A page is read, not written: nothing typed changes it.
 	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");
 	assert.equal(editor.ui.message?.text, "E21: [Log] can't be changed");
-	assert.equal(editor.lines[0], "  main");
+	assert.equal(editor.buffer.lines[0], "  main");
 	assert.equal(editor.mode, "normal");
 	assert.deepEqual(Plugging.marksOn(editor, 0).length, 1);
 	editor.feedKeys("yyjj");
@@ -605,7 +605,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.displayName, "a.txt");
 	editor.feedKeys(":log main..<CR>");
 	assert.deepEqual(ran[1].slice(-1), ["main.."]);
-	assert.equal(editor.lines.length, 3);
+	assert.equal(editor.buffer.lines.length, 3);
 });
 
 test("asked for something, the log is what git lists for it, drawn as a graph with long runs folded", () => {
@@ -629,18 +629,18 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	};
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log --all<CR>");
-	assert.deepEqual(editor.lines.slice(0, 2), [
+	assert.deepEqual(editor.buffer.lines.slice(0, 2), [
 		"  work",
 		logged("● Nov 24  ", "Subject tip", "tip"),
 	]);
 	// What's on the main branch has a mark of its own.
-	assert.deepEqual(editor.lines.slice(-2), [
+	assert.deepEqual(editor.buffer.lines.slice(-2), [
 		"│ upstream/master",
 		logged("◆ Nov 24  ", "Subject base", "base"),
 	]);
 	// A long run shows its first and last commits, and a bar stands for the rest.
 	assert.deepEqual(
-		editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
+		editor.buffer.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
 		[[1, 5, true]],
 	);
 	assert.deepEqual(Folding.foldBar(editor, 2), {
@@ -650,9 +650,9 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	// On the bar, Enter opens the run, as zo and l do.
 	editor.feedKeys("jj<CR>");
 	assert.equal(editor.displayName, "[Log]");
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 	editor.feedKeys("zcl");
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
 test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
@@ -682,7 +682,7 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	);
 	const closed = (): Array<[number, number]> =>
 		editor
-			.folds.list.filter((fold) => fold.closed)
+			.buffer.folds.list.filter((fold) => fold.closed)
 			.map((fold) => [fold.from, fold.to]);
 
 	// Three lines stay on each side of the change; a fold's first line shows,
@@ -701,22 +701,22 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	// A change inside an opened fold divides it, and the parts stay open.
 	editor.feedKeys("zo5Gx");
 	assert.deepEqual(
-		editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
+		editor.buffer.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
 		[[7, 11, false], [18, 29, true]],
 	);
 
 	editor.feedKeys("<C-g>f");
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 	// Folding again shuts every stretch, the opened ones too.
 	editor.feedKeys("<C-g>f");
 	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
 	// A file the branch didn't change is read whole.
 	editor.feedKeys(":w<CR>:e same.txt<CR>");
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 
 	editor.feedKeys(":e a.txt<CR>:review off<CR>");
-	assert.equal(editor.folds.hasClosed, false);
+	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
 test("the files a review changed read as one scroll: each shows under the last, and keys cross between them", () => {
@@ -757,7 +757,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 
 	// Past the end is the next file, which stays where it was on the pane.
 	editor.feedKeys("Gj");
-	assert.equal(editor.filename, "b.txt");
+	assert.equal(editor.buffer.filename, "b.txt");
 	assert.deepEqual(editor.cursor, {line: 0, col: 0});
 	assert.equal(editor.lead, 12);
 	// The message line says which file it is now.
@@ -767,7 +767,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 
 	// And back: the first file's last row, with the second still under it.
 	editor.feedKeys("k");
-	assert.equal(editor.filename, "a.txt");
+	assert.equal(editor.buffer.filename, "a.txt");
 	assert.equal(editor.cursor.line, 19);
 	assert.equal(editor.ui.message?.text, '"a.txt" 30 lines, 1 of 2');
 	assert.equal(editor.lead, 0);
@@ -776,7 +776,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	// ]f starts the next file at the top of the pane, under its name, and
 	// scrolling up from there brings back the end of the one before.
 	editor.feedKeys("]f");
-	assert.equal(editor.filename, "b.txt");
+	assert.equal(editor.buffer.filename, "b.txt");
 	assert.equal(editor.lead, 1);
 	editor.feedKeys("3<C-y>");
 	assert.equal(editor.lead, 4);
@@ -784,12 +784,12 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	editor.feedKeys("4<C-e>");
 	assert.equal(editor.lead, 0);
 	editor.feedKeys("[f");
-	assert.equal(editor.filename, "a.txt");
+	assert.equal(editor.buffer.filename, "a.txt");
 	assert.deepEqual(editor.cursor, {line: 0, col: 0});
 
 	// A file that's no part of the review is alone in its pane.
 	editor.feedKeys(":e other.txt<CR>");
 	assert.deepEqual(glimpsed(), [[], []]);
 	editor.feedKeys("j");
-	assert.equal(editor.filename, "other.txt");
+	assert.equal(editor.buffer.filename, "other.txt");
 });

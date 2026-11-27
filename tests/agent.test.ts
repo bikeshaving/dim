@@ -66,13 +66,13 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 	]);
 	dim.feedKeys("<CR>");
 	await until(() => dim.ui.message?.text === "The agent is done");
-	assert.deepEqual(dim.lines, ["UIET WORDS"]);
+	assert.deepEqual(dim.buffer.lines, ["UIET WORDS"]);
 	assert.equal(written["a.txt"], "UIET WORDS\n");
 	assert.equal(dim.modified, false);
 	dim.feedKeys("u");
-	assert.deepEqual(dim.lines, ["uiet words"]);
+	assert.deepEqual(dim.buffer.lines, ["uiet words"]);
 	dim.feedKeys("<C-w>l");
-	assert.deepEqual(dim.lines, [
+	assert.deepEqual(dim.buffer.lines, [
 		"## You",
 		"",
 		"make it loud",
@@ -96,8 +96,8 @@ test("closing the permission list refuses, and the agent reports the step as fai
 	await until(() => dim.ui.picker !== undefined);
 	dim.feedKeys("<Esc>");
 	await until(() => dim.ui.message?.text === "The agent is done");
-	assert.deepEqual(dim.lines, ["quiet words"]);
+	assert.deepEqual(dim.buffer.lines, ["quiet words"]);
 	assert.deepEqual(written, {});
 	dim.feedKeys("<C-w>l");
-	assert.equal(dim.lines.at(-1), "- ✗ Edit a.txt");
+	assert.equal(dim.buffer.lines.at(-1), "- ✗ Edit a.txt");
 });

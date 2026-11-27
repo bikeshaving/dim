@@ -16,7 +16,7 @@ import {
 
 export function nextWordStart(editor: Editor, p: Pos, big: boolean): Pos {
 	let {line, col} = p;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (col < text.length) {
 		const cls = charClass(text[col], big);
 		if (cls !== 0) {
@@ -26,18 +26,18 @@ export function nextWordStart(editor: Editor, p: Pos, big: boolean): Pos {
 		}
 	}
 	while (true) {
-		if (col >= editor.lines[line].length) {
+		if (col >= editor.buffer.lines[line].length) {
 			if (line === editor.last) {
-				return {line, col: editor.lines[line].length};
+				return {line, col: editor.buffer.lines[line].length};
 			}
 			line++;
 			col = 0;
-			if (editor.lines[line].length === 0) {
+			if (editor.buffer.lines[line].length === 0) {
 				return {line, col: 0};
 			}
 			continue;
 		}
-		if (charClass(editor.lines[line][col], big) !== 0) {
+		if (charClass(editor.buffer.lines[line][col], big) !== 0) {
 			return {line, col};
 		}
 		col++;
@@ -48,17 +48,17 @@ export function stepBack(editor: Editor, p: Pos): Pos | null {
 	if (p.col > 0) {
 		return {
 			line: p.line,
-			col: Math.min(p.col, editor.lines[p.line].length) - 1,
+			col: Math.min(p.col, editor.buffer.lines[p.line].length) - 1,
 		};
 	}
 	if (p.line === 0) {
 		return null;
 	}
-	return {line: p.line - 1, col: editor.lines[p.line - 1].length};
+	return {line: p.line - 1, col: editor.buffer.lines[p.line - 1].length};
 }
 
 export function stepForward(editor: Editor, p: Pos): Pos | null {
-	if (p.col < editor.lines[p.line].length) {
+	if (p.col < editor.buffer.lines[p.line].length) {
 		return {line: p.line, col: p.col + 1};
 	}
 	if (p.line === editor.last) {
@@ -73,19 +73,19 @@ export function wordEnd(editor: Editor, p: Pos, big: boolean): Pos | null {
 		return null;
 	}
 	while (
-		pos.col >= editor.lines[pos.line].length ||
-		charClass(editor.lines[pos.line][pos.col], big) === 0
+		pos.col >= editor.buffer.lines[pos.line].length ||
+		charClass(editor.buffer.lines[pos.line][pos.col], big) === 0
 	) {
 		const next = stepForward(editor, pos);
 		if (!next) {
 			return {
 				line: pos.line,
-				col: Math.max(0, editor.lines[pos.line].length - 1),
+				col: Math.max(0, editor.buffer.lines[pos.line].length - 1),
 			};
 		}
 		pos = next;
 	}
-	const text = editor.lines[pos.line];
+	const text = editor.buffer.lines[pos.line];
 	const cls = charClass(text[pos.col], big);
 	let col = pos.col;
 	while (col + 1 < text.length && charClass(text[col + 1], big) === cls) {
@@ -101,7 +101,7 @@ export function findChar(
 	count: number,
 	repeat: boolean,
 ): Pos | null {
-	const text = editor.lines[p.line];
+	const text = editor.buffer.lines[p.line];
 	let col = p.col;
 	const skip = repeat && find.till ? 1 : 0;
 	if (find.forward) {
@@ -133,22 +133,22 @@ export function scanBracket(
 ): Pos | null {
 	const step = (p: Pos): Pos | null => {
 		if (forward) {
-			if (p.col + 1 < editor.lines[p.line].length) {
+			if (p.col + 1 < editor.buffer.lines[p.line].length) {
 				return {line: p.line, col: p.col + 1};
 			}
 			for (let line = p.line + 1; line <= editor.last; line++) {
-				if (editor.lines[line].length) {
+				if (editor.buffer.lines[line].length) {
 					return {line, col: 0};
 				}
 			}
 			return null;
 		}
-		if (p.col - 1 >= 0 && p.col - 1 < editor.lines[p.line].length) {
+		if (p.col - 1 >= 0 && p.col - 1 < editor.buffer.lines[p.line].length) {
 			return {line: p.line, col: p.col - 1};
 		}
 		for (let line = p.line - 1; line >= 0; line--) {
-			if (editor.lines[line].length) {
-				return {line, col: editor.lines[line].length - 1};
+			if (editor.buffer.lines[line].length) {
+				return {line, col: editor.buffer.lines[line].length - 1};
 			}
 		}
 		return null;
@@ -156,7 +156,7 @@ export function scanBracket(
 	let depth = 0;
 	let pos = step(from);
 	while (pos) {
-		const ch = editor.lines[pos.line][pos.col];
+		const ch = editor.buffer.lines[pos.line][pos.col];
 		if (ch === (forward ? open : close)) {
 			depth++;
 		} else if (ch === (forward ? close : open)) {
@@ -174,7 +174,7 @@ export function wordUnderCursor(
 	editor: Editor,
 	p: Pos,
 ): {text: string; start: number} | undefined {
-	const text = editor.lines[p.line];
+	const text = editor.buffer.lines[p.line];
 	let col = p.col;
 	while (col < text.length && charClass(text[col], false) !== 2) {
 		col++;
@@ -247,10 +247,10 @@ export function tagObject(
 	inner: boolean,
 	count: number,
 ): Range | null {
-	const text = editor.lines.join("\n");
+	const text = editor.buffer.lines.join("\n");
 	let at = editor.cursor.col;
 	for (let line = 0; line < editor.cursor.line; line++) {
-		at += editor.lines[line].length + 1;
+		at += editor.buffer.lines[line].length + 1;
 	}
 	const open: Array<{name: string; from: number; to: number}> = [];
 	const around: Array<{
@@ -291,8 +291,8 @@ export function tagObject(
 	}
 	const pos = (offset: number): Pos => {
 		let line = 0;
-		while (line < editor.last && offset > editor.lines[line].length) {
-			offset -= editor.lines[line].length + 1;
+		while (line < editor.last && offset > editor.buffer.lines[line].length) {
+			offset -= editor.buffer.lines[line].length + 1;
 			line++;
 		}
 		return {line, col: offset};
@@ -309,7 +309,7 @@ export function wordObject(
 	count: number,
 ): Range | null {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	if (!text.length) {
 		return null;
 	}
@@ -348,7 +348,7 @@ export function quoteObject(
 	quote: string,
 ): Range | null {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const quotes: number[] = [];
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] === quote && text[i - 1] !== "\\") {
@@ -396,7 +396,7 @@ export function bracketObject(
 	close: string,
 	count: number,
 ): Range | null {
-	const here = editor.lines[editor.cursor.line][editor.cursor.col];
+	const here = editor.buffer.lines[editor.cursor.line][editor.cursor.col];
 	let start: Pos | null;
 	if (here === open) {
 		start = {...editor.cursor};
@@ -420,9 +420,10 @@ export function bracketObject(
 	}
 	let innerStart: Pos = {line: start.line, col: start.col + 1};
 	if (
-		innerStart.col >= editor.lines[start.line].length && start.line < end.line
+		innerStart.col >= editor.buffer.lines[start.line].length &&
+		start.line < end.line
 	) {
-		if (editor.lines[end.line].slice(0, end.col).trim() === "") {
+		if (editor.buffer.lines[end.line].slice(0, end.col).trim() === "") {
 			if (end.line - start.line < 2) {
 				return {linewise: false, start: innerStart, end: innerStart};
 			}
@@ -438,7 +439,7 @@ export function paragraphObject(
 	inner: boolean,
 	count: number,
 ): Range {
-	const blank = (line: number) => editor.lines[line].trim() === "";
+	const blank = (line: number) => editor.buffer.lines[line].trim() === "";
 	let from = editor.cursor.line;
 	let to = from;
 	const kind = blank(from);
@@ -468,9 +469,9 @@ export function sentenceStarts(editor: Editor): Pos[] {
 	const starts: Pos[] = [];
 	let fresh = true;
 	for (let line = 0; line <= editor.last; line++) {
-		const text = editor.lines[line];
+		const text = editor.buffer.lines[line];
 		if (!text.trim()) {
-			if (line === 0 || editor.lines[line - 1].trim()) {
+			if (line === 0 || editor.buffer.lines[line - 1].trim()) {
 				starts.push({line, col: 0});
 			}
 			fresh = true;
@@ -493,14 +494,14 @@ export function sentenceObject(editor: Editor, inner: boolean): Range {
 		{line: 0, col: 0};
 	let end =
 		starts.find((other) => before(editor.cursor, other)) ??
-		{line: editor.last, col: editor.lines[editor.last].length};
+		{line: editor.last, col: editor.buffer.lines[editor.last].length};
 	if (inner || end.col === 0) {
 		while (
 			before(start, end) &&
-			(end.col === 0 || /\s/.test(editor.lines[end.line][end.col - 1]))
+			(end.col === 0 || /\s/.test(editor.buffer.lines[end.line][end.col - 1]))
 		) {
 			end = end.col === 0
-				? {line: end.line - 1, col: editor.lines[end.line - 1].length}
+				? {line: end.line - 1, col: editor.buffer.lines[end.line - 1].length}
 				: {line: end.line, col: end.col - 1};
 		}
 	}
@@ -512,8 +513,8 @@ export function sentenceObject(editor: Editor, inner: boolean): Range {
 export function indentObject(editor: Editor, inner: boolean): Range {
 	const {line} = editor.cursor;
 	const width = (at: number): number =>
-		(editor.lines[at].trim()
-			? Operators.indentWidth(editor, leading(editor.lines[at]))
+		(editor.buffer.lines[at].trim()
+			? Operators.indentWidth(editor, leading(editor.buffer.lines[at]))
 			: Infinity);
 	const own = width(line) === Infinity ? 0 : width(line);
 	let from = line;
@@ -524,10 +525,10 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 	while (to < editor.last && width(to + 1) >= own) {
 		to++;
 	}
-	while (to > line && !editor.lines[to].trim()) {
+	while (to > line && !editor.buffer.lines[to].trim()) {
 		to--;
 	}
-	while (from < line && !editor.lines[from].trim()) {
+	while (from < line && !editor.buffer.lines[from].trim()) {
 		from++;
 	}
 	return {linewise: true, from: inner ? from : Math.max(0, from - 1), to};
@@ -537,7 +538,7 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 // brackets; with "a", a comma goes with it.
 export function argumentObject(editor: Editor, inner: boolean): Range | null {
 	const {line, col} = editor.cursor;
-	const text = editor.lines[line];
+	const text = editor.buffer.lines[line];
 	const edge = (step: number): number | undefined => {
 		let depth = 0;
 		for (let at = col + (step > 0 ? 0 : -1);
@@ -622,13 +623,15 @@ export function findNext(
 	regexp: RegExp,
 	forward: boolean,
 ): (Pos & {wrapped: boolean}) | null {
-	const total = editor.lines.length;
+	const total = editor.buffer.lines.length;
 	for (let i = 0; i <= total; i++) {
 		const line = forward
 			? (from.line + i) % total
 			: (from.line - i + total * 2) % total;
 		const wrapped = forward ? from.line + i >= total : from.line - i < 0;
-		const starts = [...editor.lines[line].matchAll(regexp)].map((m) => m.index);
+		const starts = [...editor.buffer.lines[line].matchAll(regexp)].map(
+			(m) => m.index,
+		);
 		const ok = (col: number) => {
 			if (i === 0) {
 				return forward ? col > from.col : col < from.col;

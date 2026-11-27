@@ -52,8 +52,8 @@ export function useBuffer(editor: Editor, buffer: Buffer): void {
 	editor.alternate = old.number as number;
 	Screen.clampCursor(editor);
 	prune(editor);
-	if (editor.filename !== undefined) {
-		editor.remember(editor.filename);
+	if (editor.buffer.filename !== undefined) {
+		editor.remember(editor.buffer.filename);
 	}
 	Language.startServer(editor);
 }
@@ -164,7 +164,7 @@ export function switchBuffer(
 	}
 	editor.setJump();
 	useBuffer(editor, buffer);
-	editor.info(`"${bufferName(buffer)}" ${editor.lines.length}L`);
+	editor.info(`"${bufferName(buffer)}" ${editor.buffer.lines.length}L`);
 	return true;
 }
 
@@ -253,9 +253,9 @@ export function listBuffers(editor: Editor): void {
 
 export function openBufferPicker(editor: Editor, query = ""): void {
 	Windows.saveWindow(editor);
-	const current = editor.filename === undefined
+	const current = editor.buffer.filename === undefined
 		? undefined
-		: resolve(editor.cwd(), editor.filename);
+		: resolve(editor.cwd(), editor.buffer.filename);
 	const rank = new Map(
 		editor.session.recent.map((path, index) => [path, index]),
 	);
@@ -280,7 +280,7 @@ export function openBufferPicker(editor: Editor, query = ""): void {
 export function blankBuffer(editor: Editor): Buffer {
 	const buffer = new Buffer(++editor.bufferCounter);
 	buffer.folds.enabled = editor.options.foldenable;
-	buffer.foldmethod = editor.foldmethod;
+	buffer.foldmethod = editor.buffer.foldmethod;
 	editor.buffers.push(buffer);
 	return buffer;
 }

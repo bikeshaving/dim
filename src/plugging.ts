@@ -232,7 +232,7 @@ export function answered<T>(editor: Editor, what: string): T | undefined {
 	editor.commitStep();
 	const had = extra(editor).answers?.[what];
 	return had &&
-		had.revision === editor.revisionCounter &&
+		had.revision === editor.buffer.revisionCounter &&
 		had.generation === editor.plugins.generation
 		? (had.value as T)
 		: undefined;
@@ -240,7 +240,7 @@ export function answered<T>(editor: Editor, what: string): T | undefined {
 
 export function answer<T>(editor: Editor, what: string, value: T): T {
 	(extra(editor).answers ??= {})[what] = {
-		revision: editor.revisionCounter,
+		revision: editor.buffer.revisionCounter,
 		generation: editor.plugins.generation,
 		value,
 	};
@@ -341,24 +341,24 @@ export function pluginStatus(editor: Editor): string {
 }
 
 export function extra(editor: Editor): Ext {
-	return (editor.ext ??= {anchors: [], data: {}, dropped: 0});
+	return (editor.buffer.ext ??= {anchors: [], data: {}, dropped: 0});
 }
 
 // How many edits this buffer's text has had.
 export function logged(editor: Editor): number {
 	editor.commitStep();
-	return extra(editor).dropped + editor.editLog.length;
+	return extra(editor).dropped + editor.buffer.editLog.length;
 }
 
 export function editsSince(editor: Editor, version: number): Edit | undefined {
-	const from = version - logged(editor) + editor.editLog.length;
-	if (from < 0 || from > editor.editLog.length) {
+	const from = version - logged(editor) + editor.buffer.editLog.length;
+	if (from < 0 || from > editor.buffer.editLog.length) {
 		return undefined;
 	}
-	const text = editor.lines.join("\n");
+	const text = editor.buffer.lines.join("\n");
 	let all = Edit.builder(text).retain(text.length).build();
-	for (let i = editor.editLog.length - 1; i >= from; i--) {
-		all = editor.editLog[i].edit.compose(all);
+	for (let i = editor.buffer.editLog.length - 1; i >= from; i--) {
+		all = editor.buffer.editLog[i].edit.compose(all);
 	}
 	return all;
 }
@@ -374,18 +374,18 @@ export function pluginBuffer(
 	return {
 		get path() {
 			return on((editor) =>
-				(editor.filename === undefined
+				(editor.buffer.filename === undefined
 					? undefined
-					: resolve(editor.cwd(), editor.filename)));
+					: resolve(editor.cwd(), editor.buffer.filename)));
 		},
 		get page() {
-			return on((editor) => editor.page);
+			return on((editor) => editor.buffer.page);
 		},
 		get filetype() {
-			return on((editor) => editor.filetype);
+			return on((editor) => editor.buffer.filetype);
 		},
 		get lines() {
-			return on((editor) => editor.lines);
+			return on((editor) => editor.buffer.lines);
 		},
 		get modified() {
 			return on((editor) => editor.modified);
@@ -396,20 +396,26 @@ export function pluginBuffer(
 		get data() {
 			return on((editor) => (extra(editor).data[name] ??= {}));
 		},
-		text: () => on((editor) => editor.lines.join("\n")),
+		text: () => on((editor) => editor.buffer.lines.join("\n")),
 		since: (version) => on((editor) => editsSince(editor, version)),
 		at: (time) => on((editor) => {
-			const found = editor.editLog.findIndex((logged) => logged.time > time);
-			return logged(editor) - (found < 0 ? 0 : editor.editLog.length - found);
+			const found = editor.buffer.editLog.findIndex(
+				(logged) => logged.time > time,
+			);
+			return logged(editor) -
+				(found < 0 ? 0 : editor.buffer.editLog.length - found);
 		}),
 		anchor: (line, version) => on((editor) => {
 			const edit = version === undefined
 				? undefined
 				: editsSince(editor, version);
 			if (edit) {
-				const before = edit.invert().apply(editor.lines.join("\n")).split("\n");
+				const before = edit
+					.invert()
+					.apply(editor.buffer.lines.join("\n"))
+					.split("\n");
 				line = posAt(
-					editor.lines,
+					editor.buffer.lines,
 					movedOffset(
 						edit,
 						offsetOf(before, {
@@ -448,7 +454,9 @@ export function pluginBuffer(
 				} finally {
 					editor.plugins.writing = false;
 				}
-				editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
+				editor.buffer.lines = edit
+					.apply(editor.buffer.lines.join("\n"))
+					.split("\n");
 				editor.closeChange();
 				Screen.clampCursor(editor);
 			});
@@ -460,10 +468,12 @@ export function pluginBuffer(
 			}
 		},
 		write: () => on((editor) => {
-			if (Commands.write(editor, "", true) && editor.filename !== undefined) {
+			if (
+				Commands.write(editor, "", true) && editor.buffer.filename !== undefined
+			) {
 				editor.host.startLanguageServer?.(
-					editor.filename,
-					editor.lines.join("\n"),
+					editor.buffer.filename,
+					editor.buffer.lines.join("\n"),
 				);
 			}
 		}),
@@ -509,7 +519,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 					editor.load(text);
 				}
 				if (text !== undefined || !had) {
-					editor.filetype = options?.filetype ?? "";
+					editor.buffer.filetype = options?.filetype ?? "";
 				}
 			};
 			if (options?.hidden) {
