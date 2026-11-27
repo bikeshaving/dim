@@ -273,7 +273,7 @@ export const commands: Record<string, Command> = {
 			editor.buffer.filetype = detectFiletype(arg, editor.buffer.lines[0]);
 		}
 		editor.info(
-			`"${editor.buffer.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} lines --${Math.floor(((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length)}%--`,
+			`"${editor.buffer.filename ?? "[No Name]"}"${editor.buffer.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} lines --${Math.floor(((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length)}%--`,
 		);
 	},
 
@@ -373,7 +373,7 @@ export const commands: Record<string, Command> = {
 
 	enew(editor, {bang}) {
 		if (
-			editor.modified &&
+			editor.buffer.modified &&
 			!bang &&
 			!editor.options.hidden &&
 			!Buffers.bufferShared(editor)
@@ -554,7 +554,9 @@ export const commands: Record<string, Command> = {
 
 	next(editor, {command, arg, bang}) {
 		if (
-			command[0] === "w" && editor.modified && !Commands.write(editor, "", bang)
+			command[0] === "w" &&
+			editor.buffer.modified &&
+			!Commands.write(editor, "", bang)
 		) {
 			return;
 		}
@@ -691,7 +693,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	update(editor, {arg, bang}) {
-		if (editor.modified) {
+		if (editor.buffer.modified) {
 			Commands.write(editor, arg, bang);
 		}
 	},
@@ -710,7 +712,7 @@ export const commands: Record<string, Command> = {
 				Windows.focusWindow(editor, window.id);
 			}
 			editor.error(
-				`E162: No write since last change for buffer "${Buffers.bufferName(changed)}"`,
+				`E162: No write since last change for buffer "${changed.displayName}"`,
 			);
 			return;
 		}
@@ -719,7 +721,7 @@ export const commands: Record<string, Command> = {
 
 	wq(editor, {command, arg, bang}) {
 		if (
-			(command !== "wq" && !editor.modified) ||
+			(command !== "wq" && !editor.buffer.modified) ||
 			Commands.write(editor, arg, bang)
 		) {
 			editor.quit(bang);
@@ -901,7 +903,7 @@ export const commands: Record<string, Command> = {
 						? ">"
 						: " ";
 				rows.push(
-					`${mark} ${Buffers.bufferChanged(window.buffer) ? "+" : " "} ${Buffers.bufferName(window.buffer)}`,
+					`${mark} ${window.buffer.modified ? "+" : " "} ${window.buffer.displayName}`,
 				);
 			}
 		});

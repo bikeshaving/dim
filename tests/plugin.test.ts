@@ -278,7 +278,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	);
 	editor.feedKeys(":prs<CR>");
 	await settled();
-	assert.equal(editor.displayName, "[Pull requests]");
+	assert.equal(editor.buffer.displayName, "[Pull requests]");
 	assert.deepEqual(editor.buffer.lines, [
 		"#12 Add two  ada, two, approved, 2026-11-20",
 	]);
@@ -292,7 +292,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		"git rev-parse --verify",
 	]);
 	editor.feedKeys("<C-o>");
-	assert.equal(editor.displayName, "a.txt");
+	assert.equal(editor.buffer.displayName, "a.txt");
 
 	editor.feedKeys(":threads<CR>");
 	await settled();
@@ -573,7 +573,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys(":log<CR>");
 	assert.deepEqual(ran[0].slice(-1), ["HEAD"]);
-	assert.equal(editor.displayName, "[Log]");
+	assert.equal(editor.buffer.displayName, "[Log]");
 	// Who made a commit is said only where it isn't who made most of them.
 	// A branch's name has the line over its commit.
 	assert.deepEqual(editor.buffer.lines, [
@@ -598,11 +598,11 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.mode, "normal");
 	assert.deepEqual(Plugging.marksOn(editor, 0).length, 1);
 	editor.feedKeys("yyjj");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 	editor.feedKeys("<CR>");
 	assert.deepEqual(shown, ["aaaaaaaa"]);
 	editor.feedKeys("<C-o>");
-	assert.equal(editor.displayName, "a.txt");
+	assert.equal(editor.buffer.displayName, "a.txt");
 	editor.feedKeys(":log main..<CR>");
 	assert.deepEqual(ran[1].slice(-1), ["main.."]);
 	assert.equal(editor.buffer.lines.length, 3);
@@ -649,7 +649,7 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	});
 	// On the bar, Enter opens the run, as zo and l do.
 	editor.feedKeys("jj<CR>");
-	assert.equal(editor.displayName, "[Log]");
+	assert.equal(editor.buffer.displayName, "[Log]");
 	assert.equal(editor.buffer.folds.hasClosed, false);
 	editor.feedKeys("zcl");
 	assert.equal(editor.buffer.folds.hasClosed, false);

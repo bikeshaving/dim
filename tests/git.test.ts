@@ -531,7 +531,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.equal(editor.window.cursor.line, 0);
 		// Enter on a bar opens the branch.
 		editor.feedKeys("4j<CR>");
-		assert.equal(editor.displayName, "[Log]");
+		assert.equal(editor.buffer.displayName, "[Log]");
 		const shut = (): boolean[] =>
 			editor.buffer.folds.list.map((fold) => fold.closed);
 		assert.deepEqual(shut(), [false, false, true, true, true]);
@@ -555,22 +555,22 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// each file as it left it, compared with the file as it found it.
 		editor.feedKeys("j<CR>");
 		const short = run("rev-parse", "--short", "main").trim();
-		assert.equal(editor.displayName, `[${short}]`);
+		assert.equal(editor.buffer.displayName, `[${short}]`);
 		assert.match(editor.buffer.lines.join("\n"), /Main moves/);
 		assert.deepEqual(editor.seriesHere, [short, `${short}:m.txt`]);
 		assert.equal(Plugging.pluginStatus(editor), `commit ${short}`);
 		// Past the end of the first page is the file, every line of it new.
 		editor.feedKeys("Gj");
-		assert.equal(editor.displayName, `[${short}:m.txt]`);
+		assert.equal(editor.buffer.displayName, `[${short}:m.txt]`);
 		assert.deepEqual(editor.buffer.lines, ["Main moves"]);
 		assert.equal(Plugging.sign(editor, 0), "add");
 		// It's a copy to read, and the log is a step back.
 		editor.feedKeys("x");
 		assert.match(editor.ui.message?.text ?? "", /can't be changed/);
-		for (let i = 0; i < 4 && editor.displayName !== "[Log]"; i++) {
+		for (let i = 0; i < 4 && editor.buffer.displayName !== "[Log]"; i++) {
 			editor.feedKeys("<C-o>");
 		}
-		assert.equal(editor.displayName, "[Log]");
+		assert.equal(editor.buffer.displayName, "[Log]");
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 	}

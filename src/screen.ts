@@ -425,7 +425,10 @@ export function stickyLines(
 		return {lines: [], skipped: 0};
 	}
 	editor.buffer.parsed.setFiletype(editor.buffer.filetype);
-	editor.buffer.parsed.update(editor.buffer.lines, editor.revision);
+	editor.buffer.parsed.update(
+		editor.buffer.lines,
+		editor.buffer.revisionCounter,
+	);
 	// Each row of the header covers a line, or a closed fold, and holds a
 	// block only while the block goes on past it. So the header grows by
 	// a row as a block's first line slides under it, and gives the row

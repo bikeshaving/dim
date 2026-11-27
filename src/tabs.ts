@@ -22,7 +22,7 @@ export function tabLabels(editor: Editor): TabLabel[] {
 		const name = current.buffer.filename as string | undefined;
 		return {
 			name: name === undefined ? "[No Name]" : name.split("/").at(-1) || name,
-			modified: windows.some((window) => Buffers.bufferChanged(window.buffer)),
+			modified: windows.some((window) => window.buffer.modified),
 			current: index === editor.layout.tabIndex,
 		};
 	});
@@ -134,8 +134,7 @@ export function tabUnsaved(editor: Editor, index: number): boolean {
 			.map((window) => window.buffer),
 	);
 	return windows.some(
-		(window) => Buffers.bufferChanged(window.buffer) &&
-			!elsewhere.has(window.buffer),
+		(window) => window.buffer.modified && !elsewhere.has(window.buffer),
 	);
 }
 

@@ -395,7 +395,8 @@ export function completeFile(editor: Editor): void {
 // <C-x><C-o> asks the language server what could go here. When asked
 // for while typing, its answers join the words already on offer.
 export function completeFromServer(editor: Editor, typing = false): void {
-	const {host, revision} = editor;
+	const {host} = editor;
+	const revision = editor.buffer.revisionCounter;
 	const {filename} = editor.buffer;
 	const {line, col} = editor.window.cursor;
 	const prefix = wordBefore(editor.window);
@@ -442,7 +443,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 		editor.info("Completing...");
 	}
 	const here = (): boolean => editor.buffer.filename === filename &&
-		editor.revision === revision &&
+		editor.buffer.revisionCounter === revision &&
 		editor.mode === "insert" &&
 		editor.window.cursor.line === line &&
 		editor.window.cursor.col === col;
@@ -591,7 +592,8 @@ export function insertEdit(editor: Editor, key: string): void {
 	}
 	if (key === "<C-s>") {
 		// <C-s> shows what the call being typed takes.
-		const {host, revision} = editor;
+		const {host} = editor;
+		const revision = editor.buffer.revisionCounter;
 		const {filename} = editor.buffer;
 		if (
 			!host.signature ||
@@ -606,7 +608,7 @@ export function insertEdit(editor: Editor, key: string): void {
 			(text) => {
 				if (
 					editor.buffer.filename !== filename ||
-					editor.revision !== revision ||
+					editor.buffer.revisionCounter !== revision ||
 					editor.window.cursor.line !== line ||
 					editor.window.cursor.col !== col
 				) {

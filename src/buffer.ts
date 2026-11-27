@@ -9,7 +9,13 @@ import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
-import type {LoggedEdit, Pos} from "./text.ts";
+import {
+	type LoggedEdit,
+	movedOffset,
+	offsetOf,
+	type Pos,
+	posAt,
+} from "./text.ts";
 
 // A fold level no file is deep enough to reach: every fold is open.
 export const OPEN_ALL_LEVEL = 99;
@@ -124,6 +130,24 @@ export class Buffer {
 		return this.lines.length - 1;
 	}
 
+	get modified(): boolean {
+		return this.version !== this.savedVersion && this.page === undefined;
+	}
+
+	get untouched(): boolean {
+		return (
+			this.filename === undefined &&
+			this.version === 0 &&
+			this.lines.length === 1 &&
+			this.lines[0] === ""
+		);
+	}
+
+	get displayName(): string {
+		return this.filename ??
+			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
+	}
+
 	text(): string {
 		if (this.lines.length === 1 && this.lines[0] === "") {
 			return "";
@@ -145,6 +169,30 @@ export class Buffer {
 			...this.lines.slice(start.line + 1, end.line),
 			this.lines[end.line].slice(0, end.col),
 		].join("\n");
+	}
+
+	// Marks stay on their text as it is edited around them.
+	moveMarks(edit: Edit, before: string[]): void {
+		for (const [name, mark] of this.marks) {
+			if (mark.line < before.length) {
+				this.marks.set(
+					name,
+					posAt(this.lines, movedOffset(edit, offsetOf(before, mark))),
+				);
+			}
+		}
+		if (this.ext?.anchors.length) {
+			this.ext.anchors = this.ext.anchors.filter((kept) => {
+				const anchor = kept.deref();
+				if (anchor && anchor.line < before.length) {
+					anchor.line = posAt(
+						this.lines,
+						movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0})),
+					).line;
+				}
+				return anchor !== undefined;
+			});
+		}
 	}
 
 	getMark(name: string): Pos | undefined {

@@ -39,7 +39,8 @@ export function askServer<T>(
 	send: ((filename: string) => Promise<T>) | undefined,
 	done: (result: T) => void,
 ): void {
-	const {host, revision} = editor;
+	const {host} = editor;
+	const revision = editor.buffer.revisionCounter;
 	const {filename} = editor.buffer;
 	if (!send) {
 		editor.error("This Dim has no language servers");
@@ -54,7 +55,7 @@ export function askServer<T>(
 	editor.ui.message = waiting;
 	const stillHere = (): boolean =>
 		editor.buffer.filename === filename &&
-		editor.revision === revision &&
+		editor.buffer.revisionCounter === revision &&
 		editor.mode === "normal" &&
 		editor.window.cursor.line === line &&
 		editor.window.cursor.col === col;

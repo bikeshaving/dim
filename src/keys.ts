@@ -960,7 +960,7 @@ export const normal: Record<string, Key> = {
 					((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length,
 				);
 				editor.info(
-					`"${name}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} line${
+					`"${name}"${editor.buffer.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} line${
 						editor.buffer.lines.length === 1 ? "" : "s"
 					} --${percent}%--`,
 				);

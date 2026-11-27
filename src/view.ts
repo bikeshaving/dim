@@ -1300,7 +1300,10 @@ export function mountView(
 
 		if (editor.syntax && editor.buffer.filetype) {
 			editor.buffer.parsed.setFiletype(editor.buffer.filetype);
-			editor.buffer.parsed.update(editor.buffer.lines, editor.revision);
+			editor.buffer.parsed.update(
+				editor.buffer.lines,
+				editor.buffer.revisionCounter,
+			);
 			for (const piece of editor.buffer.parsed.spans(top, bottom)) {
 				mark(
 					piece.group === "special" ? "special-syntax" : piece.group,
@@ -1705,7 +1708,7 @@ export function mountView(
 				? "status current"
 				: "status",
 		);
-		const name = `${editor.displayName}${editor.modified ? " [+]" : ""}`;
+		const name = `${editor.buffer.displayName}${editor.buffer.modified ? " [+]" : ""}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH
 			? RULER_WIDTH
@@ -1897,7 +1900,7 @@ export function mountView(
 				)
 				.join("\u0001") +
 			`\u0002${skipped}` +
-			`\u0002${editor.window.left}\u0002${Screen.textWidth(editor)}\u0002${editor.revision}`;
+			`\u0002${editor.window.left}\u0002${Screen.textWidth(editor)}\u0002${editor.buffer.revisionCounter}`;
 		if (key === pane.contextKey) {
 			return;
 		}
@@ -1953,7 +1956,7 @@ export function mountView(
 				.at(-1)
 				?.line ??
 			editor.window.top;
-		const key = `${height}\u0000${editor.revision}\u0000${editor.window.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.window.cursor.line}`;
+		const key = `${height}\u0000${editor.buffer.revisionCounter}\u0000${editor.window.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.window.cursor.line}`;
 		if (key === pane.mapKey) {
 			return;
 		}
@@ -2343,16 +2346,17 @@ export function mountView(
 		setStyle(popupBox, "top", `${top}lh`);
 	}
 
-	let sentRevision = editor.revision;
+	let sentRevision = editor.buffer.revisionCounter;
 	let sentFile = editor.buffer.filename;
 
 	function tellServer(): void {
 		if (
-			editor.revision === sentRevision && editor.buffer.filename === sentFile
+			editor.buffer.revisionCounter === sentRevision &&
+			editor.buffer.filename === sentFile
 		) {
 			return;
 		}
-		sentRevision = editor.revision;
+		sentRevision = editor.buffer.revisionCounter;
 		sentFile = editor.buffer.filename;
 		if (editor.buffer.filename !== undefined) {
 			editor.host.textChanged?.(editor.buffer.filename, () =>
@@ -2370,7 +2374,7 @@ export function mountView(
 			editor.ui.viewing;
 		const intro =
 			!shown &&
-			editor.untouched &&
+			editor.buffer.untouched &&
 			editor.mode === "normal" &&
 			!editor.sidebar.open &&
 			placed.length === 1;
@@ -2425,8 +2429,8 @@ export function mountView(
 			}
 			document.getSelection()?.collapse(target.node, target.offset);
 		}
-		const name = editor.displayName;
-		const title = `${name}${editor.modified ? " +" : ""} - DIM`;
+		const name = editor.buffer.displayName;
+		const title = `${name}${editor.buffer.modified ? " +" : ""} - DIM`;
 		if (document.title !== title) {
 			document.title = title;
 		}

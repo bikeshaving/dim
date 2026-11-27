@@ -474,7 +474,7 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 	if (
 		!force &&
 		!editor.options.hidden &&
-		editor.modified &&
+		editor.buffer.modified &&
 		!Buffers.bufferShared(editor)
 	) {
 		editor.error("E37: No write since last change (add ! to override)");
@@ -488,7 +488,7 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 		order.includes(editor.layout.previous.window)
 			? editor.layout.previous.window
 			: order[at > 0 ? at - 1 : 1];
-	if (force && editor.modified && !Buffers.bufferShared(editor)) {
+	if (force && editor.buffer.modified && !Buffers.bufferShared(editor)) {
 		const {buffer} = windowById(editor, id);
 		editor.buffers = editor.buffers.filter((other) => other !== buffer);
 	}
@@ -512,7 +512,7 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 		(!force &&
 			!editor.options.hidden &&
 			window.buffer !== current.buffer &&
-			Buffers.bufferChanged(window.buffer));
+			window.buffer.modified);
 	for (const window of editor.layout.windows) {
 		if (!keep(window)) {
 			editor.layout.tree = removeWindow(editor.layout.tree, window.id)!;

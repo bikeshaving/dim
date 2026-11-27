@@ -68,7 +68,7 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 	await until(() => dim.ui.message?.text === "The agent is done");
 	assert.deepEqual(dim.buffer.lines, ["UIET WORDS"]);
 	assert.equal(written["a.txt"], "UIET WORDS\n");
-	assert.equal(dim.modified, false);
+	assert.equal(dim.buffer.modified, false);
 	dim.feedKeys("u");
 	assert.deepEqual(dim.buffer.lines, ["uiet words"]);
 	dim.feedKeys("<C-w>l");

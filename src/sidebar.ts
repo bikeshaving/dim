@@ -412,7 +412,7 @@ export function treeAction(
 			for (const path of paths) {
 				if (
 					first === undefined &&
-					editor.untouched &&
+					editor.buffer.untouched &&
 					editor.layout.windows.length === 1
 				) {
 					Commands.edit(editor, editor.displayPath(path), false);

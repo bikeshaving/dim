@@ -101,10 +101,7 @@ import {
 	isChar,
 	lineEdit,
 	type LoggedEdit,
-	movedOffset,
-	offsetOf,
 	type Pos,
-	posAt,
 	vimToRegExp,
 } from "./text.ts";
 import type {Entry} from "./tree.ts";
@@ -1070,15 +1067,6 @@ export class Editor {
 		}
 	}
 
-	get modified(): boolean {
-		return this.buffer.version !== this.buffer.savedVersion &&
-			this.buffer.page === undefined;
-	}
-
-	get revision(): number {
-		return this.buffer.revisionCounter;
-	}
-
 	get treeFocused(): boolean {
 		return this.sidebar.open &&
 			this.layout.focus === "tree" &&
@@ -1107,22 +1095,8 @@ export class Editor {
 			[];
 	}
 
-	get displayName(): string {
-		return this.buffer.filename ??
-			(this.buffer.page !== undefined ? `[${this.buffer.page}]` : "[No Name]");
-	}
-
 	get tabCount(): number {
 		return this.layout.tabs.length;
-	}
-
-	get untouched(): boolean {
-		return (
-			this.buffer.filename === undefined &&
-			this.buffer.version === 0 &&
-			this.buffer.lines.length === 1 &&
-			this.buffer.lines[0] === ""
-		);
 	}
 
 	// Whether long lines go on to further rows.
@@ -1270,30 +1244,6 @@ export class Editor {
 		}
 	}
 
-	// Marks stay on their text as it is edited around them.
-	moveMarks(edit: Edit, before: string[]): void {
-		for (const [name, mark] of this.buffer.marks) {
-			if (mark.line < before.length) {
-				this.buffer.marks.set(
-					name,
-					posAt(this.buffer.lines, movedOffset(edit, offsetOf(before, mark))),
-				);
-			}
-		}
-		if (this.buffer.ext?.anchors.length) {
-			this.buffer.ext.anchors = this.buffer.ext.anchors.filter((kept) => {
-				const anchor = kept.deref();
-				if (anchor && anchor.line < before.length) {
-					anchor.line = posAt(
-						this.buffer.lines,
-						movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0})),
-					).line;
-				}
-				return anchor !== undefined;
-			});
-		}
-	}
-
 	cwd(): string {
 		return this.host.cwd?.() ?? "/";
 	}
@@ -1309,7 +1259,11 @@ export class Editor {
 		) {
 			return true;
 		}
-		if (this.modified && !this.options.hidden && !Buffers.bufferShared(this)) {
+		if (
+			this.buffer.modified &&
+			!this.options.hidden &&
+			!Buffers.bufferShared(this)
+		) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
@@ -1370,7 +1324,7 @@ export class Editor {
 			Tabs.closeTab(this, bang);
 			return;
 		}
-		if (this.modified && !bang) {
+		if (this.buffer.modified && !bang) {
 			this.error("E37: No write since last change (add ! to override)");
 			return;
 		}
@@ -1380,7 +1334,7 @@ export class Editor {
 			Buffers.useBuffer(this, other);
 			Screen.fixView(this);
 			this.error(
-				`E162: "${Buffers.bufferName(other)}" has changes that aren't saved (:w saves them, :q! leaves without)`,
+				`E162: "${other.displayName}" has changes that aren't saved (:w saves them, :q! leaves without)`,
 			);
 			return;
 		}
@@ -1429,7 +1383,7 @@ export class Editor {
 			if (
 				Buffers.bufferShared(this) ||
 				this.buffer.filename !== undefined ||
-				this.modified
+				this.buffer.modified
 			) {
 				Buffers.useBuffer(this, Buffers.blankBuffer(this));
 			}
@@ -1802,7 +1756,7 @@ export class Editor {
 			) {
 				return;
 			}
-			if (this.modified) {
+			if (this.buffer.modified) {
 				this.error(
 					`"${name}" changed on disk and has unsaved changes here: :e! loads it, :w overwrites it`,
 				);
@@ -2122,7 +2076,7 @@ export class Editor {
 			return;
 		}
 		this.buffer.editLog.push({time: Date.now(), edit});
-		this.moveMarks(edit, base);
+		this.buffer.moveMarks(edit, base);
 		this.buffer.group = this.buffer.group
 			? this.buffer.group.compose(edit)
 			: edit;
@@ -2194,7 +2148,7 @@ export class Editor {
 		this.buffer.revisionCounter = nextRevision();
 		const before = this.buffer.lines;
 		this.buffer.lines = edit.apply(this.buffer.lines.join("\n")).split("\n");
-		this.moveMarks(edit, before);
+		this.buffer.moveMarks(edit, before);
 		this.buffer.editLog.push({time: Date.now(), edit});
 		const first = edit
 			.operations()
@@ -2407,7 +2361,9 @@ export class Editor {
 		}
 		if (path !== undefined && path !== this.buffer.filename) {
 			if (
-				this.modified && !this.options.hidden && !Buffers.bufferShared(this)
+				this.buffer.modified &&
+				!this.options.hidden &&
+				!Buffers.bufferShared(this)
 			) {
 				this.error(`E37: No write since last change (save to go to ${path})`);
 				return false;

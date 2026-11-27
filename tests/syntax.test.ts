@@ -59,18 +59,22 @@ test("the editor's revision changes with every edit inside one insert", async ()
 		quit() {},
 	});
 	editor.load("let a = 1;");
-	const seen = new Set([editor.revision]);
+	const seen = new Set([editor.buffer.revisionCounter]);
 	for (const key of ["O", "c", "o", "n", "s", "t", "<Esc>", "u", "<C-r>"]) {
-		const before = editor.revision;
+		const before = editor.buffer.revisionCounter;
 		editor.feed(key);
 		if (key !== "O" && key !== "<Esc>") {
-			assert.notEqual(editor.revision, before, `revision after ${key}`);
+			assert.notEqual(
+				editor.buffer.revisionCounter,
+				before,
+				`revision after ${key}`,
+			);
 		}
-		seen.add(editor.revision);
+		seen.add(editor.buffer.revisionCounter);
 	}
 	const syntax = new Syntax();
 	syntax.setFiletype("javascript");
-	syntax.update(editor.buffer.lines, editor.revision);
+	syntax.update(editor.buffer.lines, editor.buffer.revisionCounter);
 	const spans = syntax.spans(0, 1).map((s) =>
 		`${s.line}:${editor.buffer.lines[s.line].slice(s.from, s.to)}=${s.group}`);
 	assert.ok(spans.includes("0:const=statement"), JSON.stringify(spans));

@@ -34,10 +34,10 @@ test("one vim change is one undo step", () => {
 
 test("an insert that changes nothing leaves the buffer unmodified", () => {
 	const editor = edit("abc", "i<Esc>");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 	assert.equal(editor.buffer.undoHistory.canUndo(), false);
 	editor.feedKeys("ix<BS><Esc>");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 });
 
 test("undo returns to where the change was", () => {
@@ -51,11 +51,11 @@ test("undo returns to where the change was", () => {
 
 test("modified follows undo and redo across a write", () => {
 	const editor = edit("abc", "x");
-	assert.equal(editor.modified, true);
+	assert.equal(editor.buffer.modified, true);
 	editor.feedKeys("u");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 	editor.feedKeys("<C-r>");
-	assert.equal(editor.modified, true);
+	assert.equal(editor.buffer.modified, true);
 });
 
 test("lineEdit describes line changes as one text edit", () => {
@@ -156,6 +156,6 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 			editor.buffer.initialText,
 			`seed ${seed} undo all`,
 		);
-		assert.equal(editor.modified, false, `seed ${seed} modified`);
+		assert.equal(editor.buffer.modified, false, `seed ${seed} modified`);
 	}
 });

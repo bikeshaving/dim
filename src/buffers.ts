@@ -87,15 +87,6 @@ export function withBuffer<T>(editor: Editor, buffer: Buffer, run: () => T): T {
 	}
 }
 
-export function bufferChanged(buffer: Buffer): boolean {
-	return buffer.version !== buffer.savedVersion && buffer.page === undefined;
-}
-
-export function bufferName(buffer: Buffer): string {
-	return (buffer.filename as string | undefined) ??
-		(buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
-}
-
 export function bufferByNumber(
 	editor: Editor,
 	number: number | undefined,
@@ -150,14 +141,17 @@ export function switchBuffer(
 		return true;
 	}
 	if (
-		!bang && !editor.options.hidden && editor.modified && !bufferShared(editor)
+		!bang &&
+		!editor.options.hidden &&
+		editor.buffer.modified &&
+		!bufferShared(editor)
 	) {
 		editor.error("E37: No write since last change (add ! to override)");
 		return false;
 	}
 	editor.setJump();
 	useBuffer(editor, buffer);
-	editor.info(`"${bufferName(buffer)}" ${editor.buffer.lines.length}L`);
+	editor.info(`"${buffer.displayName}" ${editor.buffer.lines.length}L`);
 	return true;
 }
 
@@ -176,7 +170,7 @@ export function deleteBuffer(editor: Editor, arg: string, bang: boolean): void {
 	if (!buffer) {
 		return;
 	}
-	if (!bang && bufferChanged(buffer)) {
+	if (!bang && buffer.modified) {
 		editor.error(
 			`E89: No write since last change for buffer ${buffer.number} (add ! to override)`,
 		);
@@ -221,8 +215,8 @@ export function bufferList(
 	);
 	return editor.buffers.map((buffer) => ({
 		number: buffer.number as number,
-		name: bufferName(buffer),
-		modified: bufferChanged(buffer),
+		name: buffer.displayName,
+		modified: buffer.modified,
 		current: buffer === current,
 		alternate: buffer.number === editor.window.alternate,
 		shown: shown.has(buffer),
@@ -271,5 +265,5 @@ export function blankBuffer(editor: Editor): Buffer {
 }
 
 export function changedBuffers(editor: Editor): Buffer[] {
-	return editor.buffers.filter((buffer) => bufferChanged(buffer));
+	return editor.buffers.filter((buffer) => buffer.modified);
 }

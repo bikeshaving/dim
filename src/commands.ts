@@ -422,7 +422,7 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 		return;
 	}
 	if (
-		editor.modified &&
+		editor.buffer.modified &&
 		!bang &&
 		(path === editor.buffer.filename ||
 			(!editor.options.hidden && !Buffers.bufferShared(editor)))

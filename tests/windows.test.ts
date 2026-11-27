@@ -86,14 +86,14 @@ test("two windows on one file share its text and undo, but not the cursor", () =
 	dim.feedKeys("<C-w>l");
 	assert.equal(dim.layout.current, right);
 	assert.equal(dim.window.cursor.line, 0);
-	assert.equal(dim.modified, true);
+	assert.equal(dim.buffer.modified, true);
 	dim.feedKeys("u");
 	assert.deepEqual(Windows.withWindow(dim, left, () => dim.buffer.lines), [
 		"a1",
 		"a2",
 		"a3",
 	]);
-	assert.equal(Windows.withWindow(dim, left, () => dim.modified), false);
+	assert.equal(Windows.withWindow(dim, left, () => dim.buffer.modified), false);
 });
 
 test("editing another file in one window leaves the other window alone", () => {

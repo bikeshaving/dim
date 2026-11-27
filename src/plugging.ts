@@ -388,7 +388,7 @@ export function pluginBuffer(
 			return on((editor) => editor.buffer.lines);
 		},
 		get modified() {
-			return on((editor) => editor.modified);
+			return on((editor) => editor.buffer.modified);
 		},
 		get version() {
 			return on((editor) => logged(editor));

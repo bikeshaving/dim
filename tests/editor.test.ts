@@ -186,9 +186,9 @@ test("undo and redo", () => {
 	check("abc", "ifoo bar<Esc>u", "abc");
 	check("abc", "cwxyz<Esc>u", "abc");
 	const editor = edit("abc", "x");
-	assert.equal(editor.modified, true);
+	assert.equal(editor.buffer.modified, true);
 	editor.feedKeys("u");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 });
 
 test("dot repeats the last change", () => {
@@ -333,7 +333,7 @@ test("files: write, quit and edit", () => {
 
 	editor.feedKeys(":w<CR>");
 	assert.equal(host.files.get("a.txt"), "ne\ntwo\n");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 
 	editor.feedKeys(":q<CR>");
 	assert.equal(host.quitCount, 1);
@@ -1168,7 +1168,7 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	assert.deepEqual(editor.openFiles(), ["a.txt"]);
 	editor.fileChanged("a.txt", "one\n2\nthree\n");
 	assert.deepEqual(editor.buffer.lines, ["one", "2", "three"]);
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 	editor.feedKeys("u");
 	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
 	editor.fileChanged("a.txt", "other\n");
@@ -1310,7 +1310,7 @@ test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find",
 	editor.feedKeys(":saveas b.txt<CR>");
 	assert.equal(editor.buffer.filename, "b.txt");
 	assert.equal(host.files.get("b.txt"), "one\ntwo\n");
-	assert.equal(editor.modified, false);
+	assert.equal(editor.buffer.modified, false);
 	editor.feedKeys(":2w part.txt<CR>:1w >> part.txt<CR>");
 	assert.equal(host.files.get("part.txt"), "two\none\n");
 	editor.feedKeys(":cd sub<CR>");
