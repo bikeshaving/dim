@@ -2,6 +2,7 @@
 // and completion, from words, lines, file names and the language server.
 import {dirname, resolve} from "node:path";
 
+import * as Commands from "./commands.ts";
 import type {Editor} from "./editor.ts";
 import {insert as insertKeys} from "./keys.ts";
 import type {Completion} from "./lsp.ts";
@@ -157,7 +158,7 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 		editor.cursor = {line: block.start.line, col: block.start.col + 1};
 	}
 	editor.mode = "normal";
-	editor.fire("InsertLeave", editor.filename);
+	Commands.fire(editor, "InsertLeave", editor.filename);
 	editor.marks.set("^", {...editor.cursor});
 	editor.cursor.col = charStart(
 		editor.lines[editor.cursor.line],

@@ -4,6 +4,7 @@ import {dirname, resolve} from "node:path";
 
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
+import * as Commands from "./commands.ts";
 import {
 	byteLength,
 	type Editor,
@@ -803,7 +804,7 @@ export const normal: Record<string, Key> = {
 	},
 
 	"g&"(editor) {
-		return {repeatable: true, run: () => editor.ex("%&&")};
+		return {repeatable: true, run: () => Commands.ex(editor, "%&&")};
 	},
 
 	"g-"(editor, {n}) {
@@ -868,13 +869,15 @@ export const normal: Record<string, Key> = {
 
 	"]q"(editor, {key, n}) {
 		return {
-			run: () => editor.ex(key === "]q" ? `cnext ${n}` : `cprevious ${n}`),
+			run: () =>
+				Commands.ex(editor, key === "]q" ? `cnext ${n}` : `cprevious ${n}`),
 		};
 	},
 
 	"]b"(editor, {key, n}) {
 		return {
-			run: () => editor.ex(key === "]b" ? `bnext ${n}` : `bprevious ${n}`),
+			run: () =>
+				Commands.ex(editor, key === "]b" ? `bnext ${n}` : `bprevious ${n}`),
 		};
 	},
 
@@ -920,11 +923,11 @@ export const normal: Record<string, Key> = {
 	},
 
 	"ZZ"(editor) {
-		return {run: () => editor.ex("x")};
+		return {run: () => Commands.ex(editor, "x")};
 	},
 
 	"ZQ"(editor) {
-		return {run: () => editor.ex("q!")};
+		return {run: () => Commands.ex(editor, "q!")};
 	},
 
 	"<C-g><C-g>"(editor) {

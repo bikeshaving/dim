@@ -6,6 +6,7 @@ import {basename, resolve} from "node:path";
 
 import {Buffer} from "./buffer.ts";
 import * as CommandLine from "./cmdline.ts";
+import * as Commands from "./commands.ts";
 import {
 	type Editor,
 	type EditorWindow,
@@ -398,7 +399,7 @@ export function treeAction(
 				if (
 					first === undefined && editor.untouched && editor.windows.length === 1
 				) {
-					editor.edit(editor.displayPath(path), false);
+					Commands.edit(editor, editor.displayPath(path), false);
 				} else {
 					Tabs.newTab(editor, editor.displayPath(path));
 				}
@@ -420,7 +421,7 @@ export function treeAction(
 			if (action.text.startsWith("/")) {
 				findInTree(editor, action.text.slice(1), false);
 			} else if (action.text.startsWith(":")) {
-				editor.ex(action.text.slice(1));
+				Commands.ex(editor, action.text.slice(1));
 			} else {
 				editor.error("Start with / to find a file, or : for a command");
 			}
@@ -450,7 +451,7 @@ export function treeAction(
 			Windows.windowCommand(editor, action.key);
 			return;
 		case "cd":
-			editor.changeDirectory(action.path);
+			Commands.changeDirectory(editor, action.path);
 			return;
 		case "menu": {
 			// The command line, filled in, is the question: Enter does it.

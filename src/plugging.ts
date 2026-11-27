@@ -8,6 +8,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import type {Buffer, Ext} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
+import * as Commands from "./commands.ts";
 import {
 	type Bound,
 	type Editor,
@@ -440,7 +441,7 @@ export function pluginBuffer(
 			}
 		},
 		write: () => on((editor) => {
-			if (editor.write("", true) && editor.filename !== undefined) {
+			if (Commands.write(editor, "", true) && editor.filename !== undefined) {
 				editor.host.startLanguageServer?.(
 					editor.filename,
 					editor.lines.join("\n"),
@@ -466,7 +467,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 		// What the plugin knows may have changed since it was last asked.
 		run: (command) => {
 			editor.generation++;
-			editor.ex(command);
+			Commands.ex(editor, command);
 		},
 		say: (text) => editor.info(text),
 		fail: (text) => editor.error(text),
@@ -561,7 +562,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 				choices.map(({label, detail, run}) => ({
 					label,
 					detail,
-					run: () => editor.ex(run),
+					run: () => Commands.ex(editor, run),
 				})),
 			),
 		exec: async (program, args, input) => {

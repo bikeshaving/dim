@@ -4,6 +4,7 @@
 import {basename, dirname, join, resolve} from "node:path";
 
 import * as Buffers from "./buffers.ts";
+import * as Commands from "./commands.ts";
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
@@ -217,7 +218,11 @@ export const commands: Record<string, Command> = {
 		const lines = range ? editor.lines.slice(from, to + 1) : editor.lines;
 		const pipe = /^!(.*)$/.exec(arg);
 		if (pipe) {
-			const out = editor.shellOutput(pipe[1], lines.join("\n") + "\n");
+			const out = Commands.shellOutput(
+				editor,
+				pipe[1],
+				lines.join("\n") + "\n",
+			);
 			if (out?.length) {
 				editor.popup = ["```", ...out, "```"].join("\n");
 			}
@@ -241,7 +246,7 @@ export const commands: Record<string, Command> = {
 			);
 			return;
 		}
-		editor.write(arg, bang);
+		Commands.write(editor, arg, bang);
 	},
 
 	wall(editor, {bang}) {
@@ -251,7 +256,7 @@ export const commands: Record<string, Command> = {
 	saveas(editor, {arg, bang}) {
 		if (!arg) {
 			editor.error("E471: Argument required");
-		} else if (editor.write(arg, bang)) {
+		} else if (Commands.write(editor, arg, bang)) {
 			editor.filename = arg;
 			editor.savedVersion = editor.version;
 			editor.markSaved();
@@ -270,7 +275,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	cd(editor, {arg}) {
-		editor.changeDirectory(arg);
+		Commands.changeDirectory(editor, arg);
 	},
 
 	mark(editor, {arg, to}) {
@@ -398,21 +403,21 @@ export const commands: Record<string, Command> = {
 	windo(editor, {arg}) {
 		for (const id of Windows.windowIds(editor)) {
 			Windows.focusWindow(editor, id);
-			editor.ex(arg);
+			Commands.ex(editor, arg);
 		}
 	},
 
 	bufdo(editor, {arg}) {
 		for (const buffer of editor.buffers.slice()) {
 			Buffers.switchBuffer(editor, buffer, true);
-			editor.ex(arg);
+			Commands.ex(editor, arg);
 		}
 	},
 
 	tabdo(editor, {arg}) {
 		for (let tab = 0; tab < editor.tabs.length; tab++) {
 			Tabs.goTab(editor, tab);
-			editor.ex(arg);
+			Commands.ex(editor, arg);
 		}
 	},
 
@@ -462,7 +467,9 @@ export const commands: Record<string, Command> = {
 	},
 
 	source(editor, {arg}) {
-		const failed = arg ? editor.source(arg) : "E471: Argument required";
+		const failed = arg
+			? Commands.source(editor, arg)
+			: "E471: Argument required";
 		if (failed) {
 			editor.error(failed);
 		}
@@ -500,7 +507,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	setlocal(editor, {arg}) {
-		editor.set(arg);
+		Commands.set(editor, arg);
 	},
 
 	find(editor, {arg, bang}) {
@@ -515,11 +522,11 @@ export const commands: Record<string, Command> = {
 			editor.error(`E345: Can't find file "${arg}" in path`);
 			return;
 		}
-		editor.edit(found, bang);
+		Commands.edit(editor, found, bang);
 	},
 
 	view(editor, {arg, bang}) {
-		editor.edit(arg, bang);
+		Commands.edit(editor, arg, bang);
 	},
 
 	sview(editor, {arg}) {
@@ -535,7 +542,9 @@ export const commands: Record<string, Command> = {
 	},
 
 	next(editor, {command, arg, bang}) {
-		if (command[0] === "w" && editor.modified && !editor.write("", bang)) {
+		if (
+			command[0] === "w" && editor.modified && !Commands.write(editor, "", bang)
+		) {
 			return;
 		}
 		Buffers.stepBuffer(
@@ -667,7 +676,7 @@ export const commands: Record<string, Command> = {
 
 	update(editor, {arg, bang}) {
 		if (editor.modified) {
-			editor.write(arg, bang);
+			Commands.write(editor, arg, bang);
 		}
 	},
 
@@ -691,7 +700,10 @@ export const commands: Record<string, Command> = {
 	},
 
 	wq(editor, {command, arg, bang}) {
-		if ((command !== "wq" && !editor.modified) || editor.write(arg, bang)) {
+		if (
+			(command !== "wq" && !editor.modified) ||
+			Commands.write(editor, arg, bang)
+		) {
 			editor.quit(bang);
 		}
 	},
@@ -752,7 +764,7 @@ export const commands: Record<string, Command> = {
 			}
 			return;
 		}
-		editor.edit(arg, bang);
+		Commands.edit(editor, arg, bang);
 	},
 
 	ls(editor) {
@@ -877,7 +889,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	set(editor, {arg}) {
-		editor.set(arg);
+		Commands.set(editor, arg);
 	},
 
 	nohlsearch(editor) {
@@ -971,8 +983,10 @@ export const commands: Record<string, Command> = {
 		const at = range ? range[1] : editor.cursor.line;
 		let lines: string[] | undefined;
 		if (bang || arg.startsWith("!")) {
-			const command = editor.shellCommand(arg.replace(/^!/, ""));
-			lines = command === undefined ? undefined : editor.shellOutput(command);
+			const command = Commands.shellCommand(editor, arg.replace(/^!/, ""));
+			lines = command === undefined
+				? undefined
+				: Commands.shellOutput(editor, command);
 		} else {
 			const path = editor.expandFile(arg || "%");
 			const text = path === undefined ? undefined : editor.host.read(path);
@@ -1013,7 +1027,8 @@ export const commands: Record<string, Command> = {
 	},
 
 	global(editor, {command, tail, bang, range}) {
-		editor.global(
+		Commands.global(
+			editor,
 			range ?? [0, editor.last],
 			tail.replace(/^!/, ""),
 			command === "vglobal" || bang,
@@ -1050,7 +1065,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	move(editor, {command, arg, from, to}) {
-		const target = editor.lineAddress(arg);
+		const target = Commands.lineAddress(editor, arg);
 		if (target === undefined) {
 			editor.error(`E14: Invalid address: ${arg}`);
 			return;

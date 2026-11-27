@@ -1,6 +1,7 @@
 // Tabs: each a layout of windows of its own, with the one in hand kept
 // in the editor's own fields and the rest stashed.
 import * as Buffers from "./buffers.ts";
+import * as Commands from "./commands.ts";
 import type {Editor, EditorWindow, TabLabel} from "./editor.ts";
 import {equalize, removeWindow} from "./layout.ts";
 import * as Windows from "./windows.ts";
@@ -93,7 +94,7 @@ export function newTab(
 	});
 	loadTab(editor, editor.tabIndex + 1);
 	if (path) {
-		editor.edit(path, false);
+		Commands.edit(editor, path, false);
 	}
 }
 

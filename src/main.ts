@@ -26,6 +26,7 @@ import {TermDOM} from "@b9g/termdom";
 
 import {Agent} from "./acp.ts";
 import {Buffer} from "./buffer.ts";
+import * as Commands from "./commands.ts";
 import {Editor, type Host} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import {Git} from "./git.ts";
@@ -429,7 +430,7 @@ if (!kept) {
 	pluginErrors.push(...Plugging.plug(editor, plugins));
 }
 const configError =
-	(!kept && existsSync(config) ? editor.source(config) : undefined) ??
+	(!kept && existsSync(config) ? Commands.source(editor, config) : undefined) ??
 	pluginErrors[0];
 
 if (kept) {
@@ -464,14 +465,14 @@ if (kept) {
 		const at = existsSync(path) ? null : /^(.+?):(\d+)(?::\d+)?:?$/.exec(path);
 		if (at && existsSync(at[1])) {
 			editor.open(at[1]);
-			editor.ex(at[2]);
+			Commands.ex(editor, at[2]);
 		} else {
 			editor.open(path);
 		}
 	}
 }
 for (const command of kept ? [] : commands) {
-	editor.ex(command);
+	Commands.ex(editor, command);
 }
 
 function agentCommand(): string[] {

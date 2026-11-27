@@ -4,6 +4,7 @@
 import {resolve} from "node:path";
 
 import * as Buffers from "./buffers.ts";
+import * as Commands from "./commands.ts";
 import {type Editor, OPTION_NAMES, OWN_COMMANDS, TREE} from "./editor.ts";
 import {own as ownCommands, commands as vimCommands} from "./ex.ts";
 import * as Objects from "./objects.ts";
@@ -205,7 +206,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 				history.push(text);
 			}
 			if (cmd.type === ":") {
-				editor.ex(text);
+				Commands.ex(editor, text);
 			} else {
 				search(editor, text, cmd.type === "/", editor.cmdlineCount ?? 1);
 			}

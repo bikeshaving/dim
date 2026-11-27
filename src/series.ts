@@ -3,6 +3,7 @@
 // above and below; keys that would stop at a file's end go on into the
 // next.
 import * as Buffers from "./buffers.ts";
+import * as Commands from "./commands.ts";
 import {
 	DOWN_KEYS,
 	type Editor,
@@ -126,7 +127,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		editor.setJump();
 		Buffers.useBuffer(editor, page);
 	} else {
-		editor.edit(path, false);
+		Commands.edit(editor, path, false);
 	}
 	if ((editor.filename ?? editor.page) !== path) {
 		return;

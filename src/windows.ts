@@ -3,6 +3,7 @@
 // going from pane to pane, the tree and the terminal among them.
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
+import * as Commands from "./commands.ts";
 import {
 	type Editor,
 	type EditorWindow,
@@ -407,7 +408,7 @@ export function split(
 	equalize(editor.windowLayout);
 	focusWindow(editor, id);
 	if (path) {
-		editor.edit(path, false);
+		Commands.edit(editor, path, false);
 	}
 }
 
@@ -697,7 +698,7 @@ export function windowCommand(
 			return;
 		case "q":
 		case "<C-q>":
-			editor.ex("q");
+			Commands.ex(editor, "q");
 			return;
 		case "c":
 		case "<C-c>":

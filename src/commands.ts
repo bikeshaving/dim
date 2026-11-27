@@ -1,0 +1,774 @@
+// Running ex commands: reading a line into a range, a name and an
+// argument, and doing what it says, with the commands that are too much
+// a part of the editor to sit in the table in ex.ts: writing and opening
+// files, :set, :global, the shell.
+import {isAbsolute, relative, resolve} from "node:path";
+
+import * as Buffers from "./buffers.ts";
+import {
+	byteLength,
+	type Editor,
+	globRegExp,
+	INERT_OPTIONS,
+	isImagePath,
+	KEEPS_BAR,
+	type Message,
+	MODIFIERS,
+	OPTION_NAMES,
+} from "./editor.ts";
+import {
+	commandNamed,
+	FILE_COMMANDS,
+	own as ownCommands,
+	commands as vimCommands,
+} from "./ex.ts";
+import * as Folding from "./folding.ts";
+import * as Objects from "./objects.ts";
+import * as Operators from "./operators.ts";
+import * as Plugging from "./plugging.ts";
+import * as Sidebar from "./sidebar.ts";
+import {FILETYPES} from "./syntax.ts";
+import {firstNonBlank, vimToRegExp} from "./text.ts";
+import * as Windows from "./windows.ts";
+
+// A | ends one command and starts the next; the rest are skipped once
+// one fails.
+export function ex(editor: Editor, input: string): void {
+	if (KEEPS_BAR.test(input) || !input.includes("|")) {
+		exOne(editor, input);
+		return;
+	}
+	const parts = input.split(/(?<!\\)\|/);
+	for (const part of parts) {
+		editor.message = undefined;
+		exOne(editor, part);
+		if ((editor.message as Message | undefined)?.error) {
+			return;
+		}
+	}
+}
+
+// Runs a file of ex commands, one to a line; a line starting with " is
+// a comment. Gives the first error, with its line.
+export function source(editor: Editor, path: string): string | undefined {
+	const text = editor.host.read(path);
+	if (text === undefined) {
+		return `E484: Can't open file ${path}`;
+	}
+	let failed: string | undefined;
+	text.split("\n").forEach((line, index) => {
+		if (!line.trim() || line.trimStart().startsWith('"')) {
+			return;
+		}
+		editor.message = undefined;
+		ex(editor, line);
+		const said = editor.message as Message | undefined;
+		if (said?.error) {
+			failed ??= `${path} line ${index + 1}: ${said.text}`;
+		}
+	});
+	editor.message = undefined;
+	return failed;
+}
+
+export function exOne(editor: Editor, input: string): void {
+	let s = input.replace(/^[\s:]+/, "");
+	for (let modifier = MODIFIERS.exec(s);
+		modifier;
+		modifier = MODIFIERS.exec(s)) {
+		s = s.slice(modifier[0].length);
+	}
+	if (!s) {
+		return;
+	}
+	let i = 0;
+	let invalid = false;
+	const address = (): number | undefined => {
+		let base: number | undefined;
+		const ch = s[i];
+		if (ch !== undefined && /\d/.test(ch)) {
+			const digits = /^\d+/.exec(s.slice(i))![0];
+			base = Number(digits) - 1;
+			i += digits.length;
+		} else if (ch === ".") {
+			base = editor.cursor.line;
+			i++;
+		} else if (ch === "$") {
+			base = editor.last;
+			i++;
+		} else if (ch === "'") {
+			const mark = editor.getMark(s[i + 1] ?? "");
+			i += 2;
+			if (!mark) {
+				editor.error("E20: Mark not set");
+				invalid = true;
+				return undefined;
+			}
+			base = mark.line;
+		} else if (ch === "/" || ch === "?") {
+			let end = i + 1;
+			while (end < s.length && (s[end] !== ch || s[end - 1] === "\\")) {
+				end++;
+			}
+			const pattern = s.slice(i + 1, end) || editor.lastSearch?.pattern || "";
+			const found = Objects.findPattern(
+				editor,
+				{line: base ?? editor.cursor.line, col: ch === "/" ? Infinity : 0},
+				pattern,
+				ch === "/",
+				1,
+			);
+			i = Math.min(s.length, end + 1);
+			if (!found) {
+				invalid = true;
+				return undefined;
+			}
+			base = found.line;
+		}
+		while (s[i] === "+" || s[i] === "-") {
+			const sign = s[i] === "+" ? 1 : -1;
+			i++;
+			const digits = /^\d+/.exec(s.slice(i))?.[0];
+			if (digits) {
+				i += digits.length;
+			}
+			base =
+				(base ?? editor.cursor.line) + sign * (digits ? Number(digits) : 1);
+		}
+		return base;
+	};
+
+	let range: [number, number] | undefined;
+	if (s[0] === "%") {
+		range = [0, editor.last];
+		i = 1;
+	} else {
+		const first = address();
+		if (invalid) {
+			return;
+		}
+		if (s[i] === "," || s[i] === ";") {
+			i++;
+			const second = address();
+			if (invalid) {
+				return;
+			}
+			range = [first ?? editor.cursor.line, second ?? editor.cursor.line];
+		} else if (first !== undefined) {
+			range = [first, first];
+		}
+	}
+	if (range) {
+		if (range[0] > range[1]) {
+			range = [range[1], range[0]];
+		}
+		if (range[0] < -1 || range[1] > editor.last) {
+			editor.error("E16: Invalid range");
+			return;
+		}
+		range = [Math.max(0, range[0]), Math.max(0, range[1])];
+	}
+
+	const rest = s.slice(i);
+	if (rest.startsWith("=")) {
+		editor.info(String((range ? range[1] : editor.last) + 1));
+		return;
+	}
+	if (rest.startsWith("@")) {
+		const text = rest[1] === ":"
+			? editor.history[":"].at(-2)
+			: editor.getRegister(rest[1] ?? '"')?.text;
+		for (const line of text?.split("\n") ?? []) {
+			ex(editor, line);
+		}
+		return;
+	}
+	if (rest.startsWith("#")) {
+		ex(editor, `${s.slice(0, i)}number`);
+		return;
+	}
+	const nameMatch = /^(?:[a-zA-Z]+|[<>]+|&|~)/.exec(rest);
+	const name = nameMatch?.[0] ?? "";
+	let after = rest.slice(name.length);
+	const bang = after.startsWith("!");
+	if (bang) {
+		after = after.slice(1);
+	}
+	let arg = after.trim();
+
+	if (!name && bang) {
+		const command = shellCommand(editor, after);
+		if (command === undefined) {
+			return;
+		}
+		if (!range) {
+			Windows.openTerminal(editor, command);
+			return;
+		}
+		const out = shellOutput(
+			editor,
+			command,
+			editor.lines.slice(range[0], range[1] + 1).join("\n") + "\n",
+		);
+		if (out) {
+			editor.change();
+			editor.lines.splice(range[0], range[1] - range[0] + 1, ...out);
+			if (!editor.lines.length) {
+				editor.lines.push("");
+			}
+			const line = Math.min(range[0], editor.last);
+			editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
+			editor.info(`${range[1] - range[0] + 1} lines filtered`);
+		}
+		return;
+	}
+	if (!name) {
+		if (arg) {
+			editor.error(`E492: Not an editor command: ${s}`);
+			return;
+		}
+		if (range) {
+			editor.setJump();
+			editor.cursor = {
+				line: range[1],
+				col: firstNonBlank(editor.lines[range[1]]),
+			};
+		}
+		return;
+	}
+
+	const [from, to] = range ?? [editor.cursor.line, editor.cursor.line];
+	if (/^[<>]+$/.test(name)) {
+		Operators.shiftLines(
+			editor,
+			from,
+			to,
+			(name[0] === ">" ? 1 : -1) * name.length,
+		);
+		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
+		return;
+	}
+	if (name === "&" || name === "~") {
+		if (!editor.lastSub) {
+			editor.error("E35: No previous regular expression");
+			return;
+		}
+		const pattern = name === "~" && editor.lastSearch
+			? editor.lastSearch.pattern
+			: editor.lastSub.pattern;
+		editor.substitute(from, to, pattern, editor.lastSub.replacement, arg);
+		return;
+	}
+
+	// Dim's own commands are lower-case like the rest; the capitalised
+	// spellings they had as plugins still work.
+	const own = name.toLowerCase();
+	if (
+		editor.mapCommand(name, after) ||
+		abbreviate(editor, name, arg) ||
+		listCommand(editor, name, arg) ||
+		Plugging.pluginCommand(editor, name, arg, {range, bang})
+	) {
+		return;
+	}
+	const user = editor.userCommands.get(name);
+	if (user !== undefined) {
+		const quoted = `"${arg.replace(/["\\]/g, "\\$&")}"`;
+		ex(
+			editor,
+			s.slice(0, i) +
+			user
+				.replace(/<q-args>/g, quoted)
+				.replace(/<f-args>|<args>/g, arg)
+				.replace(/<bang>/g, bang ? "!" : ""),
+		);
+		return;
+	}
+	const typed = {line: s, tail: rest.slice(name.length), bang, range, from, to};
+	if (Object.hasOwn(ownCommands, own)) {
+		ownCommands[own](editor, {...typed, command: own, arg});
+		return;
+	}
+	if (editor.treeFocused && /^(q|qu|qui|quit|clo|clos|close)$/.test(name)) {
+		Sidebar.closeTree(editor);
+		return;
+	}
+	if (editor.terminalFocused && /^(q|qu|qui|quit|clo|clos|close)$/.test(name)) {
+		Windows.closeTerminal(editor);
+		return;
+	}
+
+	const command = commandNamed(name);
+	if (
+		command &&
+		FILE_COMMANDS.has(command) &&
+		!(command === "edit" && arg === "#")
+	) {
+		const expanded = editor.expandFile(arg);
+		if (expanded === undefined) {
+			return;
+		}
+		arg = expanded;
+	}
+	if (command === undefined || !Object.hasOwn(vimCommands, command)) {
+		editor.error(`E492: Not an editor command: ${s}`);
+		return;
+	}
+	vimCommands[command](editor, {...typed, command, arg});
+}
+
+export function write(editor: Editor, arg: string, bang: boolean): boolean {
+	if (!arg && editor.page !== undefined) {
+		editor.error(`E382: [${editor.page}] isn't a file; :w {file} saves a copy`);
+		return false;
+	}
+	const path = arg || editor.filename;
+	if (!path) {
+		editor.error("E32: No file name");
+		return false;
+	}
+	const isNew = !editor.host.exists(path);
+	if (arg && arg !== editor.filename && !bang && !isNew) {
+		editor.error("E13: File exists (add ! to override)");
+		return false;
+	}
+	fire(editor, "BufWritePre", path);
+	fire(editor, "BufWrite", path);
+	editor.closeChange();
+	const text = editor.text();
+	try {
+		editor.host.write(path, text);
+	} catch (error) {
+		editor.error(
+			`"${path}" E212: Can't open file for writing: ${(error as Error).message}`,
+		);
+		return false;
+	}
+	if (!editor.filename) {
+		editor.filename = path;
+	}
+	if (path === editor.filename) {
+		editor.savedVersion = editor.version;
+		editor.markSaved();
+		editor.saveUndo(path);
+		editor.saveSession();
+	}
+	editor.info(
+		`"${path}" ${isNew ? "[New] " : ""}${editor.lines.length}L, ${byteLength(text)}B written`,
+	);
+	const said = editor.message;
+	fire(editor, "BufWritePost", path);
+	editor.message = said;
+	return true;
+}
+
+export function edit(editor: Editor, arg: string, bang: boolean): void {
+	const path = arg || editor.filename;
+	if (!path) {
+		editor.error("E32: No file name");
+		return;
+	}
+	if (editor.host.isDirectory?.(path)) {
+		Sidebar.openTree(editor, path, true);
+		return;
+	}
+	if (isImagePath(path) && editor.host.imageData) {
+		editor.open(path);
+		return;
+	}
+	if (
+		editor.modified &&
+		!bang &&
+		(path === editor.filename ||
+			(!editor.options.hidden && !Buffers.bufferShared(editor)))
+	) {
+		editor.error("E37: No write since last change (add ! to override)");
+		return;
+	}
+	editor.open(path);
+}
+
+export function changeDirectory(editor: Editor, arg: string): void {
+	const {host} = editor;
+	const old = editor.cwd();
+	let target = arg === "-" ? editor.lastDir : arg || host.home;
+	if (!host.chdir || !target) {
+		editor.info(old);
+		return;
+	}
+	if (host.home && (target === "~" || target.startsWith("~/"))) {
+		target = host.home + target.slice(1);
+	}
+	try {
+		host.chdir(resolve(old, target));
+	} catch (_err) {
+		editor.error(`E344: Can't find directory "${target}"`);
+		return;
+	}
+	// Files keep the names they had, seen from the new directory.
+	const now = editor.cwd();
+	const moved = (path: string): string =>
+		(isAbsolute(path) ? path : relative(now, resolve(old, path)));
+	Windows.saveWindow(editor);
+	for (const buffer of editor.buffers) {
+		if (typeof buffer.filename === "string") {
+			buffer.filename = moved(buffer.filename);
+		}
+	}
+	for (const window of Windows.allWindows(editor)) {
+		const jumps = window.state.jumps as Array<{path: string | undefined}>;
+		window.state.jumps = jumps.map((jump) =>
+			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
+	}
+	Windows.loadWindow(editor, editor.shown);
+	editor.lastDir = old;
+	Plugging.tell(editor, "refresh");
+	editor.info(now);
+}
+
+// :ab and :iab swap a typed word for another once the word ends.
+export function abbreviate(editor: Editor, name: string, arg: string): boolean {
+	const parts =
+		/^(i|c)?(nore)?(un)?ab(?:b(?:r(?:e(?:v(?:i(?:a(?:te?)?)?)?)?)?)?)?$/.exec(
+			name,
+		) ?? /^(i|c)?()()abc(?:l(?:e(?:ar?)?)?)?$/.exec(name);
+	if (!parts) {
+		return false;
+	}
+	if (name.includes("abc")) {
+		editor.abbreviations.clear();
+		return true;
+	}
+	const [, from = "", to = ""] = /^(\S+)\s*(.*)$/.exec(arg) ?? [];
+	if (parts[3]) {
+		editor.abbreviations.delete(from);
+	} else if (from && to) {
+		editor.abbreviations.set(from, to);
+	} else {
+		editor.popup = [
+			"```",
+			...[...editor.abbreviations].map(([key, value]) => `${key}  ${value}`),
+			"```",
+		].join("\n");
+	}
+	return true;
+}
+
+// The list in the tree (from :grep, :refs or :errors) is what :cnext
+// and its family step through.
+export function listCommand(
+	editor: Editor,
+	name: string,
+	arg: string,
+): boolean {
+	const parts = /^[cl](.+)$/.exec(name);
+	if (!parts) {
+		return false;
+	}
+	const is = (full: string, min: number): boolean => parts[1].length >= min &&
+		full.startsWith(parts[1]);
+	const finder = editor.tree?.finder;
+	const places = (finder?.matches ?? [])
+		.map((match) => match.item)
+		.filter((item) => item.path !== undefined && item.line !== undefined);
+	if (editor.listOf !== finder) {
+		editor.listOf = finder;
+		editor.listAt = -1;
+	}
+	let to: number;
+	if (name === "cc" || name === "ll") {
+		to = arg ? Number(arg) - 1 : Math.max(0, editor.listAt);
+	} else if (is("next", 1)) {
+		to = editor.listAt + (Number(arg) || 1);
+	} else if (is("previous", 1) || is("Next", 1)) {
+		to = editor.listAt - (Number(arg) || 1);
+	} else if (is("first", 3) || is("rewind", 1)) {
+		to = 0;
+	} else if (is("last", 2)) {
+		to = places.length - 1;
+	} else if (is("open", 2) || is("window", 1)) {
+		if (finder) {
+			Sidebar.openTree(editor);
+			Windows.focusPane(editor, "tree");
+		} else {
+			editor.error("No list yet; :grep, :refs or :errors makes one");
+		}
+		return true;
+	} else if (is("close", 2)) {
+		Sidebar.closeTree(editor);
+		return true;
+	} else if (is("list", name[0] === "c" ? 1 : 2)) {
+		editor.popup = [
+			"```",
+			...places.map((item, index) =>
+				`${index === editor.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${editor.displayPath(item.path!)}:${item.label}`,
+			),
+			"```",
+		].join("\n");
+		return true;
+	} else {
+		return false;
+	}
+	if (!places.length) {
+		editor.error("E42: No list yet; :grep, :refs or :errors makes one");
+		return true;
+	}
+	if (!places[to]) {
+		editor.error("E553: No more items");
+		return true;
+	}
+	const item = places[to];
+	editor.setJump();
+	if (editor.goTo(editor.shownName(item.path!), item.line!, item.col ?? 0)) {
+		editor.listAt = to;
+		Windows.focusPane(editor, "editor");
+		editor.info(`(${to + 1} of ${places.length}) ${item.label.trim()}`);
+	}
+	return true;
+}
+
+// Runs the commands :autocmd attached to something happening to a file.
+export function fire(
+	editor: Editor,
+	event: string,
+	name: string | undefined,
+): void {
+	if (!editor.autocmds.length || editor.firing > 5) {
+		return;
+	}
+	editor.firing++;
+	try {
+		for (const auto of editor.autocmds) {
+			if (
+				auto.events.includes(event) &&
+				(auto.pattern === "*" ||
+					(name !== undefined &&
+						(auto.pattern === name || globRegExp(auto.pattern).test(name))))
+			) {
+				ex(editor, auto.command);
+			}
+		}
+	} finally {
+		editor.firing--;
+	}
+}
+
+// A line named in a command's argument: 0, 12, ., $, 'a, each with +N or -N.
+export function lineAddress(editor: Editor, text: string): number | undefined {
+	const parts = /^(\d+|\.|\$|'.)?\s*([+-]\d*)?$/.exec(text.trim());
+	if (!parts || (!parts[1] && !parts[2])) {
+		return undefined;
+	}
+	const [, base, shift] = parts;
+	const mark = base?.startsWith("'") ? editor.getMark(base[1]) : undefined;
+	if (base?.startsWith("'") && !mark) {
+		return undefined;
+	}
+	const line = base === undefined || base === "."
+		? editor.cursor.line
+		: base === "$" ? editor.last : mark ? mark.line : Number(base) - 1;
+	const by = shift
+		? (shift.length === 1 ? 1 : Number(shift.slice(1))) *
+			(shift[0] === "-" ? -1 : 1)
+		: 0;
+	const at = line + by;
+	return at < -1 || at > editor.last ? undefined : at;
+}
+
+// :g/pattern/command runs a command on every line that matches, and
+// :v on every line that doesn't.
+export function global(
+	editor: Editor,
+	range: [number, number],
+	text: string,
+	inverse: boolean,
+): void {
+	const delimiter = text.trimStart()[0];
+	if (!delimiter || /[\w\s"|]/.test(delimiter)) {
+		editor.error("E35: No previous regular expression");
+		return;
+	}
+	const body = text.trimStart().slice(1);
+	let end = 0;
+	while (end < body.length && body[end] !== delimiter) {
+		end += body[end] === "\\" ? 2 : 1;
+	}
+	const pattern = body.slice(0, end) || editor.lastSearch?.pattern;
+	const command = body.slice(end + 1).trim();
+	if (!pattern || !command) {
+		editor.error("Use :g/pattern/command");
+		return;
+	}
+	let regexp: RegExp;
+	try {
+		regexp = vimToRegExp(pattern, editor.options);
+	} catch (_err) {
+		editor.error(`E383: Invalid search string: ${pattern}`);
+		return;
+	}
+	const found: number[] = [];
+	for (let line = range[0]; line <= range[1]; line++) {
+		regexp.lastIndex = 0;
+		if (regexp.test(editor.lines[line]) !== inverse) {
+			found.push(line);
+		}
+	}
+	if (!found.length) {
+		editor.error(`E486: Pattern not found: ${pattern}`);
+		return;
+	}
+	// Lines the command adds or removes shift the ones still to come.
+	let offset = 0;
+	for (const line of found) {
+		if (line + offset < 0 || line + offset > editor.last) {
+			continue;
+		}
+		const size = editor.lines.length;
+		editor.cursor = {line: line + offset, col: 0};
+		ex(editor, command);
+		offset += editor.lines.length - size;
+	}
+}
+
+// A shell command as typed after !, with % standing for the file's name.
+export function shellCommand(editor: Editor, text: string): string | undefined {
+	const command = text.trim();
+	if (!command) {
+		editor.error("Type a shell command after !");
+		return undefined;
+	}
+	if (/(^|[^\\])%/.test(command) && !editor.filename) {
+		editor.error("E499: Empty file name for '%'");
+		return undefined;
+	}
+	const name = `'${(editor.filename ?? "").replaceAll("'", "'\\''")}'`;
+	return command.replace(/\\%|%/g, (found) => (found === "%" ? name : "%"));
+}
+
+export function shellOutput(
+	editor: Editor,
+	command: string,
+	input?: string,
+): string[] | undefined {
+	if (!editor.host.exec) {
+		editor.error("Shell commands aren't available here");
+		return undefined;
+	}
+	const {output, ok} = editor.host.exec(command, input);
+	if (!ok) {
+		editor.error(output.trim().split("\n")[0] || `${command} failed`);
+		return undefined;
+	}
+	return output ? output.replace(/\n$/, "").split("\n") : [];
+}
+
+export function set(editor: Editor, arg: string): void {
+	const clipboard = /^(?:clipboard|cb)(\?|=(.*))?$/.exec(arg);
+	if (clipboard) {
+		if (clipboard[1] === undefined || clipboard[1] === "?") {
+			editor.info(`  clipboard=${editor.clipboard}`);
+		} else if (["", "unnamed", "unnamedplus"].includes(clipboard[2])) {
+			editor.clipboard = clipboard[2];
+		} else {
+			editor.error(
+				`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`,
+			);
+		}
+		return;
+	}
+	const foldmethod = /^(?:foldmethod|fdm)(\?|=(.*))?$/.exec(arg);
+	if (foldmethod) {
+		if (foldmethod[1] === undefined || foldmethod[1] === "?") {
+			editor.info(`  foldmethod=${editor.foldmethod}`);
+		} else if (
+			foldmethod[2] === "manual" ||
+			foldmethod[2] === "indent" ||
+			foldmethod[2] === "syntax"
+		) {
+			Folding.setFoldmethod(editor, foldmethod[2]);
+		} else {
+			editor.error(
+				`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`,
+			);
+		}
+		return;
+	}
+	const filetype = /^(?:filetype|ft)=(.*)$/.exec(arg);
+	if (filetype) {
+		if (filetype[1] && !FILETYPES.includes(filetype[1])) {
+			editor.error(
+				`Dim has no syntax for "${filetype[1]}" (it knows ${FILETYPES.join(", ")})`,
+			);
+			return;
+		}
+		editor.filetype = filetype[1];
+		return;
+	}
+	if (
+		arg === "ft?" || arg === "filetype?" || arg === "ft" || arg === "filetype"
+	) {
+		editor.info(`  filetype=${editor.filetype}`);
+		return;
+	}
+	if (!arg || arg === "all") {
+		const changed = Object.entries(editor.options)
+			.map(([key, value]) =>
+				(typeof value === "boolean"
+					? (value ? key : `no${key}`)
+					: `${key}=${value}`))
+			.join("  ");
+		editor.info(changed);
+		return;
+	}
+	const shown: string[] = [];
+	for (const item of arg.split(/\s+/)) {
+		const match = /^(no|inv)?([a-z]+)(!|\?|&|[=:](.*))?$/.exec(item);
+		const key = match && OPTION_NAMES[match[2]];
+		if (match && !key && INERT_OPTIONS.has(match[2])) {
+			continue;
+		}
+		if (!match || !key) {
+			editor.error(`E518: Unknown option: ${item}`);
+			return;
+		}
+		const [, prefix, , suffix, value] = match;
+		const current = editor.options[key];
+		if (typeof current === "boolean") {
+			if (value !== undefined) {
+				editor.error(`E474: Invalid argument: ${item}`);
+				return;
+			}
+			if (suffix === "?") {
+				shown.push(current ? key : `no${key}`);
+			} else if (prefix === "inv" || suffix === "!") {
+				(editor.options[key] as boolean) = !current;
+			} else {
+				(editor.options[key] as boolean) = prefix !== "no";
+			}
+		} else {
+			if (prefix) {
+				editor.error(`E474: Invalid argument: ${item}`);
+				return;
+			}
+			if (value === undefined) {
+				shown.push(`${key}=${current}`);
+				continue;
+			}
+			const number = Number(value);
+			if (
+				value === "" ||
+				!Number.isInteger(number) ||
+				number < (key === "softtabstop" ? -1 : 0) ||
+				(key === "tabstop" && number === 0)
+			) {
+				editor.error(`E521: Number required after =: ${item}`);
+				return;
+			}
+			(editor.options[key] as number) = number;
+		}
+	}
+	Folding.foldOptionsChanged(editor);
+	if (shown.length) {
+		editor.info(shown.join("  "));
+	}
+}
