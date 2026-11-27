@@ -30,8 +30,8 @@ function host(): Host {
 	};
 }
 
-const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) =>
-	(row.kind === "node" ? [dim.tree!.rowText(row).text] : []));
+const shown = (dim: Editor): string[] => dim.sidebar.tree!.rows.flatMap((row) =>
+	(row.kind === "node" ? [dim.sidebar.tree!.rowText(row).text] : []));
 
 test("a module's imports are read with their names and where each is used", () => {
 	const module = parseModule(
@@ -104,7 +104,7 @@ test(":deps shows what a file imports, and each row opens to names, then to the 
 	editor.open("src/main.ts");
 	editor.feedKeys(":deps<CR>");
 	assert.equal(editor.focus, "tree");
-	assert.equal(editor.tree?.field, ":deps src/main.ts");
+	assert.equal(editor.sidebar.tree?.field, ":deps src/main.ts");
 	assert.deepEqual(shown(editor), [
 		"▾ src/main.ts",
 		"  ▸ src/editor.ts  Editor, Mode as M",
@@ -168,5 +168,5 @@ test(":dependents shows who imports a file, and takes a name", () => {
 		/^README.md isn't a JavaScript or TypeScript file/,
 	);
 	editor.feedKeys(":deps %<CR>");
-	assert.equal(editor.tree?.field, ":deps src/main.ts");
+	assert.equal(editor.sidebar.tree?.field, ":deps src/main.ts");
 });

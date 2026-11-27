@@ -62,8 +62,8 @@ export function focusPane(editor: Editor, pane: Focus): void {
 	dropSelection(editor);
 	editor.previous = {focus: editor.focus, window: editor.currentWindow};
 	editor.focus = pane;
-	if (pane !== "tree" && editor.tree) {
-		editor.tree.zoomed = false;
+	if (pane !== "tree" && editor.sidebar.tree) {
+		editor.sidebar.tree.zoomed = false;
 	}
 }
 
@@ -293,8 +293,8 @@ export function focusWindow(editor: Editor, id: number): void {
 	if (editor.filename !== undefined) {
 		editor.remember(editor.filename);
 	}
-	if (editor.tree) {
-		editor.tree.zoomed = false;
+	if (editor.sidebar.tree) {
+		editor.sidebar.tree.zoomed = false;
 	}
 }
 
@@ -467,7 +467,7 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 	}
 	editor.windows = editor.windows.filter(keep);
 	equalize(editor.windowLayout);
-	if (editor.treeOpen) {
+	if (editor.sidebar.open) {
 		Sidebar.closeTree(editor);
 	}
 	focusWindow(editor, current.id);
@@ -479,7 +479,7 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 
 export function places(editor: Editor): Place[] {
 	return [
-		...(editor.treeOpen && editor.tree
+		...(editor.sidebar.open && editor.sidebar.tree
 			? [{focus: "tree" as const, window: editor.currentWindow}]
 			: []),
 		...windowIds(editor).map((window) => ({focus: "editor" as const, window})),
@@ -519,7 +519,7 @@ export function moveFocus(editor: Editor, dx: number, dy: number): void {
 	if (editor.focus === "terminal") {
 		if (dy < 0) {
 			pick((rect) => rect.y + rect.height === editor.area.height);
-		} else if (dx < 0 && editor.treeOpen && editor.tree) {
+		} else if (dx < 0 && editor.sidebar.open && editor.sidebar.tree) {
 			focusPane(editor, "tree");
 		}
 		return;
@@ -553,7 +553,7 @@ export function moveFocus(editor: Editor, dx: number, dy: number): void {
 			col <= rect.x + rect.width);
 	if (target) {
 		focusWindow(editor, target.id);
-	} else if (dx < 0 && editor.treeOpen && editor.tree) {
+	} else if (dx < 0 && editor.sidebar.open && editor.sidebar.tree) {
 		focusPane(editor, "tree");
 	} else if (dy > 0 && editor.terminal?.open) {
 		focusPane(editor, "terminal");

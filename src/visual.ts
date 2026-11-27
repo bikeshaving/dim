@@ -238,14 +238,14 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 					(one, other) => one - other,
 				);
 				exitVisual(editor);
-				editor.treeDid = menu
+				editor.sidebar.did = menu
 					? {
 						type: "menu",
 						key: menu,
-						paths: editor.tree!.paths(from, to),
+						paths: editor.sidebar.tree!.paths(from, to),
 						directory: false,
 					}
-					: {type: "open-all", paths: editor.tree!.files(from, to)};
+					: {type: "open-all", paths: editor.sidebar.tree!.files(from, to)};
 			},
 		};
 	}

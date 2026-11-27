@@ -106,6 +106,6 @@ export function undoFiles(editor: Editor, redo: boolean): void {
 			: "Undid the last change to the files (Ctrl-r redoes)",
 	);
 	if (shown.length) {
-		editor.tree?.reveal(resolve(editor.cwd(), shown[0]));
+		editor.sidebar.tree?.reveal(resolve(editor.cwd(), shown[0]));
 	}
 }

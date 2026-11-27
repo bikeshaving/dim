@@ -1446,7 +1446,9 @@ for (const action of ["add", "move", "delete", "copy"]) {
 		Sidebar.treeCommand(editor, "treerefresh", "");
 		const shown = moving ? to : from;
 		if (action !== "delete") {
-			editor.tree?.reveal(resolve(editor.cwd(), shown[0].replace(/\/$/, "")));
+			editor.sidebar.tree?.reveal(
+				resolve(editor.cwd(), shown[0].replace(/\/$/, "")),
+			);
 		}
 		const what = shown.length === 1 ? shown[0] : `${shown.length} files`;
 		editor.info(

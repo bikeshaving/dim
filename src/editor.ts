@@ -80,6 +80,7 @@ import type {Between, Plugged, Row} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
+import type {SidebarState} from "./sidebar.ts";
 import * as Substitute from "./substitute.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
@@ -99,7 +100,7 @@ import {
 	posAt,
 	vimToRegExp,
 } from "./text.ts";
-import type {Entry, FileTree, TreeAction} from "./tree.ts";
+import type {Entry} from "./tree.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
@@ -968,11 +969,7 @@ export class Editor {
 	autocmds: Array<{events: string[]; pattern: string; command: string}>;
 	firing: number;
 	lastDir: string | undefined;
-	// What shows beside the text or over it: the tree and its lists, a menu, a
-	// popup, an image, the terminal.
-	tree: FileTree | undefined;
-	treeOpen: boolean;
-	findOpenedTree: boolean;
+	sidebar: SidebarState;
 	listAt: number;
 	listOf: Picker | undefined;
 	searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1001,14 +998,6 @@ export class Editor {
 		files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>;
 	} | undefined;
 
-	// The tree's rows are a buffer's lines, shown in a window of its own
-	// that's no part of the layout. The tree says what the rows are and
-	// which is in hand, and the buffer's cursor is how that one is moved.
-	treeWindow: EditorWindow | undefined;
-	// The rows its buffer was last written from.
-	treeDrawn: FileTree["rows"] | undefined;
-	// What the tree's last command asks of the editor.
-	treeDid: TreeAction | undefined;
 	files: FileChanges;
 	recent: string[];
 	// The files and pages that read one after another as one scroll, which
@@ -1128,8 +1117,14 @@ export class Editor {
 		this.userCommands = new Map<string, string>();
 		this.autocmds = [];
 		this.firing = 0;
-		this.treeOpen = false;
-		this.findOpenedTree = false;
+		this.sidebar = {
+			open: false,
+			findOpened: false,
+			tree: undefined,
+			window: undefined,
+			drawn: undefined,
+			did: undefined,
+		};
 		this.listAt = -1;
 		this.terminalShownRows = 0;
 		this.terminalInput = [];
@@ -1182,7 +1177,9 @@ export class Editor {
 	}
 
 	get treeFocused(): boolean {
-		return this.treeOpen && this.focus === "tree" && this.tree !== undefined;
+		return this.sidebar.open &&
+			this.focus === "tree" &&
+			this.sidebar.tree !== undefined;
 	}
 
 	get terminalFocused(): boolean {
@@ -1645,7 +1642,7 @@ export class Editor {
 	}
 
 	runSearch(): void {
-		const tree = this.tree;
+		const tree = this.sidebar.tree;
 		const picker = tree?.finder;
 		clearTimeout(this.searchTimer);
 		this.stopSearch?.();
@@ -1661,7 +1658,9 @@ export class Editor {
 		this.searchTimer = setTimeout(() => {
 			this.stopSearch = this.host.search!(query, (hits) => {
 				if (
-					this.tree !== tree || tree.finder !== picker || picker.query !== query
+					this.sidebar.tree !== tree ||
+					tree.finder !== picker ||
+					picker.query !== query
 				) {
 					return;
 				}
@@ -1986,7 +1985,9 @@ export class Editor {
 			this.picker.insert(text.split("\n")[0]);
 			return;
 		}
-		if (this.mode === "normal" && this.treeFocused && this.tree?.typing) {
+		if (
+			this.mode === "normal" && this.treeFocused && this.sidebar.tree?.typing
+		) {
 			for (const key of [...text.split("\n")[0]]) {
 				Sidebar.treeKey(this, key);
 			}

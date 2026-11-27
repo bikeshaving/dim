@@ -487,7 +487,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 		},
 	]);
 	assert.deepEqual(
-		editor.tree!.finder?.matches.map((match) => match.item.label),
+		editor.sidebar.tree!.finder?.matches.map((match) => match.item.label),
 		["1  warning: from the server", "2  error: no twos", "1  warning: hm"],
 	);
 	editor.feedKeys("<C-w>l]d");

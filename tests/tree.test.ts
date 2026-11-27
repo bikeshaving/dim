@@ -60,7 +60,7 @@ function host(): Host & {files: Map<string, string>} {
 }
 
 function labels(editor: Editor): string[] {
-	return editor.tree!.rows.flatMap((row) =>
+	return editor.sidebar.tree!.rows.flatMap((row) =>
 		row.kind === "node"
 			? [
 				`${"  ".repeat(row.node.depth)}${row.node.name}${row.node.directory && !row.node.more ? "/" : ""}`,
@@ -71,7 +71,7 @@ function labels(editor: Editor): string[] {
 test("the tree lists folders first and hides dotfiles", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.sidebar.open, true);
 	assert.equal(editor.focus, "tree");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("I");
@@ -86,7 +86,7 @@ test("the tree lists folders first and hides dotfiles", () => {
 test("o opens folders and files", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	assert.equal(editor.tree!.selected()?.name, "src");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 	editor.feedKeys("o");
 	assert.deepEqual(labels(editor), [
 		"src/",
@@ -103,7 +103,7 @@ test("o opens folders and files", () => {
 	assert.equal(editor.focus, "tree");
 	editor.feedKeys("x");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
-	assert.equal(editor.tree!.selected()?.name, "src");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 });
 
 test("go previews, O opens everything, X closes everything", () => {
@@ -138,48 +138,48 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 test("C, - and the up row change the root", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>C");
-	assert.equal(editor.tree!.root, "/p/src");
+	assert.equal(editor.sidebar.tree!.root, "/p/src");
 	editor.feedKeys("-");
-	assert.equal(editor.tree!.root, "/p");
-	assert.equal(editor.tree!.selected()?.name, "src");
+	assert.equal(editor.sidebar.tree!.root, "/p");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 	editor.feedKeys("Pko");
-	assert.equal(editor.tree!.root, "/");
+	assert.equal(editor.sidebar.tree!.root, "/");
 });
 
 test("p, K and J move around the tree", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>ojJ");
-	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("K");
-	assert.equal(editor.tree!.selected()?.name, "util");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "util");
 	editor.feedKeys("p");
-	assert.equal(editor.tree!.selected()?.name, "src");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 });
 
 test("TreeFind reveals the current file", () => {
 	const editor = new Editor(host());
 	editor.open("src/util/a.ts");
 	editor.feedKeys(":treefind<CR>");
-	assert.equal(editor.tree!.selected()?.path, "/p/src/util/a.ts");
+	assert.equal(editor.sidebar.tree!.selected()?.path, "/p/src/util/a.ts");
 });
 
 test("toggling, closing and quitting the tree", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":treetoggle<CR>");
-	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.sidebar.open, true);
 	editor.feedKeys(":q<CR>");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 	editor.feedKeys(":treetoggle<CR>q");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 	editor.feedKeys(":e src<CR>");
-	assert.equal(editor.treeOpen, true);
-	assert.equal(editor.tree!.root, "/p/src");
+	assert.equal(editor.sidebar.open, true);
+	assert.equal(editor.sidebar.tree!.root, "/p/src");
 });
 
 test("double-clicking a file opens it", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	const row = editor.tree!.rows.findIndex(
+	const row = editor.sidebar.tree!.rows.findIndex(
 		(r) => r.kind === "node" && r.node.name === "README.md",
 	);
 	Sidebar.clickTree(editor, row, 3, 2);
@@ -189,10 +189,10 @@ test("double-clicking a file opens it", () => {
 test("Ctrl-n toggles the tree from the file and from the tree", () => {
 	const editor = new Editor(host());
 	editor.feedKeys("<C-n>");
-	assert.equal(editor.treeOpen, true);
+	assert.equal(editor.sidebar.open, true);
 	assert.equal(editor.focus, "tree");
 	editor.feedKeys("o<C-n>");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("<C-n>");
 	assert.deepEqual(labels(editor), [
@@ -203,7 +203,7 @@ test("Ctrl-n toggles the tree from the file and from the tree", () => {
 		"README.md",
 	]);
 	editor.feedKeys("<C-w>w<C-n>");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 });
 
 test("Ctrl-n still moves down in visual mode", () => {
@@ -217,8 +217,8 @@ test("<C-p> opens the tree with a search, and the tree sorts itself to show the 
 	const editor = new Editor(host());
 	editor.open("package.json");
 	editor.feedKeys("<C-p>");
-	assert.equal(editor.treeOpen, true);
-	assert.equal(editor.tree!.typing, true);
+	assert.equal(editor.sidebar.open, true);
+	assert.equal(editor.sidebar.tree!.typing, true);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("ats");
 	assert.deepEqual(labels(editor), [
@@ -228,13 +228,13 @@ test("<C-p> opens the tree with a search, and the tree sorts itself to show the 
 		"  main.ts",
 		"… 2 more",
 	]);
-	assert.equal(editor.tree!.selected()?.name, "a.ts");
-	assert.deepEqual(editor.tree!.selected()?.positions, [0, 2, 3]);
+	assert.equal(editor.sidebar.tree!.selected()?.name, "a.ts");
+	assert.deepEqual(editor.sidebar.tree!.selected()?.positions, [0, 2, 3]);
 	editor.feedKeys("<Down>");
-	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "src/main.ts");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 	assert.deepEqual(editor.lines, ["main"]);
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.filename, "package.json");
@@ -259,18 +259,18 @@ test("Esc leaves the search, and closes the tree when the search opened it", () 
 	const editor = new Editor(host());
 	editor.open("README.md");
 	editor.feedKeys("<C-p>dd<Esc>");
-	assert.equal(editor.treeOpen, false);
+	assert.equal(editor.sidebar.open, false);
 	assert.deepEqual(editor.lines, ["# Hi"]);
 	editor.feedKeys(":tree<CR>/main<Esc>");
-	assert.equal(editor.treeOpen, true);
-	assert.equal(editor.tree!.finder, undefined);
+	assert.equal(editor.sidebar.open, true);
+	assert.equal(editor.sidebar.tree!.finder, undefined);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 });
 
 test("Tab goes from the search into the tree, where tree keys work, and / goes back", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>/ts<Tab>");
-	assert.equal(editor.tree!.typing, false);
+	assert.equal(editor.sidebar.tree!.typing, false);
 	assert.deepEqual(labels(editor), [
 		"src/",
 		"  main.ts",
@@ -278,20 +278,20 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 		"    a.ts",
 		"… 2 more",
 	]);
-	assert.equal(editor.tree!.selected()?.name, "main.ts");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("jj");
-	assert.equal(editor.tree!.selected()?.name, "a.ts");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "a.ts");
 	editor.feedKeys("/x");
-	assert.equal(editor.tree!.finder?.query, "tsx");
+	assert.equal(editor.sidebar.tree!.finder?.query, "tsx");
 	editor.feedKeys("<BS><C-l>");
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("<C-w>h");
-	assert.equal(editor.tree!.typing, true);
+	assert.equal(editor.sidebar.tree!.typing, true);
 	editor.feedKeys("<Down><CR>");
 	assert.equal(editor.filename, "src/util/a.ts");
-	assert.equal(editor.treeOpen, true);
-	assert.equal(editor.tree!.finder, undefined);
-	assert.equal(editor.tree!.selected()?.name, "a.ts");
+	assert.equal(editor.sidebar.open, true);
+	assert.equal(editor.sidebar.tree!.finder, undefined);
+	assert.equal(editor.sidebar.tree!.selected()?.name, "a.ts");
 });
 
 test("with nohidden, the search keeps unsaved changes safe", () => {
@@ -305,7 +305,7 @@ test("with nohidden, the search keeps unsaved changes safe", () => {
 test("* finds the next row with the same name, and the pattern carries to the editor", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>Gk*");
-	assert.equal(editor.tree!.selected()?.name, "package.json");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "package.json");
 	editor.feedKeys("/README<CR>");
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("/Hi<CR>");
@@ -382,7 +382,7 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 test("each folder of a list ends with a row that opens to what the list leaves out", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>/main<Tab>");
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	assert.deepEqual(labels(editor), [
 		"src/",
 		"  main.ts",
@@ -422,7 +422,7 @@ test("each folder of a list ends with a row that opens to what the list leaves o
 test("the tree's rows are a buffer: counts, motions, search and scrolling are the editor's", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	const name = (): string | undefined => tree.selected()?.name;
 	// Rows: up, root, src/, package.json, README.md.
 	editor.feedKeys("gg");
@@ -460,7 +460,7 @@ test("the tree's rows are a buffer: counts, motions, search and scrolling are th
 test("an open folder is a fold: Enter, h, l and the fold keys open and shut it", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	const name = (): string | undefined => tree.selected()?.name;
 	// l opens a folder that's shut, as zo and Enter do.
 	editor.feedKeys("3Gl");
@@ -521,7 +521,7 @@ test("rows of the tree are selected as text is, and y copies their paths", () =>
 	assert.equal(editor.treeFocused, true);
 	editor.feedKeys("y");
 	assert.equal(editor.mode, "normal");
-	assert.equal(editor.tree!.selected()?.name, "src");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
 	editor.feedKeys("<C-w>l\"0p");
 	assert.deepEqual(editor.lines.slice(1, 3), ["src", "package.json"]);
 	// A selection left in the tree ends there, and the pane has none.

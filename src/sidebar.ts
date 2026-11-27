@@ -38,42 +38,58 @@ import {
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
+export interface SidebarState {
+	// What shows beside the text or over it: the tree and its lists, a menu, a
+	// popup, an image, the terminal.
+	tree: FileTree | undefined;
+	open: boolean;
+	findOpened: boolean;
+	// The tree's rows are a buffer's lines, shown in a window of its own
+	// that's no part of the layout. The tree says what the rows are and
+	// which is in hand, and the buffer's cursor is how that one is moved.
+	window: EditorWindow | undefined;
+	// The rows its buffer was last written from.
+	drawn: FileTree["rows"] | undefined;
+	// What the tree's last command asks of the editor.
+	did: TreeAction | undefined;
+}
+
 export function openTree(editor: Editor, dir?: string, fresh = false): void {
 	const list = editor.host.list?.bind(editor.host) ?? ((): Entry[] => []);
 	const root = dir
 		? resolve(editor.cwd(), dir)
-		: (editor.tree?.root ?? editor.cwd());
-	if (!editor.tree || fresh) {
-		editor.tree = new FileTree(root, list);
+		: (editor.sidebar.tree?.root ?? editor.cwd());
+	if (!editor.sidebar.tree || fresh) {
+		editor.sidebar.tree = new FileTree(root, list);
 	} else if (dir) {
-		editor.tree.setRoot(root);
-		editor.tree.cursor = editor.tree.rootIndex();
+		editor.sidebar.tree.setRoot(root);
+		editor.sidebar.tree.cursor = editor.sidebar.tree.rootIndex();
 	}
 	Plugging.tell(editor, "refresh");
-	editor.treeOpen = true;
+	editor.sidebar.open = true;
 	Windows.focusPane(editor, "tree");
 	takeTreeError(editor);
 }
 
 export function closeTree(editor: Editor): void {
-	editor.treeOpen = false;
-	editor.findOpenedTree = false;
-	if (editor.tree?.finder) {
-		editor.tree.stopFind();
+	editor.sidebar.open = false;
+	editor.sidebar.findOpened = false;
+	if (editor.sidebar.tree?.finder) {
+		editor.sidebar.tree.stopFind();
 	}
 	Windows.focusPane(editor, "editor");
-	if (editor.tree) {
-		editor.tree.zoomed = false;
+	if (editor.sidebar.tree) {
+		editor.sidebar.tree.zoomed = false;
 	}
 }
 
 export function treePane(editor: Editor): EditorWindow {
-	if (!editor.treeWindow) {
+	if (!editor.sidebar.window) {
 		const buffer = new Buffer(0);
 		buffer.page = "Tree";
 		buffer.tabular = true;
 		const at = {line: 0, col: 0};
-		editor.treeWindow = {
+		editor.sidebar.window = {
 			id: TREE,
 			buffer,
 			state: {
@@ -98,16 +114,16 @@ export function treePane(editor: Editor): EditorWindow {
 			},
 		};
 	}
-	return editor.treeWindow;
+	return editor.sidebar.window;
 }
 
 // Writes the tree's rows as the buffer's lines, with the cursor on the
 // row the tree has in hand. The tree's window is the one shown.
 export function drawTree(editor: Editor): void {
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	// The tree makes its rows anew whenever anything of them changes.
-	if (editor.treeDrawn !== tree.rows) {
-		editor.treeDrawn = tree.rows;
+	if (editor.sidebar.drawn !== tree.rows) {
+		editor.sidebar.drawn = tree.rows;
 		const text = tree.rows.map((row) => tree.rowText(row).text);
 		if (
 			text.length !== editor.lines.length ||
@@ -138,7 +154,7 @@ export function drawTree(editor: Editor): void {
 // Does something in the tree's buffer, and has the tree take the row
 // the cursor is left on.
 export function inTree<T>(editor: Editor, run: () => T): T {
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	return Windows.withWindow(editor, TREE, () => {
 		drawTree(editor);
 		Folding.settleFolds(editor);
@@ -158,7 +174,7 @@ export function treeMarks(
 	editor: Editor,
 	line: number,
 ): Array<[string, number, number]> {
-	const tree = editor.tree;
+	const tree = editor.sidebar.tree;
 	const row = tree?.rows[line];
 	if (!tree || !row) {
 		return NO_MARKS;
@@ -194,7 +210,7 @@ export function treeMarks(
 // How many lines the file on a row of the tree has, to show at the
 // row's end.
 export function treeCount(editor: Editor, line: number): string {
-	const row = editor.tree?.rows[line];
+	const row = editor.sidebar.tree?.rows[line];
 	const lines =
 		row?.kind === "node" &&
 		!row.node.directory &&
@@ -207,7 +223,7 @@ export function treeCount(editor: Editor, line: number): string {
 // Does something with the tree's buffer the one in hand, as the view
 // does to draw it.
 export function withTree<T>(editor: Editor, run: () => T): T | undefined {
-	return editor.tree ? inTree(editor, run) : undefined;
+	return editor.sidebar.tree ? inTree(editor, run) : undefined;
 }
 
 export function setTreeSize(
@@ -215,7 +231,7 @@ export function setTreeSize(
 	width: number,
 	height: number,
 ): void {
-	if (editor.tree) {
+	if (editor.sidebar.tree) {
 		inTree(editor, () => Screen.setSize(editor, width, height));
 	}
 }
@@ -223,7 +239,7 @@ export function setTreeSize(
 // Where the tree's window is in its rows: the first one shown, and
 // the cursor's column.
 export function treeView(editor: Editor): {top: number; col: number} {
-	return editor.tree
+	return editor.sidebar.tree
 		? inTree(editor, () => {
 			Screen.fixView(editor);
 			return {top: editor.top, col: editor.cursor.col};
@@ -237,7 +253,7 @@ export function clickTree(
 	column: number,
 	detail: number,
 ): void {
-	if (!editor.tree || editor.mode === "cmdline") {
+	if (!editor.sidebar.tree || editor.mode === "cmdline") {
 		return;
 	}
 	if (editor.selecting) {
@@ -247,25 +263,25 @@ export function clickTree(
 	Windows.focusPane(editor, "tree");
 	treeAction(
 		editor,
-		editor.tree.click(treeView(editor).top + row, column, detail),
+		editor.sidebar.tree.click(treeView(editor).top + row, column, detail),
 	);
 }
 
 export function scrollTree(editor: Editor, lines: number): void {
-	if (editor.tree) {
+	if (editor.sidebar.tree) {
 		inTree(editor, () => Screen.scrollLines(editor, lines));
 	}
 }
 
 export function takeTreeError(editor: Editor): void {
-	if (editor.tree?.error) {
-		editor.error(editor.tree.error);
-		editor.tree.error = undefined;
+	if (editor.sidebar.tree?.error) {
+		editor.error(editor.sidebar.tree.error);
+		editor.sidebar.tree.error = undefined;
 	}
 }
 
 export function treeKey(editor: Editor, key: string): void {
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	const waiting = editor.pending.length > 0;
 	// A key that goes to another pane ends a selection first.
 	if (!waiting && key === "<C-w>") {
@@ -297,7 +313,7 @@ export function treeKey(editor: Editor, key: string): void {
 	} else {
 		// Any other key is read as the buffer's.
 		action = inTree(editor, () => {
-			editor.treeDid = undefined;
+			editor.sidebar.did = undefined;
 			if (selecting) {
 				Visual.visualKey(editor, key);
 			} else {
@@ -316,7 +332,7 @@ export function treeKey(editor: Editor, key: string): void {
 			}
 			Screen.clampCursor(editor);
 			Screen.fixView(editor);
-			return editor.treeDid;
+			return editor.sidebar.did;
 		});
 	}
 	treeAction(editor, action);
@@ -358,7 +374,7 @@ export function treeAction(
 					);
 				}
 				foundFile(editor, action.path);
-				if (action.stay && editor.treeOpen) {
+				if (action.stay && editor.sidebar.open) {
 					Windows.focusPane(editor, "tree");
 				}
 				return;
@@ -366,20 +382,20 @@ export function treeAction(
 			if (action.split) {
 				Windows.split(editor, action.split, editor.displayPath(action.path));
 				foundFile(editor, action.path);
-				if (action.stay && editor.treeOpen) {
+				if (action.stay && editor.sidebar.open) {
 					Windows.focusPane(editor, "tree");
 				}
 				return;
 			}
-			if (editor.tree?.finder) {
+			if (editor.sidebar.tree?.finder) {
 				editor.setJump();
 			}
 			if (editor.openPath(action.path)) {
 				foundFile(editor, action.path);
 				if (!action.stay) {
 					Windows.focusPane(editor, "editor");
-					if (editor.tree) {
-						editor.tree.zoomed = false;
+					if (editor.sidebar.tree) {
+						editor.sidebar.tree.zoomed = false;
 					}
 				}
 			}
@@ -427,7 +443,7 @@ export function treeAction(
 			}
 			return;
 		case "stop-find":
-			if (editor.findOpenedTree) {
+			if (editor.sidebar.findOpened) {
 				closeTree(editor);
 			}
 			return;
@@ -485,20 +501,20 @@ export function treeAction(
 }
 
 export function foundFile(editor: Editor, path: string): void {
-	const tree = editor.tree;
+	const tree = editor.sidebar.tree;
 	if (!tree?.finder || tree.keep) {
 		return;
 	}
 	tree.stopFind();
 	tree.reveal(path);
-	if (editor.findOpenedTree) {
+	if (editor.sidebar.findOpened) {
 		closeTree(editor);
 	}
 }
 
 export function focusTreeFind(editor: Editor): void {
-	if (editor.tree?.finder) {
-		editor.tree.focusField();
+	if (editor.sidebar.tree?.finder) {
+		editor.sidebar.tree.focusField();
 		Windows.focusPane(editor, "tree");
 	} else {
 		findInTree(editor);
@@ -536,14 +552,14 @@ export function showInTree(
 	items: PickerItem[],
 	options: FindOptions = {},
 ): FileTree | undefined {
-	const wasOpen = editor.treeOpen;
+	const wasOpen = editor.sidebar.open;
 	openTree(editor);
-	const tree = editor.tree;
-	if (!tree || !editor.treeOpen) {
+	const tree = editor.sidebar.tree;
+	if (!tree || !editor.sidebar.open) {
 		return undefined;
 	}
 	if (!wasOpen) {
-		editor.findOpenedTree = true;
+		editor.sidebar.findOpened = true;
 	}
 	tree.startFind(command, treeItems(editor, items), options);
 	return tree;
@@ -565,7 +581,7 @@ export function parseTree(
 	count: number | undefined,
 	register: string | undefined,
 ): Parsed | null {
-	const tree = editor.tree!;
+	const tree = editor.sidebar.tree!;
 	if (key === "m" || key === "c" || key === "d" || key === "<C-w>") {
 		key += k.next();
 	}
@@ -587,7 +603,7 @@ export function parseTree(
 		return {
 			run: () => {
 				tree.cursor = editor.cursor.line;
-				editor.treeDid = tree.run(key, count);
+				editor.sidebar.did = tree.run(key, count);
 				drawTree(editor);
 			},
 		};
@@ -615,14 +631,14 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			openTree(editor, arg || editor.cwd(), true);
 			return;
 		case "treetoggle":
-			if (editor.treeOpen) {
+			if (editor.sidebar.open) {
 				closeTree(editor);
 			} else {
 				openTree(editor, arg || undefined);
 			}
 			return;
 		case "treefocus":
-			if (editor.treeOpen) {
+			if (editor.sidebar.open) {
 				Windows.focusPane(editor, "tree");
 			} else {
 				openTree(editor);
@@ -636,7 +652,7 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			return;
 		case "treerefresh":
 			Plugging.tell(editor, "refresh");
-			editor.tree?.refreshAll();
+			editor.sidebar.tree?.refreshAll();
 			takeTreeError(editor);
 			return;
 		case "treefind": {
@@ -646,7 +662,7 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			}
 			const path = resolve(editor.cwd(), editor.filename);
 			openTree(editor);
-			if (editor.tree && !editor.tree.reveal(path)) {
+			if (editor.sidebar.tree && !editor.sidebar.tree.reveal(path)) {
 				editor.error(`${editor.filename} isn't in the tree`);
 			}
 			return;

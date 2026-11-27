@@ -701,7 +701,7 @@ export function mountView(
 	function layout(): Pane[] {
 		const width = Math.max(1, Math.floor(window.innerWidth));
 		const height = Math.max(3, Math.floor(window.innerHeight));
-		const tree = editor.treeOpen ? editor.tree : undefined;
+		const tree = editor.sidebar.open ? editor.sidebar.tree : undefined;
 		const {picker} = editor;
 		const covered =
 			picker?.items.some((item) => item.path !== undefined) === true ||
@@ -1405,7 +1405,9 @@ export function mountView(
 
 		if (
 			active &&
-			(pane === side ? !editor.tree?.typing : editor.focus === "editor") &&
+			(pane === side
+				? !editor.sidebar.tree?.typing
+				: editor.focus === "editor") &&
 			editor.mode !== "cmdline"
 		) {
 			const marker = markerRows.get(editor.cursor.line);
@@ -1555,8 +1557,8 @@ export function mountView(
 	}
 
 	function renderTree(): void {
-		const tree = editor.tree;
-		if (!tree || !editor.treeOpen) {
+		const tree = editor.sidebar.tree;
+		if (!tree || !editor.sidebar.open) {
 			return;
 		}
 		const drawn = pane;
@@ -1736,7 +1738,7 @@ export function mountView(
 
 	function renderCmd(): void {
 		const split =
-			(editor.treeOpen && editor.tree !== undefined) ||
+			(editor.sidebar.open && editor.sidebar.tree !== undefined) ||
 			editor.terminal?.open === true ||
 			editor.windowCount > 1;
 		if (editor.mode === "cmdline") {
@@ -2340,7 +2342,7 @@ export function mountView(
 			!shown &&
 			editor.untouched &&
 			editor.mode === "normal" &&
-			!editor.treeOpen &&
+			!editor.sidebar.open &&
 			placed.length === 1;
 		setStyle(introArea, "display", intro ? "flex" : "none");
 		if (shown) {
@@ -2375,7 +2377,8 @@ export function mountView(
 		renderHints();
 		renderPopup();
 		tellServer();
-		const typing = editor.picker || (editor.treeFocused && editor.tree?.typing);
+		const typing =
+			editor.picker || (editor.treeFocused && editor.sidebar.tree?.typing);
 		setClass(root, typing ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (embed && editor.terminalFocused && editor.mode !== "cmdline") {
@@ -2403,7 +2406,7 @@ export function mountView(
 		if (
 			event.ctrlKey &&
 			event.key === "l" &&
-			!(editor.treeFocused && editor.tree?.typing)
+			!(editor.treeFocused && editor.sidebar.tree?.typing)
 		) {
 			for (const each of panes.values()) {
 				each.rowState = new WeakMap();

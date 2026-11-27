@@ -378,14 +378,14 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	const editor = new Editor(host);
 	Screen.setSize(editor, 80, 23);
 	editor.feedKeys("<C-s>thi");
-	assert.equal(editor.tree?.field, ":grep thi");
+	assert.equal(editor.sidebar.tree?.field, ":grep thi");
 	await new Promise((done) => setTimeout(done, 100));
 	assert.deepEqual(queries, ["thi"]);
 	assert.equal(
-		editor.tree!.finder?.matches[0].item.label,
+		editor.sidebar.tree!.finder?.matches[0].item.label,
 		"2  const thing = 1",
 	);
-	assert.deepEqual(editor.tree!.selected()?.positions, [9, 10, 11]);
+	assert.deepEqual(editor.sidebar.tree!.selected()?.positions, [9, 10, 11]);
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "b.ts");
 	assert.deepEqual(editor.cursor, {line: 1, col: 6});

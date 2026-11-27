@@ -682,8 +682,8 @@ test("K includes the errors on the line", async () => {
 	assert.equal(editor.popup, "**error:** bad");
 });
 
-const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) =>
-	(row.kind === "node" ? [dim.tree!.rowText(row).text.trim()] : []));
+const shown = (dim: Editor): string[] => dim.sidebar.tree!.rows.flatMap((row) =>
+	(row.kind === "node" ? [dim.sidebar.tree!.rowText(row).text.trim()] : []));
 
 test("gr lists references in the tree, under their file, and Enter goes there", async () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
@@ -696,18 +696,18 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
 	// A file of the list is a fold over its places: h shuts it from one of
 	// them, and l opens it again.
-	const at = editor.tree!.cursor;
+	const at = editor.sidebar.tree!.cursor;
 	editor.feedKeys("h");
 	assert.deepEqual(shown(editor), ["▸ a.ts"]);
 	editor.feedKeys("l");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
 	editor.feedKeys("zcza");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
-	editor.tree!.cursor = at;
+	editor.sidebar.tree!.cursor = at;
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
 	assert.equal(editor.focus, "editor");
-	assert.equal(editor.tree?.field, ":refs one");
+	assert.equal(editor.sidebar.tree?.field, ":refs one");
 });
 
 test(":refs shows imports faint, and files that only import after those that use", async () => {
@@ -727,8 +727,8 @@ test(":refs shows imports faint, and files that only import after those that use
 	];
 	editor.feedKeys("gr");
 	await new Promise((done) => setImmediate(done));
-	const rows = editor.tree!.rows.flatMap((row) =>
-		(row.kind === "node" ? [editor.tree!.rowText(row)] : []));
+	const rows = editor.sidebar.tree!.rows.flatMap((row) =>
+		(row.kind === "node" ? [editor.sidebar.tree!.rowText(row)] : []));
 	assert.deepEqual(
 		rows.map((row) => `${row.faint ? "faint " : ""}${row.text.trim()}`),
 		[
@@ -754,11 +754,11 @@ test(":refs with a name asks about that word, and :refs alone about the cursor's
 	editor.feedKeys(":refs two<CR>");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(asked, [[1, 0]]);
-	assert.equal(editor.tree?.field, ":refs two");
+	assert.equal(editor.sidebar.tree?.field, ":refs two");
 	editor.feedKeys("<Esc><C-w>l:Refs<CR>");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(asked, [[1, 0], [0, 0]]);
-	assert.equal(editor.tree?.field, ":refs one");
+	assert.equal(editor.sidebar.tree?.field, ":refs one");
 	editor.feedKeys("<Esc><C-w>l:Refs three<CR>");
 	assert.equal(editor.message?.text, "three isn't in this file");
 });
@@ -776,10 +776,10 @@ test("a list in the tree follows the root up and down", async () => {
 	await new Promise((done) => setImmediate(done));
 	const before = shown(editor);
 	assert.deepEqual(before, ["▾ src/", "▾ a.ts", "2  two", "▾ b.ts", "1  one"]);
-	editor.tree!.setRoot("/src");
+	editor.sidebar.tree!.setRoot("/src");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two"]);
 	editor.feedKeys("-");
-	assert.equal(editor.tree!.root, "/");
+	assert.equal(editor.sidebar.tree!.root, "/");
 	assert.deepEqual(shown(editor), before);
 });
 
@@ -794,16 +794,16 @@ test("the tree's field holds the command, and editing it there runs another", as
 	];
 	editor.feedKeys(":symbols tw<CR>");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.tree?.field, ":symbols tw");
-	assert.equal(editor.tree?.typing, false);
+	assert.equal(editor.sidebar.tree?.field, ":symbols tw");
+	assert.equal(editor.sidebar.tree?.typing, false);
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
 	editor.feedKeys("/<BS><BS>");
-	assert.equal(editor.tree?.field, ":symbols ");
+	assert.equal(editor.sidebar.tree?.field, ":symbols ");
 	assert.equal(shown(editor).length, 3);
 	editor.feedKeys(":e b.ts<CR>");
 	editor.feedKeys("<C-w>h/<C-u>:buffers a<CR>");
-	assert.equal(editor.tree?.field, ":buffers a");
-	assert.equal(editor.tree?.typing, false);
+	assert.equal(editor.sidebar.tree?.field, ":buffers a");
+	assert.equal(editor.sidebar.tree?.typing, false);
 	assert.deepEqual(shown(editor), ["a.ts"]);
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "a.ts");

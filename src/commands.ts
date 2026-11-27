@@ -475,7 +475,7 @@ export function listCommand(
 	}
 	const is = (full: string, min: number): boolean => parts[1].length >= min &&
 		full.startsWith(parts[1]);
-	const finder = editor.tree?.finder;
+	const finder = editor.sidebar.tree?.finder;
 	const places = (finder?.matches ?? [])
 		.map((match) => match.item)
 		.filter((item) => item.path !== undefined && item.line !== undefined);
