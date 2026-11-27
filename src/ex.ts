@@ -596,17 +596,19 @@ export const commands: Record<string, Command> = {
 			} else {
 				editor.popup = [
 					"```",
-					...[...editor.userCommands].map(([key, value]) => `${key}  ${value}`),
+					...[...editor.ex.userCommands].map(([key, value]) =>
+						`${key}  ${value}`,
+					),
 					"```",
 				].join("\n");
 			}
 			return;
 		}
-		editor.userCommands.set(parts[2], parts[3]);
+		editor.ex.userCommands.set(parts[2], parts[3]);
 	},
 
 	delcommand(editor, {arg}) {
-		if (!editor.userCommands.delete(arg)) {
+		if (!editor.ex.userCommands.delete(arg)) {
 			editor.error(`E184: No such user-defined command: ${arg}`);
 		}
 	},
@@ -615,7 +617,7 @@ export const commands: Record<string, Command> = {
 
 	autocmd(editor, {arg, bang}) {
 		if (bang) {
-			editor.autocmds = [];
+			editor.ex.autocmds = [];
 		}
 		const parts = /^(?:(?![A-Z][a-zA-Z]+(?:,|\s))\S+\s+)?([A-Za-z,]+)\s+(\S+)\s+(?:\+\+\w+\s+)*(.+)$/.exec(
 			arg,
@@ -624,7 +626,7 @@ export const commands: Record<string, Command> = {
 			const pattern = parts[2] === "<buffer>"
 				? editor.filename ?? ""
 				: parts[2];
-			editor.autocmds.push({
+			editor.ex.autocmds.push({
 				events: parts[1].split(","),
 				pattern,
 				command: parts[3],

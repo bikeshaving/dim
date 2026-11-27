@@ -54,6 +54,7 @@ import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
 import type {CommandLineState} from "./cmdline.ts";
 import * as Commands from "./commands.ts";
+import type {ExState} from "./commands.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
@@ -900,16 +901,7 @@ export class Editor {
 	lastPlaces: Map<string, [number, number]>;
 	insert: InsertState;
 	command: CommandLineState;
-	subConfirm: {
-		regexp: RegExp;
-		expand: (match: string, groups: Array<string | undefined>) => string;
-		every: boolean;
-		line: number;
-		col: number;
-		to: number;
-		count: number;
-		match?: RegExpExecArray;
-	} | undefined;
+	ex: ExState;
 
 	message: Message | undefined;
 	messageLog: string[];
@@ -922,13 +914,7 @@ export class Editor {
 	mapDepth: number;
 	mapsOff: number;
 	mapTimer: ReturnType<typeof setTimeout> | undefined;
-	userCommands: Map<string, string>;
-	autocmds: Array<{events: string[]; pattern: string; command: string}>;
-	firing: number;
-	lastDir: string | undefined;
 	sidebar: SidebarState;
-	listAt: number;
-	listOf: Picker | undefined;
 	searchTimer: ReturnType<typeof setTimeout> | undefined;
 	stopSearch: (() => void) | undefined;
 	picker: Picker | undefined;
@@ -1072,9 +1058,15 @@ export class Editor {
 		this.mapKeys = [];
 		this.mapDepth = 0;
 		this.mapsOff = 0;
-		this.userCommands = new Map<string, string>();
-		this.autocmds = [];
-		this.firing = 0;
+		this.ex = {
+			userCommands: new Map<string, string>(),
+			autocmds: [],
+			firing: 0,
+			listAt: -1,
+			subConfirm: undefined,
+			lastDir: undefined,
+			listOf: undefined,
+		};
 		this.sidebar = {
 			open: false,
 			findOpened: false,
@@ -1083,7 +1075,6 @@ export class Editor {
 			drawn: undefined,
 			did: undefined,
 		};
-		this.listAt = -1;
 		this.term = {
 			shownRows: 0,
 			input: [],
@@ -1518,7 +1509,7 @@ export class Editor {
 		this.remember(path);
 		Language.startServer(this);
 		Plugging.tell(this, "opened");
-		if (this.autocmds.length) {
+		if (this.ex.autocmds.length) {
 			const said = this.message;
 			for (const event of content === undefined
 				? ["BufNewFile", "BufEnter"]
@@ -1898,7 +1889,7 @@ export class Editor {
 			Screen.fixView(this);
 			return;
 		}
-		if (this.subConfirm) {
+		if (this.ex.subConfirm) {
 			Substitute.confirmKey(this, key);
 			Folding.settleFolds(this);
 			Screen.clampCursor(this);

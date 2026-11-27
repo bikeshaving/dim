@@ -125,7 +125,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 					...Object.keys(vimCommands),
 					...Object.keys(ownCommands),
 					...OWN_COMMANDS,
-					...editor.userCommands.keys(),
+					...editor.ex.userCommands.keys(),
 					...editor.plugins.plugged.flatMap(({plugged}) =>
 						Object.keys(plugged.commands ?? {})),
 				]),

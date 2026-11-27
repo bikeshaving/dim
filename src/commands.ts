@@ -25,12 +25,32 @@ import {
 import * as Folding from "./folding.ts";
 import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
+import type {Picker} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Substitute from "./substitute.ts";
 import {FILETYPES} from "./syntax.ts";
 import {firstNonBlank, vimToRegExp} from "./text.ts";
 import * as Windows from "./windows.ts";
+
+export interface ExState {
+	subConfirm: {
+		regexp: RegExp;
+		expand: (match: string, groups: Array<string | undefined>) => string;
+		every: boolean;
+		line: number;
+		col: number;
+		to: number;
+		count: number;
+		match?: RegExpExecArray;
+	} | undefined;
+	userCommands: Map<string, string>;
+	autocmds: Array<{events: string[]; pattern: string; command: string}>;
+	firing: number;
+	lastDir: string | undefined;
+	listAt: number;
+	listOf: Picker | undefined;
+}
 
 // A | ends one command and starts the next; the rest are skipped once
 // one fails.
@@ -279,7 +299,7 @@ export function exOne(editor: Editor, input: string): void {
 	) {
 		return;
 	}
-	const user = editor.userCommands.get(name);
+	const user = editor.ex.userCommands.get(name);
 	if (user !== undefined) {
 		const quoted = `"${arg.replace(/["\\]/g, "\\$&")}"`;
 		ex(
@@ -399,7 +419,7 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 export function changeDirectory(editor: Editor, arg: string): void {
 	const {host} = editor;
 	const old = editor.cwd();
-	let target = arg === "-" ? editor.lastDir : arg || host.home;
+	let target = arg === "-" ? editor.ex.lastDir : arg || host.home;
 	if (!host.chdir || !target) {
 		editor.info(old);
 		return;
@@ -429,7 +449,7 @@ export function changeDirectory(editor: Editor, arg: string): void {
 			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
 	}
 	Windows.loadWindow(editor, editor.shown);
-	editor.lastDir = old;
+	editor.ex.lastDir = old;
 	Plugging.tell(editor, "refresh");
 	editor.info(now);
 }
@@ -481,17 +501,17 @@ export function listCommand(
 	const places = (finder?.matches ?? [])
 		.map((match) => match.item)
 		.filter((item) => item.path !== undefined && item.line !== undefined);
-	if (editor.listOf !== finder) {
-		editor.listOf = finder;
-		editor.listAt = -1;
+	if (editor.ex.listOf !== finder) {
+		editor.ex.listOf = finder;
+		editor.ex.listAt = -1;
 	}
 	let to: number;
 	if (name === "cc" || name === "ll") {
-		to = arg ? Number(arg) - 1 : Math.max(0, editor.listAt);
+		to = arg ? Number(arg) - 1 : Math.max(0, editor.ex.listAt);
 	} else if (is("next", 1)) {
-		to = editor.listAt + (Number(arg) || 1);
+		to = editor.ex.listAt + (Number(arg) || 1);
 	} else if (is("previous", 1) || is("Next", 1)) {
-		to = editor.listAt - (Number(arg) || 1);
+		to = editor.ex.listAt - (Number(arg) || 1);
 	} else if (is("first", 3) || is("rewind", 1)) {
 		to = 0;
 	} else if (is("last", 2)) {
@@ -511,7 +531,7 @@ export function listCommand(
 		editor.popup = [
 			"```",
 			...places.map((item, index) =>
-				`${index === editor.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${editor.displayPath(item.path!)}:${item.label}`,
+				`${index === editor.ex.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${editor.displayPath(item.path!)}:${item.label}`,
 			),
 			"```",
 		].join("\n");
@@ -530,7 +550,7 @@ export function listCommand(
 	const item = places[to];
 	editor.setJump();
 	if (editor.goTo(editor.shownName(item.path!), item.line!, item.col ?? 0)) {
-		editor.listAt = to;
+		editor.ex.listAt = to;
 		Windows.focusPane(editor, "editor");
 		editor.info(`(${to + 1} of ${places.length}) ${item.label.trim()}`);
 	}
@@ -543,12 +563,12 @@ export function fire(
 	event: string,
 	name: string | undefined,
 ): void {
-	if (!editor.autocmds.length || editor.firing > 5) {
+	if (!editor.ex.autocmds.length || editor.ex.firing > 5) {
 		return;
 	}
-	editor.firing++;
+	editor.ex.firing++;
 	try {
-		for (const auto of editor.autocmds) {
+		for (const auto of editor.ex.autocmds) {
 			if (
 				auto.events.includes(event) &&
 				(auto.pattern === "*" ||
@@ -559,7 +579,7 @@ export function fire(
 			}
 		}
 	} finally {
-		editor.firing--;
+		editor.ex.firing--;
 	}
 }
 

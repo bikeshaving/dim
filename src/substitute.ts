@@ -5,7 +5,7 @@ import {firstNonBlank, vimToRegExp} from "./text.ts";
 
 // :s///c stops at each match and asks. The answer is one key.
 export function confirmNext(editor: Editor): void {
-	const state = editor.subConfirm;
+	const state = editor.ex.subConfirm;
 	if (!state) {
 		return;
 	}
@@ -24,7 +24,7 @@ export function confirmNext(editor: Editor): void {
 			return;
 		}
 	}
-	editor.subConfirm = undefined;
+	editor.ex.subConfirm = undefined;
 	editor.closeChange();
 	editor.info(
 		state.count
@@ -34,7 +34,7 @@ export function confirmNext(editor: Editor): void {
 }
 
 export function confirmKey(editor: Editor, key: string): void {
-	const state = editor.subConfirm!;
+	const state = editor.ex.subConfirm!;
 	const replace = (): void => {
 		const match = state.match!;
 		const text = editor.lines[state.line];
@@ -71,7 +71,7 @@ export function confirmKey(editor: Editor, key: string): void {
 		skip();
 		advance();
 	} else if (key === "a") {
-		while (editor.subConfirm) {
+		while (editor.ex.subConfirm) {
 			replace();
 			advance();
 			confirmNext(editor);
@@ -154,7 +154,7 @@ export function substitute(
 		return out;
 	};
 	if (flags.includes("c")) {
-		editor.subConfirm = {
+		editor.ex.subConfirm = {
 			regexp: vimToRegExp(source, editor.options, true),
 			expand,
 			every: global,
