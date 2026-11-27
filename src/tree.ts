@@ -72,7 +72,9 @@ export type TreeAction =
 	| {type: "run"; text: string}
 	| {type: "window"; key: string}
 	// m then a, m, d or c: add under, move, delete or copy the row's file.
-	| {type: "menu"; key: string; path: string; directory: boolean}
+	| {type: "menu"; key: string; paths: string[]; directory: boolean}
+	// Takes back the last change made to the files, or makes it again.
+	| {type: "undo"; redo: boolean}
 	| {type: "cd"; path: string};
 
 export interface RowText {
@@ -98,7 +100,10 @@ const HELP = [
 	'cd: work in this folder',
 	'ma: add  mm: move  mc: copy',
 	'md: delete (each asks first)',
-	'u: root up   U: up, keep open',
+	'd, dd: delete   y, yy: copy paths',
+	'u: undo a change to files',
+	'Ctrl-r: redo it',
+	'-: root up   U: up, keep open',
 	'r: refresh   R: refresh all',
 	'I: hidden files  F: files',
 	'/: find a file  Tab: to the tree',
@@ -113,7 +118,7 @@ const MAX_RECURSIVE_OPEN = 500;
 // buffer's, if it only moves about.
 export const TREE_KEYS = new Set([
 	"<C-j>", "<C-k>", "<C-p>", "o", "<CR>", "go", "s", "gs", "i", "gi", "O", "x", "X", "p", "P", "K", "J", "C", "u", "U",
-	"ma", "mm", "md", "mc", "cd", "r", "R", "I", "F", "A", "?", "q", "<C-n>", ":", "/", "<Tab>", "*", "#",
+	"ma", "mm", "md", "mc", "dd", "-", "<C-r>", "cd", "r", "R", "I", "F", "A", "?", "q", "<C-n>", ":", "/", "<Tab>", "*", "#",
 ]);
 
 const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
@@ -213,6 +218,14 @@ export class FileTree {
 				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
 			}
 		}
+	}
+
+	// The files and folders on the rows from one to another, each once,
+	// less those in a folder that's there too.
+	paths(from: number, to: number): string[] {
+		const paths = this.rows.slice(from, to + 1).flatMap((row) =>
+			(row.kind === "node" && !row.node.more && row.node.key === undefined ? [row.node.path] : []));
+		return [...new Set(paths)].filter((path) => !paths.some((other) => path.startsWith(other + sep)));
 	}
 
 	// The files on the rows from one to another, each once.
@@ -847,17 +860,22 @@ export class FileTree {
 					this.cursor = this.rootIndex();
 				}
 				return undefined;
-			case "u":
+			case "-":
 			case "U":
 				this.up(command === "U");
 				return undefined;
+			case "u":
+				return {type: "undo", redo: false};
+			case "<C-r>":
+				return {type: "undo", redo: true};
 			case "ma":
 			case "mm":
 			case "md":
 			case "mc":
-				return node
-					? {type: "menu", key: command[1], path: node.path, directory: node.directory}
-					: command === "ma" ? {type: "menu", key: "a", path: this.root, directory: true} : undefined;
+			case "dd":
+				return node && !node.more && node.key === undefined
+					? {type: "menu", key: command[1], paths: [node.path], directory: node.directory}
+					: command === "ma" ? {type: "menu", key: "a", paths: [this.root], directory: true} : undefined;
 			case "cd":
 				return {type: "cd", path: node ? (node.directory ? node.path : dirname(node.path)) : this.root};
 			case "r": {

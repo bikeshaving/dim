@@ -101,11 +101,11 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 	assert.equal(editor.message?.text, "E37: No write since last change (add ! to override)");
 });
 
-test("C, u and the up row change the root", () => {
+test("C, - and the up row change the root", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>C");
 	assert.equal(editor.tree!.root, "/p/src");
-	editor.feedKeys("u");
+	editor.feedKeys("-");
 	assert.equal(editor.tree!.root, "/p");
 	assert.equal(editor.tree!.selected()?.name, "src");
 	editor.feedKeys("Pko");
@@ -277,12 +277,10 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 			fake.files.set(full(to), fake.files.get(full(from))!);
 			fake.files.delete(full(from));
 		},
-		remove(path) {
-			fake.files.delete(full(path));
-		},
 		copy(from, to) {
 			fake.files.set(full(to), fake.files.get(full(from))!);
 		},
+		trash: "/trash",
 	};
 	const editor = new Editor(fake);
 	editor.feedKeys(":tree<CR>");
@@ -403,26 +401,103 @@ test("an open folder is a fold: Enter, h, l and the fold keys open and shut it",
 	assert.equal(editor.filename, "src/main.ts");
 });
 
-test("rows of the tree are selected and copied as text is, and nothing changes them", () => {
+test("rows of the tree are selected as text is, and y copies their paths", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>3GVj");
 	assert.equal(editor.mode, "visual-line");
 	assert.equal(editor.treeFocused, true);
-	// d changes nothing; y copies the rows.
-	editor.feedKeys("d");
-	assert.equal(editor.mode, "visual-line");
 	editor.feedKeys("y");
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.tree!.selected()?.name, "src");
 	editor.feedKeys("<C-w>l\"0p");
-	assert.deepEqual(editor.lines.slice(1, 3), ["▸ src/", "  package.json"]);
+	assert.deepEqual(editor.lines.slice(1, 3), ["src", "package.json"]);
 	// A selection left in the tree ends there, and the pane has none.
 	editor.feedKeys("u<C-w>hvj<C-w>l");
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.focus, "editor");
-	// yy copies a row.
-	editor.feedKeys("<C-w>hGyy<C-w>lp");
-	assert.equal(editor.lines[1], "  README.md");
+	// yy copies a row's path, and a folder's files aren't named beside it.
+	editor.feedKeys("<C-w>h3GlGyy<C-w>lp");
+	assert.equal(editor.lines[1], "README.md");
+	editor.feedKeys("u<C-w>h3GyG<C-w>lp");
+	assert.deepEqual(editor.lines.slice(1, 4), ["src", "package.json", "README.md"]);
+});
+
+// A host whose files can be moved about, with a trash to move them into.
+function disk(): ReturnType<typeof host> {
+	const fake = host();
+	const full = (path: string): string => (path.startsWith("/") ? path : `/p/${path}`);
+	const under = (path: string): string[] => [...fake.files.keys()].filter((name) => name === full(path) || name.startsWith(`${full(path)}/`));
+	fake.exists = (path) => under(path).length > 0;
+	fake.disk = {
+		mkdir() {},
+		rename(from, to) {
+			for (const name of under(from)) {
+				fake.files.set(full(to) + name.slice(full(from).length), fake.files.get(name)!);
+				fake.files.delete(name);
+			}
+		},
+		copy(from, to) {
+			for (const name of under(from)) {
+				fake.files.set(full(to) + name.slice(full(from).length), fake.files.get(name)!);
+			}
+		},
+		trash: "/trash",
+	};
+	return fake;
+}
+
+test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r undo and redo it", () => {
+	const fake = disk();
+	const editor = new Editor(fake);
+	const here = (): string[] => [...fake.files.keys()].filter((name) => name.startsWith("/p/") && !name.includes("/.")).sort();
+	const all = here();
+	// dd asks on the command line, and Enter is the answer.
+	editor.feedKeys(":tree<CR>Gdd");
+	assert.equal(editor.cmdline.text, "treedelete README.md");
+	editor.feedKeys("<CR>");
+	assert.equal(fake.files.has("/p/README.md"), false);
+	assert.equal([...fake.files.keys()].some((name) => name.startsWith("/trash/") && name.endsWith("/README.md")), true);
+	assert.deepEqual(labels(editor), ["src/", "package.json"]);
+	editor.feedKeys("u");
+	assert.deepEqual(here(), all);
+	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+	editor.feedKeys("<C-r>");
+	assert.equal(fake.files.has("/p/README.md"), false);
+	editor.feedKeys("u");
+	// A selection is deleted whole, folders with what's in them, as one change.
+	editor.feedKeys("3GVjd");
+	assert.equal(editor.cmdline.text, "treedelete src package.json");
+	editor.feedKeys("<CR>");
+	assert.deepEqual(here(), ["/p/README.md"]);
+	editor.feedKeys("u");
+	assert.deepEqual(here(), all);
+	// Esc at the question changes nothing.
+	editor.feedKeys("Gdd<Esc>u");
+	assert.deepEqual(here(), all);
+	assert.match(editor.message?.text ?? "", /Nothing to undo/);
+});
+
+test("a selection is moved or copied into a folder, and what's written over comes back", () => {
+	const fake = disk();
+	const editor = new Editor(fake);
+	const all = [...fake.files.entries()].sort().join();
+	// Rows: up, root, src/, package.json, README.md.
+	editor.feedKeys(":tree<CR>4GVjmm");
+	assert.equal(editor.cmdline.text, "treemove package.json README.md ./");
+	editor.feedKeys("<BS><BS>src/util/<CR>");
+	assert.equal(fake.files.get("/p/src/util/README.md"), "# Hi\n");
+	assert.equal(fake.files.has("/p/README.md"), false);
+	editor.feedKeys("u");
+	assert.equal([...fake.files.entries()].sort().join(), all);
+	// A copy over a file needs !, and undoing brings the old file back.
+	editor.feedKeys(":treecopy README.md package.json<CR>");
+	assert.match(editor.message?.text ?? "", /exists/);
+	editor.feedKeys(":treecopy! README.md package.json<CR>");
+	assert.equal(fake.files.get("/p/package.json"), "# Hi\n");
+	editor.feedKeys(":treeundo<CR>");
+	assert.equal(fake.files.get("/p/package.json"), "{}\n");
+	editor.feedKeys(":treeredo<CR>");
+	assert.equal(fake.files.get("/p/package.json"), "# Hi\n");
 });
 
 test("Enter on a selection in the tree opens every file selected", () => {

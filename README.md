@@ -553,8 +553,8 @@ and the panes.
 
 The tree's rows are a buffer's lines, so the keys that move the cursor,
 count, scroll and search are the editor's: `5j`, `gg`, `G`, `<C-d>`, `}`,
-`n`. Rows are selected and copied as text is (`V`, `y`, `yy`), and nothing
-typed there changes them. Enter on a selection opens every file in it:
+`n`. Rows are selected as text is (`v`, `V`), and nothing typed there
+changes them. Enter on a selection opens every file in it:
 each goes into a buffer, and the first is the one shown. An open folder is a fold over what's in it, as a branch is in the
 log. Enter opens a folder or shuts it, `l` opens it, and `h` shuts the
 folder the cursor is in. The fold keys do the same: `zo`, `zc`, `za`,
@@ -569,7 +569,7 @@ in the tree, `s` opens a file in a new pane beside the current one and `i`
 opens it below (`gs` and `gi` stay in the tree), `O` opens a folder and every folder in it, `x` closes the parent
 folder, `X` closes every folder below. `p` goes to the parent, `P` to the
 root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
-`u` moves the root up (`U` keeps the old root open), `r` and `R` refresh.
+`-` moves the root up (`U` keeps the old root open), `r` and `R` refresh.
 `I` shows dotfiles, `F` hides files, `A` widens the tree, `?` shows help, and
 `q` or `<C-n>` closes it. Double-click opens; a click on a folder's arrow toggles it.
 Drag the border to resize the sidebar.
@@ -579,10 +579,18 @@ file's last search in the tree's rows, and `*` and `#` find the next row
 with the same name.
 
 `ma` adds a file under the row's folder (a name ending in `/` makes a
-folder), `mm` moves or renames, `mc` copies, and `md` deletes. Each puts its
-command on the command line, filled in, for you to finish and confirm with
-Enter: `:treeadd`, `:treemove`, `:treecopy`, `:treedelete`. A folder with
-files in it needs `:treedelete!`. `cd` makes the row's folder the working
+folder), `mm` moves or renames, `mc` copies, and `md` or `dd` deletes. Each
+puts its command on the command line, filled in, for you to finish and
+confirm with Enter, or leave with Esc: `:treeadd`, `:treemove`,
+`:treecopy`, `:treedelete`. On a selection, `d`, `mm` and `mc` take every
+file and folder selected: several are moved or copied into the folder the
+line ends with. `:treemove!` and `:treecopy!` write over what's there.
+
+`u` takes back the last of these changes and `<C-r>` makes it again
+(`:treeundo`, `:treeredo`). Nothing is deleted outright: a file that's
+deleted or written over is moved to `~/.local/state/dim/trash`, where it
+stays for a week. `y` copies the paths of the rows it's given (`yy`, `yj`,
+or a selection), one to a line. `cd` makes the row's folder the working
 directory.
 
 Files and folders with uncommitted changes are colored: new ones green,

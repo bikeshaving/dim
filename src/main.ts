@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {delimiter, dirname, extname, isAbsolute, join, relative, resolve} from "node:path";
 
@@ -45,6 +45,20 @@ const lineCounts = new Map<string, {stamp: string; count: number | undefined}>()
 
 const MAX_FILES = 50000;
 const stateDir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "dim");
+
+// Where files deleted from the tree go, so that deleting can be undone.
+// What's been there a week is deleted for good.
+const trashDir = join(stateDir, "trash");
+const TRASH_KEPT = 7 * 24 * 60 * 60 * 1000;
+try {
+	for (const name of readdirSync(trashDir)) {
+		if (Date.now() - statSync(join(trashDir, name)).mtimeMs > TRASH_KEPT) {
+			rmSync(join(trashDir, name), {recursive: true, force: true});
+		}
+	}
+} catch {
+	// There's no trash yet.
+}
 const {version} = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")) as {version: string};
 const given = process.argv.slice(2);
 // +12, +/pattern and -c command run once the first file is open.
@@ -240,17 +254,20 @@ const host: Host = {
 	},
 	disk: {
 		mkdir: (path) => void mkdirSync(path, {recursive: true}),
-		rename: renameSync,
-		remove(path, all) {
-			if (all) {
-				rmSync(path, {recursive: true});
-			} else if (isDirectory(path)) {
-				rmdirSync(path);
-			} else {
-				rmSync(path);
+		rename(from, to) {
+			try {
+				renameSync(from, to);
+			} catch (error) {
+				// The trash may be on another disk than the file.
+				if ((error as {code?: string}).code !== "EXDEV") {
+					throw error;
+				}
+				cpSync(from, to, {recursive: true});
+				rmSync(from, {recursive: true});
 			}
 		},
 		copy: (from, to) => cpSync(from, to, {recursive: true}),
+		trash: trashDir,
 	},
 	openExternal(target) {
 		spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], {stdio: "ignore", detached: true}).unref();

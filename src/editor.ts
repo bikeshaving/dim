@@ -13,7 +13,7 @@
 //   ex.ts        the commands typed after a colon
 //   plugin.ts    what a plugin is, and what it's given
 //   text.ts      words, characters, columns: questions about text alone
-import {basename, dirname, extname, isAbsolute, normalize, relative, resolve} from "node:path";
+import {basename, dirname, extname, isAbsolute, join, normalize, relative, resolve} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
@@ -107,7 +107,9 @@ export interface Host {
 	shell?: string;
 	chdir?(path: string): void;
 	// Making, moving and removing files, for the tree.
-	disk?: {mkdir(path: string): void; rename(from: string, to: string): void; remove(path: string, all: boolean): void; copy(from: string, to: string): void};
+	// What changes files on disk. A file that's deleted or written over is
+	// moved into the trash folder, where undoing finds it.
+	disk?: {mkdir(path: string): void; rename(from: string, to: string): void; copy(from: string, to: string): void; trash: string};
 	// Text Dim keeps between runs, by name: its session, and each file's history.
 	state?: {load(name: string): string | undefined; save(name: string, text: string): void};
 	// Hands a URL or file to whatever the system opens it with.
@@ -1211,13 +1213,109 @@ export class Editor {
 			case "menu": {
 				// The command line, filled in, is the question: Enter does it.
 				const name = (path: string): string => this.displayPath(path).replaceAll(" ", "\\ ");
-				const path = name(action.path);
+				const paths = action.paths.map(name);
+				if (!paths.length) {
+					this.error("No files selected");
+					return;
+				}
+				const [path] = paths;
 				const dir = action.directory ? `${path}/` : path.slice(0, path.length - basename(path).length);
+				// Several go into a folder, which the line ends with.
 				this.startCmdline(":", action.key === "a" ? `treeadd ${dir === "./" ? "" : dir}`
-					: action.key === "d" ? `treedelete ${path}`
-					: `tree${action.key === "m" ? "move" : "copy"} ${path} ${path}`);
+					: action.key === "d" ? `treedelete ${paths.join(" ")}`
+					: `tree${action.key === "m" ? "move" : "copy"} ${paths.join(" ")} ${paths.length > 1 ? dir || "./" : path}`);
 				return;
 			}
+			case "undo":
+				this.undoFiles(action.redo);
+				return;
+		}
+	}
+
+	// The changes made to files on disk from the tree, each as the moves
+	// that take it back, and those taken back, as the moves that make them
+	// again.
+	private fileUndo: Array<Array<[string, string]>> = [];
+	private fileRedo: Array<Array<[string, string]>> = [];
+	private fileSteps: Array<[string, string]> | undefined;
+	private trashed = 0;
+
+	// Makes one change to the files that undoing takes back whole.
+	changeFiles(run: () => void): void {
+		const steps: Array<[string, string]> = [];
+		this.fileSteps = steps;
+		try {
+			run();
+		} finally {
+			this.fileSteps = undefined;
+			if (steps.length) {
+				(this.fileUndo ??= []).push(steps);
+				this.fileRedo = [];
+			}
+		}
+	}
+
+	private rename(from: string, to: string): void {
+		const disk = this.host.disk!;
+		disk.mkdir(dirname(to));
+		disk.rename(from, to);
+		if (from.startsWith(disk.trash) || to.startsWith(disk.trash)) {
+			return;
+		}
+		// Buffers on what moved follow it.
+		this.saveWindow();
+		for (const buffer of this.buffers) {
+			const name = buffer.filename;
+			if (typeof name === "string" && (name === from || name.startsWith(`${from}/`))) {
+				buffer.filename = to + name.slice(from.length);
+			}
+		}
+		this.loadWindow(this.shown);
+	}
+
+	// A place in the trash for a file or folder.
+	private trashFor(path: string): string {
+		return join(this.host.disk!.trash, `${Date.now()}-${++this.trashed}`, basename(path));
+	}
+
+	moveFile(from: string, to: string): void {
+		this.rename(from, to);
+		this.fileSteps?.unshift([to, from]);
+	}
+
+	// Deleting is a move into the trash.
+	trashFile(path: string): void {
+		this.moveFile(path, this.trashFor(path));
+	}
+
+	// Notes a file or folder just made: undoing moves it into the trash.
+	madeFile(path: string): void {
+		this.fileSteps?.unshift([path, this.trashFor(path)]);
+	}
+
+	undoFiles(redo: boolean): void {
+		const steps = (redo ? this.fileRedo : this.fileUndo)?.pop();
+		if (!steps || !this.host.disk) {
+			this.info(redo ? "Nothing to redo in the files" : "Nothing to undo in the files");
+			return;
+		}
+		const back: Array<[string, string]> = [];
+		try {
+			for (const [from, to] of steps) {
+				this.rename(from, to);
+				back.unshift([to, from]);
+			}
+		} catch (error) {
+			this.error((error as Error).message);
+		}
+		if (back.length) {
+			((redo ? this.fileUndo : this.fileRedo) ?? []).push(back);
+		}
+		this.treeCommand("treerefresh", "");
+		const shown = steps.map(([, to]) => to).filter((path) => !path.startsWith(this.host.disk!.trash));
+		this.info(redo ? "Redid the last change to the files" : "Undid the last change to the files (Ctrl-r redoes)");
+		if (shown.length) {
+			this.tree?.reveal(resolve(this.cwd(), shown[0]));
 		}
 	}
 
@@ -4745,7 +4843,7 @@ export class Editor {
 	// editor's, those that move the cursor and scroll.
 	private parseTree(key: string, k: KeyReader, count: number | undefined, register: string | undefined): Parsed | null {
 		const tree = this.tree!;
-		if (key === "m" || key === "c" || key === "<C-w>") {
+		if (key === "m" || key === "c" || key === "d" || key === "<C-w>") {
 			key += k.next();
 		}
 		// A folder is a fold once it's open, and the fold keys shut it. One
@@ -5292,6 +5390,17 @@ export class Editor {
 	}
 
 	applyOperator(operator: string, whole: Range, register?: string): void {
+		// What's copied from the tree is the paths of its rows.
+		if (this.shown === TREE && operator === "y" && this.tree) {
+			const [from, to] = whole.linewise ? [whole.from, whole.to] : [whole.start.line, whole.end.line];
+			const paths = this.tree.paths(from, to).map((path) => this.displayPath(path));
+			if (paths.length) {
+				this.setRegister(register, `${paths.join("\n")}\n`, true, "yank");
+				this.cursor = {line: from, col: this.cursor.col};
+				this.info(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
+			}
+			return;
+		}
 		const range = this.wholeFolds(this.wholeChars(whole));
 		const empty = !range.linewise &&
 			range.start.line === range.end.line &&
@@ -6770,12 +6879,17 @@ export class Editor {
 			key += k.next();
 		}
 		const tree = this.shown === TREE;
-		// Enter in the tree opens every file selected.
-		if (tree && key === "<CR>") {
+		// In the tree Enter opens every file selected, and d, or m and then
+		// m, c or d, asks to delete, move or copy what's selected.
+		if (tree && (key === "<CR>" || key === "d" || key === "x" || key === "m")) {
+			const menu = key === "m" ? k.next() : key === "<CR>" ? "" : "d";
+			if (menu !== "" && menu !== "m" && menu !== "c" && menu !== "d") {
+				return null;
+			}
 			return {run: () => {
-				const lines = [this.anchor.line, this.cursor.line].sort((one, other) => one - other);
+				const [from, to] = [this.anchor.line, this.cursor.line].sort((one, other) => one - other);
 				this.exitVisual();
-				this.treeDid = {type: "open-all", paths: this.tree!.files(lines[0], lines[1])};
+				this.treeDid = menu ? {type: "menu", key: menu, paths: this.tree!.paths(from, to), directory: false} : {type: "open-all", paths: this.tree!.files(from, to)};
 			}};
 		}
 		if (this.mode === "visual-block" && !tree) {

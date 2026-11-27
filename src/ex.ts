@@ -1,7 +1,7 @@
 // The ex commands, each by its whole name. The editor reads the line that
 // was typed, its range and the name it was short for, and looks the
 // command up here.
-import {basename, dirname, resolve} from "node:path";
+import {basename, dirname, join, resolve} from "node:path";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
@@ -1129,58 +1129,78 @@ for (const name of ["tree", "treetoggle", "treefocus", "treeclose", "treecwd", "
 for (const action of ["add", "move", "delete", "copy"]) {
 	own[`tree${action}`] = (editor, {arg, bang}) => {
 		// :treeadd, :treemove, :treedelete and :treecopy change the files
-		// themselves; a name ending in / is a folder.
+		// themselves; a name ending in / is a folder. Each is one change,
+		// which :treeundo takes back.
 		const files = editor.host.disk;
 		const names = (arg.match(/(?:\\.|\S)+/g) ?? []).map((name) => name.replace(/\\(.)/g, "$1"));
-		const [from, to] = names;
+		const moving = action === "move" || action === "copy";
 		if (!files) {
 			editor.error("This Dim can't change files on disk");
 			return;
 		}
-		if (!from || ((action === "move" || action === "copy") && !to) || names.length > (action === "move" || action === "copy" ? 2 : 1)) {
-			editor.error(action === "move" || action === "copy" ? `Use :tree${action} from to` : `Use :tree${action} name`);
+		if (!names.length || (moving && names.length < 2) || (action === "add" && names.length > 1)) {
+			editor.error(moving ? `Use :tree${action} from to, or :tree${action} files folder/` : `Use :tree${action} name`);
 			return;
 		}
-		const taken = to !== undefined && editor.host.exists(to);
-		if ((action === "add" && editor.host.exists(from.replace(/\/$/, ""))) || (taken && !bang)) {
-			editor.error(`E13: ${action === "add" ? from : to} exists${taken ? " (add ! to override)" : ""}`);
+		const exists = (name: string): boolean => editor.host.exists(name.replace(/\/$/, ""));
+		// Several files go into the folder named last, as one does into a
+		// name that ends in /.
+		const last = names.at(-1)!;
+		const from = moving ? names.slice(0, -1) : names;
+		const into = moving && (from.length > 1 || last.endsWith("/"));
+		const to = from.map((name) => (into ? join(last, basename(name)) : last));
+		const missing = action === "add" ? undefined : from.find((name) => !exists(name));
+		const taken = action === "add" ? from.find(exists) : moving ? to.find((name, at) => exists(name) && (!bang || name === from[at])) : undefined;
+		if (missing) {
+			editor.error(`E484: ${missing} isn't there`);
+			return;
+		}
+		if (taken) {
+			editor.error(`E13: ${taken} exists${moving && !bang ? " (add ! to override)" : ""}`);
 			return;
 		}
 		try {
-			if (action === "add") {
-				if (from.endsWith("/")) {
-					files.mkdir(from);
-				} else {
-					files.mkdir(dirname(from));
-					editor.host.write(from, "");
-				}
-			} else if (action === "delete") {
-				files.remove(from, bang);
-			} else if (action === "copy") {
-				files.copy(from, to);
-			} else {
-				files.mkdir(dirname(to));
-				files.rename(from, to);
-				// Buffers on action moved follow it.
-				editor.saveWindow();
-				for (const buffer of editor.buffers) {
-					const name = buffer.filename;
-					if (typeof name === "string" && (name === from || name.startsWith(`${from}/`))) {
-						buffer.filename = to + name.slice(from.length);
+			editor.changeFiles(() => {
+				from.forEach((name, at) => {
+					if (action === "add") {
+						if (name.endsWith("/")) {
+							files.mkdir(name);
+						} else {
+							files.mkdir(dirname(name));
+							editor.host.write(name, "");
+						}
+						editor.madeFile(name.replace(/\/$/, ""));
+					} else if (action === "delete") {
+						editor.trashFile(name.replace(/\/$/, ""));
+					} else {
+						// What's written over goes to the trash first.
+						if (exists(to[at])) {
+							editor.trashFile(to[at]);
+						}
+						if (action === "copy") {
+							files.mkdir(dirname(to[at]));
+							files.copy(name, to[at]);
+							editor.madeFile(to[at]);
+						} else {
+							editor.moveFile(name, to[at]);
+						}
 					}
-				}
-				editor.loadWindow(editor.shown);
-			}
+				});
+			});
 		} catch (error) {
-			const text = (error as Error).message;
-			editor.error(action === "delete" && /ENOTEMPTY|EISDIR|directory/i.test(text) ? `${from} is a folder with files in it (add ! to delete them all)` : text);
+			editor.treeCommand("treerefresh", "");
+			editor.error((error as Error).message);
 			return;
 		}
 		editor.treeCommand("treerefresh", "");
-		const shown = action === "add" || action === "delete" ? from : to;
+		const shown = moving ? to : from;
 		if (action !== "delete") {
-			editor.tree?.reveal(resolve(editor.cwd(), shown.replace(/\/$/, "")));
+			editor.tree?.reveal(resolve(editor.cwd(), shown[0].replace(/\/$/, "")));
 		}
-		editor.info(`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${shown}`);
+		const what = shown.length === 1 ? shown[0] : `${shown.length} files`;
+		editor.info(`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree undoes)`);
 	};
 }
+
+own.treeundo = (editor) => editor.undoFiles(false);
+own.treeredo = (editor) => editor.undoFiles(true);
