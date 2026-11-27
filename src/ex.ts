@@ -984,18 +984,18 @@ export const commands: Record<string, Command> = {
 		const register = parts[1];
 		const lines = parts[2] ? Number(parts[2]) : undefined;
 		const start = lines ? to : from;
-		const end = lines ? Math.min(editor.last, to + lines - 1) : to;
+		const end = lines ? Math.min(editor.buffer.last, to + lines - 1) : to;
 		const r: Range = {linewise: true, from: start, to: end};
 		if (command === "delete") {
-			editor.setRegister(register, editor.rangeText(r), true, "delete");
+			editor.setRegister(register, editor.buffer.rangeText(r), true, "delete");
 			editor.deleteRange(r);
-			const line = Math.min(start, editor.last);
+			const line = Math.min(start, editor.buffer.last);
 			editor.window.cursor = {
 				line,
 				col: firstNonBlank(editor.buffer.lines[line]),
 			};
 		} else {
-			editor.setRegister(register, editor.rangeText(r), true, "yank");
+			editor.setRegister(register, editor.buffer.rangeText(r), true, "yank");
 		}
 	},
 
@@ -1044,7 +1044,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	retab(editor, {arg, bang, range}) {
-		const [start, end] = range ?? [0, editor.last];
+		const [start, end] = range ?? [0, editor.buffer.last];
 		Operators.retab(editor, start, end, arg, bang);
 	},
 
@@ -1059,14 +1059,14 @@ export const commands: Record<string, Command> = {
 	global(editor, {command, tail, bang, range}) {
 		Commands.global(
 			editor,
-			range ?? [0, editor.last],
+			range ?? [0, editor.buffer.last],
 			tail.replace(/^!/, ""),
 			command === "vglobal" || bang,
 		);
 	},
 
 	sort(editor, {arg, bang, range}) {
-		const [first, final] = range ?? [0, editor.last];
+		const [first, final] = range ?? [0, editor.buffer.last];
 		const flags = /^([inur]*)$/.exec(arg.replaceAll(" ", ""));
 		if (!flags) {
 			editor.error(`E474: Invalid argument: ${arg}`);
@@ -1149,7 +1149,9 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		let offset = 0;
-		for (let line = from; line <= to && line + offset <= editor.last; line++) {
+		for (let line = from;
+			line <= to && line + offset <= editor.buffer.last;
+			line++) {
 			const size = editor.buffer.lines.length;
 			editor.window.cursor = {line: line + offset, col: 0};
 			run();

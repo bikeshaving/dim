@@ -1125,10 +1125,6 @@ export class Editor {
 		);
 	}
 
-	get last(): number {
-		return this.buffer.lines.length - 1;
-	}
-
 	// Whether long lines go on to further rows.
 	get wraps(): boolean {
 		return this.options.wrap && !this.buffer.tabular;
@@ -1412,14 +1408,6 @@ export class Editor {
 		return true;
 	}
 
-	text(): string {
-		if (this.buffer.lines.length === 1 && this.buffer.lines[0] === "") {
-			return "";
-		}
-		const newline = this.buffer.dos ? "\r\n" : "\n";
-		return this.buffer.lines.join(newline) + (this.buffer.eol ? newline : "");
-	}
-
 	open(path: string): void {
 		if (isImagePath(path) && this.host.imageData) {
 			this.ui.viewing = path;
@@ -1464,7 +1452,7 @@ export class Editor {
 		if (content !== undefined) {
 			this.loadUndo(path);
 			const place = this.session.lastPlaces.get(resolve(this.cwd(), path));
-			if (place && place[0] <= this.last) {
+			if (place && place[0] <= this.buffer.last) {
 				this.window.cursor = {line: place[0], col: place[1]};
 				this.window.openFoldAtCursor = true;
 			}
@@ -1515,7 +1503,7 @@ export class Editor {
 			line: number,
 			rows: Row[] | undefined,
 		): void => {
-			if (rows?.length && line >= 0 && line <= this.last) {
+			if (rows?.length && line >= 0 && line <= this.buffer.last) {
 				side.set(line, [...(side.get(line) ?? []), ...rows]);
 			}
 		};
@@ -1536,7 +1524,7 @@ export class Editor {
 	// its first line.
 	rowsAbove(line: number): Row[] {
 		const {above} = this.around();
-		if (!above.size || line > this.last) {
+		if (!above.size || line > this.buffer.last) {
 			return NO_ROWS;
 		}
 		const fold = this.buffer.folds.closedAt(line);
@@ -1545,7 +1533,9 @@ export class Editor {
 
 	rowsBelow(line: number): Row[] {
 		const {below} = this.around();
-		return !below.size || line > this.last || this.buffer.folds.closedAt(line)
+		return !below.size ||
+			line > this.buffer.last ||
+			this.buffer.folds.closedAt(line)
 			? NO_ROWS
 			: below.get(line) ?? NO_ROWS;
 	}
@@ -1973,7 +1963,10 @@ export class Editor {
 		}
 		this.keys.pending = [];
 		Windows.focusPane(this, "editor");
-		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
+		line = Folding.rowStart(
+			this,
+			Math.max(0, Math.min(this.buffer.last, line)),
+		);
 		const col = colFromDisplay(
 			this.buffer.lines[line],
 			column,
@@ -1995,7 +1988,10 @@ export class Editor {
 		if (this.mode !== "normal" && !this.selecting) {
 			return;
 		}
-		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
+		line = Folding.rowStart(
+			this,
+			Math.max(0, Math.min(this.buffer.last, line)),
+		);
 		const col = colFromDisplay(
 			this.buffer.lines[line],
 			column,
@@ -2239,21 +2235,6 @@ export class Editor {
 		return {line: pos.line + parts.length - 1, col: last.length};
 	}
 
-	rangeText(range: Range): string {
-		if (range.linewise) {
-			return this.buffer.lines.slice(range.from, range.to + 1).join("\n");
-		}
-		const {start, end} = range;
-		if (start.line === end.line) {
-			return this.buffer.lines[start.line].slice(start.col, end.col);
-		}
-		return [
-			this.buffer.lines[start.line].slice(start.col),
-			...this.buffer.lines.slice(start.line + 1, end.line),
-			this.buffer.lines[end.line].slice(0, end.col),
-		].join("\n");
-	}
-
 	deleteRange(range: Range): void {
 		this.change();
 		if (range.linewise) {
@@ -2368,18 +2349,6 @@ export class Editor {
 		return this.registers.get(name.toLowerCase());
 	}
 
-	getMark(name: string): Pos | undefined {
-		const mark = this.buffer.marks.get(name === "`" ? "'" : name);
-		if (!mark) {
-			return undefined;
-		}
-		const line = Math.min(this.last, mark.line);
-		return {
-			line,
-			col: Math.min(mark.col, Math.max(0, this.buffer.lines[line].length - 1)),
-		};
-	}
-
 	setJump(): void {
 		const {line, col} = this.window.cursor;
 		const path = this.buffer.filename;
@@ -2445,7 +2414,10 @@ export class Editor {
 			}
 			this.open(path);
 		}
-		this.window.cursor = {line: Math.max(0, Math.min(this.last, line)), col};
+		this.window.cursor = {
+			line: Math.max(0, Math.min(this.buffer.last, line)),
+			col,
+		};
 		this.window.openFoldAtCursor = true;
 		return true;
 	}
@@ -2577,7 +2549,7 @@ export class Editor {
 		}
 		Windows.withWindow(this, old, () => {
 			Buffers.useBuffer(this, buffer);
-			this.window.cursor = {line: this.last, col: 0};
+			this.window.cursor = {line: this.buffer.last, col: 0};
 		});
 	}
 
@@ -2681,7 +2653,8 @@ export class Editor {
 						const sign = key === "<C-d>" ? 1 : -1;
 						if (
 							sign > 0
-								? Folding.rowEnd(this, this.window.cursor.line) >= this.last
+								? Folding.rowEnd(this, this.window.cursor.line) >=
+									this.buffer.last
 								: Folding.rowStart(this, this.window.cursor.line) <= 0
 						) {
 							return;
@@ -3000,7 +2973,7 @@ export class Editor {
 						return null;
 					}
 					motion.kind = to.col === undefined ? "linewise" : "exclusive";
-					const line = Math.max(0, Math.min(this.last, to.line));
+					const line = Math.max(0, Math.min(this.buffer.last, to.line));
 					return {
 						line,
 						col: Math.max(

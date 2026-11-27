@@ -5,6 +5,7 @@
 import type {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
+import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
@@ -117,5 +118,44 @@ export class Buffer {
 		this.changeOpen = false;
 		this.ext = undefined;
 		this.number = number;
+	}
+
+	get last(): number {
+		return this.lines.length - 1;
+	}
+
+	text(): string {
+		if (this.lines.length === 1 && this.lines[0] === "") {
+			return "";
+		}
+		const newline = this.dos ? "\r\n" : "\n";
+		return this.lines.join(newline) + (this.eol ? newline : "");
+	}
+
+	rangeText(range: Range): string {
+		if (range.linewise) {
+			return this.lines.slice(range.from, range.to + 1).join("\n");
+		}
+		const {start, end} = range;
+		if (start.line === end.line) {
+			return this.lines[start.line].slice(start.col, end.col);
+		}
+		return [
+			this.lines[start.line].slice(start.col),
+			...this.lines.slice(start.line + 1, end.line),
+			this.lines[end.line].slice(0, end.col),
+		].join("\n");
+	}
+
+	getMark(name: string): Pos | undefined {
+		const mark = this.marks.get(name === "`" ? "'" : name);
+		if (!mark) {
+			return undefined;
+		}
+		const line = Math.min(this.last, mark.line);
+		return {
+			line,
+			col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1)),
+		};
 	}
 }

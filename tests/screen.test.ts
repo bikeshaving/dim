@@ -111,7 +111,7 @@ const KEYS = [
 
 function check(editor: Editor): void {
 	const height = editor.window.height;
-	const last = editor.last;
+	const last = editor.buffer.last;
 	const rows = Screen.screenRows(editor);
 	assert.equal(rows.length, height, "the screen is full");
 	assert.equal(

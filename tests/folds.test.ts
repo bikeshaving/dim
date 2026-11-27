@@ -41,7 +41,7 @@ const PLAIN = Array.from({length: 40}, (_, i) => `line ${i}`).join("\n");
 function rows(editor: Editor, count: number): number[] {
 	const out: number[] = [];
 	for (let i = 0, line = editor.window.top;
-		i < count && line <= editor.last;
+		i < count && line <= editor.buffer.last;
 		i++) {
 		out.push(line);
 		line = Folding.nextRow(editor, line);
@@ -427,8 +427,10 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 			editor.feedKeys("<Esc>");
 			for (const fold of editor.buffer.folds.list) {
 				assert.ok(
-					fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last,
-					`${key}: fold ${fold.from}-${fold.to} of ${editor.last}`,
+					fold.from >= 0 &&
+					fold.from < fold.to &&
+					fold.to <= editor.buffer.last,
+					`${key}: fold ${fold.from}-${fold.to} of ${editor.buffer.last}`,
 				);
 			}
 			assert.equal(
@@ -583,8 +585,10 @@ test("random edits keep syntax folds in bounds", () => {
 			editor.feedKeys(`${key}<Esc>`);
 			for (const fold of editor.buffer.folds.list) {
 				assert.ok(
-					fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last,
-					`${key}: fold ${fold.from}-${fold.to} of ${editor.last}`,
+					fold.from >= 0 &&
+					fold.from < fold.to &&
+					fold.to <= editor.buffer.last,
+					`${key}: fold ${fold.from}-${fold.to} of ${editor.buffer.last}`,
 				);
 			}
 			assert.equal(

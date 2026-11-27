@@ -1030,7 +1030,7 @@ export function mountView(
 			pane.screen = screen;
 		}
 		const bottom = Math.min(
-			editor.last,
+			editor.buffer.last,
 			screen[screen.length - 1]?.line ?? top,
 		);
 		const rows = new Map<number, Segment[]>();
@@ -1059,9 +1059,10 @@ export function mountView(
 			: undefined;
 		elements.forEach((rowElement, index) => {
 			const at =
-				screen[index] ?? {line: editor.last + 1, part: 0, from: 0, to: 0};
+				screen[index] ??
+				{line: editor.buffer.last + 1, part: 0, from: 0, to: 0};
 			const {line} = at;
-			if (line > editor.last) {
+			if (line > editor.buffer.last) {
 				setMarks(rowElement, undefined, []);
 				if (pane.rowState.get(rowElement)?.key !== "~") {
 					setClass(rowElement, "row");
@@ -1503,7 +1504,8 @@ export function mountView(
 			);
 		}
 		let row =
-			lead + pane.screen.filter((each) => each.line <= editor.last).length;
+			lead +
+			pane.screen.filter((each) => each.line <= editor.buffer.last).length;
 		for (const part of below) {
 			row = glimpse(row, part);
 		}
@@ -1519,8 +1521,10 @@ export function mountView(
 			pane.lead,
 		);
 		const at = pane.screen[row];
-		const line = at && at.line <= editor.last ? at.line : editor.last;
-		const start = at && at.line <= editor.last
+		const line = at && at.line <= editor.buffer.last
+			? at.line
+			: editor.buffer.last;
+		const start = at && at.line <= editor.buffer.last
 			? displayCol(editor.buffer.lines[line], at.from, editor.options.tabstop)
 			: 0;
 		const column =
@@ -1942,7 +1946,10 @@ export function mountView(
 		const height = paneHeight * 2;
 		const notes = editor.fileDiagnostics;
 		const lastRow =
-			pane.screen.filter((row) => row.line <= editor.last).at(-1)?.line ??
+			pane
+				.screen.filter((row) => row.line <= editor.buffer.last)
+				.at(-1)
+				?.line ??
 			editor.window.top;
 		const key = `${height}\u0000${editor.revision}\u0000${editor.window.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.window.cursor.line}`;
 		if (key === pane.mapKey) {
@@ -1968,16 +1975,17 @@ export function mountView(
 		ctx.fillStyle = dark ? "#303030" : "#e4e4e4";
 		const bandTop = Math.floor(editor.window.top / scale);
 		const bandBottom = Math.ceil(
-			(Folding.foldEnd(editor, Math.min(editor.last, lastRow)) + 1) / scale,
+			(Folding.foldEnd(editor, Math.min(editor.buffer.last, lastRow)) + 1) /
+			scale,
 		);
 		ctx.fillRect(0, bandTop, MAP_WIDTH * 2, Math.max(1, bandBottom - bandTop));
 		const {tabstop} = editor.options;
 		for (let y = 0; y < height; y++) {
 			const first = Math.floor(y * scale);
-			if (first > editor.last) {
+			if (first > editor.buffer.last) {
 				break;
 			}
-			const end = Math.min(editor.last, Math.ceil((y + 1) * scale) - 1);
+			const end = Math.min(editor.buffer.last, Math.ceil((y + 1) * scale) - 1);
 			let error = false;
 			for (let line = first; line <= end; line++) {
 				error ||= errors.has(line);
@@ -2472,7 +2480,7 @@ export function mountView(
 		const box = pane.minimap.getBoundingClientRect();
 		const scale = Math.max(1, editor.buffer.lines.length / (box.height * 2));
 		const y = Math.max(0, Math.min(box.height - 1, event.clientY - box.top));
-		editor.click(Math.min(editor.last, Math.floor(y * 2 * scale)), 0);
+		editor.click(Math.min(editor.buffer.last, Math.floor(y * 2 * scale)), 0);
 		editor.feed("zz");
 	}
 

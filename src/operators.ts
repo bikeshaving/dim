@@ -668,7 +668,7 @@ export function applyOperator(
 				CommandLine.startCmdline(
 					editor,
 					":",
-					`${from === editor.window.cursor.line ? "." : from + 1}${to === from ? "" : to === editor.last ? ",$" : `,${from === editor.window.cursor.line ? `.+${to - from}` : to + 1}`}!`,
+					`${from === editor.window.cursor.line ? "." : from + 1}${to === from ? "" : to === editor.buffer.last ? ",$" : `,${from === editor.window.cursor.line ? `.+${to - from}` : to + 1}`}!`,
 				);
 			} else {
 				const at = {...editor.window.cursor};
@@ -712,7 +712,7 @@ export function applyOperator(
 			}
 			editor.setRegister(
 				register,
-				editor.rangeText(range),
+				editor.buffer.rangeText(range),
 				range.linewise,
 				"yank",
 			);
@@ -727,13 +727,13 @@ export function applyOperator(
 			}
 			editor.setRegister(
 				register,
-				editor.rangeText(range),
+				editor.buffer.rangeText(range),
 				range.linewise,
 				"delete",
 			);
 			editor.deleteRange(range);
 			if (range.linewise) {
-				const line = Math.min(range.from, editor.last);
+				const line = Math.min(range.from, editor.buffer.last);
 				editor.window.cursor = {
 					line,
 					col: firstNonBlank(editor.buffer.lines[line]),
@@ -747,7 +747,7 @@ export function applyOperator(
 			if (!empty) {
 				editor.setRegister(
 					register,
-					editor.rangeText(range),
+					editor.buffer.rangeText(range),
 					range.linewise,
 					"delete",
 				);
@@ -932,7 +932,7 @@ export function put(
 		);
 		rows.forEach((row, index) => {
 			const at = line + index;
-			if (at > editor.last) {
+			if (at > editor.buffer.last) {
 				editor.buffer.lines.push("");
 			}
 			let text = editor.buffer.lines[at];
@@ -981,7 +981,7 @@ export function join(
 	count: number,
 	spaces: boolean,
 ): boolean {
-	const last = Math.min(editor.last, line + Math.max(1, count - 1));
+	const last = Math.min(editor.buffer.last, line + Math.max(1, count - 1));
 	if (last === line) {
 		return false;
 	}

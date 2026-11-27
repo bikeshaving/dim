@@ -27,7 +27,7 @@ export function nextWordStart(editor: Editor, p: Pos, big: boolean): Pos {
 	}
 	while (true) {
 		if (col >= editor.buffer.lines[line].length) {
-			if (line === editor.last) {
+			if (line === editor.buffer.last) {
 				return {line, col: editor.buffer.lines[line].length};
 			}
 			line++;
@@ -61,7 +61,7 @@ export function stepForward(editor: Editor, p: Pos): Pos | null {
 	if (p.col < editor.buffer.lines[p.line].length) {
 		return {line: p.line, col: p.col + 1};
 	}
-	if (p.line === editor.last) {
+	if (p.line === editor.buffer.last) {
 		return null;
 	}
 	return {line: p.line + 1, col: 0};
@@ -136,7 +136,7 @@ export function scanBracket(
 			if (p.col + 1 < editor.buffer.lines[p.line].length) {
 				return {line: p.line, col: p.col + 1};
 			}
-			for (let line = p.line + 1; line <= editor.last; line++) {
+			for (let line = p.line + 1; line <= editor.buffer.last; line++) {
 				if (editor.buffer.lines[line].length) {
 					return {line, col: 0};
 				}
@@ -236,7 +236,7 @@ export function textObject(
 		case "a":
 			return argumentObject(editor, inner);
 		case "e":
-			return {linewise: true, from: 0, to: editor.last};
+			return {linewise: true, from: 0, to: editor.buffer.last};
 	}
 	return null;
 }
@@ -291,7 +291,9 @@ export function tagObject(
 	}
 	const pos = (offset: number): Pos => {
 		let line = 0;
-		while (line < editor.last && offset > editor.buffer.lines[line].length) {
+		while (
+			line < editor.buffer.last && offset > editor.buffer.lines[line].length
+		) {
 			offset -= editor.buffer.lines[line].length + 1;
 			line++;
 		}
@@ -445,17 +447,17 @@ export function paragraphObject(
 	let to = from;
 	const kind = blank(from);
 	while (from > 0 && blank(from - 1) === kind) from--;
-	while (to < editor.last && blank(to + 1) === kind) to++;
+	while (to < editor.buffer.last && blank(to + 1) === kind) to++;
 	const extend = () => {
 		const next = blank(to + 1);
 		to++;
-		while (to < editor.last && blank(to + 1) === next) to++;
+		while (to < editor.buffer.last && blank(to + 1) === next) to++;
 	};
-	for (let i = 1; i < count && to < editor.last; i++) {
+	for (let i = 1; i < count && to < editor.buffer.last; i++) {
 		extend();
 	}
 	if (!inner) {
-		if (to < editor.last) {
+		if (to < editor.buffer.last) {
 			extend();
 		} else {
 			while (from > 0 && blank(from - 1)) from--;
@@ -469,7 +471,7 @@ export function paragraphObject(
 export function sentenceStarts(editor: Editor): Pos[] {
 	const starts: Pos[] = [];
 	let fresh = true;
-	for (let line = 0; line <= editor.last; line++) {
+	for (let line = 0; line <= editor.buffer.last; line++) {
 		const text = editor.buffer.lines[line];
 		if (!text.trim()) {
 			if (line === 0 || editor.buffer.lines[line - 1].trim()) {
@@ -495,7 +497,10 @@ export function sentenceObject(editor: Editor, inner: boolean): Range {
 		{line: 0, col: 0};
 	let end =
 		starts.find((other) => before(editor.window.cursor, other)) ??
-		{line: editor.last, col: editor.buffer.lines[editor.last].length};
+		{
+			line: editor.buffer.last,
+			col: editor.buffer.lines[editor.buffer.last].length,
+		};
 	if (inner || end.col === 0) {
 		while (
 			before(start, end) &&
@@ -523,7 +528,7 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 	while (from > 0 && width(from - 1) >= own) {
 		from--;
 	}
-	while (to < editor.last && width(to + 1) >= own) {
+	while (to < editor.buffer.last && width(to + 1) >= own) {
 		to++;
 	}
 	while (to > line && !editor.buffer.lines[to].trim()) {

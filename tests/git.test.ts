@@ -172,7 +172,7 @@ test("git grep search finds lines in tracked and new files", async () => {
 
 const shown = (editor: Editor): string[] =>
 	Screen.screenRows(editor)
-		.filter((row) => row.line <= editor.last)
+		.filter((row) => row.line <= editor.buffer.last)
 		.map((row) =>
 			row.between === undefined
 				? editor.buffer.lines[row.line].slice(row.from, row.to)
@@ -517,7 +517,9 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// A shut branch is one row: this branch's heading and two commits,
 		// an empty line, and a bar each for the main branch and the other two.
 		assert.equal(
-			Screen.screenRows(editor).filter((row) => row.line <= editor.last).length,
+			Screen.screenRows(editor)
+				.filter((row) => row.line <= editor.buffer.last)
+				.length,
 			7,
 		);
 		// ]] and [[ go from heading to heading.

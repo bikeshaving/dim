@@ -242,7 +242,7 @@ export const normal: Record<string, Key> = {
 				if (select) {
 					const shape = select;
 					const line = Math.min(
-						editor.last,
+						editor.buffer.last,
 						editor.window.cursor.line + shape.lines,
 					);
 					editor.mode = shape.linewise
@@ -647,7 +647,7 @@ export const normal: Record<string, Key> = {
 				Operators.put(editor, register, key === "gP", n);
 				if (reg?.linewise) {
 					const after = Math.min(
-						editor.last,
+						editor.buffer.last,
 						(key === "gP" ? line : editor.window.cursor.line) +
 						editor.buffer.lines.length -
 						size,
@@ -1147,7 +1147,9 @@ export const visual: Record<string, Key> = {
 		return {
 			run: () => {
 				const range = Visual.visualRange(editor);
-				const pattern = escapeVim(editor.rangeText(range).split("\n")[0]);
+				const pattern = escapeVim(
+					editor.buffer.rangeText(range).split("\n")[0],
+				);
 				Visual.exitVisual(editor);
 				editor.search.last = {pattern, forward: key === "*"};
 				editor.command.history["/"].push(pattern);
@@ -1358,7 +1360,7 @@ export const visual: Record<string, Key> = {
 				}
 				const range = Visual.visualRange(editor);
 				Visual.exitVisual(editor);
-				const replacedText = editor.rangeText(range);
+				const replacedText = editor.buffer.rangeText(range);
 				editor.deleteRange(range);
 				if (range.linewise) {
 					const text = reg.text;
@@ -1535,7 +1537,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			editor.change();
 			editor.buffer.lines[line] =
 				text.slice(0, col) + text.slice(charEnd(text, col));
-		} else if (line < editor.last) {
+		} else if (line < editor.buffer.last) {
 			editor.change();
 			editor.buffer.lines.splice(line, 2, text + editor.buffer.lines[line + 1]);
 		}
@@ -1602,7 +1604,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 
 	"<Up>"(editor, {key, line}) {
 		const target = line + (key === "<Up>" ? -1 : 1);
-		if (target >= 0 && target <= editor.last) {
+		if (target >= 0 && target <= editor.buffer.last) {
 			editor.window.cursor = {
 				line: target,
 				col: colFromDisplay(

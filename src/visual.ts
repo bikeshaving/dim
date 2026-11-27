@@ -84,8 +84,8 @@ export function shownSelection(
 		editor.mode !== "cmdline" ||
 		!editor.command.selected ||
 		!last ||
-		last.cursor.line > editor.last ||
-		last.anchor.line > editor.last
+		last.cursor.line > editor.buffer.last ||
+		last.anchor.line > editor.buffer.last
 	) {
 		return undefined;
 	}
@@ -111,7 +111,7 @@ export function visualRange(editor: Editor): Range {
 		};
 	}
 	const endText = editor.buffer.lines[end.line];
-	if (end.col >= endText.length && end.line < editor.last) {
+	if (end.col >= endText.length && end.line < editor.buffer.last) {
 		return {
 			linewise: false,
 			start: {...start},

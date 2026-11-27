@@ -219,7 +219,7 @@ export function formatLines(
 		editor.change();
 		editor.buffer.lines.splice(from, to - from + 1, ...wrapped);
 		editor.window.cursor = {
-			line: Math.min(editor.last, from + wrapped.length - 1),
+			line: Math.min(editor.buffer.last, from + wrapped.length - 1),
 			col: 0,
 		};
 		editor.window.cursor.col =

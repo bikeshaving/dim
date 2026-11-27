@@ -39,7 +39,7 @@ function editorWith(
 
 const shown = (editor: Editor): string[] =>
 	Screen.screenRows(editor)
-		.filter((row) => row.line <= editor.last)
+		.filter((row) => row.line <= editor.buffer.last)
 		.map((row) =>
 			row.between
 				? `| ${row.between.text}`

@@ -39,10 +39,10 @@ export function nextRow(editor: Editor, line: number): number {
 
 export function moveRows(editor: Editor, line: number, count: number): number {
 	if (!editor.buffer.folds.hasClosed) {
-		return Math.max(0, Math.min(editor.last, line + count));
+		return Math.max(0, Math.min(editor.buffer.last, line + count));
 	}
-	let at = rowStart(editor, Math.max(0, Math.min(editor.last, line)));
-	for (let i = 0; i < count && rowEnd(editor, at) < editor.last; i++) {
+	let at = rowStart(editor, Math.max(0, Math.min(editor.buffer.last, line)));
+	for (let i = 0; i < count && rowEnd(editor, at) < editor.buffer.last; i++) {
 		at = nextRow(editor, at);
 	}
 	for (let i = 0; i < -count && at > 0; i++) {
@@ -99,7 +99,7 @@ export function foldBar(
 	}
 	const hidden = fold.to - fold.from + 1 - kept(fold);
 	let scope = "";
-	if (editor.syntax && editor.buffer.filetype && fold.to < editor.last) {
+	if (editor.syntax && editor.buffer.filetype && fold.to < editor.buffer.last) {
 		editor.buffer.parsed.setFiletype(editor.buffer.filetype);
 		editor.buffer.parsed.update(
 			editor.buffer.lines,
@@ -309,7 +309,7 @@ export function settleFolds(editor: Editor): void {
 	} else {
 		const line = rowStart(
 			editor,
-			Math.max(0, Math.min(editor.last, editor.window.cursor.line)),
+			Math.max(0, Math.min(editor.buffer.last, editor.window.cursor.line)),
 		);
 		if (line !== editor.window.cursor.line) {
 			editor.window.cursor = {line, col: editor.window.cursor.col};

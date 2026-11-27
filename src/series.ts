@@ -53,7 +53,7 @@ export function glimpse(
 		Folding.refold(editor);
 		editor.window.top = end ? Screen.lastTop(editor) : 0;
 		const rows = Screen.screenRows(editor)
-			.filter((row) => row.line <= editor.last)
+			.filter((row) => row.line <= editor.buffer.last)
 			.length;
 		// A file that ends above has its name over it only if all of it shows.
 		return {
@@ -92,7 +92,9 @@ export function neighbours(editor: Editor): {
 	const spare = Math.max(0, room);
 	room =
 		editor.window.height -
-		Screen.screenRows(editor).filter((row) => row.line <= editor.last).length;
+		Screen.screenRows(editor)
+			.filter((row) => row.line <= editor.buffer.last)
+			.length;
 	for (let i = at + 1; i < editor.seriesHere.length && room > 1; i++) {
 		const part = glimpse(editor, editor.seriesHere[i], room - 1, false);
 		if (part) {
@@ -125,7 +127,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 	}
 	const lead = editor.window.lead || 0;
 	const used = Screen.screenRows(editor)
-		.filter((row) => row.line <= editor.last)
+		.filter((row) => row.line <= editor.buffer.last)
 		.length;
 	const page = editor.buffers.find((each) => each.page === path);
 	if (page) {
@@ -146,7 +148,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		// Its name goes under the last row of the file left.
 		setLead(editor, jump ? 1 : lead + used + 1);
 	} else {
-		const last = Folding.rowStart(editor, editor.last);
+		const last = Folding.rowStart(editor, editor.buffer.last);
 		editor.window.cursor = {
 			line: last,
 			col: firstNonBlank(editor.buffer.lines[last]),
@@ -164,7 +166,10 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		if (editor.window.top === 0) {
 			setLead(
 				editor,
-				Math.max(0, room - Screen.rowsBetween(editor, 0, editor.last + 1)),
+				Math.max(
+					0,
+					room - Screen.rowsBetween(editor, 0, editor.buffer.last + 1),
+				),
 			);
 		}
 	}
@@ -190,7 +195,7 @@ export function acrossSeries(
 	const down =
 		key === "]f" ||
 		(DOWN_KEYS.has(key) &&
-			Folding.rowEnd(editor, editor.window.cursor.line) >= editor.last);
+			Folding.rowEnd(editor, editor.window.cursor.line) >= editor.buffer.last);
 	const up =
 		key === "[f" ||
 		(UP_KEYS.has(key) &&
@@ -229,7 +234,7 @@ export function scrollRows(editor: Editor, count: number): void {
 		at >= 0 &&
 		count > 0 &&
 		at + 1 < editor.seriesHere.length &&
-		editor.window.top >= Folding.rowStart(editor, editor.last)
+		editor.window.top >= Folding.rowStart(editor, editor.buffer.last)
 	) {
 		cross(editor, true);
 		return;

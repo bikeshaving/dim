@@ -43,7 +43,7 @@ function vertical(editor: Editor, sign: number): Motion {
 		move: (p, c) => {
 			if (
 				sign > 0
-					? Folding.rowEnd(editor, p.line) >= editor.last
+					? Folding.rowEnd(editor, p.line) >= editor.buffer.last
 					: Folding.rowStart(editor, p.line) <= 0
 			) {
 				return null;
@@ -63,7 +63,7 @@ function lineStart(editor: Editor, sign: number): Motion {
 		move: (p, c) => {
 			if (
 				sign > 0
-					? Folding.rowEnd(editor, p.line) >= editor.last
+					? Folding.rowEnd(editor, p.line) >= editor.buffer.last
 					: Folding.rowStart(editor, p.line) <= 0
 			) {
 				return null;
@@ -146,7 +146,7 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "linewise",
 			move: (p, c) => {
-				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				const line = Math.min(editor.buffer.last, p.line + (c ?? 1) - 1);
 				return {line, col: firstNonBlank(editor.buffer.lines[line])};
 			},
 		};
@@ -171,7 +171,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "inclusive",
 			toEnd: true,
 			move: (p, c) => {
-				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				const line = Math.min(editor.buffer.last, p.line + (c ?? 1) - 1);
 				return {line, col: Math.max(0, length(editor, line) - 1)};
 			},
 		};
@@ -181,7 +181,7 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: "inclusive",
 			move: (p, c) => {
-				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
+				const line = Math.min(editor.buffer.last, p.line + (c ?? 1) - 1);
 				return {
 					line,
 					col: Math.max(0, editor.buffer.lines[line].trimEnd().length - 1),
@@ -328,8 +328,8 @@ export const motions: Record<string, MotionKey> = {
 			jump: true,
 			move: (_p, c) => {
 				const line = c === undefined
-					? editor.last
-					: Math.min(editor.last, c - 1);
+					? editor.buffer.last
+					: Math.min(editor.buffer.last, c - 1);
 				return {line, col: firstNonBlank(editor.buffer.lines[line])};
 			},
 		};
@@ -340,7 +340,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			jump: true,
 			move: (_p, c) => {
-				const line = c === undefined ? 0 : Math.min(editor.last, c - 1);
+				const line = c === undefined ? 0 : Math.min(editor.buffer.last, c - 1);
 				return {line, col: firstNonBlank(editor.buffer.lines[line])};
 			},
 		};
@@ -356,7 +356,7 @@ export const motions: Record<string, MotionKey> = {
 					Math.floor((editor.window.height - 1) / 2),
 				);
 				const {screen, low, high} = Screen.cursorRows(editor, scrolloff);
-				const shown = screen.filter((row) => row.line <= editor.last);
+				const shown = screen.filter((row) => row.line <= editor.buffer.last);
 				const bottom = screen[Screen.cursorRows(editor, 0).high].line;
 				let line: number;
 				if (key === "H") {
@@ -463,10 +463,10 @@ export const motions: Record<string, MotionKey> = {
 				for (let i = 0; i < (c ?? 1); i++) {
 					if (forward) {
 						while (
-							line < editor.last && editor.buffer.lines[line] === ""
+							line < editor.buffer.last && editor.buffer.lines[line] === ""
 						) line++;
 						while (
-							line < editor.last && editor.buffer.lines[line] !== ""
+							line < editor.buffer.last && editor.buffer.lines[line] !== ""
 						) line++;
 					} else {
 						while (line > 0 && editor.buffer.lines[line] === "") line--;
@@ -474,7 +474,9 @@ export const motions: Record<string, MotionKey> = {
 					}
 				}
 				if (
-					forward && line === editor.last && editor.buffer.lines[line] !== ""
+					forward &&
+					line === editor.buffer.last &&
+					editor.buffer.lines[line] !== ""
 				) {
 					return {
 						line,
@@ -555,8 +557,8 @@ export const motions: Record<string, MotionKey> = {
 				return to ??
 					(key === ")"
 						? {
-							line: editor.last,
-							col: Math.max(0, length(editor, editor.last) - 1),
+							line: editor.buffer.last,
+							col: Math.max(0, length(editor, editor.buffer.last) - 1),
 						}
 						: {line: 0, col: 0});
 			}),
@@ -573,12 +575,12 @@ export const motions: Record<string, MotionKey> = {
 				let line = p.line + step;
 				while (
 					line > 0 &&
-					line < editor.last &&
+					line < editor.buffer.last &&
 					editor.buffer.lines[line][0] !== brace
 				) {
 					line += step;
 				}
-				return {line: Math.max(0, Math.min(editor.last, line)), col: 0};
+				return {line: Math.max(0, Math.min(editor.buffer.last, line)), col: 0};
 			}),
 		};
 	},
@@ -669,7 +671,7 @@ export const motions: Record<string, MotionKey> = {
 			move: (_, c) => {
 				let offset = (c ?? 1) - 1;
 				let line = 0;
-				while (line < editor.last && offset > length(editor, line)) {
+				while (line < editor.buffer.last && offset > length(editor, line)) {
 					offset -= length(editor, line) + 1;
 					line++;
 				}
@@ -728,7 +730,7 @@ export const motions: Record<string, MotionKey> = {
 					}
 					editor.buffer.marks.set(name, {...editor.window.cursor});
 				}
-				const mark = editor.getMark(name);
+				const mark = editor.buffer.getMark(name);
 				if (!mark) {
 					editor.error("E20: Mark not set");
 					return null;

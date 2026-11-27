@@ -115,10 +115,10 @@ export function exOne(editor: Editor, input: string): void {
 			base = editor.window.cursor.line;
 			i++;
 		} else if (ch === "$") {
-			base = editor.last;
+			base = editor.buffer.last;
 			i++;
 		} else if (ch === "'") {
-			const mark = editor.getMark(s[i + 1] ?? "");
+			const mark = editor.buffer.getMark(s[i + 1] ?? "");
 			i += 2;
 			if (!mark) {
 				editor.error("E20: Mark not set");
@@ -165,7 +165,7 @@ export function exOne(editor: Editor, input: string): void {
 
 	let range: [number, number] | undefined;
 	if (s[0] === "%") {
-		range = [0, editor.last];
+		range = [0, editor.buffer.last];
 		i = 1;
 	} else {
 		const first = address();
@@ -190,7 +190,7 @@ export function exOne(editor: Editor, input: string): void {
 		if (range[0] > range[1]) {
 			range = [range[1], range[0]];
 		}
-		if (range[0] < -1 || range[1] > editor.last) {
+		if (range[0] < -1 || range[1] > editor.buffer.last) {
 			editor.error("E16: Invalid range");
 			return;
 		}
@@ -199,7 +199,7 @@ export function exOne(editor: Editor, input: string): void {
 
 	const rest = s.slice(i);
 	if (rest.startsWith("=")) {
-		editor.info(String((range ? range[1] : editor.last) + 1));
+		editor.info(String((range ? range[1] : editor.buffer.last) + 1));
 		return;
 	}
 	if (rest.startsWith("@")) {
@@ -244,7 +244,7 @@ export function exOne(editor: Editor, input: string): void {
 			if (!editor.buffer.lines.length) {
 				editor.buffer.lines.push("");
 			}
-			const line = Math.min(range[0], editor.last);
+			const line = Math.min(range[0], editor.buffer.last);
 			editor.window.cursor = {
 				line,
 				col: firstNonBlank(editor.buffer.lines[line]),
@@ -379,7 +379,7 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 	fire(editor, "BufWritePre", path);
 	fire(editor, "BufWrite", path);
 	editor.closeChange();
-	const text = editor.text();
+	const text = editor.buffer.text();
 	try {
 		editor.host.write(path, text);
 	} catch (error) {
@@ -603,19 +603,21 @@ export function lineAddress(editor: Editor, text: string): number | undefined {
 		return undefined;
 	}
 	const [, base, shift] = parts;
-	const mark = base?.startsWith("'") ? editor.getMark(base[1]) : undefined;
+	const mark = base?.startsWith("'")
+		? editor.buffer.getMark(base[1])
+		: undefined;
 	if (base?.startsWith("'") && !mark) {
 		return undefined;
 	}
 	const line = base === undefined || base === "."
 		? editor.window.cursor.line
-		: base === "$" ? editor.last : mark ? mark.line : Number(base) - 1;
+		: base === "$" ? editor.buffer.last : mark ? mark.line : Number(base) - 1;
 	const by = shift
 		? (shift.length === 1 ? 1 : Number(shift.slice(1))) *
 			(shift[0] === "-" ? -1 : 1)
 		: 0;
 	const at = line + by;
-	return at < -1 || at > editor.last ? undefined : at;
+	return at < -1 || at > editor.buffer.last ? undefined : at;
 }
 
 // :g/pattern/command runs a command on every line that matches, and
@@ -663,7 +665,7 @@ export function global(
 	// Lines the command adds or removes shift the ones still to come.
 	let offset = 0;
 	for (const line of found) {
-		if (line + offset < 0 || line + offset > editor.last) {
+		if (line + offset < 0 || line + offset > editor.buffer.last) {
 			continue;
 		}
 		const size = editor.buffer.lines.length;

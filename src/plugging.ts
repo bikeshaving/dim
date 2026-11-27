@@ -425,7 +425,7 @@ export function pluginBuffer(
 					),
 				).line;
 			}
-			const anchor = {line: Math.max(0, Math.min(editor.last, line))};
+			const anchor = {line: Math.max(0, Math.min(editor.buffer.last, line))};
 			// The editor moves an anchor for as long as its plugin keeps
 			// it, and no longer: nothing else says when a plugin is done.
 			// eslint-disable-next-line no-restricted-globals
@@ -442,7 +442,7 @@ export function pluginBuffer(
 						Windows.withWindow(
 							dim,
 							window.id,
-							() => dim.window.cursor.line >= dim.last - 1,
+							() => dim.window.cursor.line >= dim.buffer.last - 1,
 						))
 					.map((window) => window.id);
 			on((editor) => {
@@ -461,7 +461,7 @@ export function pluginBuffer(
 			});
 			for (const id of following) {
 				Windows.withWindow(dim, id, () => {
-					dim.window.cursor = {line: dim.last, col: 0};
+					dim.window.cursor = {line: dim.buffer.last, col: 0};
 					Screen.fixView(dim);
 				});
 			}

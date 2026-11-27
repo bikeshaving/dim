@@ -185,7 +185,7 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 			editor.window.cursor.col,
 		);
 		editor.change();
-		for (let i = block.from; i <= Math.min(block.to, editor.last); i++) {
+		for (let i = block.from; i <= Math.min(block.to, editor.buffer.last); i++) {
 			let text = editor.buffer.lines[i];
 			const width = displayCol(text, text.length, tabstop);
 			if (block.column !== Infinity && width < block.column) {

@@ -131,7 +131,7 @@ export function drawTree(editor: Editor): void {
 		}
 	}
 	if (editor.window.cursor.line !== tree.cursor) {
-		const line = Math.max(0, Math.min(editor.last, tree.cursor));
+		const line = Math.max(0, Math.min(editor.buffer.last, tree.cursor));
 		const row = tree.rows[line];
 		editor.window.cursor = {
 			line,
