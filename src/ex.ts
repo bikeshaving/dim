@@ -1095,7 +1095,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	move(editor, {command, arg, from, to}) {
-		const target = Commands.lineAddress(editor, arg);
+		const target = Commands.lineAddress(editor.window, arg);
 		if (target === undefined) {
 			editor.error(`E14: Invalid address: ${arg}`);
 			return;

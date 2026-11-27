@@ -14,6 +14,7 @@ import {
 	type Pos,
 	vimToRegExp,
 } from "./text.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export function nextWordStart(buffer: Buffer, p: Pos, big: boolean): Pos {
 	let {line, col} = p;
@@ -207,35 +208,35 @@ export function textObject(
 	switch (object) {
 		case "w":
 		case "W":
-			return wordObject(editor, inner, object === "W", count);
+			return wordObject(editor.window, inner, object === "W", count);
 		case '"':
 		case "'":
 		case "`":
-			return quoteObject(editor, inner, object);
+			return quoteObject(editor.window, inner, object);
 		case "(":
 		case ")":
 		case "b":
-			return bracketObject(editor, inner, "(", ")", count);
+			return bracketObject(editor.window, inner, "(", ")", count);
 		case "{":
 		case "}":
 		case "B":
-			return bracketObject(editor, inner, "{", "}", count);
+			return bracketObject(editor.window, inner, "{", "}", count);
 		case "[":
 		case "]":
-			return bracketObject(editor, inner, "[", "]", count);
+			return bracketObject(editor.window, inner, "[", "]", count);
 		case "<":
 		case ">":
-			return bracketObject(editor, inner, "<", ">", count);
+			return bracketObject(editor.window, inner, "<", ">", count);
 		case "p":
-			return paragraphObject(editor, inner, count);
+			return paragraphObject(editor.window, inner, count);
 		case "t":
-			return tagObject(editor, inner, count);
+			return tagObject(editor.window, inner, count);
 		case "s":
-			return sentenceObject(editor, inner);
+			return sentenceObject(editor.window, inner);
 		case "i":
 			return indentObject(editor, inner);
 		case "a":
-			return argumentObject(editor, inner);
+			return argumentObject(editor.window, inner);
 		case "e":
 			return {linewise: true, from: 0, to: editor.buffer.last};
 	}
@@ -244,14 +245,14 @@ export function textObject(
 
 // The tag pair around the cursor: <a>...</a>, or the count-th one out.
 export function tagObject(
-	editor: Editor,
+	window: EditorWindow,
 	inner: boolean,
 	count: number,
 ): Range | null {
-	const text = editor.buffer.lines.join("\n");
-	let at = editor.window.cursor.col;
-	for (let line = 0; line < editor.window.cursor.line; line++) {
-		at += editor.buffer.lines[line].length + 1;
+	const text = window.buffer.lines.join("\n");
+	let at = window.cursor.col;
+	for (let line = 0; line < window.cursor.line; line++) {
+		at += window.buffer.lines[line].length + 1;
 	}
 	const open: Array<{name: string; from: number; to: number}> = [];
 	const around: Array<{
@@ -293,9 +294,9 @@ export function tagObject(
 	const pos = (offset: number): Pos => {
 		let line = 0;
 		while (
-			line < editor.buffer.last && offset > editor.buffer.lines[line].length
+			line < window.buffer.last && offset > window.buffer.lines[line].length
 		) {
-			offset -= editor.buffer.lines[line].length + 1;
+			offset -= window.buffer.lines[line].length + 1;
 			line++;
 		}
 		return {line, col: offset};
@@ -306,13 +307,13 @@ export function tagObject(
 }
 
 export function wordObject(
-	editor: Editor,
+	window: EditorWindow,
 	inner: boolean,
 	big: boolean,
 	count: number,
 ): Range | null {
-	const {line, col} = editor.window.cursor;
-	const text = editor.buffer.lines[line];
+	const {line, col} = window.cursor;
+	const text = window.buffer.lines[line];
 	if (!text.length) {
 		return null;
 	}
@@ -346,12 +347,12 @@ export function wordObject(
 }
 
 export function quoteObject(
-	editor: Editor,
+	window: EditorWindow,
 	inner: boolean,
 	quote: string,
 ): Range | null {
-	const {line, col} = editor.window.cursor;
-	const text = editor.buffer.lines[line];
+	const {line, col} = window.cursor;
+	const text = window.buffer.lines[line];
 	const quotes: number[] = [];
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] === quote && text[i - 1] !== "\\") {
@@ -393,41 +394,28 @@ export function quoteObject(
 }
 
 export function bracketObject(
-	editor: Editor,
+	window: EditorWindow,
 	inner: boolean,
 	open: string,
 	close: string,
 	count: number,
 ): Range | null {
-	const here =
-		editor.buffer.lines[editor.window.cursor.line][editor.window.cursor.col];
+	const here = window.buffer.lines[window.cursor.line][window.cursor.col];
 	let start: Pos | null;
 	if (here === open) {
-		start = {...editor.window.cursor};
+		start = {...window.cursor};
 	} else if (here === close) {
-		start = scanBracket(
-			editor.buffer,
-			editor.window.cursor,
-			open,
-			close,
-			false,
-		);
+		start = scanBracket(window.buffer, window.cursor, open, close, false);
 	} else {
-		start = scanBracket(
-			editor.buffer,
-			editor.window.cursor,
-			open,
-			close,
-			false,
-		);
+		start = scanBracket(window.buffer, window.cursor, open, close, false);
 	}
 	for (let i = 1; i < count && start; i++) {
-		start = scanBracket(editor.buffer, start, open, close, false);
+		start = scanBracket(window.buffer, start, open, close, false);
 	}
 	if (!start) {
 		return null;
 	}
-	const end = scanBracket(editor.buffer, start, open, close, true);
+	const end = scanBracket(window.buffer, start, open, close, true);
 	if (!end) {
 		return null;
 	}
@@ -436,10 +424,10 @@ export function bracketObject(
 	}
 	let innerStart: Pos = {line: start.line, col: start.col + 1};
 	if (
-		innerStart.col >= editor.buffer.lines[start.line].length &&
+		innerStart.col >= window.buffer.lines[start.line].length &&
 		start.line < end.line
 	) {
-		if (editor.buffer.lines[end.line].slice(0, end.col).trim() === "") {
+		if (window.buffer.lines[end.line].slice(0, end.col).trim() === "") {
 			if (end.line - start.line < 2) {
 				return {linewise: false, start: innerStart, end: innerStart};
 			}
@@ -451,26 +439,26 @@ export function bracketObject(
 }
 
 export function paragraphObject(
-	editor: Editor,
+	window: EditorWindow,
 	inner: boolean,
 	count: number,
 ): Range {
-	const blank = (line: number) => editor.buffer.lines[line].trim() === "";
-	let from = editor.window.cursor.line;
+	const blank = (line: number) => window.buffer.lines[line].trim() === "";
+	let from = window.cursor.line;
 	let to = from;
 	const kind = blank(from);
 	while (from > 0 && blank(from - 1) === kind) from--;
-	while (to < editor.buffer.last && blank(to + 1) === kind) to++;
+	while (to < window.buffer.last && blank(to + 1) === kind) to++;
 	const extend = () => {
 		const next = blank(to + 1);
 		to++;
-		while (to < editor.buffer.last && blank(to + 1) === next) to++;
+		while (to < window.buffer.last && blank(to + 1) === next) to++;
 	};
-	for (let i = 1; i < count && to < editor.buffer.last; i++) {
+	for (let i = 1; i < count && to < window.buffer.last; i++) {
 		extend();
 	}
 	if (!inner) {
-		if (to < editor.buffer.last) {
+		if (to < window.buffer.last) {
 			extend();
 		} else {
 			while (from > 0 && blank(from - 1)) from--;
@@ -503,24 +491,24 @@ export function sentenceStarts(buffer: Buffer): Pos[] {
 	return starts;
 }
 
-export function sentenceObject(editor: Editor, inner: boolean): Range {
-	const starts = sentenceStarts(editor.buffer);
+export function sentenceObject(window: EditorWindow, inner: boolean): Range {
+	const starts = sentenceStarts(window.buffer);
 	const start =
-		starts.findLast((other) => !before(editor.window.cursor, other)) ??
+		starts.findLast((other) => !before(window.cursor, other)) ??
 		{line: 0, col: 0};
 	let end =
-		starts.find((other) => before(editor.window.cursor, other)) ??
+		starts.find((other) => before(window.cursor, other)) ??
 		{
-			line: editor.buffer.last,
-			col: editor.buffer.lines[editor.buffer.last].length,
+			line: window.buffer.last,
+			col: window.buffer.lines[window.buffer.last].length,
 		};
 	if (inner || end.col === 0) {
 		while (
 			before(start, end) &&
-			(end.col === 0 || /\s/.test(editor.buffer.lines[end.line][end.col - 1]))
+			(end.col === 0 || /\s/.test(window.buffer.lines[end.line][end.col - 1]))
 		) {
 			end = end.col === 0
-				? {line: end.line - 1, col: editor.buffer.lines[end.line - 1].length}
+				? {line: end.line - 1, col: window.buffer.lines[end.line - 1].length}
 				: {line: end.line, col: end.col - 1};
 		}
 	}
@@ -533,7 +521,7 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 	const {line} = editor.window.cursor;
 	const width = (at: number): number =>
 		(editor.buffer.lines[at].trim()
-			? Operators.indentWidth(editor, leading(editor.buffer.lines[at]))
+			? Operators.indentWidth(editor.options, leading(editor.buffer.lines[at]))
 			: Infinity);
 	const own = width(line) === Infinity ? 0 : width(line);
 	let from = line;
@@ -555,9 +543,12 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 
 // One argument of a call or item of a list, between commas inside
 // brackets; with "a", a comma goes with it.
-export function argumentObject(editor: Editor, inner: boolean): Range | null {
-	const {line, col} = editor.window.cursor;
-	const text = editor.buffer.lines[line];
+export function argumentObject(
+	window: EditorWindow,
+	inner: boolean,
+): Range | null {
+	const {line, col} = window.cursor;
+	const text = window.buffer.lines[line];
 	const edge = (step: number): number | undefined => {
 		let depth = 0;
 		for (let at = col + (step > 0 ? 0 : -1);

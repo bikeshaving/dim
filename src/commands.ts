@@ -32,6 +32,7 @@ import * as Substitute from "./substitute.ts";
 import {FILETYPES} from "./syntax.ts";
 import {firstNonBlank, vimToRegExp} from "./text.ts";
 import * as Windows from "./windows.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export interface ExState {
 	subConfirm: {
@@ -597,27 +598,30 @@ export function fire(
 }
 
 // A line named in a command's argument: 0, 12, ., $, 'a, each with +N or -N.
-export function lineAddress(editor: Editor, text: string): number | undefined {
+export function lineAddress(
+	window: EditorWindow,
+	text: string,
+): number | undefined {
 	const parts = /^(\d+|\.|\$|'.)?\s*([+-]\d*)?$/.exec(text.trim());
 	if (!parts || (!parts[1] && !parts[2])) {
 		return undefined;
 	}
 	const [, base, shift] = parts;
 	const mark = base?.startsWith("'")
-		? editor.buffer.getMark(base[1])
+		? window.buffer.getMark(base[1])
 		: undefined;
 	if (base?.startsWith("'") && !mark) {
 		return undefined;
 	}
 	const line = base === undefined || base === "."
-		? editor.window.cursor.line
-		: base === "$" ? editor.buffer.last : mark ? mark.line : Number(base) - 1;
+		? window.cursor.line
+		: base === "$" ? window.buffer.last : mark ? mark.line : Number(base) - 1;
 	const by = shift
 		? (shift.length === 1 ? 1 : Number(shift.slice(1))) *
 			(shift[0] === "-" ? -1 : 1)
 		: 0;
 	const at = line + by;
-	return at < -1 || at > editor.buffer.last ? undefined : at;
+	return at < -1 || at > window.buffer.last ? undefined : at;
 }
 
 // :g/pattern/command runs a command on every line that matches, and

@@ -9,6 +9,7 @@ import * as Plugging from "./plugging.ts";
 import type {Folded} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import {displayCol} from "./text.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export function foldStart(buffer: Buffer, line: number): number {
 	return buffer.folds.closedAt(line)?.from ?? line;
@@ -157,11 +158,11 @@ export function markerColumn(editor: Editor): number {
 	);
 }
 
-export function enterFold(editor: Editor): void {
-	if (isFoldMarker(editor.buffer, editor.window.cursor.line)) {
-		editor.window.cursor = {
-			line: foldPreview(editor.buffer, editor.window.cursor.line),
-			col: editor.window.cursor.col,
+export function enterFold(window: EditorWindow): void {
+	if (isFoldMarker(window.buffer, window.cursor.line)) {
+		window.cursor = {
+			line: foldPreview(window.buffer, window.cursor.line),
+			col: window.cursor.col,
 		};
 	}
 }
@@ -303,7 +304,7 @@ export function settleFolds(editor: Editor): void {
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	if (insert || editor.window.openFoldAtCursor) {
 		if (editor.buffer.folds.closedAt(editor.window.cursor.line)) {
-			enterFold(editor);
+			enterFold(editor.window);
 			openChain(editor.buffer, editor.window.cursor.line);
 		}
 	} else {
@@ -512,7 +513,7 @@ export function runFoldCommand(
 	};
 	switch (key) {
 		case "zo":
-			enterFold(editor);
+			enterFold(editor.window);
 			for (let i = 0; i < count; i++) {
 				foldRange(
 					editor,

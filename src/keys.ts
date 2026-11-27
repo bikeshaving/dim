@@ -37,6 +37,7 @@ import {
 } from "./text.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
+import type {EditorWindow} from "./windows.ts";
 
 // What was typed around a key.
 export interface Typed {
@@ -70,11 +71,11 @@ function op(
 	};
 }
 
-function lineRange(editor: Editor, n: number): Range {
+function lineRange(window: EditorWindow, n: number): Range {
 	return {
 		linewise: true,
-		from: editor.window.cursor.line,
-		to: Folding.moveRows(editor.buffer, editor.window.cursor.line, n - 1),
+		from: window.cursor.line,
+		to: Folding.moveRows(window.buffer, window.cursor.line, n - 1),
 	};
 }
 
@@ -132,11 +133,11 @@ export const normal: Record<string, Key> = {
 	},
 
 	"S"(editor, {n, register}) {
-		return op(editor, register, "c", () => lineRange(editor, n));
+		return op(editor, register, "c", () => lineRange(editor.window, n));
 	},
 
 	"Y"(editor, {n, register}) {
-		return op(editor, register, "y", () => lineRange(editor, n));
+		return op(editor, register, "y", () => lineRange(editor.window, n));
 	},
 
 	"p"(editor, {key, n, register}) {
@@ -675,20 +676,20 @@ export const normal: Record<string, Key> = {
 				const rows = reg.text.split("\n");
 				const widths = rows
 					.filter((row) => row.trim())
-					.map((row) => Operators.indentWidth(editor, leading(row)));
+					.map((row) => Operators.indentWidth(editor.options, leading(row)));
 				const shift =
 					Operators.indentWidth(
-						editor,
+						editor.options,
 						leading(editor.buffer.lines[editor.window.cursor.line]),
 					) - Math.min(...widths, Infinity);
 				const text = rows
 					.map((row) =>
 						(row.trim()
 							? Operators.makeIndent(
-								editor,
+								editor.options,
 								Math.max(
 									0,
-									Operators.indentWidth(editor, leading(row)) + shift,
+									Operators.indentWidth(editor.options, leading(row)) + shift,
 								),
 							) + row.trimStart()
 							: ""))
@@ -721,7 +722,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				// gf opens the file named under the cursor, looking beside editor file
 				// and from the working directory, and trying the endings an import leaves off.
-				const found = Operators.fileUnderCursor(editor);
+				const found = Operators.fileUnderCursor(editor.window);
 				if (!found) {
 					editor.error("E446: No file name under cursor");
 					return;
@@ -785,7 +786,7 @@ export const normal: Record<string, Key> = {
 						match.index <= editor.window.cursor.col &&
 					editor.window.cursor.col < match.index + match[0].length,
 				)?.[0];
-				const target = url ?? Operators.fileUnderCursor(editor)?.name;
+				const target = url ?? Operators.fileUnderCursor(editor.window)?.name;
 				if (!target || !editor.host.openExternal) {
 					editor.error(
 						target
@@ -1448,8 +1449,8 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			: null;
 		if (opened) {
 			const deeper = Operators.makeIndent(
-				editor,
-				Operators.indentWidth(editor, indent) +
+				editor.options,
+				Operators.indentWidth(editor.options, indent) +
 				(editor.options.shiftwidth || editor.options.tabstop),
 			);
 			const closes = tail.trimStart()[0] === PAIRS[opened[0][0]];
@@ -1509,7 +1510,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			return;
 		}
 		if (col > 0) {
-			const step = Operators.softTab(editor);
+			const step = Operators.softTab(editor.options);
 			let start = charStart(text, col);
 			if (step && text[col - 1] === " ") {
 				const {tabstop} = editor.options;
@@ -1548,7 +1549,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 
 	"<Tab>"(editor, {col, text}) {
 		if (editor.options.expandtab) {
-			const step = Operators.softTab(editor) || editor.options.tabstop;
+			const step = Operators.softTab(editor.options) || editor.options.tabstop;
 			const column = displayCol(text, col, editor.options.tabstop);
 			Insert.typeText(editor, " ".repeat(step - (column % step)));
 		} else {

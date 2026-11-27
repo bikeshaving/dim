@@ -2022,7 +2022,7 @@ export class Editor {
 			Visual.startVisual(this, "visual-line");
 			return;
 		}
-		const range = Objects.wordObject(this, true, false, 1);
+		const range = Objects.wordObject(this.window, true, false, 1);
 		if (!range || range.linewise) {
 			return;
 		}

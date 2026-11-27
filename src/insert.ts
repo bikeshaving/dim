@@ -19,6 +19,7 @@ import {
 	type Pos,
 } from "./text.ts";
 import type {Entry} from "./tree.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export interface InsertState {
 	// Inserting: what's been typed since it began, and the words on offer.
@@ -215,12 +216,9 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 	);
 }
 
-export function wordBefore(editor: Editor): string {
+export function wordBefore(window: EditorWindow): string {
 	return /[\p{L}\p{N}_]*$/u.exec(
-		editor.buffer.lines[editor.window.cursor.line].slice(
-			0,
-			editor.window.cursor.col,
-		),
+		window.buffer.lines[window.cursor.line].slice(0, window.cursor.col),
 	)![0];
 }
 
@@ -318,7 +316,7 @@ export function showMenu(editor: Editor): void {
 // buffers; pressing again goes to the next or previous.
 export function completeWord(editor: Editor, step: number): void {
 	if (!completing(editor)) {
-		const prefix = wordBefore(editor);
+		const prefix = wordBefore(editor.window);
 		const items = wordItems(editor, prefix);
 		if (!items.length) {
 			editor.error("No word to complete with");
@@ -400,7 +398,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 	const {host, revision} = editor;
 	const {filename} = editor.buffer;
 	const {line, col} = editor.window.cursor;
-	const prefix = wordBefore(editor);
+	const prefix = wordBefore(editor.window);
 	// A language server and plugins are asked alike, and what each
 	// offers goes into one menu.
 	const asked: Array<Promise<Completion[]>> = [];
@@ -516,7 +514,7 @@ export function completeTyped(editor: Editor, key: string): void {
 	) {
 		return;
 	}
-	const prefix = wordBefore(editor);
+	const prefix = wordBefore(editor.window);
 	if (prefix.length < 2 && key !== ".") {
 		return;
 	}

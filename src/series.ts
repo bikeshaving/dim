@@ -14,13 +14,11 @@ import {
 import * as Folding from "./folding.ts";
 import * as Screen from "./screen.ts";
 import {firstNonBlank} from "./text.ts";
+import type {EditorWindow} from "./windows.ts";
 
-export function setLead(editor: Editor, rows: number): void {
-	editor.window.lead = Math.max(
-		0,
-		Math.min(rows, editor.window.paneHeight - 1),
-	);
-	editor.window.height = editor.window.paneHeight - editor.window.lead;
+export function setLead(window: EditorWindow, rows: number): void {
+	window.lead = Math.max(0, Math.min(rows, window.paneHeight - 1));
+	window.height = window.paneHeight - window.lead;
 }
 
 // Where the file in hand comes in the series, if it's in it.
@@ -146,7 +144,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		editor.window.cursor = {line: 0, col: 0};
 		editor.window.top = 0;
 		// Its name goes under the last row of the file left.
-		setLead(editor, jump ? 1 : lead + used + 1);
+		setLead(editor.window, jump ? 1 : lead + used + 1);
 	} else {
 		const last = Folding.rowStart(editor.buffer, editor.buffer.last);
 		editor.window.cursor = {
@@ -155,7 +153,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		};
 		// Its last row goes over the name of the file left.
 		const room = Math.max(0, lead - 1);
-		setLead(editor, 0);
+		setLead(editor.window, 0);
 		editor.window.top = Screen.topAbove(
 			editor,
 			last,
@@ -165,7 +163,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		);
 		if (editor.window.top === 0) {
 			setLead(
-				editor,
+				editor.window,
 				Math.max(
 					0,
 					room - Screen.rowsBetween(editor, 0, editor.buffer.last + 1),
@@ -218,7 +216,7 @@ export function scrollRows(editor: Editor, count: number): void {
 	const at = seriesAt(editor);
 	if (at >= 0 && count > 0 && editor.window.lead) {
 		const gone = Math.min(count, editor.window.lead);
-		setLead(editor, editor.window.lead - gone);
+		setLead(editor.window, editor.window.lead - gone);
 		count -= gone;
 	} else if (
 		at >= 0 && count < 0 && editor.window.top === 0 && editor.window.skip === 0
@@ -226,7 +224,7 @@ export function scrollRows(editor: Editor, count: number): void {
 		const most = at > 0 ? editor.window.paneHeight - 1 : 1;
 		const lead = editor.window.lead || 0;
 		if (lead < most) {
-			setLead(editor, Math.min(most, lead - count));
+			setLead(editor.window, Math.min(most, lead - count));
 		} else {
 			cross(editor, false);
 		}

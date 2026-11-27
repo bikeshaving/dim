@@ -36,7 +36,7 @@ export function textWidth(editor: Editor): number {
 export function setSize(editor: Editor, width: number, height: number): void {
 	editor.window.width = Math.max(1, width);
 	editor.window.paneHeight = Math.max(1, height);
-	Series.setLead(editor, editor.window.lead || 0);
+	Series.setLead(editor.window, editor.window.lead || 0);
 	fixView(editor);
 }
 
@@ -118,7 +118,7 @@ export function fixView(editor: Editor): void {
 			editor.window.skip === 0 &&
 			Series.seriesAt(editor) >= 0;
 		Series.setLead(
-			editor,
+			editor.window,
 			stays ? editor.window.lead - Series.neighbours(editor).spare : 0,
 		);
 	}
@@ -179,7 +179,7 @@ export function scrollToCursor(editor: Editor, scrolloff: number): void {
 		rowsAfter(editor, line, scrolloff);
 	// What's above the file's first line gives way before its text moves.
 	while (bottom > height - 1 && editor.window.lead > 0) {
-		Series.setLead(editor, editor.window.lead - 1);
+		Series.setLead(editor.window, editor.window.lead - 1);
 		height = editor.window.height;
 	}
 	while (bottom > height - 1 && editor.window.top < line) {

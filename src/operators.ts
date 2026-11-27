@@ -8,6 +8,7 @@ import {
 	type Editor,
 	type KeyReader,
 	type Motion,
+	type Options,
 	type Parsed,
 	type Range,
 	surroundPair,
@@ -35,6 +36,7 @@ import {
 	vimToRegExp,
 	wrapParagraphs,
 } from "./text.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export function parseOperator(
 	editor: Editor,
@@ -214,13 +216,13 @@ export function matchNear(
 
 // The file name the cursor is on, with the line that follows it as :12.
 export function fileUnderCursor(
-	editor: Editor,
+	window: EditorWindow,
 ): {name: string; line?: number} | undefined {
-	const text = editor.buffer.lines[editor.window.cursor.line];
+	const text = window.buffer.lines[window.cursor.line];
 	for (const match of text.matchAll(/([\w./~@+$-]+)(?::(\d+))?/g)) {
 		if (
-			match.index <= editor.window.cursor.col &&
-			editor.window.cursor.col < match.index + match[0].length
+			match.index <= window.cursor.col &&
+			window.cursor.col < match.index + match[0].length
 		) {
 			return {
 				name: match[1].replace(/[.:]+$/, ""),
@@ -248,7 +250,7 @@ export function reindent(editor: Editor, from: number, to: number): void {
 	}
 	let width = above < 0
 		? 0
-		: indentWidth(editor, leading(editor.buffer.lines[above])) +
+		: indentWidth(editor.options, leading(editor.buffer.lines[above])) +
 			Math.sign(net(editor.buffer.lines[above])) * step;
 	editor.change();
 	for (let line = from; line <= to; line++) {
@@ -258,7 +260,7 @@ export function reindent(editor: Editor, from: number, to: number): void {
 			continue;
 		}
 		const own = Math.max(0, width - (/^[)\]}]/.test(text) ? step : 0));
-		editor.buffer.lines[line] = makeIndent(editor, own) + text;
+		editor.buffer.lines[line] = makeIndent(editor.options, own) + text;
 		width = Math.max(0, own + Math.sign(net(text)) * step);
 	}
 	editor.window.cursor = {
@@ -335,7 +337,7 @@ export function parseSurround(
 	return around && {
 		repeatable: true,
 		run: () => {
-			const ends = surroundEnds(editor, old);
+			const ends = surroundEnds(editor.window, old);
 			if (!ends) {
 				editor.error(`Nothing here is inside ${old}`);
 				return;
@@ -377,15 +379,15 @@ export function surround(editor: Editor, range: Range, [open, close]: [
 
 // Where the pair around the cursor opens and closes, each on one line.
 export function surroundEnds(
-	editor: Editor,
+	window: EditorWindow,
 	ch: string,
 ): {
 	open: {line: number; from: number; to: number};
 	close: {line: number; from: number; to: number};
 } | null {
 	if (ch === "t") {
-		const outer = Objects.tagObject(editor, false, 1);
-		const inner = Objects.tagObject(editor, true, 1);
+		const outer = Objects.tagObject(window, false, 1);
+		const inner = Objects.tagObject(window, true, 1);
 		if (!outer || !inner || outer.linewise || inner.linewise) {
 			return null;
 		}
@@ -395,7 +397,7 @@ export function surroundEnds(
 				from: outer.start.col,
 				to: inner.start.line === outer.start.line
 					? inner.start.col
-					: editor.buffer.lines[outer.start.line].length,
+					: window.buffer.lines[outer.start.line].length,
 			},
 			close: {
 				line: outer.end.line,
@@ -419,7 +421,7 @@ export function surroundEnds(
 	const bracket = brackets[ch];
 	if (bracket) {
 		const outer = Objects.bracketObject(
-			editor,
+			window,
 			false,
 			bracket[0],
 			bracket[1],
@@ -437,7 +439,7 @@ export function surroundEnds(
 			close: {line: outer.end.line, from: outer.end.col - 1, to: outer.end.col},
 		};
 	}
-	const inner = Objects.quoteObject(editor, true, ch);
+	const inner = Objects.quoteObject(window, true, ch);
 	if (!inner || inner.linewise) {
 		return null;
 	}
@@ -821,12 +823,12 @@ export function mapRange(
 	}
 }
 
-export function indentWidth(editor: Editor, whitespace: string): number {
-	return displayCol(whitespace, whitespace.length, editor.options.tabstop);
+export function indentWidth(options: Options, whitespace: string): number {
+	return displayCol(whitespace, whitespace.length, options.tabstop);
 }
 
-export function softTab(editor: Editor): number {
-	const {softtabstop, shiftwidth, tabstop} = editor.options;
+export function softTab(options: Options): number {
+	const {softtabstop, shiftwidth, tabstop} = options;
 	return softtabstop < 0 ? shiftwidth || tabstop : softtabstop;
 }
 
@@ -871,11 +873,11 @@ export function retab(
 	Screen.clampCursor(editor);
 }
 
-export function makeIndent(editor: Editor, width: number): string {
-	if (editor.options.expandtab) {
+export function makeIndent(options: Options, width: number): string {
+	if (options.expandtab) {
 		return " ".repeat(width);
 	}
-	return spanWhitespace(0, width, editor.options.tabstop, false);
+	return spanWhitespace(0, width, options.tabstop, false);
 }
 
 export function shiftLines(
@@ -894,10 +896,10 @@ export function shiftLines(
 		const indent = leading(text);
 		const width = Math.max(
 			0,
-			indentWidth(editor, indent) + amount * shiftwidth,
+			indentWidth(editor.options, indent) + amount * shiftwidth,
 		);
 		editor.buffer.lines[i] =
-			makeIndent(editor, width) + text.slice(indent.length);
+			makeIndent(editor.options, width) + text.slice(indent.length);
 	}
 }
 
@@ -1043,8 +1045,8 @@ export function openLine(editor: Editor, below: boolean): void {
 		/[([{]\s*$/.test(editor.buffer.lines[line])
 	) {
 		indent = makeIndent(
-			editor,
-			indentWidth(editor, indent) +
+			editor.options,
+			indentWidth(editor.options, indent) +
 			(editor.options.shiftwidth || editor.options.tabstop),
 		);
 	}
