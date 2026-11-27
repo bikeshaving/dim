@@ -13,6 +13,7 @@ import {
 	samePlace,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Insert from "./insert.ts";
 import * as Language from "./language.ts";
 import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
@@ -265,7 +266,7 @@ export const normal: Record<string, Key> = {
 	},
 
 	"i"(editor, {n}) {
-		return {repeatable: true, run: () => editor.startInsert(n)};
+		return {repeatable: true, run: () => Insert.startInsert(editor, n)};
 	},
 
 	"a"(editor, {n}) {
@@ -274,7 +275,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const {line, col} = editor.cursor;
 				editor.cursor.col = charEnd(editor.lines[line], col);
-				editor.startInsert(n);
+				Insert.startInsert(editor, n);
 			},
 		};
 	},
@@ -284,7 +285,7 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				editor.cursor.col = leading(editor.lines[editor.cursor.line]).length;
-				editor.startInsert(n);
+				Insert.startInsert(editor, n);
 			},
 		};
 	},
@@ -294,7 +295,7 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				editor.cursor.col = 0;
-				editor.startInsert(n);
+				Insert.startInsert(editor, n);
 			},
 		};
 	},
@@ -304,7 +305,7 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				editor.cursor.col = editor.lines[editor.cursor.line].length;
-				editor.startInsert(n);
+				Insert.startInsert(editor, n);
 			},
 		};
 	},
@@ -315,7 +316,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const below = key === "o";
 				Operators.openLine(editor, below);
-				editor.startInsert(n, () => Operators.openLine(editor, below));
+				Insert.startInsert(editor, n, () => Operators.openLine(editor, below));
 			},
 		};
 	},
@@ -324,7 +325,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.startInsert(n);
+				Insert.startInsert(editor, n);
 				editor.mode = "replace";
 				editor.replaced = [];
 			},
@@ -1434,7 +1435,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			? -1
 			: colFromDisplay(other, displayCol(text, col, tabstop), tabstop);
 		if (other !== undefined && at < other.length) {
-			editor.typeText(other.slice(at, charEnd(other, at)));
+			Insert.typeText(editor, other.slice(at, charEnd(other, at)));
 		}
 	},
 
@@ -1499,15 +1500,15 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 		if (editor.options.expandtab) {
 			const step = Operators.softTab(editor) || editor.options.tabstop;
 			const column = displayCol(text, col, editor.options.tabstop);
-			editor.typeText(" ".repeat(step - (column % step)));
+			Insert.typeText(editor, " ".repeat(step - (column % step)));
 		} else {
-			editor.typeText("\t");
+			Insert.typeText(editor, "\t");
 		}
 	},
 
 	"<C-w>"(editor, {line, col, text}) {
 		if (col === 0) {
-			editor.insertEdit("<BS>");
+			Insert.insertEdit(editor, "<BS>");
 			return;
 		}
 		let start = col;
@@ -1523,7 +1524,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 
 	"<C-u>"(editor, {line, col, text}) {
 		if (col === 0) {
-			editor.insertEdit("<BS>");
+			Insert.insertEdit(editor, "<BS>");
 			return;
 		}
 		const indent = leading(text).length;

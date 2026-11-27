@@ -12,6 +12,7 @@ import {
 	TREE,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Insert from "./insert.ts";
 import * as Language from "./language.ts";
 import * as Objects from "./objects.ts";
 import * as Plugging from "./plugging.ts";
@@ -734,7 +735,7 @@ export function applyOperator(
 				editor.deleteRange(range);
 				editor.cursor = {...range.start};
 			}
-			editor.startInsert(1);
+			Insert.startInsert(editor, 1);
 			return;
 		}
 		case ">":

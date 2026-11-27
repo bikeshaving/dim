@@ -8,6 +8,7 @@ import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
+import * as Insert from "./insert.ts";
 import * as Language from "./language.ts";
 import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
@@ -418,12 +419,12 @@ export const commands: Record<string, Command> = {
 		if (bang) {
 			editor.cursor.col = editor.lines[editor.cursor.line].length;
 		}
-		editor.startInsert(1);
+		Insert.startInsert(editor, 1);
 	},
 
 	stopinsert(editor) {
 		if (editor.mode === "insert" || editor.mode === "replace") {
-			editor.finishInsert(false);
+			Insert.finishInsert(editor, false);
 		}
 	},
 
