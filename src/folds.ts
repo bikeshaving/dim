@@ -118,10 +118,17 @@ export function indentFolds(
 }
 
 export class Folds {
-	list: Fold[] = [];
-	enabled = true;
-	private closed: Fold[] = [];
-	private hidden = 0;
+	list: Fold[];
+	enabled: boolean;
+	closed: Fold[];
+	hidden: number;
+
+	constructor() {
+		this.list = [];
+		this.enabled = true;
+		this.closed = [];
+		this.hidden = 0;
+	}
 
 	get hasClosed(): boolean {
 		return this.closed.length > 0;

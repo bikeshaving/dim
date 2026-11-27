@@ -314,15 +314,22 @@ export function editText(
 export class Picker {
 	readonly title: string;
 	items: PickerItem[];
-	live = false;
-	query = "";
-	cursor = 0;
-	selected = 0;
-	matches: PickerMatch[] = [];
-	tree = false;
-	rows: PickerRow[] = [];
+	live: boolean;
+	query: string;
+	cursor: number;
+	selected: number;
+	matches: PickerMatch[];
+	tree: boolean;
+	rows: PickerRow[];
 
 	constructor(title: string, items: PickerItem[], tree = false) {
+		this.live = false;
+		this.query = "";
+		this.cursor = 0;
+		this.selected = 0;
+		this.matches = [];
+		this.tree = false;
+		this.rows = [];
 		this.title = title;
 		this.items = items;
 		this.tree = tree;
@@ -399,7 +406,7 @@ export class Picker {
 		}
 	}
 
-	private move(by: number): void {
+	move(by: number): void {
 		const count = this.matches.length;
 		if (count) {
 			this.selected = Math.abs(by) === 1
@@ -408,7 +415,7 @@ export class Picker {
 		}
 	}
 
-	private filter(): void {
+	filter(): void {
 		const query = this.live
 			? this.query.replace(/\s+|(^|\s)'/g, "")
 			: this.query.trim();

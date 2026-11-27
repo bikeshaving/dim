@@ -52,51 +52,70 @@ export class Buffer {
 	page: string | undefined;
 	// Whether it's a page laid out in columns, one row to a line: its lines
 	// aren't wrapped and aren't numbered.
-	tabular = false;
+	tabular: boolean;
 	// Where it was being read when its pane went on to another.
-	place: BufferPlace | undefined = undefined;
-
+	place: BufferPlace | undefined;
 	// The text, and how its file ends its lines.
-	lines: string[] = [""];
-	eol = true;
-	dos = false;
-	marks = new Map<string, Pos>();
-
+	lines: string[];
+	eol: boolean;
+	dos: boolean;
+	marks: Map<string, Pos>;
 	// How the text reads as code, and which parts of it are folded away.
-	filetype = "";
-	parsed = new Syntax();
-	folds = new Folds();
-	foldmethod: "syntax" | "indent" | "manual" = "syntax";
+	filetype: string;
+	parsed: Syntax;
+	folds: Folds;
+	foldmethod: "syntax" | "indent" | "manual";
 	foldLines: string[] | undefined;
-	foldsRevision = 0;
+	foldsRevision: number;
 	// The folds a plugin gave when they were last worked out.
 	foldsGiven: Folded[] | undefined;
-	lastFoldLevel = OPEN_ALL_LEVEL;
-
+	lastFoldLevel: number;
 	// The text's history. The version changes with each change, and is the
 	// saved version while the text is as its file has it. The revision
 	// changes whenever the lines do, for whatever is worked out from them.
-	version = 0;
-	savedVersion = 0;
-	revisionCounter = nextRevision();
+	version: number;
+	savedVersion: number;
+	revisionCounter: number;
 	// The steps undo takes, and every edit as it was made, from the text
 	// the buffer began with.
-	undoHistory = new EditHistory();
-	editLog: LoggedEdit[] = [];
-	initialText = "";
+	undoHistory: EditHistory;
+	editLog: LoggedEdit[];
+	initialText: string;
 	// The change being made: the lines and cursor it began from, and the
 	// edits grouped into one step of undo.
 	stepBase: string[] | undefined;
-	stepCursor: Pos = {line: 0, col: 0};
+	stepCursor: Pos;
 	group: Edit | undefined;
-	groupBefore = 0;
-	groupVersions = new WeakMap<Edit, {before: number; after: number}>();
-	changeOpen = false;
-
+	groupBefore: number;
+	groupVersions: WeakMap<Edit, {before: number; after: number}>;
+	changeOpen: boolean;
 	// What plugins keep on the buffer.
-	ext: Ext | undefined = undefined;
+	ext: Ext | undefined;
 
 	constructor(number: number) {
+		this.tabular = false;
+		this.place = undefined;
+		this.lines = [""];
+		this.eol = true;
+		this.dos = false;
+		this.marks = new Map<string, Pos>();
+		this.filetype = "";
+		this.parsed = new Syntax();
+		this.folds = new Folds();
+		this.foldmethod = "syntax";
+		this.foldsRevision = 0;
+		this.lastFoldLevel = OPEN_ALL_LEVEL;
+		this.version = 0;
+		this.savedVersion = 0;
+		this.revisionCounter = nextRevision();
+		this.undoHistory = new EditHistory();
+		this.editLog = [];
+		this.initialText = "";
+		this.stepCursor = {line: 0, col: 0};
+		this.groupBefore = 0;
+		this.groupVersions = new WeakMap<Edit, {before: number; after: number}>();
+		this.changeOpen = false;
+		this.ext = undefined;
 		this.number = number;
 	}
 }

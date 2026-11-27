@@ -748,8 +748,9 @@ const FIXED = Symbol("fixed");
 
 export class KeyReader {
 	keys: string[];
-	i = 0;
+	i: number;
 	constructor(keys: string[]) {
+		this.i = 0;
 		this.keys = keys;
 	}
 
@@ -774,44 +775,42 @@ export function keysToText(keys: string[]): string {
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
-
 	// The buffer in hand, and the others. Each of the buffer's fields reads as
 	// the editor's own.
-	buffer = new Buffer(1);
-	buffers: Buffer[] = [this.buffer];
-	private bufferCounter = 1;
+	buffer: Buffer;
+	buffers: Buffer[];
+	bufferCounter: number;
 	declare lines: Buffer["lines"];
 	declare filename: Buffer["filename"];
 	declare filetype: Buffer["filetype"];
 	declare page: Buffer["page"];
 	declare tabular: Buffer["tabular"];
-	declare private eol: Buffer["eol"];
-	declare private dos: Buffer["dos"];
+	declare eol: Buffer["eol"];
+	declare dos: Buffer["dos"];
 	declare marks: Buffer["marks"];
 	declare parsed: Buffer["parsed"];
 	declare folds: Buffer["folds"];
 	declare foldmethod: Buffer["foldmethod"];
-	declare private foldLines: Buffer["foldLines"];
-	declare private foldsRevision: Buffer["foldsRevision"];
-	declare private foldsGiven: Buffer["foldsGiven"];
-	declare private lastFoldLevel: Buffer["lastFoldLevel"];
-	declare private ext: Buffer["ext"];
-
+	declare foldLines: Buffer["foldLines"];
+	declare foldsRevision: Buffer["foldsRevision"];
+	declare foldsGiven: Buffer["foldsGiven"];
+	declare lastFoldLevel: Buffer["lastFoldLevel"];
+	declare ext: Buffer["ext"];
 	// The text's history: a version for each state the text has had, the steps
 	// undo takes, and every edit as it was made.
 	declare version: Buffer["version"];
 	declare savedVersion: Buffer["savedVersion"];
-	private versionCounter = 0;
-	declare private revisionCounter: Buffer["revisionCounter"];
+	versionCounter: number;
+	declare revisionCounter: Buffer["revisionCounter"];
 	declare undoHistory: Buffer["undoHistory"];
 	declare editLog: Buffer["editLog"];
 	declare initialText: Buffer["initialText"];
-	declare private stepBase: Buffer["stepBase"];
-	declare private stepCursor: Buffer["stepCursor"];
-	declare private group: Buffer["group"];
-	declare private groupBefore: Buffer["groupBefore"];
-	declare private groupVersions: Buffer["groupVersions"];
-	declare private changeOpen: Buffer["changeOpen"];
+	declare stepBase: Buffer["stepBase"];
+	declare stepCursor: Buffer["stepCursor"];
+	declare group: Buffer["group"];
+	declare groupBefore: Buffer["groupBefore"];
+	declare groupVersions: Buffer["groupVersions"];
+	declare changeOpen: Buffer["changeOpen"];
 	// Where :earlier and :later last left the text in its history.
 	travel: {
 		log: LoggedEdit[];
@@ -821,122 +820,103 @@ export class Editor {
 		time: number;
 	} | undefined;
 
-	changeList: Array<{
-		path: string | undefined;
-		line: number;
-		col: number}> = [];
+	changeList: Array<{path: string | undefined; line: number; col: number}>;
 
-	changeAt = 0;
-
+	changeAt: number;
 	// The pane in hand: where its cursor is and what part of the buffer it shows.
 	// These are kept for each pane, and swapped as the pane in hand changes.
-	cursor: Pos = {line: 0, col: 0};
-	anchor: Pos = {line: 0, col: 0};
-	top = 0;
-	left = 0;
-	skip = 0;
-	width = 80;
+	cursor: Pos;
+	anchor: Pos;
+	top: number;
+	left: number;
+	skip: number;
+	width: number;
 	// The rows the file in hand has, which is the pane's rows less the
 	// lead: the rows at the top given to the files before it in a series
 	// and to its own name. There's a lead only while its first line shows.
-	height = 23;
-	lead = 0;
-	private paneHeight = 23;
-	want = 0;
-	private keepWant = false;
-	private scrolled = false;
+	height: number;
+	lead: number;
+	paneHeight: number;
+	want: number;
+	keepWant: boolean;
+	scrolled: boolean;
 	jumps: Array<{
 		path: string | undefined;
 		page?: string;
 		line: number;
 		col: number;
-	}> = [];
+	}>;
 
-	jumpIndex = 0;
+	jumpIndex: number;
 	expanded: Array<{
 		from: {mode: Mode; anchor: Pos; cursor: Pos};
 		to: {anchor: Pos; cursor: Pos};
-	}> = [];
+	}>;
 
 	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
-	openFoldAtCursor = false;
-	private alternate: number | undefined;
-
+	openFoldAtCursor: boolean;
+	alternate: number | undefined;
 	// The panes, how they're laid out, and the tabs that hold them.
-	private previous: Place = {focus: "editor", window: 1};
-	currentWindow = 1;
-	shown = 1;
-	private windowCounter = 1;
-	windows: EditorWindow[] = [{id: 1, state: {}, buffer: this.buffer}];
-	private windowLayout: Layout = {window: 1};
-	tabs: Tab[] = [
-		{
-			windows: this.windows,
-			layout: this.windowLayout,
-			current: 1,
-			previous: this.previous,
-		},
-	];
-
-	tabIndex = 0;
-	private area = {width: 80, height: 24};
-	focus: Focus = "editor";
-	private wrapCache = new Map<string, number[]>();
-	private screenGoal: {line: number; col: number; offset: number} | undefined;
-
+	previous: Place;
+	currentWindow: number;
+	shown: number;
+	windowCounter: number;
+	windows: EditorWindow[];
+	windowLayout: Layout;
+	tabs: Tab[];
+	tabIndex: number;
+	area: {width: number; height: number};
+	focus: Focus;
+	wrapCache: Map<string, number[]>;
+	screenGoal: {line: number; col: number; offset: number} | undefined;
 	// The mode, and the keys read so far towards a command.
-	mode: Mode = "normal";
-	pending: string[] = [];
-	private lastParse: {register?: string; count?: number; bodyStart: number} = {
-		bodyStart: 0,
-	};
-
+	mode: Mode;
+	pending: string[];
+	lastParse: {register?: string; count?: number; bodyStart: number};
 	// Whether a key is being read as Dim's own, a plugin having left it.
-	private own = false;
+	own: boolean;
 	// Whether a plugin is changing the text, as it may even on a page.
-	private writing = false;
-	blockToEnd = false;
-
+	writing: boolean;
+	blockToEnd: boolean;
 	// What's remembered between commands: registers, the last change for a dot,
 	// the last search, and where the cursor has been in other files.
-	registers = new Map<string, Register>();
-	clipboard = "unnamedplus";
+	registers: Map<string, Register>;
+	clipboard: string;
 	// The clipboard as last written or read, to tell when another program
 	// has put something new there.
-	private copied: string | undefined = undefined;
+	copied: string | undefined;
 	dot: {
 		register?: string;
 		count?: number;
 		body: string[];
 		select?: VisualShape} | undefined;
 
-	private dotRecording: string[] | undefined;
-	dotReplaying = 0;
-	replaying = 0;
+	dotRecording: string[] | undefined;
+	dotReplaying: number;
+	replaying: number;
 	recording: {register: string; keys: string[]} | undefined;
 	lastMacro: string | undefined;
 	lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
 	lastSearch: {pattern: string; forward: boolean} | undefined;
 	lastSub: {pattern: string; replacement: string} | undefined;
-	highlight = true;
-	fileMarks = new Map<string, {path: string; line: number; col: number}>();
+	highlight: boolean;
+	fileMarks: Map<string, {path: string; line: number; col: number}>;
 	// Where the cursor last was in each file, to go back there on opening it.
-	private lastPlaces = new Map<string, [number, number]>();
-
+	lastPlaces: Map<string, [number, number]>;
 	// Inserting: what's been typed since it began, and the words on offer.
 	// <C-o> in insert mode: one normal command, then back to inserting.
-	private insertOnce: Pos | undefined;
-	insertLiteral = false;
-	insertRegister = false;
-	private insertCtrlX = false;
-	private insertKeys: string[] = [];
-	private insertCount = 1;
-	private insertPrelude: (() => void) | undefined;
-	private repeatingInsert = false;
-	private lastInserted = "";
-	replaced: Array<string | undefined> = [];
+	insertOnce: Pos | undefined;
+	insertLiteral: boolean;
+	insertRegister: boolean;
+	insertCtrlX: boolean;
+	insertKeys: string[];
+	insertCount: number;
+	insertPrelude: (() => void) | undefined;
+	repeatingInsert: boolean;
+	lastInserted: string;
+	replaced: Array<string | undefined>;
 	// Text typed at the top of a block is repeated down these lines.
-	private blockInsert: {
+	blockInsert: {
 		from: number;
 		to: number;
 		column: number;
@@ -946,7 +926,7 @@ export class Editor {
 
 	// The words on offer for what is being typed; index is which one is in
 	// the text, and one past the last means what was typed.
-	private completion: {
+	completion: {
 		line: number;
 		start: number;
 		end: number;
@@ -955,32 +935,23 @@ export class Editor {
 		index: number;
 	} | undefined;
 
-	private menuShown = false;
-	private completeTimer: ReturnType<typeof setTimeout> | undefined;
-
+	menuShown: boolean;
+	completeTimer: ReturnType<typeof setTimeout> | undefined;
 	// The command line, and what's said on it.
-	cmdline: Cmdline = {type: ":", text: "", cursor: 0};
-	private cmdlineSelected = false;
-	private cmdlineRegister = false;
+	cmdline: Cmdline;
+	cmdlineSelected: boolean;
+	cmdlineRegister: boolean;
 	cmdlineCount: number | undefined;
-	private cmdComplete: {
-		base: string;
-		tail: string;
-		items: string[];
-		index: number;
-	} | undefined;
+	cmdComplete: {base: string; tail: string; items: string[]; index: number} |
+		undefined;
 
-	history: Record<string, string[]> = {":": [], "/": []};
-	private historyIndex = 0;
-	private searchOrigin: {
-		cursor: Pos;
-		top: number;
-		skip: number;
-		highlight: boolean;
-	} | undefined;
+	history: Record<string, string[]>;
+	historyIndex: number;
+	searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} |
+		undefined;
 
-	private incPattern: string | undefined;
-	private subConfirm: {
+	incPattern: string | undefined;
+	subConfirm: {
 		regexp: RegExp;
 		expand: (match: string, groups: Array<string | undefined>) => string;
 		every: boolean;
@@ -992,94 +963,204 @@ export class Editor {
 	} | undefined;
 
 	message: Message | undefined;
-	messageLog: string[] = [];
-
+	messageLog: string[];
 	// What the user has set: options, mappings, abbreviations and commands.
-	options: Options = {
-		number: true,
-		relativenumber: false,
-		tabstop: 2,
-		shiftwidth: 2,
-		expandtab: true,
-		softtabstop: -1,
-		list: false,
-		autoindent: true,
-		ignorecase: false,
-		smartcase: false,
-		hlsearch: true,
-		scrolloff: 5,
-		foldenable: true,
-		foldlevel: OPEN_ALL_LEVEL,
-		wrap: true,
-		stickyscroll: true,
-		minimap: false,
-		hidden: true,
-		textwidth: 0,
-		timeoutlen: 1000,
-		wrapscan: true,
-		incsearch: true,
-		cursorline: false,
-		splitright: false,
-		splitbelow: false,
-		autopairs: false,
-		undofile: false,
-		colorcolumn: 0,
-		autocomplete: false,
-	};
-
-	syntax = true;
-	leader = "\\";
-	private maps = new Map<
-		string,
-		Map<string, {keys: string[]; remap: boolean}>
-	>();
-
-	private mapKeys: string[] = [];
-	private mapDepth = 0;
-	private mapsOff = 0;
-	private mapTimer: ReturnType<typeof setTimeout> | undefined;
-	private abbreviations = new Map<string, string>();
-	userCommands = new Map<string, string>();
-	autocmds: Array<{events: string[]; pattern: string; command: string}> = [];
-	private firing = 0;
-	private lastDir: string | undefined;
-
+	options: Options;
+	syntax: boolean;
+	leader: string;
+	maps: Map<string, Map<string, {keys: string[]; remap: boolean}>>;
+	mapKeys: string[];
+	mapDepth: number;
+	mapsOff: number;
+	mapTimer: ReturnType<typeof setTimeout> | undefined;
+	abbreviations: Map<string, string>;
+	userCommands: Map<string, string>;
+	autocmds: Array<{events: string[]; pattern: string; command: string}>;
+	firing: number;
+	lastDir: string | undefined;
 	// What shows beside the text or over it: the tree and its lists, a menu, a
 	// popup, an image, the terminal.
 	tree: FileTree | undefined;
-	treeOpen = false;
-	private findOpenedTree = false;
-	private listAt = -1;
-	private listOf: Picker | undefined;
-	private searchTimer: ReturnType<typeof setTimeout> | undefined;
-	private stopSearch: (() => void) | undefined;
+	treeOpen: boolean;
+	findOpenedTree: boolean;
+	listAt: number;
+	listOf: Picker | undefined;
+	searchTimer: ReturnType<typeof setTimeout> | undefined;
+	stopSearch: (() => void) | undefined;
 	picker: Picker | undefined;
-	private pickerClosed: (() => void) | undefined;
+	pickerClosed: (() => void) | undefined;
 	popup: string | undefined;
 	viewing: string | undefined;
 	terminal: Terminal | undefined;
 	terminalRows: number | undefined;
-	terminalShownRows = 0;
-	terminalInput: string[] = [];
-	private terminalRuns = 0;
-
+	terminalShownRows: number;
+	terminalInput: string[];
+	terminalRuns: number;
 	// What the language server has said of each file.
-	diagnostics = new Map<string, Diagnostic[]>();
-
+	diagnostics: Map<string, Diagnostic[]>;
 	// Plugins: what each added, the keys they bind, and what they last answered.
-	private plugged: Array<{name: string; plugged: Plugged}> = [];
-	private bound: Bound[] = [];
-	private pluginData: Record<string, Record<string, unknown>> = {};
+	plugged: Array<{name: string; plugged: Plugged}>;
+	bound: Bound[];
+	pluginData: Record<string, Record<string, unknown>>;
 	// Goes up whenever a plugin's answers may have changed.
-	private generation = 0;
-	private telling = false;
-	private noted: {
+	generation: number;
+	telling: boolean;
+	noted: {
 		generation: number;
 		all: Map<string, Diagnostic[]>;
 		files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>;
 	} | undefined;
 
+	// The tree's rows are a buffer's lines, shown in a window of its own
+	// that's no part of the layout. The tree says what the rows are and
+	// which is in hand, and the buffer's cursor is how that one is moved.
+	treeWindow: EditorWindow | undefined;
+	// The rows its buffer was last written from.
+	treeDrawn: FileTree["rows"] | undefined;
+	// What the tree's last command asks of the editor.
+	treeDid: TreeAction | undefined;
+	// The changes made to files on disk from the tree, each as the moves
+	// that take it back, and those taken back, as the moves that make them
+	// again.
+	fileUndo: Array<Array<[string, string]>>;
+	fileRedo: Array<Array<[string, string]>>;
+	fileSteps: Array<[string, string]> | undefined;
+	trashed: number;
+	recent: string[];
+	// The files and pages that read one after another as one scroll, which
+	// plugins name: each series under the plugin's name and its own.
+	everySeries: Map<string, string[]>;
+
 	constructor(host: Host) {
+		this.buffer = new Buffer(1);
+		this.buffers = [this.buffer];
+		this.bufferCounter = 1;
+		this.versionCounter = 0;
+		this.changeList = [];
+		this.changeAt = 0;
+		this.cursor = {line: 0, col: 0};
+		this.anchor = {line: 0, col: 0};
+		this.top = 0;
+		this.left = 0;
+		this.skip = 0;
+		this.width = 80;
+		this.height = 23;
+		this.lead = 0;
+		this.paneHeight = 23;
+		this.want = 0;
+		this.keepWant = false;
+		this.scrolled = false;
+		this.jumps = [];
+		this.jumpIndex = 0;
+		this.expanded = [];
+		this.openFoldAtCursor = false;
+		this.previous = {focus: "editor", window: 1};
+		this.currentWindow = 1;
+		this.shown = 1;
+		this.windowCounter = 1;
+		this.windows = [{id: 1, state: {}, buffer: this.buffer}];
+		this.windowLayout = {window: 1};
+		this.tabs = [
+			{
+				windows: this.windows,
+				layout: this.windowLayout,
+				current: 1,
+				previous: this.previous,
+			},
+		];
+		this.tabIndex = 0;
+		this.area = {width: 80, height: 24};
+		this.focus = "editor";
+		this.wrapCache = new Map<string, number[]>();
+		this.mode = "normal";
+		this.pending = [];
+		this.lastParse = {bodyStart: 0};
+		this.own = false;
+		this.writing = false;
+		this.blockToEnd = false;
+		this.registers = new Map<string, Register>();
+		this.clipboard = "unnamedplus";
+		this.copied = undefined;
+		this.dotReplaying = 0;
+		this.replaying = 0;
+		this.highlight = true;
+		this.fileMarks =
+			new Map<string, {path: string; line: number; col: number}>();
+		this.lastPlaces = new Map<string, [number, number]>();
+		this.insertLiteral = false;
+		this.insertRegister = false;
+		this.insertCtrlX = false;
+		this.insertKeys = [];
+		this.insertCount = 1;
+		this.repeatingInsert = false;
+		this.lastInserted = "";
+		this.replaced = [];
+		this.menuShown = false;
+		this.cmdline = {type: ":", text: "", cursor: 0};
+		this.cmdlineSelected = false;
+		this.cmdlineRegister = false;
+		this.history = {":": [], "/": []};
+		this.historyIndex = 0;
+		this.messageLog = [];
+		this.options = {
+			number: true,
+			relativenumber: false,
+			tabstop: 2,
+			shiftwidth: 2,
+			expandtab: true,
+			softtabstop: -1,
+			list: false,
+			autoindent: true,
+			ignorecase: false,
+			smartcase: false,
+			hlsearch: true,
+			scrolloff: 5,
+			foldenable: true,
+			foldlevel: OPEN_ALL_LEVEL,
+			wrap: true,
+			stickyscroll: true,
+			minimap: false,
+			hidden: true,
+			textwidth: 0,
+			timeoutlen: 1000,
+			wrapscan: true,
+			incsearch: true,
+			cursorline: false,
+			splitright: false,
+			splitbelow: false,
+			autopairs: false,
+			undofile: false,
+			colorcolumn: 0,
+			autocomplete: false,
+		};
+		this.syntax = true;
+		this.leader = "\\";
+		this.maps =
+			new Map<string, Map<string, {keys: string[]; remap: boolean}>>();
+		this.mapKeys = [];
+		this.mapDepth = 0;
+		this.mapsOff = 0;
+		this.abbreviations = new Map<string, string>();
+		this.userCommands = new Map<string, string>();
+		this.autocmds = [];
+		this.firing = 0;
+		this.treeOpen = false;
+		this.findOpenedTree = false;
+		this.listAt = -1;
+		this.terminalShownRows = 0;
+		this.terminalInput = [];
+		this.terminalRuns = 0;
+		this.diagnostics = new Map<string, Diagnostic[]>();
+		this.plugged = [];
+		this.bound = [];
+		this.pluginData = {};
+		this.generation = 0;
+		this.telling = false;
+		this.fileUndo = [];
+		this.fileRedo = [];
+		this.trashed = 0;
+		this.recent = [];
+		this.everySeries = new Map<string, string[]>();
 		this.host = host;
 		try {
 			const saved = JSON.parse(this.host.state?.load("session") ?? "null") as {
@@ -1159,7 +1240,7 @@ export class Editor {
 
 	// With undofile set, a file's history is kept beside the session when it
 	// is written, and taken up again when the same text is next opened.
-	private saveUndo(path: string): void {
+	saveUndo(path: string): void {
 		const {state} = this.host;
 		if (!state || !this.options.undofile) {
 			return;
@@ -1183,7 +1264,7 @@ export class Editor {
 		}
 	}
 
-	private loadUndo(path: string): void {
+	loadUndo(path: string): void {
 		const {state} = this.host;
 		if (!state || !this.options.undofile) {
 			return;
@@ -1217,7 +1298,7 @@ export class Editor {
 	}
 
 	// Marks stay on their text as it is edited around them.
-	private moveMarks(edit: Edit, before: string[]): void {
+	moveMarks(edit: Edit, before: string[]): void {
 		for (const [name, mark] of this.marks) {
 			if (mark.line < before.length) {
 				this.marks.set(
@@ -1285,16 +1366,7 @@ export class Editor {
 		}
 	}
 
-	// The tree's rows are a buffer's lines, shown in a window of its own
-	// that's no part of the layout. The tree says what the rows are and
-	// which is in hand, and the buffer's cursor is how that one is moved.
-	private treeWindow: EditorWindow | undefined;
-	// The rows its buffer was last written from.
-	private treeDrawn: FileTree["rows"] | undefined;
-	// What the tree's last command asks of the editor.
-	private treeDid: TreeAction | undefined;
-
-	private treePane(): EditorWindow {
+	treePane(): EditorWindow {
 		if (!this.treeWindow) {
 			const buffer = new Buffer(0);
 			buffer.page = "Tree";
@@ -1330,7 +1402,7 @@ export class Editor {
 
 	// Writes the tree's rows as the buffer's lines, with the cursor on the
 	// row the tree has in hand. The tree's window is the one shown.
-	private drawTree(): void {
+	drawTree(): void {
 		const tree = this.tree!;
 		// The tree makes its rows anew whenever anything of them changes.
 		if (this.treeDrawn !== tree.rows) {
@@ -1364,7 +1436,7 @@ export class Editor {
 
 	// Does something in the tree's buffer, and has the tree take the row
 	// the cursor is left on.
-	private inTree<T>(run: () => T): T {
+	inTree<T>(run: () => T): T {
 		const tree = this.tree!;
 		return this.withWindow(TREE, () => {
 			this.drawTree();
@@ -1381,7 +1453,7 @@ export class Editor {
 	// How a row of the tree is drawn: what kind of row it is, what a list
 	// leaves out, what git says of its file, and the letters a search for
 	// a file matched.
-	private treeMarks(line: number): Array<[string, number, number]> {
+	treeMarks(line: number): Array<[string, number, number]> {
 		const tree = this.tree;
 		const row = tree?.rows[line];
 		if (!tree || !row) {
@@ -1474,14 +1546,14 @@ export class Editor {
 		return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
 	}
 
-	private takeTreeError(): void {
+	takeTreeError(): void {
 		if (this.tree?.error) {
 			this.error(this.tree.error);
 			this.tree.error = undefined;
 		}
 	}
 
-	private treeKey(key: string): void {
+	treeKey(key: string): void {
 		const tree = this.tree!;
 		const waiting = this.pending.length > 0;
 		// A key that goes to another pane ends a selection first.
@@ -1545,7 +1617,7 @@ export class Editor {
 		}
 	}
 
-	private treeAction(action: TreeAction | undefined): void {
+	treeAction(action: TreeAction | undefined): void {
 		this.takeTreeError();
 		if (!action) {
 			return;
@@ -1697,14 +1769,6 @@ export class Editor {
 		}
 	}
 
-	// The changes made to files on disk from the tree, each as the moves
-	// that take it back, and those taken back, as the moves that make them
-	// again.
-	private fileUndo: Array<Array<[string, string]>> = [];
-	private fileRedo: Array<Array<[string, string]>> = [];
-	private fileSteps: Array<[string, string]> | undefined;
-	private trashed = 0;
-
 	// Makes one change to the files that undoing takes back whole.
 	changeFiles(run: () => void): void {
 		const steps: Array<[string, string]> = [];
@@ -1720,7 +1784,7 @@ export class Editor {
 		}
 	}
 
-	private rename(from: string, to: string): void {
+	rename(from: string, to: string): void {
 		const disk = this.host.disk!;
 		disk.mkdir(dirname(to));
 		disk.rename(from, to);
@@ -1742,7 +1806,7 @@ export class Editor {
 	}
 
 	// A place in the trash for a file or folder.
-	private trashFor(path: string): string {
+	trashFor(path: string): string {
 		return join(
 			this.host.disk!.trash,
 			`${Date.now()}-${++this.trashed}`,
@@ -1799,7 +1863,7 @@ export class Editor {
 		}
 	}
 
-	private foundFile(path: string): void {
+	foundFile(path: string): void {
 		const tree = this.tree;
 		if (!tree?.finder || tree.keep) {
 			return;
@@ -1820,7 +1884,7 @@ export class Editor {
 		}
 	}
 
-	private openPath(path: string): boolean {
+	openPath(path: string): boolean {
 		if (this.filename && resolve(this.cwd(), this.filename) === path) {
 			return true;
 		}
@@ -1986,7 +2050,7 @@ export class Editor {
 		node.weights = sizes;
 	}
 
-	private edge(
+	edge(
 		id: number,
 		side: "left" | "bottom",
 	): {node: Split; index: number} | undefined {
@@ -2069,12 +2133,6 @@ export class Editor {
 		}
 	}
 
-	recent: string[] = [];
-
-	// The files and pages that read one after another as one scroll, which
-	// plugins name: each series under the plugin's name and its own.
-	private everySeries = new Map<string, string[]>();
-
 	// The series the buffer in hand is part of, if it's in one.
 	get seriesHere(): string[] {
 		const name = this.filename ?? this.page;
@@ -2104,7 +2162,7 @@ export class Editor {
 	}
 
 	// Ends a selection where it was made, in the tree or in a pane.
-	private dropSelection(): void {
+	dropSelection(): void {
 		if (this.selecting && this.treeFocused && this.shown !== TREE) {
 			this.inTree(() => this.exitVisual());
 		} else if (this.selecting) {
@@ -2112,7 +2170,7 @@ export class Editor {
 		}
 	}
 
-	private leaveMode(): void {
+	leaveMode(): void {
 		if (this.selecting) {
 			this.exitVisual();
 		} else if (this.mode === "insert" || this.mode === "replace") {
@@ -2120,7 +2178,7 @@ export class Editor {
 		}
 	}
 
-	private fields(): Record<string, unknown> {
+	fields(): Record<string, unknown> {
 		return this as unknown as Record<string, unknown>;
 	}
 
@@ -2145,7 +2203,7 @@ export class Editor {
 		this.buffer = buffer;
 	}
 
-	private windowById(id: number): EditorWindow {
+	windowById(id: number): EditorWindow {
 		return id === TREE
 			? this.treePane()
 			: this.windows.find((window) => window.id === id)!;
@@ -2170,14 +2228,14 @@ export class Editor {
 		this.clampCursor();
 	}
 
-	private show(id: number): void {
+	show(id: number): void {
 		if (id !== this.shown) {
 			this.saveWindow();
 			this.loadWindow(id);
 		}
 	}
 
-	private allWindows(): EditorWindow[] {
+	allWindows(): EditorWindow[] {
 		return this.tabs.flatMap((tab, index) =>
 			(index === this.tabIndex ? this.windows : tab.windows));
 	}
@@ -2188,7 +2246,7 @@ export class Editor {
 			.some((window) => window.id !== this.shown && window.buffer === buffer);
 	}
 
-	private bufferFor(path: string): Buffer | undefined {
+	bufferFor(path: string): Buffer | undefined {
 		const {buffer} = this.windowById(this.shown);
 		const full = resolve(this.cwd(), path);
 		return this.buffers.find(
@@ -2240,7 +2298,7 @@ export class Editor {
 		);
 	}
 
-	private withBuffer<T>(buffer: Buffer, run: () => T): T {
+	withBuffer<T>(buffer: Buffer, run: () => T): T {
 		this.saveWindow();
 		const window = this.windowById(this.shown);
 		if (window.buffer === buffer) {
@@ -2274,7 +2332,7 @@ export class Editor {
 			(buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
 	}
 
-	private bufferByNumber(number: number | undefined): Buffer | undefined {
+	bufferByNumber(number: number | undefined): Buffer | undefined {
 		return this.buffers.find((buffer) => buffer.number === number);
 	}
 
@@ -2460,7 +2518,7 @@ export class Editor {
 		};
 	}
 
-	private loadTab(index: number): void {
+	loadTab(index: number): void {
 		const tab = this.tabs[index];
 		this.tabIndex = index;
 		this.windows = tab.windows;
@@ -2520,7 +2578,7 @@ export class Editor {
 		}
 	}
 
-	private windowToTab(): void {
+	windowToTab(): void {
 		if (this.windows.length < 2) {
 			this.error("Already only one pane");
 			return;
@@ -2785,7 +2843,7 @@ export class Editor {
 		return true;
 	}
 
-	private places(): Place[] {
+	places(): Place[] {
 		return [
 			...(this.treeOpen && this.tree
 				? [{focus: "tree" as const, window: this.currentWindow}]
@@ -2797,7 +2855,7 @@ export class Editor {
 		];
 	}
 
-	private goPlace(place: Place | undefined): void {
+	goPlace(place: Place | undefined): void {
 		if (!place) {
 			return;
 		}
@@ -2808,7 +2866,7 @@ export class Editor {
 		}
 	}
 
-	private moveFocus(dx: number, dy: number): void {
+	moveFocus(dx: number, dy: number): void {
 		const rects = this.windowRects(this.area.width, this.area.height);
 		const pick = (edge: (rect: WindowRect) => boolean): void => {
 			const found = rects.filter(edge);
@@ -2865,7 +2923,7 @@ export class Editor {
 		}
 	}
 
-	private terminalKey(key: string): void {
+	terminalKey(key: string): void {
 		if (this.pending[0] !== "<C-w>") {
 			if (key === "<C-w>") {
 				this.pending = ["<C-w>"];
@@ -3046,23 +3104,19 @@ export class Editor {
 		this.fixView();
 	}
 
-	private setLead(rows: number): void {
+	setLead(rows: number): void {
 		this.lead = Math.max(0, Math.min(rows, this.paneHeight - 1));
 		this.height = this.paneHeight - this.lead;
 	}
 
 	// Where the file in hand comes in the series, if it's in it.
-	private seriesAt(): number {
+	seriesAt(): number {
 		return this.seriesHere.indexOf(this.filename ?? this.page ?? "");
 	}
 
 	// What a pane with so many rows to spare shows of another file: its
 	// first rows, or its last.
-	private glimpse(
-		path: string,
-		room: number,
-		end: boolean,
-	): Glimpse | undefined {
+	glimpse(path: string, room: number, end: boolean): Glimpse | undefined {
 		const buffer = isImagePath(path)
 			? undefined
 			: this.buffers.find((each) => each.page === path) ??
@@ -3139,7 +3193,7 @@ export class Editor {
 	// Goes on into the next file of the series, or back into the one
 	// before, leaving on the pane what was there: the file left stays above
 	// or below. A jump starts the other file at the top of the pane.
-	private cross(forward: boolean, jump = false): void {
+	cross(forward: boolean, jump = false): void {
 		const path = this.seriesHere[this.seriesAt() + (forward ? 1 : -1)];
 		if (this.seriesAt() < 0 || path === undefined) {
 			return;
@@ -3193,7 +3247,7 @@ export class Editor {
 
 	// A key that would stop at the end of a file in a series goes on into
 	// the next one, and ]f and [f go there from anywhere.
-	private acrossSeries(key: string): (() => void) | undefined {
+	acrossSeries(key: string): (() => void) | undefined {
 		const at = this.seriesAt();
 		if (at < 0) {
 			return undefined;
@@ -3216,7 +3270,7 @@ export class Editor {
 	// Scrolls by rows. In a series the rows above a file's first line go
 	// and come before its text moves, and past either end the next file
 	// becomes the one in hand.
-	private scrollRows(count: number): void {
+	scrollRows(count: number): void {
 		this.scrolled = true;
 		const at = this.seriesAt();
 		if (at >= 0 && count > 0 && this.lead) {
@@ -3295,7 +3349,7 @@ export class Editor {
 	}
 
 	// A plugin that throws says so, and isn't asked that question again.
-	private ask<T>(
+	ask<T>(
 		name: string,
 		what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined,
 		run: () => T,
@@ -3315,10 +3369,7 @@ export class Editor {
 	}
 
 	// Lets plugins know of something that happened to the buffer in hand.
-	private tell(
-		what: "changed" | "opened" | "saved" | "refresh",
-		edit?: Edit,
-	): void {
+	tell(what: "changed" | "opened" | "saved" | "refresh", edit?: Edit): void {
 		if (this.telling || !this.plugged.some(({plugged}) => plugged[what])) {
 			return;
 		}
@@ -3338,7 +3389,7 @@ export class Editor {
 		this.generation++;
 	}
 
-	private pluginCommand(
+	pluginCommand(
 		name: string,
 		arg: string,
 		typed: {range?: [number, number]; bang: boolean},
@@ -3377,7 +3428,7 @@ export class Editor {
 	// Runs something of a plugin's that may change the rows it draws. Rows
 	// coming or going above the cursor would move its line; the view
 	// scrolls by as much, so the line stays on the row it had.
-	private held<T>(run: () => T): T {
+	held<T>(run: () => T): T {
 		const record = this.windowById(this.shown).buffer;
 		const {line, col} = this.cursor;
 		const want = this.cursorRow();
@@ -3404,7 +3455,7 @@ export class Editor {
 
 	// Reads on while the keys so far could be the start of one a plugin
 	// binds.
-	private boundKeys(key: string, k: KeyReader): string[] {
+	boundKeys(key: string, k: KeyReader): string[] {
 		const keys = [key];
 		while (
 			!this.own &&
@@ -3420,7 +3471,7 @@ export class Editor {
 
 	// What plugins last answered about the buffer in hand, while its text
 	// and what they know are as they were.
-	private answered<T>(what: string): T | undefined {
+	answered<T>(what: string): T | undefined {
 		this.commitStep();
 		const had = this.extra().answers?.[what];
 		return had &&
@@ -3430,7 +3481,7 @@ export class Editor {
 			: undefined;
 	}
 
-	private answer<T>(what: string, value: T): T {
+	answer<T>(what: string, value: T): T {
 		(this.extra().answers ??= {})[what] = {
 			revision: this.revisionCounter,
 			generation: this.generation,
@@ -3440,9 +3491,7 @@ export class Editor {
 	}
 
 	// Every plugin's answer to one question about the buffer in hand.
-	private gather<T>(
-		what: "rows" | "folds" | "signs" | "marks" | "status",
-	): T[] {
+	gather<T>(what: "rows" | "folds" | "signs" | "marks" | "status"): T[] {
 		const record = this.windowById(this.shown).buffer;
 		const all: T[] = [];
 		for (const {name, plugged} of this.plugged) {
@@ -3518,17 +3567,17 @@ export class Editor {
 			this.answer("status", this.gather<string>("status").join("  "));
 	}
 
-	private extra(): Ext {
+	extra(): Ext {
 		return (this.ext ??= {anchors: [], data: {}, dropped: 0});
 	}
 
 	// How many edits this buffer's text has had.
-	private logged(): number {
+	logged(): number {
 		this.commitStep();
 		return this.extra().dropped + this.editLog.length;
 	}
 
-	private editsSince(version: number): Edit | undefined {
+	editsSince(version: number): Edit | undefined {
 		const from = version - this.logged() + this.editLog.length;
 		if (from < 0 || from > this.editLog.length) {
 			return undefined;
@@ -3542,7 +3591,7 @@ export class Editor {
 	}
 
 	// A buffer as one plugin sees it. Its notes there are its own.
-	private pluginBuffer(record: Buffer, name: string): PluginBuffer {
+	pluginBuffer(record: Buffer, name: string): PluginBuffer {
 		const on = <T>(run: (editor: Editor) => T): T =>
 			this.withBuffer(record, () => run(this));
 		return {
@@ -3641,7 +3690,7 @@ export class Editor {
 		};
 	}
 
-	private dimFor(name: string): Dim {
+	dimFor(name: string): Dim {
 		return {
 			buffers: () => {
 				this.saveWindow();
@@ -3848,7 +3897,7 @@ export class Editor {
 	}
 
 	// Every row plugins draw around this buffer's lines.
-	private around(): Around {
+	around(): Around {
 		if (!this.plugged.some(({plugged}) => plugged.rows)) {
 			return NOTHING_AROUND;
 		}
@@ -3879,7 +3928,7 @@ export class Editor {
 	}
 
 	// Whether the buffer's lines have nothing drawn between them.
-	private bare(): boolean {
+	bare(): boolean {
 		const {above, below} = this.around();
 		return !above.size && !below.size;
 	}
@@ -3915,7 +3964,7 @@ export class Editor {
 		this.runSearch();
 	}
 
-	private runSearch(): void {
+	runSearch(): void {
 		const tree = this.tree;
 		const picker = tree?.finder;
 		clearTimeout(this.searchTimer);
@@ -4015,7 +4064,7 @@ export class Editor {
 
 	// Keys typed in a mode go through its mappings first. A key that might
 	// begin a longer mapping waits for the next one to settle it.
-	private mapped(key: string): boolean {
+	mapped(key: string): boolean {
 		const mode = this.mode === "normal"
 			? "n"
 			: this.mode === "insert"
@@ -4082,7 +4131,7 @@ export class Editor {
 		return true;
 	}
 
-	private runMapping(mapping: {keys: string[]; remap: boolean}): void {
+	runMapping(mapping: {keys: string[]; remap: boolean}): void {
 		if (this.mapDepth > 50) {
 			this.error("E223: Recursive mapping");
 			return;
@@ -4105,7 +4154,7 @@ export class Editor {
 		}
 	}
 
-	private mapCommand(name: string, arg: string): boolean {
+	mapCommand(name: string, arg: string): boolean {
 		const parts = /^([nvxi]?)(nore|un)?map$/.exec(name);
 		if (!parts) {
 			return false;
@@ -4187,7 +4236,7 @@ export class Editor {
 			.filter((name): name is string => typeof name === "string");
 	}
 
-	private dispatch(key: string): void {
+	dispatch(key: string): void {
 		this.scrolled = false;
 		if (this.viewing !== undefined) {
 			this.viewing = undefined;
@@ -4538,7 +4587,7 @@ export class Editor {
 		this.logMessage(text);
 	}
 
-	private logMessage(text: string): void {
+	logMessage(text: string): void {
 		this.messageLog.push(text);
 		if (this.messageLog.length > 200) {
 			this.messageLog.shift();
@@ -4614,7 +4663,7 @@ export class Editor {
 		}
 	}
 
-	private scrollToCursor(scrolloff: number): void {
+	scrollToCursor(scrolloff: number): void {
 		let height = Math.max(1, this.height);
 		const {line} = this.cursor;
 		const part = this.rowIn(line, this.cursor.col);
@@ -4656,7 +4705,7 @@ export class Editor {
 		}
 	}
 
-	private rowsAfter(line: number, limit: number): number {
+	rowsAfter(line: number, limit: number): number {
 		let rows = 0;
 		for (let next = this.nextRow(line);
 			next <= this.last && rows < limit;
@@ -4690,12 +4739,7 @@ export class Editor {
 		return {screen, low, high};
 	}
 
-	private topAbove(
-		line: number,
-		part: number,
-		want: number,
-		atMost: boolean,
-	): number {
+	topAbove(line: number, part: number, want: number, atMost: boolean): number {
 		let top = this.rowStart(line);
 		let rows = part;
 		while (top > 0 && rows < want) {
@@ -4710,7 +4754,7 @@ export class Editor {
 		return top;
 	}
 
-	private lastTop(): number {
+	lastTop(): number {
 		const last = this.rowStart(this.last);
 		return this.topAbove(
 			last,
@@ -4757,11 +4801,11 @@ export class Editor {
 	}
 
 	// The row of a column within its line's rows, deleted lines included.
-	private rowIn(line: number, col: number): number {
+	rowIn(line: number, col: number): number {
 		return this.rowsAbove(line).length + this.partOf(line, col);
 	}
 
-	private rowsBetween(from: number, to: number): number {
+	rowsBetween(from: number, to: number): number {
 		if (to < from) {
 			return -this.rowsBetween(to, from);
 		}
@@ -4827,7 +4871,7 @@ export class Editor {
 		return rows;
 	}
 
-	private lineAtRow(top: number, row: number): number {
+	lineAtRow(top: number, row: number): number {
 		let rows = row;
 		for (let line = top; line <= this.last; line = this.nextRow(line)) {
 			const size = this.lineHeight(line);
@@ -4902,7 +4946,7 @@ export class Editor {
 		return {lines, skipped: all.length - lines.length};
 	}
 
-	private topMargin(scrolloff: number): number {
+	topMargin(scrolloff: number): number {
 		if (!this.options.stickyscroll || !this.syntax || !this.filetype) {
 			return scrolloff;
 		}
@@ -4960,14 +5004,14 @@ export class Editor {
 		return {line, col};
 	}
 
-	private wantCol(line: number): number {
+	wantCol(line: number): number {
 		const text = this.lines[line];
 		const insert = this.mode === "insert" || this.mode === "replace";
 		const max = insert ? text.length : Math.max(0, text.length - 1);
 		return Math.min(max, colFromDisplay(text, this.want, this.options.tabstop));
 	}
 
-	private afterCommand(): void {
+	afterCommand(): void {
 		if (this.keepWant) {
 			this.keepWant = false;
 		} else {
@@ -5009,7 +5053,7 @@ export class Editor {
 		this.changeAt = this.changeList.length;
 	}
 
-	private commitStep(): void {
+	commitStep(): void {
 		const base = this.stepBase;
 		if (!base) {
 			return;
@@ -5084,7 +5128,7 @@ export class Editor {
 		}
 	}
 
-	private applyEdit(edit: Edit): void {
+	applyEdit(edit: Edit): void {
 		this.revisionCounter = nextRevision();
 		const before = this.lines;
 		this.lines = edit.apply(this.lines.join("\n")).split("\n");
@@ -5207,14 +5251,14 @@ export class Editor {
 		}
 	}
 
-	private copy(register: Register): void {
+	copy(register: Register): void {
 		this.copied = register.text + (register.linewise ? "\n" : "");
 		this.host.copy?.(this.copied);
 	}
 
 	// Text copied in another program since the clipboard was last written
 	// or read becomes the + register, and the unnamed one with it.
-	private readClipboard(): void {
+	readClipboard(): void {
 		const text = this.host.clipboard?.();
 		if (!text || text === this.copied) {
 			return;
@@ -5345,7 +5389,7 @@ export class Editor {
 		}
 	}
 
-	private pickerKey(key: string): void {
+	pickerKey(key: string): void {
 		const picker = this.picker!;
 		const query = picker.query;
 		const action = picker.key(key);
@@ -5385,7 +5429,7 @@ export class Editor {
 		}
 	}
 
-	private remember(path: string): void {
+	remember(path: string): void {
 		const full = resolve(this.cwd(), path);
 		this.recent =
 			[full, ...this.recent.filter((other) => other !== full)].slice(
@@ -5437,7 +5481,7 @@ export class Editor {
 		return tree;
 	}
 
-	private treeItems(items: PickerItem[]): PickerItem[] {
+	treeItems(items: PickerItem[]): PickerItem[] {
 		return items.flatMap((item) =>
 			(item.path === undefined
 				? []
@@ -5646,7 +5690,7 @@ export class Editor {
 
 	// Shows a buffer in a pane beside the one in hand, which keeps the
 	// cursor, unless a pane shows it already.
-	private showBeside(buffer: Buffer): void {
+	showBeside(buffer: Buffer): void {
 		if (this.windows.some((window) => window.buffer === buffer)) {
 			return;
 		}
@@ -5667,7 +5711,7 @@ export class Editor {
 		return near.startsWith("..") || isAbsolute(near) ? path : near;
 	}
 
-	private bufferAt(path: string): Buffer | undefined {
+	bufferAt(path: string): Buffer | undefined {
 		return this.isCurrentFile(path)
 			? this.windowById(this.shown).buffer
 			: this.bufferFor(path);
@@ -5718,7 +5762,7 @@ export class Editor {
 			resolve(this.cwd(), path) === resolve(this.cwd(), this.filename);
 	}
 
-	private applyLines(edits: TextEdit[]): boolean {
+	applyLines(edits: TextEdit[]): boolean {
 		const next = applyTextEdits(this.lines, edits);
 		if (
 			next.length === this.lines.length &&
@@ -5758,7 +5802,7 @@ export class Editor {
 		return places;
 	}
 
-	private loadBuffer(path: string): Buffer | undefined {
+	loadBuffer(path: string): Buffer | undefined {
 		let content: string | undefined;
 		try {
 			content = this.host.read(path);
@@ -5776,7 +5820,7 @@ export class Editor {
 		return buffer;
 	}
 
-	private startServer(): void {
+	startServer(): void {
 		if (this.filename !== undefined) {
 			this.host.startLanguageServer?.(this.filename, this.lines.join("\n"));
 		}
@@ -5808,7 +5852,7 @@ export class Editor {
 
 	// What plugins note, by whole path, in the shape a language server's
 	// reports have.
-	private pluginNotes(): Map<string, Diagnostic[]> {
+	pluginNotes(): Map<string, Diagnostic[]> {
 		if (this.noted?.generation !== this.generation) {
 			const all = new Map<string, Diagnostic[]>();
 			for (const {name, plugged} of this.plugged) {
@@ -5896,7 +5940,7 @@ export class Editor {
 		);
 	}
 
-	private normalKey(key: string): void {
+	normalKey(key: string): void {
 		if (key === "<Esc>" || key === "<C-c>") {
 			if (this.pending.length === 0 && key === "<C-c>") {
 				this.info(
@@ -5955,7 +5999,7 @@ export class Editor {
 		}
 	}
 
-	private parseScroll(key: string, count: number | undefined): Parsed | null {
+	parseScroll(key: string, count: number | undefined): Parsed | null {
 		const n = count ?? 1;
 		switch (key) {
 			case "<C-d>":
@@ -6047,7 +6091,7 @@ export class Editor {
 
 	// The keys of the tree's buffer: the tree's own commands, and of the
 	// editor's, those that move the cursor and scroll.
-	private parseTree(
+	parseTree(
 		key: string,
 		k: KeyReader,
 		count: number | undefined,
@@ -6097,7 +6141,7 @@ export class Editor {
 			: null;
 	}
 
-	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
+	parseCount(k: KeyReader, key: string): {key: string; count?: number} {
 		let digits = "";
 		while (/^[1-9]$/.test(key) || (digits !== "" && key === "0")) {
 			digits += key;
@@ -6106,7 +6150,7 @@ export class Editor {
 		return {key, count: digits ? Number(digits) : undefined};
 	}
 
-	private parseNormal(k: KeyReader): Parsed | null {
+	parseNormal(k: KeyReader): Parsed | null {
 		let key = k.next();
 		let register: string | undefined;
 		if (key === '"') {
@@ -6264,7 +6308,7 @@ export class Editor {
 		return this.parseMotion(key, new KeyReader([]))!;
 	}
 
-	private parseOperator(
+	parseOperator(
 		operator: string,
 		k: KeyReader,
 		register: string | undefined,
@@ -6433,7 +6477,7 @@ export class Editor {
 	}
 
 	// = lines up each line under the brackets left open above it.
-	private reindent(from: number, to: number): void {
+	reindent(from: number, to: number): void {
 		const step = this.options.shiftwidth || this.options.tabstop;
 		const net = (text: string): number => {
 			const bare = text
@@ -6486,11 +6530,7 @@ export class Editor {
 		return [`<${tag}>`, `</${tag.split(/\s/)[0]}>`];
 	}
 
-	private parseSurround(
-		operator: string,
-		k: KeyReader,
-		count: number,
-	): Parsed | null {
+	parseSurround(operator: string, k: KeyReader, count: number): Parsed | null {
 		const pair = (): [string, string] | null => this.readSurround(k);
 		if (operator === "y") {
 			let key = k.next();
@@ -6572,7 +6612,7 @@ export class Editor {
 	}
 
 	// Where the pair around the cursor opens and closes, each on one line.
-	private surroundEnds(
+	surroundEnds(
 		ch: string,
 	): {
 		open: {line: number; from: number; to: number};
@@ -6644,7 +6684,7 @@ export class Editor {
 		};
 	}
 
-	private changeWordRange(big: boolean, count: number): Range | null {
+	changeWordRange(big: boolean, count: number): Range | null {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		if (col >= text.length || /\s/.test(text[col])) {
@@ -6696,7 +6736,7 @@ export class Editor {
 		return {linewise: false, start, end};
 	}
 
-	private wholeChars(range: Range): Range {
+	wholeChars(range: Range): Range {
 		if (range.linewise) {
 			return range;
 		}
@@ -6716,7 +6756,7 @@ export class Editor {
 		};
 	}
 
-	private wholeFolds(range: Range): Range {
+	wholeFolds(range: Range): Range {
 		if (!this.folds.hasClosed) {
 			return range;
 		}
@@ -7203,7 +7243,7 @@ export class Editor {
 		}
 	}
 
-	private parseMotion(key: string, k: KeyReader): Motion | null | undefined {
+	parseMotion(key: string, k: KeyReader): Motion | null | undefined {
 		const bound = this.bound.find(
 			(each) => each.move && each.keys.join("") === key,
 		);
@@ -7241,7 +7281,7 @@ export class Editor {
 			: undefined;
 	}
 
-	private moveBy(motion: Motion, count: number | undefined): void {
+	moveBy(motion: Motion, count: number | undefined): void {
 		const from = {...this.cursor};
 		const to = motion.move(from, count, false);
 		if (!to) {
@@ -7304,7 +7344,7 @@ export class Editor {
 		return {line: p.line - 1, col: this.lines[p.line - 1].length};
 	}
 
-	private stepForward(p: Pos): Pos | null {
+	stepForward(p: Pos): Pos | null {
 		if (p.col < this.lines[p.line].length) {
 			return {line: p.line, col: p.col + 1};
 		}
@@ -7479,7 +7519,7 @@ export class Editor {
 	}
 
 	// The tag pair around the cursor: <a>...</a>, or the count-th one out.
-	private tagObject(inner: boolean, count: number): Range | null {
+	tagObject(inner: boolean, count: number): Range | null {
 		const text = this.lines.join("\n");
 		let at = this.cursor.col;
 		for (let line = 0; line < this.cursor.line; line++) {
@@ -7535,11 +7575,7 @@ export class Editor {
 			: {linewise: false, start: pos(pair.from), end: pos(pair.to)};
 	}
 
-	private wordObject(
-		inner: boolean,
-		big: boolean,
-		count: number,
-	): Range | null {
+	wordObject(inner: boolean, big: boolean, count: number): Range | null {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		if (!text.length) {
@@ -7574,7 +7610,7 @@ export class Editor {
 		return {linewise: false, start: {line, col: start}, end: {line, col: end}};
 	}
 
-	private quoteObject(inner: boolean, quote: string): Range | null {
+	quoteObject(inner: boolean, quote: string): Range | null {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		const quotes: number[] = [];
@@ -7617,7 +7653,7 @@ export class Editor {
 		return {linewise: false, start: {line, col: start}, end: {line, col: end}};
 	}
 
-	private bracketObject(
+	bracketObject(
 		inner: boolean,
 		open: string,
 		close: string,
@@ -7660,7 +7696,7 @@ export class Editor {
 		return {linewise: false, start: innerStart, end};
 	}
 
-	private paragraphObject(inner: boolean, count: number): Range {
+	paragraphObject(inner: boolean, count: number): Range {
 		const blank = (line: number) => this.lines[line].trim() === "";
 		let from = this.cursor.line;
 		let to = from;
@@ -7709,7 +7745,7 @@ export class Editor {
 		return starts;
 	}
 
-	private sentenceObject(inner: boolean): Range {
+	sentenceObject(inner: boolean): Range {
 		const starts = this.sentenceStarts();
 		const start =
 			starts.findLast((other) => !before(this.cursor, other)) ??
@@ -7732,7 +7768,7 @@ export class Editor {
 
 	// The lines indented at least as far as this one; with "a", the line
 	// above that opens them too.
-	private indentObject(inner: boolean): Range {
+	indentObject(inner: boolean): Range {
 		const {line} = this.cursor;
 		const width = (at: number): number =>
 			(this.lines[at].trim()
@@ -7758,7 +7794,7 @@ export class Editor {
 
 	// One argument of a call or item of a list, between commas inside
 	// brackets; with "a", a comma goes with it.
-	private argumentObject(inner: boolean): Range | null {
+	argumentObject(inner: boolean): Range | null {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		const edge = (step: number): number | undefined => {
@@ -7838,7 +7874,7 @@ export class Editor {
 		return pos;
 	}
 
-	private findNext(
+	findNext(
 		from: Pos,
 		regexp: RegExp,
 		forward: boolean,
@@ -7868,7 +7904,7 @@ export class Editor {
 		return null;
 	}
 
-	private insertKey(key: string): void {
+	insertKey(key: string): void {
 		if (this.dotRecording && !this.dotReplaying) {
 			this.dotRecording.push(key);
 		}
@@ -7919,7 +7955,7 @@ export class Editor {
 	}
 
 	// With textwidth set, a line typed past it breaks at its last space.
-	private wrapTyped(key: string): void {
+	wrapTyped(key: string): void {
 		const {textwidth, tabstop} = this.options;
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
@@ -8003,14 +8039,14 @@ export class Editor {
 		);
 	}
 
-	private wordBefore(): string {
+	wordBefore(): string {
 		return /[\p{L}\p{N}_]*$/u.exec(
 			this.lines[this.cursor.line].slice(0, this.cursor.col),
 		)![0];
 	}
 
 	// Words in the open buffers that begin with what is typed, nearest first.
-	private wordItems(prefix: string): Completion[] {
+	wordItems(prefix: string): Completion[] {
 		const {line, col} = this.cursor;
 		const found = new Map<string, number>();
 		const collect = (lines: string[], near: number | undefined): void => {
@@ -8040,14 +8076,14 @@ export class Editor {
 			.map(([word]) => ({label: word, insert: word}));
 	}
 
-	private completing(): boolean {
+	completing(): boolean {
 		const state = this.completion;
 		return state !== undefined &&
 			state.line === this.cursor.line &&
 			state.end === this.cursor.col;
 	}
 
-	private startCompletion(items: Completion[], prefix: string): void {
+	startCompletion(items: Completion[], prefix: string): void {
 		const {line, col} = this.cursor;
 		this.completion = {
 			line,
@@ -8061,7 +8097,7 @@ export class Editor {
 
 	// Puts the next or previous word on offer into the text; going past
 	// either end brings back what was typed.
-	private stepCompletion(step: number): void {
+	stepCompletion(step: number): void {
 		const state = this.completion!;
 		const {line} = state;
 		const text = this.lines[line];
@@ -8076,7 +8112,7 @@ export class Editor {
 		this.showMenu();
 	}
 
-	private showMenu(): void {
+	showMenu(): void {
 		const state = this.completion;
 		if (!state?.items.length) {
 			return;
@@ -8097,7 +8133,7 @@ export class Editor {
 
 	// <C-n> and <C-p> finish the word being typed with one from the open
 	// buffers; pressing again goes to the next or previous.
-	private completeWord(step: number): void {
+	completeWord(step: number): void {
 		if (!this.completing()) {
 			const prefix = this.wordBefore();
 			const items = this.wordItems(prefix);
@@ -8111,7 +8147,7 @@ export class Editor {
 	}
 
 	// <C-x><C-l> finishes the line with another line that starts the same.
-	private completeLine(): void {
+	completeLine(): void {
 		const {line, col} = this.cursor;
 		const prefix = this.lines[line].slice(0, col).trimStart();
 		const lines = new Set(
@@ -8133,7 +8169,7 @@ export class Editor {
 	}
 
 	// <C-x><C-f> finishes the file name being typed.
-	private completeFile(): void {
+	completeFile(): void {
 		const {line, col} = this.cursor;
 		const word =
 			/[^\s"'`(){}[\]<>=,;]*$/.exec(this.lines[line].slice(0, col))![0];
@@ -8177,7 +8213,7 @@ export class Editor {
 
 	// <C-x><C-o> asks the language server what could go here. When asked
 	// for while typing, its answers join the words already on offer.
-	private completeFromServer(typing = false): void {
+	completeFromServer(typing = false): void {
 		const {host, filename, revision} = this;
 		const {line, col} = this.cursor;
 		const prefix = this.wordBefore();
@@ -8277,7 +8313,7 @@ export class Editor {
 
 	// With autocomplete set, the menu follows the typing: words at once,
 	// and the language server's answers a moment later.
-	private completeTyped(key: string): void {
+	completeTyped(key: string): void {
 		clearTimeout(this.completeTimer);
 		if (
 			!this.options.autocomplete ||
@@ -8492,7 +8528,7 @@ export class Editor {
 		this.mode = "normal";
 	}
 
-	private visualKey(key: string): void {
+	visualKey(key: string): void {
 		if ((key === "<Esc>" || key === "<C-c>") && this.pending.length === 0) {
 			this.exitVisual();
 			return;
@@ -8523,7 +8559,7 @@ export class Editor {
 		}
 	}
 
-	private visualShape(): VisualShape {
+	visualShape(): VisualShape {
 		const [start, end] = before(this.anchor, this.cursor)
 			? [this.anchor, this.cursor]
 			: [this.cursor, this.anchor];
@@ -8542,7 +8578,7 @@ export class Editor {
 		return {linewise: false, lines, col: lines ? end.col : end.col - start.col};
 	}
 
-	private parseVisual(k: KeyReader): Parsed | null {
+	parseVisual(k: KeyReader): Parsed | null {
 		let key = k.next();
 		let register: string | undefined;
 		if (key === '"') {
@@ -8612,7 +8648,7 @@ export class Editor {
 	}
 
 	// What the keys do to a block, where that differs from other selections.
-	private parseBlock(
+	parseBlock(
 		key: string,
 		k: KeyReader,
 		register: string | undefined,
@@ -8820,7 +8856,7 @@ export class Editor {
 	}
 
 	// A search shows where it will land while it is typed.
-	private cmdlineKey(key: string): void {
+	cmdlineKey(key: string): void {
 		const origin = this.searchOrigin;
 		if (origin) {
 			this.cursor = {...origin.cursor};
@@ -8866,7 +8902,7 @@ export class Editor {
 
 	// <Tab> finishes the word being typed on the command line: a command's
 	// name, a file, an option or a buffer, going round the ones that fit.
-	private completeCmdline(step: number): void {
+	completeCmdline(step: number): void {
 		const cmd = this.cmdline;
 		let state = this.cmdComplete;
 		if (!state) {
@@ -8953,7 +8989,7 @@ export class Editor {
 		}
 	}
 
-	private cmdlineEdit(key: string): void {
+	cmdlineEdit(key: string): void {
 		const cmd = this.cmdline;
 		const history = this.history[cmd.type === ":" ? ":" : "/"];
 		if (this.cmdlineRegister) {
@@ -9073,7 +9109,7 @@ export class Editor {
 		}
 	}
 
-	private search(pattern: string, forward: boolean, count: number): void {
+	search(pattern: string, forward: boolean, count: number): void {
 		if (pattern === "") {
 			if (!this.lastSearch) {
 				this.error("E35: No previous regular expression");
@@ -9135,7 +9171,7 @@ export class Editor {
 		return failed;
 	}
 
-	private exOne(input: string): void {
+	exOne(input: string): void {
 		let s = input.replace(/^[\s:]+/, "");
 		for (let modifier = MODIFIERS.exec(s);
 			modifier;
@@ -9487,7 +9523,7 @@ export class Editor {
 	}
 
 	// :ab and :iab swap a typed word for another once the word ends.
-	private abbreviate(name: string, arg: string): boolean {
+	abbreviate(name: string, arg: string): boolean {
 		const parts =
 			/^(i|c)?(nore)?(un)?ab(?:b(?:r(?:e(?:v(?:i(?:a(?:te?)?)?)?)?)?)?)?$/.exec(
 				name,
@@ -9516,7 +9552,7 @@ export class Editor {
 
 	// The list in the tree (from :grep, :refs or :errors) is what :cnext
 	// and its family step through.
-	private listCommand(name: string, arg: string): boolean {
+	listCommand(name: string, arg: string): boolean {
 		const parts = /^[cl](.+)$/.exec(name);
 		if (!parts) {
 			return false;
@@ -9584,7 +9620,7 @@ export class Editor {
 	}
 
 	// Runs the commands :autocmd attached to something happening to a file.
-	private fire(event: string, name: string | undefined): void {
+	fire(event: string, name: string | undefined): void {
 		if (!this.autocmds.length || this.firing > 5) {
 			return;
 		}
@@ -9965,7 +10001,7 @@ export class Editor {
 	// The fold command a key stands for where a plugin's folds are. Enter
 	// on the bar over one opens what it hides. A fold under a heading is
 	// shut by Enter on the heading, and by h from anywhere inside it.
-	private headingKey(key: string): "zo" | "zc" | undefined {
+	headingKey(key: string): "zo" | "zc" | undefined {
 		if (key !== "<CR>" && key !== "h") {
 			return undefined;
 		}
@@ -9997,7 +10033,7 @@ export class Editor {
 		return Math.min(this.want, this.foldIndent(this.cursor.line));
 	}
 
-	private enterFold(): void {
+	enterFold(): void {
 		if (this.isFoldMarker(this.cursor.line)) {
 			this.cursor = {
 				line: this.foldPreview(this.cursor.line),
@@ -10006,14 +10042,14 @@ export class Editor {
 		}
 	}
 
-	private dropFolds(): void {
+	dropFolds(): void {
 		this.folds.set([]);
 		this.foldLines = undefined;
 		this.foldsGiven = undefined;
 	}
 
 	// The folds a plugin gives this buffer. Folds made by hand outrank them.
-	private givenFolds(): Folded[] | undefined {
+	givenFolds(): Folded[] | undefined {
 		if (this.shown === TREE) {
 			return this.tree?.folds();
 		}
@@ -10034,7 +10070,7 @@ export class Editor {
 		}
 	}
 
-	private syntaxFolds(): Fold[] {
+	syntaxFolds(): Fold[] {
 		if (this.foldmethod !== "syntax" || !this.syntax || !this.filetype) {
 			return [];
 		}
@@ -10051,7 +10087,7 @@ export class Editor {
 		return scratch.list;
 	}
 
-	private computeFolds(): void {
+	computeFolds(): void {
 		const given = this.givenFolds();
 		const had = this.foldsGiven;
 		this.foldsGiven = given;
@@ -10096,7 +10132,7 @@ export class Editor {
 		this.folds.set(folds);
 	}
 
-	private syncFolds(): void {
+	syncFolds(): void {
 		if (!this.foldLines || this.foldsRevision === this.revisionCounter) {
 			return;
 		}
@@ -10112,7 +10148,7 @@ export class Editor {
 	}
 
 	// Takes the folds a plugin gives, if they aren't the ones it gave last.
-	private refold(): void {
+	refold(): void {
 		if (this.foldmethod !== "manual" && this.givenFolds() !== this.foldsGiven) {
 			if (this.foldLines) {
 				this.computeFolds();
@@ -10122,7 +10158,7 @@ export class Editor {
 		}
 	}
 
-	private settleFolds(): void {
+	settleFolds(): void {
 		this.syncFolds();
 		this.refold();
 		const insert = this.mode === "insert" || this.mode === "replace";
@@ -10151,14 +10187,14 @@ export class Editor {
 		}
 	}
 
-	private openChain(line: number): void {
+	openChain(line: number): void {
 		for (const fold of this.folds.chain(line)) {
 			fold.closed &&= line > fold.to;
 		}
 		this.folds.rebuild();
 	}
 
-	private setFoldmethod(method: "syntax" | "indent" | "manual"): void {
+	setFoldmethod(method: "syntax" | "indent" | "manual"): void {
 		if (method === this.foldmethod) {
 			return;
 		}
@@ -10169,7 +10205,7 @@ export class Editor {
 		}
 	}
 
-	private foldOptionsChanged(): void {
+	foldOptionsChanged(): void {
 		const {foldenable, foldlevel} = this.options;
 		const levelChanged = foldlevel !== this.lastFoldLevel;
 		this.lastFoldLevel = foldlevel;
@@ -10202,7 +10238,7 @@ export class Editor {
 		}
 	}
 
-	private setFoldEnable(enabled: boolean): void {
+	setFoldEnable(enabled: boolean): void {
 		this.options.foldenable = enabled;
 		if (this.folds.enabled !== enabled) {
 			this.folds.enabled = enabled;
@@ -10388,7 +10424,7 @@ export class Editor {
 	}
 
 	// :s///c stops at each match and asks. The answer is one key.
-	private confirmNext(): void {
+	confirmNext(): void {
 		const state = this.subConfirm;
 		if (!state) {
 			return;
@@ -10417,7 +10453,7 @@ export class Editor {
 		);
 	}
 
-	private confirmKey(key: string): void {
+	confirmKey(key: string): void {
 		const state = this.subConfirm!;
 		const replace = (): void => {
 			const match = state.match!;

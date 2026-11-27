@@ -464,26 +464,39 @@ class Client {
 	readonly root: string;
 	readonly command: string;
 	server: Server | undefined;
-	private child: ChildProcess;
-	private nextId = 1;
-	private pending = new Map<
+	child: ChildProcess;
+	nextId: number;
+	pending: Map<
 		number,
 		{resolve: (value: unknown) => void; reject: (error: Error) => void}
-	>();
+	>;
 
-	private input = Buffer.alloc(0);
-	private ready: Promise<unknown>;
-	private documents = new Map<string, {text: string; version: number}>();
-	private diagnostics = new Map<string, unknown[]>();
-	private applied: FileEdit[] | undefined;
-	private opened = false;
-	private loading = new Set<string | number>();
-	private loaded: Array<() => void> = [];
-	private gone: string | undefined;
-	onExit: () => void = () => {};
-	onDiagnostics: (uri: string, items: Diagnostic[]) => void = () => {};
+	input: Buffer<ArrayBuffer>;
+	ready: Promise<unknown>;
+	documents: Map<string, {text: string; version: number}>;
+	diagnostics: Map<string, unknown[]>;
+	applied: FileEdit[] | undefined;
+	opened: boolean;
+	loading: Set<string | number>;
+	loaded: Array<() => void>;
+	gone: string | undefined;
+	onExit: () => void;
+	onDiagnostics: (uri: string, items: Diagnostic[]) => void;
 
 	constructor(command: string, args: string[], root: string, options?: object) {
+		this.nextId = 1;
+		this.pending = new Map<
+			number,
+			{resolve: (value: unknown) => void; reject: (error: Error) => void}
+		>();
+		this.input = Buffer.alloc(0);
+		this.documents = new Map<string, {text: string; version: number}>();
+		this.diagnostics = new Map<string, unknown[]>();
+		this.opened = false;
+		this.loading = new Set<string | number>();
+		this.loaded = [];
+		this.onExit = () => {};
+		this.onDiagnostics = () => {};
 		this.command = command;
 		this.root = root;
 		this.child = spawn(command, args, {
@@ -607,7 +620,7 @@ class Client {
 		this.child.kill();
 	}
 
-	private doneLoading(): Promise<void> {
+	doneLoading(): Promise<void> {
 		if (!this.loading.size) {
 			return Promise.resolve();
 		}
@@ -617,7 +630,7 @@ class Client {
 		});
 	}
 
-	private sync(uri: string, languageId: string, text: string): void {
+	sync(uri: string, languageId: string, text: string): void {
 		const current = this.documents.get(uri);
 		if (current) {
 			if (current.text !== text) {
@@ -636,7 +649,7 @@ class Client {
 		});
 	}
 
-	private request(method: string, params: unknown): Promise<unknown> {
+	request(method: string, params: unknown): Promise<unknown> {
 		const id = this.nextId++;
 		return new Promise((resolve, reject) => {
 			if (this.gone) {
@@ -666,18 +679,18 @@ class Client {
 		});
 	}
 
-	private notify(method: string, params: unknown): void {
+	notify(method: string, params: unknown): void {
 		this.send({method, params});
 	}
 
-	private send(message: object): void {
+	send(message: object): void {
 		const body = JSON.stringify({jsonrpc: "2.0", ...message});
 		this.child.stdin!.write(
 			`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
 		);
 	}
 
-	private receive(chunk: Buffer): void {
+	receive(chunk: Buffer): void {
 		this.input = Buffer.concat([this.input, chunk]);
 		for (;;) {
 			const end = this.input.indexOf("\r\n\r\n");
@@ -701,7 +714,7 @@ class Client {
 		}
 	}
 
-	private handle(
+	handle(
 		message: {
 			id?: number;
 			method?: string;
@@ -757,10 +770,7 @@ class Client {
 		}
 	}
 
-	private progress(
-		token: string | number | undefined,
-		kind: string | undefined,
-	): void {
+	progress(token: string | number | undefined, kind: string | undefined): void {
 		if (token === undefined) {
 			return;
 		}
@@ -774,14 +784,14 @@ class Client {
 		}
 	}
 
-	private finishLoading(): void {
+	finishLoading(): void {
 		for (const done of this.loaded) {
 			done();
 		}
 		this.loaded = [];
 	}
 
-	private closed(reason: string): void {
+	closed(reason: string): void {
 		this.gone = reason;
 		this.loading.clear();
 		this.finishLoading();
@@ -794,13 +804,15 @@ class Client {
 }
 
 export class Lsp {
-	private clients: Client[] = [];
-	private servers: Record<string, Server>;
-	private serverFor: (path: string) => Server | undefined;
-	private updateTimer: ReturnType<typeof setTimeout> | undefined;
-	onDiagnostics: (path: string, items: Diagnostic[]) => void = () => {};
+	clients: Client[];
+	servers: Record<string, Server>;
+	serverFor: (path: string) => Server | undefined;
+	updateTimer: ReturnType<typeof setTimeout> | undefined;
+	onDiagnostics: (path: string, items: Diagnostic[]) => void;
 
 	constructor(servers: Record<string, Server> = SERVERS) {
+		this.clients = [];
+		this.onDiagnostics = () => {};
 		this.servers = servers;
 		this.serverFor = (path) => this.servers[extname(path).toLowerCase()];
 	}
@@ -919,7 +931,7 @@ export class Lsp {
 		return this.serverFor(resolve(file)) !== undefined;
 	}
 
-	private missing(path: string): never {
+	missing(path: string): never {
 		throw new Error(
 			`Dim has no language server for ${extname(path) || "this file"}`,
 		);
@@ -1014,7 +1026,7 @@ export class Lsp {
 		this.updateTimer.unref();
 	}
 
-	private ask(
+	ask(
 		file: string,
 		text: string,
 		method: string,
@@ -1050,7 +1062,7 @@ export class Lsp {
 		this.clients = [];
 	}
 
-	private clientFor(path: string, server: Server): Client {
+	clientFor(path: string, server: Server): Client {
 		const running = this.clients.find(
 			(client) => client.server === server &&
 				path.startsWith(client.root + sep),

@@ -351,10 +351,17 @@ const FENCE_NAMES: Record<string, string> = {
 
 // The text a parser reads, kept as the buffer's lines.
 class LinesInput {
-	readonly lines: string[] = [""];
-	readonly starts: number[] = [0];
-	length = 0;
-	private lastLine = 0;
+	readonly lines: string[];
+	readonly starts: number[];
+	length: number;
+	lastLine: number;
+
+	constructor() {
+		this.lines = [""];
+		this.starts = [0];
+		this.length = 0;
+		this.lastLine = 0;
+	}
 
 	update(from: number): void {
 		const {lines, starts} = this;
@@ -366,7 +373,7 @@ class LinesInput {
 		this.lastLine = 0;
 	}
 
-	private lineAt(pos: number): number {
+	lineAt(pos: number): number {
 		const {starts} = this;
 		let line = this.lastLine;
 		if (
@@ -680,13 +687,20 @@ interface Injection {
 }
 
 export class Syntax {
-	filetype = "";
-	private grammar: string | undefined;
-	private parser: Parser | undefined;
-	private tree: Tree | undefined;
-	private layers: Layer[] = [];
-	private input = new LinesInput();
-	private version = -1;
+	filetype: string;
+	grammar: string | undefined;
+	parser: Parser | undefined;
+	tree: Tree | undefined;
+	layers: Layer[];
+	input: LinesInput;
+	version: number;
+
+	constructor() {
+		this.filetype = "";
+		this.layers = [];
+		this.input = new LinesInput();
+		this.version = -1;
+	}
 
 	get parses(): boolean {
 		return this.parser !== undefined;
@@ -704,7 +718,7 @@ export class Syntax {
 		this.input = new LinesInput();
 	}
 
-	private drop(): void {
+	drop(): void {
 		this.tree?.delete();
 		this.tree = undefined;
 		for (const layer of this.layers) {
@@ -755,7 +769,7 @@ export class Syntax {
 		this.inject();
 	}
 
-	private copyLines(next: string[]): Change | undefined {
+	copyLines(next: string[]): Change | undefined {
 		const {input} = this;
 		const old = input.lines;
 		const shortest = Math.min(old.length, next.length);
@@ -836,7 +850,7 @@ export class Syntax {
 	}
 
 	// The parts of the tree that another grammar reads.
-	private injections(): Injection[] {
+	injections(): Injection[] {
 		const root = this.tree!.rootNode;
 		const found: Injection[] = [];
 		const span = (node: Node): {from: number; to: number} => ({
@@ -901,7 +915,7 @@ export class Syntax {
 
 	// Each layer is read again from the tree it had, which has been told
 	// of the edit: the nth block of a grammar from the nth before.
-	private inject(): void {
+	inject(): void {
 		const kept = new Map(this.layers.map((layer) => [layer.key, layer]));
 		const layers: Layer[] = [];
 		const counts = new Map<string, number>();
@@ -954,7 +968,7 @@ export class Syntax {
 		this.layers = layers;
 	}
 
-	private position(offset: number): {line: number; col: number} {
+	position(offset: number): {line: number; col: number} {
 		return position(offset, this.input.starts);
 	}
 
@@ -988,7 +1002,7 @@ export class Syntax {
 
 	// The lines a node folds to, going by its first and last characters.
 	// colon is the line of the colon before a body that starts under it.
-	private foldable(
+	foldable(
 		type: string,
 		start: number,
 		finish: number,

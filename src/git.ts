@@ -48,12 +48,13 @@ export function searchPattern(
 }
 
 export class Git {
-	private roots = new Map<string, string | undefined>();
-	private search: ChildProcess | undefined;
-	private cwd: () => string;
-	private reviewed: {name: string; commit: string} | undefined;
+	roots: Map<string, string | undefined>;
+	search: ChildProcess | undefined;
+	cwd: () => string;
+	reviewed: {name: string; commit: string} | undefined;
 
 	constructor(cwd: () => string) {
+		this.roots = new Map<string, string | undefined>();
 		this.cwd = cwd;
 	}
 
@@ -70,7 +71,7 @@ export class Git {
 		return this.roots.get(dir);
 	}
 
-	private locate(path: string): {root: string; name: string} | undefined {
+	locate(path: string): {root: string; name: string} | undefined {
 		const full = resolve(this.cwd(), path);
 		const root = this.root(dirname(full));
 		return root ? {root, name: relative(root, full)} : undefined;
@@ -129,7 +130,7 @@ export class Git {
 	// there is, and its main branch is the one it says it has. Only where it
 	// doesn't say are names tried, starting with the one git is set to give
 	// a new repository's first branch.
-	private mainBranches(root: string): string[] {
+	mainBranches(root: string): string[] {
 		const said = (args: string[]): string[] => {
 			try {
 				return git(root, args)

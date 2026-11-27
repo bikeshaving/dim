@@ -262,12 +262,14 @@ export function resolveImport(
 }
 
 export class ModuleGraph {
-	private host: GraphHost;
-	private modules = new Map<string, Module | undefined>();
-	private edges = new Map<string, Edge[]>();
-	private reverse: Map<string, Edge[]> | undefined;
+	host: GraphHost;
+	modules: Map<string, Module | undefined>;
+	edges: Map<string, Edge[]>;
+	reverse: Map<string, Edge[]> | undefined;
 
 	constructor(host: GraphHost) {
+		this.modules = new Map<string, Module | undefined>();
+		this.edges = new Map<string, Edge[]>();
 		this.host = host;
 	}
 

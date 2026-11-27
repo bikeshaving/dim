@@ -29,20 +29,27 @@ export type PromptPart =
 const PROTOCOL_VERSION = 1;
 
 export class Agent {
-	private child: ChildProcess;
-	private nextId = 1;
-	private pending = new Map<
+	child: ChildProcess;
+	nextId: number;
+	pending: Map<
 		number,
 		{resolve: (value: unknown) => void; reject: (error: Error) => void}
-	>();
+	>;
 
-	private input = "";
-	private session: Promise<string>;
-	private gone: string | undefined;
-	private asking = new Set<() => void>();
-	private client: AgentClient;
+	input: string;
+	session: Promise<string>;
+	gone: string | undefined;
+	asking: Set<() => void>;
+	client: AgentClient;
 
 	constructor(command: string[], cwd: string, client: AgentClient) {
+		this.nextId = 1;
+		this.pending = new Map<
+			number,
+			{resolve: (value: unknown) => void; reject: (error: Error) => void}
+		>();
+		this.input = "";
+		this.asking = new Set<() => void>();
 		this.client = client;
 		const [name, ...args] = command;
 		this.child = spawn(name, args, {cwd, stdio: ["pipe", "pipe", "ignore"]});
@@ -87,11 +94,7 @@ export class Agent {
 		this.child.kill();
 	}
 
-	private request(
-		method: string,
-		params: unknown,
-		timed = true,
-	): Promise<unknown> {
+	request(method: string, params: unknown, timed = true): Promise<unknown> {
 		const id = this.nextId++;
 		return new Promise((resolve, reject) => {
 			if (this.gone) {
@@ -119,17 +122,17 @@ export class Agent {
 		});
 	}
 
-	private notify(method: string, params: unknown): void {
+	notify(method: string, params: unknown): void {
 		this.send({method, params});
 	}
 
-	private send(message: object): void {
+	send(message: object): void {
 		this.child.stdin!.write(
 			`${JSON.stringify({jsonrpc: "2.0", ...message})}\n`,
 		);
 	}
 
-	private receive(chunk: string): void {
+	receive(chunk: string): void {
 		this.input += chunk;
 		for (let end = this.input.indexOf("\n");
 			end >= 0;
@@ -146,7 +149,7 @@ export class Agent {
 		}
 	}
 
-	private handle(
+	handle(
 		message: {
 			id?: number;
 			method?: string;
@@ -179,7 +182,7 @@ export class Agent {
 		}
 	}
 
-	private async answer(
+	async answer(
 		id: number,
 		method: string,
 		params: Record<string, unknown>,
@@ -248,7 +251,7 @@ export class Agent {
 		}
 	}
 
-	private onUpdate(update: Record<string, unknown> | undefined): void {
+	onUpdate(update: Record<string, unknown> | undefined): void {
 		const content = update?.content as {type?: string; text?: string} |
 			undefined;
 		switch (update?.sessionUpdate) {
@@ -288,7 +291,7 @@ export class Agent {
 		}
 	}
 
-	private closed(reason: string): void {
+	closed(reason: string): void {
 		if (this.gone) {
 			return;
 		}
