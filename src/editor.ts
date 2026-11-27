@@ -28,6 +28,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 
 import {Buffer, BUFFER_FIELDS, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
+import * as CommandLine from "./cmdline.ts";
 import {
 	commandNamed,
 	FILE_COMMANDS,
@@ -64,7 +65,6 @@ import {detectFiletype, FILETYPES} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
 import {
 	before,
-	charClass,
 	charEnd,
 	colFromDisplay,
 	detectIndent,
@@ -263,7 +263,7 @@ const MARKER_KEYS = new Set([
 	"<Home>",
 ]);
 
-const OPTION_NAMES: Record<string, keyof Options> = {
+export const OPTION_NAMES: Record<string, keyof Options> = {
 	number: "number",
 	nu: "number",
 	relativenumber: "relativenumber",
@@ -1953,7 +1953,7 @@ export class Editor {
 				Visual.visualKey(this, key);
 				break;
 			case "cmdline":
-				this.cmdlineKey(key);
+				CommandLine.cmdlineKey(this, key);
 				break;
 		}
 		if (this.mode !== "insert" && this.mode !== "replace") {
@@ -3050,305 +3050,6 @@ export class Editor {
 		} else if (motion.toEnd) {
 			this.want = Infinity;
 			this.keepWant = true;
-		}
-	}
-
-	startCmdline(type: ":" | "/" | "?", initial = ""): void {
-		this.mode = "cmdline";
-		this.searchOrigin =
-			type !== ":" &&
-			this.options.incsearch &&
-			!this.treeFocused
-				? {
-					cursor: {...this.cursor},
-					top: this.top,
-					skip: this.skip,
-					highlight: this.highlight,
-				}
-				: undefined;
-		this.cmdComplete = undefined;
-		// A command typed from visual mode is for what was selected.
-		this.cmdlineSelected = type === ":" && initial.startsWith("'<,'>");
-		this.cmdline = {type, text: initial, cursor: initial.length};
-		this.cmdlineCount = undefined;
-		this.historyIndex = this.history[type === ":" ? ":" : "/"].length;
-		this.message = undefined;
-	}
-
-	// A search shows where it will land while it is typed.
-	cmdlineKey(key: string): void {
-		const origin = this.searchOrigin;
-		if (origin) {
-			this.cursor = {...origin.cursor};
-			this.incPattern = undefined;
-		}
-		if (key !== "<Tab>" && key !== "<S-Tab>") {
-			this.cmdComplete = undefined;
-		}
-		this.cmdlineEdit(key);
-		if (!origin) {
-			return;
-		}
-		if (this.mode !== "cmdline") {
-			this.searchOrigin = undefined;
-			if (key !== "<CR>" && key !== "<C-m>" && key !== "<C-j>") {
-				this.top = origin.top;
-				this.skip = origin.skip;
-				this.highlight = origin.highlight;
-			}
-			return;
-		}
-		const {text, type} = this.cmdline;
-		const said = this.message;
-		const to = text
-			? Objects.findPattern(
-				this,
-				origin.cursor,
-				text,
-				type === "/",
-				this.cmdlineCount ?? 1,
-			)
-			: null;
-		this.message = said;
-		if (to) {
-			this.cursor = to;
-			this.incPattern = text;
-			this.highlight = true;
-		} else {
-			this.top = origin.top;
-			this.skip = origin.skip;
-			this.highlight = origin.highlight;
-		}
-	}
-
-	// <Tab> finishes the word being typed on the command line: a command's
-	// name, a file, an option or a buffer, going round the ones that fit.
-	completeCmdline(step: number): void {
-		const cmd = this.cmdline;
-		let state = this.cmdComplete;
-		if (!state) {
-			const head = cmd.text.slice(0, cmd.cursor);
-			const word = /\S*$/.exec(head)![0];
-			const command = /^\s*[%\d,.$']*\s*([a-zA-Z]+)!?\s/.exec(head)?.[1];
-			let items: string[];
-			let base = head.slice(0, head.length - word.length);
-			if (command === undefined) {
-				const name = /[a-zA-Z]*$/.exec(word)![0];
-				base = head.slice(0, head.length - name.length);
-				items = [
-					...new Set([
-						...Object.keys(vimCommands),
-						...Object.keys(ownCommands),
-						...OWN_COMMANDS,
-						...this.userCommands.keys(),
-						...this.plugged.flatMap(({plugged}) =>
-							Object.keys(plugged.commands ?? {})),
-					]),
-				]
-					.filter((full) => full.startsWith(name) && full !== name).sort();
-			} else if (/^set?$|^setl|^setg/.test(command)) {
-				const name = word.replace(/^(no|inv)/, "");
-				base = head.slice(0, head.length - name.length);
-				items = Object.keys(OPTION_NAMES)
-					.filter((option) => option.length > 3 && option.startsWith(name))
-					.sort();
-			} else if (
-				/^(b|bu|buf|buff|buffe|buffer|bd|bde|bdel|bdele|bdelet|bdelete|sb|sbuffer)$/.test(
-					command,
-				)
-			) {
-				items = Buffers.bufferList(this)
-					.map((buffer) => buffer.name)
-					.filter((name) => name.includes(word));
-			} else if (/^(h|he|hel|help)$/.test(command)) {
-				items = [];
-			} else {
-				const slash = word.lastIndexOf("/");
-				const dir = word.slice(0, slash + 1);
-				const {home} = this.host;
-				const shown = home && dir.startsWith("~/") ? home + dir.slice(1) : dir;
-				let entries: Entry[];
-				try {
-					entries = this.host.list?.(resolve(this.cwd(), shown || ".")) ?? [];
-				} catch (_err) {
-					entries = [];
-				}
-				const name = word.slice(slash + 1);
-				items = entries
-					.filter(
-						(entry) => entry.name.startsWith(name) &&
-							(name.startsWith(".") || !entry.name.startsWith(".")),
-					)
-					.filter(
-						(entry) => entry.directory || !/^(cd|lcd|tcd|chdir)$/.test(command),
-					)
-					.map((entry) => dir + entry.name + (entry.directory ? "/" : ""))
-					.sort();
-			}
-			if (!items.length) {
-				return;
-			}
-			state =
-				this.cmdComplete =
-				{base, tail: cmd.text.slice(cmd.cursor), items, index: -1};
-		}
-		const count = state.items.length;
-		state.index =
-			(state.index + step + count + (state.index < 0 && step < 0 ? 1 : 0)) %
-			count;
-		cmd.text = state.base + state.items[state.index] + state.tail;
-		cmd.cursor = cmd.text.length - state.tail.length;
-		if (count > 1) {
-			const from = Math.max(0, Math.min(state.index - 5, count - 12));
-			this.popup = [
-				"```menu",
-				...state.items.slice(from, from + 12).map((item, index) =>
-					`${from + index === state.index ? ">" : " "} ${item}`),
-				"```",
-			].join("\n");
-			this.menuShown = true;
-		}
-	}
-
-	cmdlineEdit(key: string): void {
-		const cmd = this.cmdline;
-		const history = this.history[cmd.type === ":" ? ":" : "/"];
-		if (this.cmdlineRegister) {
-			this.cmdlineRegister = false;
-			const text = key === "<C-w>"
-				? Objects.wordUnderCursor(this, this.cursor)?.text
-				: key === "<C-a>"
-				? /\S+/.exec(this.lines[this.cursor.line].slice(this.cursor.col))?.[0]
-				: this.getRegister(key)?.text.split("\n")[0];
-			if (text) {
-				cmd.text =
-					cmd.text.slice(0, cmd.cursor) + text + cmd.text.slice(cmd.cursor);
-				cmd.cursor += text.length;
-			}
-			return;
-		}
-		switch (key) {
-			case "<Esc>":
-			case "<C-c>":
-				this.mode = "normal";
-				return;
-			case "<CR>":
-			case "<C-m>":
-			case "<C-j>": {
-				this.mode = "normal";
-				const text = cmd.text;
-				if (text && history[history.length - 1] !== text) {
-					history.push(text);
-				}
-				if (cmd.type === ":") {
-					this.ex(text);
-				} else {
-					this.search(text, cmd.type === "/", this.cmdlineCount ?? 1);
-				}
-				this.want = displayCol(
-					this.lines[this.cursor.line],
-					this.cursor.col,
-					this.options.tabstop,
-				);
-				return;
-			}
-			case "<BS>":
-			case "<C-h>":
-				if (cmd.text === "") {
-					this.mode = "normal";
-					return;
-				}
-				if (cmd.cursor > 0) {
-					cmd.text =
-						cmd.text.slice(0, cmd.cursor - 1) + cmd.text.slice(cmd.cursor);
-					cmd.cursor--;
-				}
-				return;
-			case "<Del>":
-				cmd.text =
-					cmd.text.slice(0, cmd.cursor) + cmd.text.slice(cmd.cursor + 1);
-				return;
-			case "<Left>":
-				cmd.cursor = Math.max(0, cmd.cursor - 1);
-				return;
-			case "<Right>":
-				cmd.cursor = Math.min(cmd.text.length, cmd.cursor + 1);
-				return;
-			case "<Home>":
-			case "<C-b>":
-				cmd.cursor = 0;
-				return;
-			case "<End>":
-			case "<C-e>":
-				cmd.cursor = cmd.text.length;
-				return;
-			case "<C-u>":
-				cmd.text = cmd.text.slice(cmd.cursor);
-				cmd.cursor = 0;
-				return;
-			case "<C-w>": {
-				let start = cmd.cursor;
-				while (start > 0 && /\s/.test(cmd.text[start - 1])) start--;
-				const cls = charClass(cmd.text[start - 1], false);
-				while (
-					start > 0 &&
-					charClass(cmd.text[start - 1], false) === cls &&
-					cls !== 0
-				) start--;
-				cmd.text = cmd.text.slice(0, start) + cmd.text.slice(cmd.cursor);
-				cmd.cursor = start;
-				return;
-			}
-			case "<C-r>":
-				this.cmdlineRegister = true;
-				return;
-			case "<Up>":
-			case "<Down>":
-			case "<C-p>":
-			case "<C-n>": {
-				const index =
-					this.historyIndex + (key === "<Up>" || key === "<C-p>" ? -1 : 1);
-				if (index < 0 || index > history.length) {
-					return;
-				}
-				this.historyIndex = index;
-				cmd.text = history[index] ?? "";
-				cmd.cursor = cmd.text.length;
-				return;
-			}
-			case "<Tab>":
-			case "<S-Tab>":
-				if (cmd.type === ":") {
-					this.completeCmdline(key === "<Tab>" ? 1 : -1);
-				}
-				return;
-		}
-		if (isChar(key)) {
-			cmd.text =
-				cmd.text.slice(0, cmd.cursor) + key + cmd.text.slice(cmd.cursor);
-			cmd.cursor += key.length;
-		}
-	}
-
-	search(pattern: string, forward: boolean, count: number): void {
-		if (pattern === "") {
-			if (!this.lastSearch) {
-				this.error("E35: No previous regular expression");
-				return;
-			}
-			pattern = this.lastSearch.pattern;
-		}
-		this.lastSearch = {pattern, forward};
-		if (this.treeFocused && this.shown !== TREE) {
-			Sidebar.inTree(this, () => this.search(pattern, forward, count));
-			return;
-		}
-		this.highlight = true;
-		const to = Objects.findPattern(this, this.cursor, pattern, forward, count);
-		if (to) {
-			this.setJump();
-			this.cursor = to;
-			this.openFoldAtCursor = true;
 		}
 	}
 

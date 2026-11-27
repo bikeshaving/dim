@@ -2,6 +2,7 @@
 // editor takes one in hand and puts it back, splitting and closing, and
 // going from pane to pane, the tree and the terminal among them.
 import * as Buffers from "./buffers.ts";
+import * as CommandLine from "./cmdline.ts";
 import {
 	type Editor,
 	type EditorWindow,
@@ -573,7 +574,7 @@ export function terminalKey(editor: Editor, key: string): void {
 			editor.terminalInput.push("\x17");
 			return;
 		case ":":
-			editor.startCmdline(":");
+			CommandLine.startCmdline(editor, ":");
 			return;
 		case "q":
 		case "<C-q>":

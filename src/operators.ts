@@ -1,6 +1,7 @@
 // Operators: reading one and what it's to work on, and doing it to a
 // range of text. Deleting, changing, copying, shifting, joining, putting
 // and the rest, with surrounding and re-indenting among them.
+import * as CommandLine from "./cmdline.ts";
 import {
 	commentMarks,
 	type Editor,
@@ -69,7 +70,7 @@ export function parseOperator(
 				) {
 					editor.cursor.col = word.start;
 				}
-				editor.startCmdline(":", `rename ${word.text}`);
+				CommandLine.startCmdline(editor, ":", `rename ${word.text}`);
 			},
 		};
 	}
@@ -641,7 +642,8 @@ export function applyOperator(
 			if (operator === "=") {
 				reindent(editor, from, to);
 			} else if (operator === "!") {
-				editor.startCmdline(
+				CommandLine.startCmdline(
+					editor,
 					":",
 					`${from === editor.cursor.line ? "." : from + 1}${to === from ? "" : to === editor.last ? ",$" : `,${from === editor.cursor.line ? `.+${to - from}` : to + 1}`}!`,
 				);

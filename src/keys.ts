@@ -3,6 +3,7 @@
 import {dirname, resolve} from "node:path";
 
 import * as Buffers from "./buffers.ts";
+import * as CommandLine from "./cmdline.ts";
 import {
 	byteLength,
 	type Editor,
@@ -363,7 +364,8 @@ export const normal: Record<string, Key> = {
 	":"(editor, {count}) {
 		return {
 			run: () =>
-				editor.startCmdline(
+				CommandLine.startCmdline(
+					editor,
 					":",
 					count ? (count === 1 ? "." : `.,.+${count - 1}`) : "",
 				),
@@ -373,7 +375,7 @@ export const normal: Record<string, Key> = {
 	"/"(editor, {key, count}) {
 		return {
 			run: () => {
-				editor.startCmdline(key as "/" | "?");
+				CommandLine.startCmdline(editor, key as "/" | "?");
 				editor.cmdlineCount = count;
 			},
 		};
@@ -1074,7 +1076,7 @@ export const visual: Record<string, Key> = {
 		return {
 			run: () => {
 				Visual.exitVisual(editor);
-				editor.startCmdline(":", "'<,'>!");
+				CommandLine.startCmdline(editor, ":", "'<,'>!");
 			},
 		};
 	},
@@ -1349,7 +1351,7 @@ export const visual: Record<string, Key> = {
 		return {
 			run: () => {
 				Visual.exitVisual(editor);
-				editor.startCmdline(":", "'<,'>");
+				CommandLine.startCmdline(editor, ":", "'<,'>");
 			},
 		};
 	},

@@ -5,6 +5,7 @@
 import {basename, resolve} from "node:path";
 
 import {Buffer} from "./buffer.ts";
+import * as CommandLine from "./cmdline.ts";
 import {
 	type Editor,
 	type EditorWindow,
@@ -433,7 +434,7 @@ export function treeAction(
 			closeTree(editor);
 			return;
 		case "cmdline":
-			editor.startCmdline(":");
+			CommandLine.startCmdline(editor, ":");
 			return;
 		case "search": {
 			// * and # look for the row's name, as n and N then do.
@@ -465,7 +466,8 @@ export function treeAction(
 				? `${path}/`
 				: path.slice(0, path.length - basename(path).length);
 			// Several go into a folder, which the line ends with.
-			editor.startCmdline(
+			CommandLine.startCmdline(
+				editor,
 				":",
 				action.key === "a"
 					? `treeadd ${dir === "./" ? "" : dir}`
