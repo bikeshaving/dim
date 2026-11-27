@@ -507,7 +507,13 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	editor.feedKeys("3GVG<CR>");
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.focus, "editor");
+	// Each is in a tab of its own, and the first is the one in hand. The
+	// tab there was had nothing in it, so the first file took it.
 	assert.equal(editor.filename, "src/util/a.ts");
-	assert.deepEqual(editor.openFiles().sort(), ["README.md", "package.json", "src/main.ts", "src/util/a.ts"]);
-	assert.equal(editor.message?.text, "4 files opened");
+	assert.deepEqual(editor.tabLabels().map((tab) => [tab.name, tab.current]), [["a.ts", true], ["main.ts", false], ["package.json", false], ["README.md", false]]);
+	assert.match(editor.message?.text ?? "", /^4 files opened, each in a tab/);
+	// With a file in hand already, every one selected gets a new tab.
+	editor.feedKeys("<C-w>hGV<CR>");
+	assert.equal(editor.tabLabels().length, 5);
+	assert.equal(editor.filename, "README.md");
 });

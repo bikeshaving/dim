@@ -76,12 +76,14 @@ test("unsaved changes stay in their buffer when you leave it, and quitting asks 
 	dim.feedKeys(":q<CR>");
 	assert.equal(quits.length, 0);
 	assert.match(dim.message?.text ?? "", /E162.*a\.txt/);
+	// The buffer that stopped it is the one in hand now.
+	assert.equal(dim.filename, "a.txt");
 	dim.feedKeys(":ls<CR>");
-	assert.match(dim.popup ?? "", /1 #h \+ "a\.txt"/);
-	assert.match(dim.popup ?? "", /2 %a {3}"b\.txt"/);
+	assert.match(dim.popup ?? "", /1 %a \+ "a\.txt"/);
+	assert.match(dim.popup ?? "", /2 #h {3}"b\.txt"/);
 	dim.feedKeys(":wqa<CR>");
 	assert.deepEqual(written, ["a.txt"]);
-	assert.equal(dim.filename, "b.txt");
+	assert.equal(dim.filename, "a.txt");
 	assert.equal(quits.length, 1);
 });
 

@@ -1152,23 +1152,27 @@ export class Editor {
 				}
 				return;
 			case "open-all": {
-				// Each is read into a buffer, and the first is the one shown.
-				const [first, ...rest] = action.paths;
-				if (first === undefined) {
+				// Each goes in a tab of its own, and the first is the one in
+				// hand. A tab with nothing in it yet takes the first.
+				const {paths} = action;
+				if (!paths.length) {
 					this.error("No files selected");
 					return;
 				}
 				this.focusPane("editor");
-				for (const path of rest) {
-					const shown = this.shownName(path);
-					if (!this.bufferAt(shown)) {
-						this.loadBuffer(shown);
+				this.show(this.currentWindow);
+				let first: number | undefined;
+				for (const path of paths) {
+					if (first === undefined && this.untouched && this.windows.length === 1) {
+						this.edit(this.displayPath(path), false);
+					} else {
+						this.newTab(this.displayPath(path));
 					}
+					first ??= this.tabIndex;
 				}
-				if (this.openPath(first)) {
-					this.foundFile(first);
-					this.info(`${action.paths.length} file${rest.length ? "s" : ""} opened`);
-				}
+				this.goTab(first!);
+				this.foundFile(paths[0]);
+				this.info(paths.length === 1 ? `"${this.displayPath(paths[0])}"` : `${paths.length} files opened, each in a tab (gt goes to the next)`);
 				return;
 			}
 			case "find":
@@ -2109,7 +2113,10 @@ export class Editor {
 		}
 		const other = bang ? undefined : this.changedBuffers()[0];
 		if (other) {
-			this.error(`E162: No write since last change for buffer "${this.bufferName(other)}"`);
+			// What stops the quit is brought into view, not left out of sight.
+			this.useBuffer(other);
+			this.fixView();
+			this.error(`E162: "${this.bufferName(other)}" has changes that aren't saved (:w saves them, :q! leaves without)`);
 			return;
 		}
 		this.exit();
