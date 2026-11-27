@@ -300,7 +300,22 @@ const WINDOW_FIELDS = [
 	"lastVisual",
 	"openFoldAtCursor",
 	"alternate",
+	"lead",
+	"paneHeight",
 ] as const;
+
+// Part of another file of a series, as a pane shows it above or below the
+// file in hand: so many rows from a line down, under its name or not.
+export interface Glimpse {
+	path: string;
+	buffer: Buffer;
+	top: number;
+	rows: number;
+	named: boolean;
+}
+
+const DOWN_KEYS = new Set(["j", "<Down>", "<C-d>", "<C-f>", "<PageDown>"]);
+const UP_KEYS = new Set(["k", "<Up>", "<C-u>", "<C-b>", "<PageUp>"]);
 
 const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
@@ -524,7 +539,12 @@ export class Editor {
 	left = 0;
 	skip = 0;
 	width = 80;
+	// The rows the file in hand has, which is the pane's rows less the
+	// lead: the rows at the top given to the files before it in a series
+	// and to its own name. There's a lead only while its first line shows.
 	height = 23;
+	lead = 0;
+	private paneHeight = 23;
 	want = 0;
 	private keepWant = false;
 	private scrolled = false;
@@ -1283,6 +1303,9 @@ export class Editor {
 	}
 
 	recent: string[] = [];
+
+	// Files that read one after another as one scroll, which a plugin names.
+	series: string[] = [];
 
 	focusWindow(id: number): void {
 		if (!this.windows.some((window) => window.id === id)) {
@@ -2055,8 +2078,163 @@ export class Editor {
 
 	setSize(width: number, height: number): void {
 		this.width = Math.max(1, width);
-		this.height = Math.max(1, height);
+		this.paneHeight = Math.max(1, height);
+		this.setLead(this.lead || 0);
 		this.fixView();
+	}
+
+	private setLead(rows: number): void {
+		this.lead = Math.max(0, Math.min(rows, this.paneHeight - 1));
+		this.height = this.paneHeight - this.lead;
+	}
+
+	// Where the file in hand comes in the series, if it's in it.
+	private seriesAt(): number {
+		return this.filename === undefined ? -1 : this.series.indexOf(this.filename);
+	}
+
+	// What a pane with so many rows to spare shows of another file: its
+	// first rows, or its last.
+	private glimpse(path: string, room: number, end: boolean): Glimpse | undefined {
+		const buffer = isImagePath(path) ? undefined : this.bufferFor(path) ?? this.loadBuffer(path);
+		if (!buffer) {
+			return undefined;
+		}
+		return this.withBuffer(buffer, () => {
+			this.lead = 0;
+			this.height = room;
+			this.skip = 0;
+			this.refold();
+			this.top = end ? this.lastTop() : 0;
+			const rows = this.screenRows().filter((row) => row.line <= this.last).length;
+			// A file that ends above has its name over it only if all of it shows.
+			return {path, buffer, top: this.top, rows, named: !end || (this.top === 0 && rows < room)};
+		});
+	}
+
+	// The files of the series that show in this pane with the one in hand:
+	// the ends of those before it in the lead, and the starts of those after
+	// it below its last line. Spare is how much of the lead nothing fills.
+	neighbours(): {above: Glimpse[]; below: Glimpse[]; spare: number} {
+		const above: Glimpse[] = [];
+		const below: Glimpse[] = [];
+		const at = this.seriesAt();
+		if (at < 0) {
+			return {above, below, spare: 0};
+		}
+		// The last row of the lead is this file's own name.
+		let room = (this.lead || 0) - 1;
+		for (let i = at - 1; i >= 0 && room > 0; i--) {
+			const part = this.glimpse(this.series[i], room, true);
+			if (part) {
+				above.unshift(part);
+				room -= part.rows + (part.named ? 1 : 0);
+			}
+		}
+		const spare = Math.max(0, room);
+		room = this.height - this.screenRows().filter((row) => row.line <= this.last).length;
+		for (let i = at + 1; i < this.series.length && room > 1; i++) {
+			const part = this.glimpse(this.series[i], room - 1, false);
+			if (part) {
+				below.push(part);
+				room -= part.rows + 1;
+			}
+		}
+		return {above, below, spare};
+	}
+
+	// Shows a glimpsed part as the pane in hand while something is drawn.
+	withGlimpse<T>(part: Glimpse, run: () => T): T {
+		return this.withBuffer(part.buffer, () => {
+			this.lead = 0;
+			this.height = part.rows;
+			this.top = part.top;
+			this.skip = 0;
+			this.left = 0;
+			return run();
+		});
+	}
+
+	// Goes on into the next file of the series, or back into the one
+	// before, leaving on the pane what was there: the file left stays above
+	// or below. A jump starts the other file at the top of the pane.
+	private cross(forward: boolean, jump = false): void {
+		const path = this.series[this.seriesAt() + (forward ? 1 : -1)];
+		if (this.seriesAt() < 0 || path === undefined) {
+			return;
+		}
+		const lead = this.lead || 0;
+		const used = this.screenRows().filter((row) => row.line <= this.last).length;
+		this.edit(path, false);
+		if (this.filename !== path) {
+			return;
+		}
+		this.refold();
+		this.skip = 0;
+		this.scrolled = false;
+		if (forward || jump) {
+			this.cursor = {line: 0, col: 0};
+			this.top = 0;
+			// Its name goes under the last row of the file left.
+			this.setLead(jump ? 1 : lead + used + 1);
+		} else {
+			const last = this.rowStart(this.last);
+			this.cursor = {line: last, col: firstNonBlank(this.lines[last])};
+			// Its last row goes over the name of the file left.
+			const room = Math.max(0, lead - 1);
+			this.setLead(0);
+			this.top = this.topAbove(last, 0, Math.max(0, room - this.lineHeight(last)), true);
+			if (this.top === 0) {
+				this.setLead(Math.max(0, room - this.rowsBetween(0, this.last + 1)));
+			}
+		}
+		this.want = 0;
+		this.fixView();
+	}
+
+	// A key that would stop at the end of a file in a series goes on into
+	// the next one, and ]f and [f go there from anywhere.
+	private acrossSeries(key: string): (() => void) | undefined {
+		const at = this.seriesAt();
+		if (at < 0) {
+			return undefined;
+		}
+		const down = key === "]f" || (DOWN_KEYS.has(key) && this.rowEnd(this.cursor.line) >= this.last);
+		const up = key === "[f" || (UP_KEYS.has(key) && this.rowStart(this.cursor.line) <= 0);
+		if (down && at + 1 < this.series.length) {
+			return () => this.cross(true, key === "]f");
+		}
+		if (up && at > 0) {
+			return () => this.cross(false, key === "[f");
+		}
+		return undefined;
+	}
+
+	// Scrolls by rows. In a series the rows above a file's first line go
+	// and come before its text moves, and past either end the next file
+	// becomes the one in hand.
+	private scrollRows(count: number): void {
+		this.scrolled = true;
+		const at = this.seriesAt();
+		if (at >= 0 && count > 0 && this.lead) {
+			const gone = Math.min(count, this.lead);
+			this.setLead(this.lead - gone);
+			count -= gone;
+		} else if (at >= 0 && count < 0 && this.top === 0 && this.skip === 0) {
+			const most = at > 0 ? this.paneHeight - 1 : 1;
+			const lead = this.lead || 0;
+			if (lead < most) {
+				this.setLead(Math.min(most, lead - count));
+			} else {
+				this.cross(false);
+			}
+			return;
+		} else if (at >= 0 && count > 0 && at + 1 < this.series.length && this.top >= this.rowStart(this.last)) {
+			this.cross(true);
+			return;
+		}
+		this.top = this.moveRows(this.top, count);
+		this.skip = 0;
 	}
 
 	// Takes these plugins, by name, in place of any it had. Each is a
@@ -2424,6 +2602,9 @@ export class Editor {
 					this.host.redraw?.();
 				}),
 			feed: (keys) => this.feedKeys(keys),
+			series: (paths) => {
+				this.series = paths.map((path) => this.shownName(resolve(this.cwd(), path)));
+			},
 			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
 			exec: async (program, args, input) => {
 				if (!this.host.run) {
@@ -2981,9 +3162,7 @@ export class Editor {
 	}
 
 	scrollLines(count: number): void {
-		this.top = this.moveRows(this.top, count);
-		this.skip = 0;
-		this.scrolled = true;
+		this.scrollRows(count);
 		this.fixView();
 	}
 
@@ -3136,6 +3315,11 @@ export class Editor {
 		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
 		this.top = this.rowStart(Math.max(0, Math.min(this.last, this.top)));
 		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
+		if (this.lead) {
+			// A lead is what's above a file's first line, in a series.
+			const stays = this.top === 0 && this.skip === 0 && this.seriesAt() >= 0;
+			this.setLead(stays ? this.lead - this.neighbours().spare : 0);
+		}
 		if (this.scrolled) {
 			const {screen, low, high} = this.cursorRows(scrolloff);
 			const row = Math.max(low, Math.min(high, this.cursorRow()));
@@ -3169,12 +3353,17 @@ export class Editor {
 	}
 
 	private scrollToCursor(scrolloff: number): void {
-		const height = Math.max(1, this.height);
+		let height = Math.max(1, this.height);
 		const {line} = this.cursor;
 		const part = this.rowIn(line, this.cursor.col);
 		const size = this.lineHeight(line);
 		const end = size > height ? part : size - 1;
 		let bottom = this.rowsBetween(this.top, line) - this.skip + end + this.rowsAfter(line, scrolloff);
+		// What's above the file's first line gives way before its text moves.
+		while (bottom > height - 1 && this.lead > 0) {
+			this.setLead(this.lead - 1);
+			height = this.height;
+		}
 		while (bottom > height - 1 && this.top < line) {
 			bottom -= this.lineHeight(this.top) - this.skip;
 			this.top = this.nextRow(this.top);
@@ -4326,19 +4515,11 @@ export class Editor {
 			};
 		case "<C-e>":
 			return {
-				run: () => {
-					this.top = this.moveRows(this.top, n);
-					this.skip = 0;
-					this.scrolled = true;
-				},
+				run: () => this.scrollRows(n),
 			};
 		case "<C-y>":
 			return {
-				run: () => {
-					this.top = this.moveRows(this.top, -n);
-					this.skip = 0;
-					this.scrolled = true;
-				},
+				run: () => this.scrollRows(-n),
 			};
 		case "zz":
 		case "z.":
@@ -4402,6 +4583,10 @@ export class Editor {
 			key = keys.join("");
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
+		}
+		const across = count === undefined && register === undefined ? this.acrossSeries(key) : undefined;
+		if (across) {
+			return {run: across};
 		}
 		const bound = this.own ? [] : this.bound.filter((each) => each.run && each.keys.join("") === key);
 		if (bound.length) {
@@ -7629,8 +7814,8 @@ export class Editor {
 		}
 	}
 
-	private settleFolds(): void {
-		this.syncFolds();
+	// Takes the folds a plugin gives, if they aren't the ones it gave last.
+	private refold(): void {
 		if (this.foldmethod !== "manual" && this.givenFolds() !== this.foldsGiven) {
 			if (this.foldLines) {
 				this.computeFolds();
@@ -7638,6 +7823,11 @@ export class Editor {
 				this.ensureFolds();
 			}
 		}
+	}
+
+	private settleFolds(): void {
+		this.syncFolds();
+		this.refold();
 		const insert = this.mode === "insert" || this.mode === "replace";
 		if (insert || this.openFoldAtCursor) {
 			if (this.folds.closedAt(this.cursor.line)) {

@@ -323,6 +323,14 @@ server reads the whole file either way. `<C-g>f` shows
 every line, or folds them again, in a review or out of one. A file the
 branch didn't change is shown whole.
 
+The files a review changed read as one scroll, in the order of their names.
+Under the last line of each comes the name of the next and then its text,
+and above the first line of each, as you scroll up, the end of the one
+before. `j`, `k`, `<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one
+into the next without the pane jumping, and `]f` and `[f` go straight to the
+next file and the last. The cursor is always in a real file, so everything
+that works in a file works here; `gg`, `G`, and a search stay inside it.
+
 Beside the file's name, the status line says what the buffer is compared
 with whenever that isn't what's staged: `origin/main...yours` in a review,
 as git writes where one branch left another, `main, since last save` after

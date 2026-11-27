@@ -433,3 +433,65 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	editor.feedKeys(":e a.txt<CR>:review off<CR>");
 	assert.equal(editor.folds.hasClosed, false);
 });
+
+test("the files a review changed read as one scroll: each shows under the last, and keys cross between them", () => {
+	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
+	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
+	const source = {
+		base: (path: string) => (path.endsWith("a.txt") ? `${before.join("\n")}\n` : undefined),
+		branch: () => "feature",
+		status: () => new Map([["b.txt", "A "], ["a.txt", " M"], ["gone.txt", " D"]]),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+		review: () => "main",
+		stopReview: () => {},
+		reviewing: () => "main",
+	};
+	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": `${lines.join("\n")}\n`, "b.txt": "one\ntwo\nthree\n", "other.txt": "x\n"});
+	assert.deepEqual(editor.series, ["a.txt", "b.txt"]);
+
+	// The first file is 11 rows folded, and the next starts under its name.
+	editor.feedKeys("<Esc>");
+	const glimpsed = (): unknown => {
+		const {above, below} = editor.neighbours();
+		return [above, below].map((parts) => parts.map(({path, top, rows, named}) => [path, top, rows, named]));
+	};
+	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
+	assert.equal(editor.lead, 0);
+
+	// Past the end is the next file, which stays where it was on the pane.
+	editor.feedKeys("Gj");
+	assert.equal(editor.filename, "b.txt");
+	assert.deepEqual(editor.cursor, {line: 0, col: 0});
+	assert.equal(editor.lead, 12);
+	assert.equal(editor.height, 11);
+	assert.deepEqual(glimpsed(), [[["a.txt", 0, 11, false]], []]);
+
+	// And back: the first file's last row, with the second still under it.
+	editor.feedKeys("k");
+	assert.equal(editor.filename, "a.txt");
+	assert.equal(editor.cursor.line, 19);
+	assert.equal(editor.lead, 0);
+	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
+
+	// ]f starts the next file at the top of the pane, under its name, and
+	// scrolling up from there brings back the end of the one before.
+	editor.feedKeys("]f");
+	assert.equal(editor.filename, "b.txt");
+	assert.equal(editor.lead, 1);
+	editor.feedKeys("3<C-y>");
+	assert.equal(editor.lead, 4);
+	assert.deepEqual(glimpsed(), [[["a.txt", 17, 3, false]], []]);
+	editor.feedKeys("4<C-e>");
+	assert.equal(editor.lead, 0);
+	editor.feedKeys("[f");
+	assert.equal(editor.filename, "a.txt");
+	assert.deepEqual(editor.cursor, {line: 0, col: 0});
+
+	// A file that's no part of the review is alone in its pane.
+	editor.feedKeys(":e other.txt<CR>");
+	assert.deepEqual(glimpsed(), [[], []]);
+	editor.feedKeys("j");
+	assert.equal(editor.filename, "other.txt");
+});

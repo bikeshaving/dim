@@ -104,6 +104,8 @@ export function git(source: Source): Plugin {
 			state.review = source.reviewing?.();
 			state.status = source.status();
 			state.looked = (state.looked ?? 0) + 1;
+			// The files a review changed read one after another, as one scroll.
+			dim.series(state.review === undefined ? [] : [...state.status].filter(([, code]) => !code.includes("D")).map(([path]) => path).sort());
 		};
 		if (state.looked === undefined) {
 			look();

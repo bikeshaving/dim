@@ -148,6 +148,9 @@ export interface Dim {
 	ask(title: string, choices: string[]): Promise<number | undefined>;
 	// Types keys, as a mapping would.
 	feed(keys: string): void;
+	// Says which files read one after another as one scroll: past the end
+	// of each, a pane shows the next. None ends it.
+	series(paths: string[]): void;
 	// Shows places in the tree, under the command that listed them. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.

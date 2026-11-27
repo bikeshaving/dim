@@ -1,6 +1,6 @@
 import type {TermDOM} from "@b9g/termdom";
 
-import {type Editor, isImagePath, type WindowRect} from "./editor.ts";
+import {type Editor, type Glimpse, isImagePath, type WindowRect} from "./editor.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -35,6 +35,7 @@ const STYLE = `
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
 	.row.bar { background-color: #1c2b41; color: #8b949e; }
+	.row.filename { background-color: #3a3a3a; font-weight: bold; }
 	.row.cursorline { background-color: #303030; }
 	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
@@ -180,6 +181,7 @@ const STYLE = `
 		.row.ghost, .row.ghost .nr { color: #b04a50; }
 		.row.cursorline { background-color: #e4e4e4; }
 		.row.bar { background-color: #ddf4ff; color: #57606a; }
+		.row.filename { background-color: #d0d0d0; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
@@ -467,6 +469,8 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		rowElements: HTMLElement[];
 		rowState: WeakMap<HTMLElement, {key: string; row: RowText | undefined}>;
 		screen: ScreenRow[];
+		// The rows above the screen's first, where a series shows other files.
+		lead: number;
 		rowKeys: string[];
 		context: HTMLElement;
 		contextKey: string;
@@ -508,7 +512,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		const divider = element("div", "divider");
 		windowArea.append(box, divider);
 		const made: Pane = {
-			id, box, divider, body, rows, rowElements: [], rowState: new WeakMap(), screen: [], rowKeys: [],
+			id, box, divider, body, rows, rowElements: [], rowState: new WeakMap(), screen: [], lead: 0, rowKeys: [],
 			context, contextKey: "", minimap, mapKey: "", status, name, position, percent, branch,
 			rect: {id, x: 0, y: 0, width: 1, height: 1}, height: 1,
 		};
@@ -814,21 +818,29 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		return {text, offsets, columns};
 	}
 
-	function renderBuffer(): void {
+	// Draws the buffer in hand on rows of the pane: all of them, or in a
+	// series the ones between its neighbours. A neighbour is drawn the same
+	// way on the rows it has, with no cursor in it.
+	function renderBuffer(elements: HTMLElement[] = pane.rowElements, main = true): void {
 		const gutter = editor.gutterWidth();
 		const top = editor.top;
 		const screen = editor.screenRows();
-		pane.screen = screen;
+		if (main) {
+			pane.screen = screen;
+		}
 		const bottom = Math.min(editor.last, screen[screen.length - 1]?.line ?? top);
 		const rows = new Map<number, Segment[]>();
 		const markerRows = new Map<number, {row: RowText; indent: number; marks: Mark[]}>();
 		const marks = new Map<Segment, Mark[]>();
 		const built = new Map<number, {out: string; offsets: number[]; columns: number}>();
-		shiftRows(screen);
+		// Rows are moved to follow a scroll only where the pane is one file's.
+		if (elements === pane.rowElements) {
+			shiftRows(screen);
+		}
 		const width = editor.textWidth();
 		const {tabstop} = editor.options;
 		const blank = gutter ? {text: " ".repeat(gutter - 1), className: "nr", sign: " ", signClass: "sign"} : undefined;
-		pane.rowElements.forEach((rowElement, index) => {
+		elements.forEach((rowElement, index) => {
 			const at = screen[index] ?? {line: editor.last + 1, part: 0, from: 0, to: 0};
 			const {line} = at;
 			if (line > editor.last) {
@@ -913,7 +925,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			const last = at.to >= source.length;
 			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
-			setClass(rowElement, editor.options.cursorline && line === editor.cursor.line && pane.id === editor.currentWindow ? "row cursorline" : "row");
+			setClass(rowElement, main && editor.options.cursorline && line === editor.cursor.line && pane.id === editor.currentWindow ? "row cursorline" : "row");
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {
 				let whole = built.get(line);
@@ -1019,7 +1031,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 		}
 
-		const active = pane.id === editor.currentWindow;
+		const active = main && pane.id === editor.currentWindow;
 		const selection = active ? editor.shownSelection() : undefined;
 		if (selection) {
 			const {range, block} = selection;
@@ -1055,7 +1067,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				setMarks(segment.element, segment.row.text, marks.get(segment) ?? []);
 			}
 		}
-		pane.rowElements.forEach((rowElement, index) => {
+		elements.forEach((rowElement, index) => {
 			const line = screen[index]?.line ?? -1;
 			const marker = markerRows.get(line);
 			if (marker) {
@@ -1084,11 +1096,53 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 	}
 
+	// A row that names the file under it, where a pane shows several.
+	function nameRow(rowElement: HTMLElement | undefined, path: string): void {
+		const key = `name\u0000${path}`;
+		if (rowElement && pane.rowState.get(rowElement)?.key !== key) {
+			setMarks(rowElement, undefined, []);
+			setClass(rowElement, "row filename");
+			rowElement.replaceChildren(span(path || " ", ""));
+			pane.rowState.set(rowElement, {key, row: undefined});
+		}
+	}
+
+	// Draws the pane: the file in hand, and in a series the ends of the
+	// files before it above and the starts of those after it below.
+	function renderPane(): void {
+		const {above, below} = editor.neighbours();
+		const lead = editor.lead || 0;
+		const all = pane.rowElements;
+		pane.lead = lead;
+		renderBuffer(lead || below.length ? all.slice(lead, lead + editor.height) : all);
+		const glimpse = (row: number, part: Glimpse): number => {
+			if (part.named) {
+				nameRow(all[row++], part.path);
+			}
+			editor.withGlimpse(part, () => renderBuffer(all.slice(row, row + part.rows), false));
+			return row + part.rows;
+		};
+		if (lead) {
+			let row = lead - 1 - above.reduce((rows, part) => rows + part.rows + (part.named ? 1 : 0), 0);
+			for (let blank = 0; blank < row; blank++) {
+				nameRow(all[blank], "");
+			}
+			for (const part of above) {
+				row = glimpse(Math.max(0, row), part);
+			}
+			nameRow(all[lead - 1], editor.displayName);
+		}
+		let row = lead + pane.screen.filter((each) => each.line <= editor.last).length;
+		for (const part of below) {
+			row = glimpse(row, part);
+		}
+	}
+
 	function pointer(event: MouseEvent): {line: number; column: number} {
 		const y = Math.floor(event.clientY);
 		const x = Math.floor(event.clientX);
 		const box = pane.rows.getBoundingClientRect();
-		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - Math.floor(box.top)));
+		const row = Math.max(0, Math.min(pane.rowElements.length - 1, y - Math.floor(box.top)) - pane.lead);
 		const at = pane.screen[row];
 		const line = at && at.line <= editor.last ? at.line : editor.last;
 		const start = at && at.line <= editor.last ? displayCol(editor.lines[line], at.from, editor.options.tabstop) : 0;
@@ -1796,7 +1850,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			for (const target of [...placed.filter((other) => other !== current), current]) {
 				pane = target;
 				editor.withWindow(target.id, () => {
-					renderBuffer();
+					renderPane();
 					renderContext();
 					renderMinimap(target.height);
 				});
