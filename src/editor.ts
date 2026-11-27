@@ -18,7 +18,6 @@ import {
 	dirname,
 	extname,
 	isAbsolute,
-	join,
 	normalize,
 	relative,
 	resolve,
@@ -1403,100 +1402,6 @@ export class Editor {
 	displayPath(path: string): string {
 		const rel = relative(this.cwd(), path);
 		return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
-	}
-
-	// Makes one change to the files that undoing takes back whole.
-	changeFiles(run: () => void): void {
-		const steps: Array<[string, string]> = [];
-		this.fileSteps = steps;
-		try {
-			run();
-		} finally {
-			this.fileSteps = undefined;
-			if (steps.length) {
-				(this.fileUndo ??= []).push(steps);
-				this.fileRedo = [];
-			}
-		}
-	}
-
-	rename(from: string, to: string): void {
-		const disk = this.host.disk!;
-		disk.mkdir(dirname(to));
-		disk.rename(from, to);
-		if (from.startsWith(disk.trash) || to.startsWith(disk.trash)) {
-			return;
-		}
-		// Buffers on what moved follow it.
-		this.saveWindow();
-		for (const buffer of this.buffers) {
-			const name = buffer.filename;
-			if (
-				typeof name === "string" &&
-				(name === from || name.startsWith(`${from}/`))
-			) {
-				buffer.filename = to + name.slice(from.length);
-			}
-		}
-		this.loadWindow(this.shown);
-	}
-
-	// A place in the trash for a file or folder.
-	trashFor(path: string): string {
-		return join(
-			this.host.disk!.trash,
-			`${Date.now()}-${++this.trashed}`,
-			basename(path),
-		);
-	}
-
-	moveFile(from: string, to: string): void {
-		this.rename(from, to);
-		this.fileSteps?.unshift([to, from]);
-	}
-
-	// Deleting is a move into the trash.
-	trashFile(path: string): void {
-		this.moveFile(path, this.trashFor(path));
-	}
-
-	// Notes a file or folder just made: undoing moves it into the trash.
-	madeFile(path: string): void {
-		this.fileSteps?.unshift([path, this.trashFor(path)]);
-	}
-
-	undoFiles(redo: boolean): void {
-		const steps = (redo ? this.fileRedo : this.fileUndo)?.pop();
-		if (!steps || !this.host.disk) {
-			this.info(
-				redo ? "Nothing to redo in the files" : "Nothing to undo in the files",
-			);
-			return;
-		}
-		const back: Array<[string, string]> = [];
-		try {
-			for (const [from, to] of steps) {
-				this.rename(from, to);
-				back.unshift([to, from]);
-			}
-		} catch (error) {
-			this.error((error as Error).message);
-		}
-		if (back.length) {
-			((redo ? this.fileUndo : this.fileRedo) ?? []).push(back);
-		}
-		Sidebar.treeCommand(this, "treerefresh", "");
-		const shown = steps
-			.map(([, to]) => to)
-			.filter((path) => !path.startsWith(this.host.disk!.trash));
-		this.info(
-			redo
-				? "Redid the last change to the files"
-				: "Undid the last change to the files (Ctrl-r redoes)",
-		);
-		if (shown.length) {
-			this.tree?.reveal(resolve(this.cwd(), shown[0]));
-		}
 	}
 
 	openPath(path: string): boolean {

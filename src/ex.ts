@@ -5,6 +5,7 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
+import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
@@ -1366,7 +1367,7 @@ for (const action of ["add", "move", "delete", "copy"]) {
 			return;
 		}
 		try {
-			editor.changeFiles(() => {
+			Files.changeFiles(editor, () => {
 				from.forEach((name, at) => {
 					if (action === "add") {
 						if (name.endsWith("/")) {
@@ -1375,20 +1376,20 @@ for (const action of ["add", "move", "delete", "copy"]) {
 							files.mkdir(dirname(name));
 							editor.host.write(name, "");
 						}
-						editor.madeFile(name.replace(/\/$/, ""));
+						Files.madeFile(editor, name.replace(/\/$/, ""));
 					} else if (action === "delete") {
-						editor.trashFile(name.replace(/\/$/, ""));
+						Files.trashFile(editor, name.replace(/\/$/, ""));
 					} else {
 						// What's written over goes to the trash first.
 						if (exists(to[at])) {
-							editor.trashFile(to[at]);
+							Files.trashFile(editor, to[at]);
 						}
 						if (action === "copy") {
 							files.mkdir(dirname(to[at]));
 							files.copy(name, to[at]);
-							editor.madeFile(to[at]);
+							Files.madeFile(editor, to[at]);
 						} else {
-							editor.moveFile(name, to[at]);
+							Files.moveFile(editor, name, to[at]);
 						}
 					}
 				});
@@ -1410,5 +1411,5 @@ for (const action of ["add", "move", "delete", "copy"]) {
 	};
 }
 
-own.treeundo = (editor) => editor.undoFiles(false);
-own.treeredo = (editor) => editor.undoFiles(true);
+own.treeundo = (editor) => Files.undoFiles(editor, false);
+own.treeredo = (editor) => Files.undoFiles(editor, true);

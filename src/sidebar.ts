@@ -17,6 +17,7 @@ import {
 	TREE_NORMAL,
 	TREE_OPENERS,
 } from "./editor.ts";
+import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
 import type {PickerItem} from "./picker.ts";
@@ -469,7 +470,7 @@ export function treeAction(
 			return;
 		}
 		case "undo":
-			editor.undoFiles(action.redo);
+			Files.undoFiles(editor, action.redo);
 			return;
 	}
 }
