@@ -904,6 +904,8 @@ export class Editor {
 	// that's no part of the layout. The tree says what the rows are and
 	// which is in hand, and the buffer's cursor is how that one is moved.
 	private treeWindow: EditorWindow | undefined;
+	// The rows its buffer was last written from.
+	private treeDrawn: FileTree["rows"] | undefined;
 	// What the tree's last command asks of the editor.
 	private treeDid: TreeAction | undefined;
 
@@ -925,13 +927,18 @@ export class Editor {
 	// row the tree has in hand. The tree's window is the one shown.
 	private drawTree(): void {
 		const tree = this.tree!;
-		const rows = tree.rows.map((row) => tree.rowText(row));
-		if (rows.length !== this.lines.length || rows.some((row, line) => row.text !== this.lines[line])) {
-			this.load(rows.map((row) => row.text).join("\n"));
+		// The tree makes its rows anew whenever anything of them changes.
+		if (this.treeDrawn !== tree.rows) {
+			this.treeDrawn = tree.rows;
+			const text = tree.rows.map((row) => tree.rowText(row).text);
+			if (text.length !== this.lines.length || text.some((row, line) => row !== this.lines[line])) {
+				this.load(text.join("\n"));
+			}
 		}
 		if (this.cursor.line !== tree.cursor) {
 			const line = Math.max(0, Math.min(this.last, tree.cursor));
-			this.cursor = {line, col: Math.min(rows[line]?.name ?? 0, Math.max(0, this.lines[line].length - 1))};
+			const row = tree.rows[line];
+			this.cursor = {line, col: Math.min(row ? tree.rowText(row).name : 0, Math.max(0, this.lines[line].length - 1))};
 			this.want = displayCol(this.lines[line], this.cursor.col, this.options.tabstop);
 		}
 		this.clampCursor();
