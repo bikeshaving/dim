@@ -818,6 +818,13 @@ export interface RepeatState {
 	lastMacro: string | undefined;
 }
 
+export interface SessionState {
+	fileMarks: Map<string, {path: string; line: number; col: number}>;
+	// Where the cursor last was in each file, to go back there on opening it.
+	lastPlaces: Map<string, [number, number]>;
+	recent: string[];
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -917,9 +924,7 @@ export class Editor {
 	// has put something new there.
 	copied: string | undefined;
 	search: SearchState;
-	fileMarks: Map<string, {path: string; line: number; col: number}>;
-	// Where the cursor last was in each file, to go back there on opening it.
-	lastPlaces: Map<string, [number, number]>;
+	session: SessionState;
 	insert: InsertState;
 	command: CommandLineState;
 	ex: ExState;
@@ -937,7 +942,6 @@ export class Editor {
 	language: LanguageState;
 
 	files: FileChanges;
-	recent: string[];
 
 	constructor(host: Host) {
 		this.buffer = new Buffer(1);
@@ -1023,9 +1027,11 @@ export class Editor {
 			timer: undefined,
 			stop: undefined,
 		};
-		this.fileMarks =
-			new Map<string, {path: string; line: number; col: number}>();
-		this.lastPlaces = new Map<string, [number, number]>();
+		this.session = {
+			fileMarks: new Map<string, {path: string; line: number; col: number}>(),
+			lastPlaces: new Map<string, [number, number]>(),
+			recent: [],
+		};
 		this.insert = {
 			literal: false,
 			register: false,
@@ -1116,7 +1122,6 @@ export class Editor {
 			noted: undefined,
 		};
 		this.files = {undo: [], redo: [], trashed: 0, steps: undefined};
-		this.recent = [];
 		this.host = host;
 		try {
 			const saved = JSON.parse(this.host.state?.load("session") ?? "null") as {
@@ -1132,11 +1137,11 @@ export class Editor {
 				":": saved.history?.[":"] ?? [],
 				"/": saved.history?.["/"] ?? [],
 			};
-			this.recent = saved.recent ?? [];
-			this.lastPlaces = new Map(
+			this.session.recent = saved.recent ?? [];
+			this.session.lastPlaces = new Map(
 				(saved.places ?? []).map(([path, line, col]) => [path, [line, col]]),
 			);
-			this.fileMarks = new Map(
+			this.session.fileMarks = new Map(
 				(saved.marks ?? []).map(([name, path, line, col]) => [
 					name,
 					{path, line, col},
@@ -1250,8 +1255,8 @@ export class Editor {
 			const cursor = window.state.cursor as Pos;
 			if (typeof name === "string") {
 				const path = resolve(this.cwd(), name);
-				this.lastPlaces.delete(path);
-				this.lastPlaces.set(path, [cursor.line, cursor.col]);
+				this.session.lastPlaces.delete(path);
+				this.session.lastPlaces.set(path, [cursor.line, cursor.col]);
 			}
 		}
 		try {
@@ -1262,11 +1267,11 @@ export class Editor {
 						":": this.command.history[":"].slice(-200),
 						"/": this.command.history["/"].slice(-200),
 					},
-					recent: this.recent,
-					places: [...this.lastPlaces]
+					recent: this.session.recent,
+					places: [...this.session.lastPlaces]
 						.slice(-300)
 						.map(([path, [line, col]]) => [path, line, col]),
-					marks: [...this.fileMarks].map(([name, mark]) => [
+					marks: [...this.session.fileMarks].map(([name, mark]) => [
 						name,
 						mark.path,
 						mark.line,
@@ -1523,7 +1528,7 @@ export class Editor {
 		}
 		if (content !== undefined) {
 			this.loadUndo(path);
-			const place = this.lastPlaces.get(resolve(this.cwd(), path));
+			const place = this.session.lastPlaces.get(resolve(this.cwd(), path));
 			if (place && place[0] <= this.last) {
 				this.cursor = {line: place[0], col: place[1]};
 				this.openFoldAtCursor = true;
@@ -2544,11 +2549,10 @@ export class Editor {
 
 	remember(path: string): void {
 		const full = resolve(this.cwd(), path);
-		this.recent =
-			[full, ...this.recent.filter((other) => other !== full)].slice(
-				0,
-				MAX_RECENT,
-			);
+		this.session.recent = [
+			full,
+			...this.session.recent.filter((other) => other !== full),
+		].slice(0, MAX_RECENT);
 	}
 
 	expandSelection(): void {

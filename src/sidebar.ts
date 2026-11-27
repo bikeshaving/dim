@@ -529,7 +529,9 @@ export function findInTree(editor: Editor, query = "", typing = true): void {
 	const current = editor.filename === undefined
 		? undefined
 		: resolve(editor.cwd(), editor.filename);
-	const rank = new Map(editor.recent.map((path, index) => [path, index]));
+	const rank = new Map(
+		editor.session.recent.map((path, index) => [path, index]),
+	);
 	const items = editor.host.listFiles().map((path, index) => {
 		const full = resolve(editor.cwd(), path);
 		const recent = full === current ? undefined : rank.get(full);

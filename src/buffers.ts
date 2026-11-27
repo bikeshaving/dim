@@ -254,7 +254,9 @@ export function openBufferPicker(editor: Editor, query = ""): void {
 	const current = editor.filename === undefined
 		? undefined
 		: resolve(editor.cwd(), editor.filename);
-	const rank = new Map(editor.recent.map((path, index) => [path, index]));
+	const rank = new Map(
+		editor.session.recent.map((path, index) => [path, index]),
+	);
 	const items = editor.buffers
 		.filter((buffer) => typeof buffer.filename === "string")
 		.map((buffer, index) => {

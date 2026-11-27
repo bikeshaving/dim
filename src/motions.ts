@@ -698,7 +698,7 @@ export const motions: Record<string, MotionKey> = {
 			jump: true,
 			move: (_, __, operator) => {
 				// A capital mark names a file as well as a place in it.
-				const file = editor.fileMarks.get(name);
+				const file = editor.session.fileMarks.get(name);
 				if (
 					file &&
 					(editor.filename === undefined ||

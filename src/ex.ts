@@ -651,7 +651,10 @@ export const commands: Record<string, Command> = {
 	oldfiles(editor) {
 		Sidebar.showInTree(editor,
 			":oldfiles",
-			editor.recent.map((path) => ({label: editor.displayPath(path), path})),
+			editor.session.recent.map((path) => ({
+				label: editor.displayPath(path),
+				path,
+			})),
 			{keep: true},
 		);
 	},

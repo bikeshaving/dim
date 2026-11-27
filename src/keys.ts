@@ -392,7 +392,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				editor.marks.set(name, {...editor.cursor});
 				if (name < "a" && editor.filename !== undefined) {
-					editor.fileMarks.set(name, {
+					editor.session.fileMarks.set(name, {
 						path: resolve(editor.cwd(), editor.filename),
 						...editor.cursor,
 					});
