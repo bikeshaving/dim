@@ -27,7 +27,11 @@ Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
 
 - `src/editor.ts`: the editor. It knows nothing about terminals. Keys go in
   as vim names (`x`, `<Esc>`, `<C-r>`) through `feed()`, and files go
-  through a `Host`, so tests drive it directly.
+  through a `Host`, so tests drive it directly. The class holds the state
+  and the heart of it; the rest is functions that take the editor, a
+  chapter to a file (`windows.ts`, `folding.ts`, `operators.ts`,
+  `insert.ts`, `commands.ts` and so on), which the comment at the top of
+  `editor.ts` lists.
 - `src/view.ts`: draws the editor into a TermDOM document and turns key
   events into vim names. The terminal's own cursor marks the cursor, as a
   block, bar, or underscore by mode.

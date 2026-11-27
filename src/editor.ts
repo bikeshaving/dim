@@ -4,15 +4,38 @@
 //
 // A key in normal mode is read in this order: a plugin's key, an operator
 // with the motion or text object that follows it, a scroll, a motion, and
-// then normal mode's own keys. The parts live in files of their own:
+// then normal mode's own keys.
 //
-//   buffer.ts    a buffer: text, and what's known of it whichever pane
-//                shows it
-//   motions.ts   the keys that move the cursor
-//   keys.ts      what each other key does in normal, visual and insert mode
-//   ex.ts        the commands typed after a colon
-//   plugin.ts    what a plugin is, and what it's given
-//   text.ts      words, characters, columns: questions about text alone
+// The class holds the editor's state and the heart of it: taking a key,
+// reading normal mode, changing text and undoing, registers, jumps and
+// opening files. Everything else is functions that take the editor, a
+// chapter to a file:
+//
+//   buffer.ts      a buffer: text, and what's known of it whichever pane
+//                  shows it
+//   buffers.ts     the buffers there are, and which is in hand
+//   windows.ts     windows and panes, and going between them
+//   tabs.ts        tabs, each a layout of windows
+//   screen.ts      the buffer on the screen: rows, wrapping, scrolling
+//   folding.ts     folds as the editor keeps them
+//   series.ts      files read one after another as one scroll
+//   motions.ts     the keys that move the cursor
+//   objects.ts     the scans behind motions, and text objects
+//   operators.ts   operators, and what they do to a range
+//   keys.ts        what each other key does in normal, visual and insert
+//                  mode
+//   insert.ts      insert mode and completion
+//   visual.ts      visual mode
+//   cmdline.ts     the command line
+//   commands.ts    running an ex command
+//   ex.ts          the commands typed after a colon, by name
+//   substitute.ts  :s
+//   sidebar.ts     the tree's rows as a buffer, and its keys
+//   files.ts       changes to files on disk, and undoing them
+//   language.ts    what's asked of the language server
+//   plugging.ts    where plugins meet the editor
+//   plugin.ts      what a plugin is, and what it's given
+//   text.ts        words, characters, columns: questions about text alone
 import {
 	basename,
 	dirname,
