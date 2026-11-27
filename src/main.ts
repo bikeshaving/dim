@@ -30,6 +30,7 @@ import {Editor, type Host} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import {Git} from "./git.ts";
 import {adopt, fillFields} from "./hot.ts";
+import * as Language from "./language.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
 import {Picker} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
@@ -567,7 +568,8 @@ if (!kept) {
 }
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.filename;
-	editor.setDiagnostics(
+	Language.setDiagnostics(
+		editor,
 		current === undefined ? path : shownPath(current, path),
 		items,
 	);

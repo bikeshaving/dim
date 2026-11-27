@@ -8,6 +8,7 @@ import {
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
+import * as Language from "./language.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import * as Screen from "./screen.ts";
@@ -881,7 +882,7 @@ export function mountView(
 			? label.padEnd(gutter - 1)
 			: label.padStart(gutter - 1);
 		const notes = editor.fileDiagnostics.length
-			? editor.lineDiagnostics(line)
+			? Language.lineDiagnostics(editor, line)
 			: [];
 		const severity = notes.some((note) => note.severity === "error")
 			? " note-error"
@@ -1794,7 +1795,7 @@ export function mountView(
 			nodes.push(span(modeName, "mode"));
 			key = `=${modeName}`;
 		} else if (editor.fileDiagnostics.length) {
-			const [note] = editor.lineDiagnostics(editor.cursor.line);
+			const [note] = Language.lineDiagnostics(editor, editor.cursor.line);
 			if (note) {
 				const room = Math.max(
 					1,

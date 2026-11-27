@@ -41,6 +41,7 @@ import {
 	normal as normalKeys,
 	visual as visualKeys,
 } from "./keys.ts";
+import * as Language from "./language.ts";
 import type {Layout} from "./layout.ts";
 import type {
 	CodeAction,
@@ -56,16 +57,14 @@ import type {
 import {motions as motionKeys} from "./motions.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
-import type {Between, Note, Plugged, Row} from "./plugin.ts";
+import type {Between, Plugged, Row} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
 import {
-	applyTextEdits,
 	before,
-	bringsIn,
 	charClass,
 	charEnd,
 	charStart,
@@ -1237,7 +1236,7 @@ export class Editor {
 		) {
 			return reported;
 		}
-		const noted = this.pluginNotes().get(resolve(this.cwd(), filename));
+		const noted = Language.pluginNotes(this).get(resolve(this.cwd(), filename));
 		if (!noted) {
 			return reported;
 		}
@@ -1548,7 +1547,7 @@ export class Editor {
 		}
 		this.filetype = detectFiletype(path, this.lines[0]);
 		this.remember(path);
-		this.startServer();
+		Language.startServer(this);
 		Plugging.tell(this, "opened");
 		if (this.autocmds.length) {
 			const said = this.message;
@@ -2694,161 +2693,6 @@ export class Editor {
 		});
 	}
 
-	askServer<T>(
-		text: string,
-		send: ((filename: string) => Promise<T>) | undefined,
-		done: (result: T) => void,
-	): void {
-		const {host, filename, revision} = this;
-		if (!send) {
-			this.error("This Dim has no language servers");
-			return;
-		}
-		if (filename === undefined) {
-			this.error("E32: No file name");
-			return;
-		}
-		const {line, col} = this.cursor;
-		const waiting = {text, error: false};
-		this.message = waiting;
-		const stillHere = (): boolean =>
-			this.filename === filename &&
-			this.revision === revision &&
-			this.mode === "normal" &&
-			this.cursor.line === line &&
-			this.cursor.col === col;
-		const finish = (action: () => void): void => {
-			if (this.message === waiting) {
-				this.message = undefined;
-			}
-			if (stillHere()) {
-				action();
-				Folding.settleFolds(this);
-				Screen.clampCursor(this);
-				this.want = displayCol(
-					this.lines[this.cursor.line],
-					this.cursor.col,
-					this.options.tabstop,
-				);
-				Screen.fixView(this);
-			}
-			host.redraw?.();
-		};
-		send(filename).then(
-			(result) => finish(() => done(result)),
-			(error: Error) => finish(() => this.error(error.message)),
-		);
-	}
-
-	goToDefinition(kind: LocationKind = "definition"): void {
-		const {host} = this;
-		const {line, col} = this.cursor;
-		const name = {
-			definition: "definition",
-			declaration: "declaration",
-			typeDefinition: "type definition",
-			implementation: "implementation",
-		}[kind];
-		this.askServer(
-			`Looking for the ${name}...`,
-			host.definition &&
-			((path) =>
-				host.definition!(path, this.lines.join("\n"), line, col, kind)),
-			(locations) => {
-				const target = locations[0];
-				if (!target) {
-					this.error(`No ${name} found`);
-					return;
-				}
-				const from = {...this.cursor};
-				this.setJump();
-				if (!this.goTo(target.path, target.line, target.col)) {
-					this.cursor = from;
-					return;
-				}
-				if (locations.length > 1) {
-					this.info(
-						`${name[0].toUpperCase()}${name.slice(1)} 1 of ${locations.length}`,
-					);
-				}
-			},
-		);
-	}
-
-	findReferences(name = ""): void {
-		const {host} = this;
-		let at: Pos | undefined = this.cursor;
-		if (name) {
-			const word = new RegExp(
-				`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
-			);
-			const found = this.lines.findIndex((text) => word.test(text));
-			at = found < 0
-				? undefined
-				: {line: found, col: this.lines[found].search(word)};
-		} else {
-			name = this.wordUnderCursor(this.cursor)?.text ?? "";
-		}
-		if (!at) {
-			this.error(`${name} isn't in this file`);
-			return;
-		}
-		const {line, col} = at;
-		this.askServer(
-			"Looking for references...",
-			host.references &&
-			((path) => host.references!(path, this.lines.join("\n"), line, col)),
-			(locations) => {
-				if (!locations.length) {
-					this.error("No references found");
-					return;
-				}
-				const sources = new Map<string, string[]>();
-				const source = (path: string): string[] => {
-					let lines = path === this.filename ? this.lines : sources.get(path);
-					if (!lines) {
-						try {
-							lines = (host.read(path) ?? "").split("\n");
-						} catch (_err) {
-							lines = [];
-						}
-						sources.set(path, lines);
-					}
-					return lines;
-				};
-				// Where the name is only imported matters less than where it's
-				// used: those lines are faint, and files with nothing else
-				// come last.
-				const places = locations.map((location) => ({
-					label: `${location.line + 1}  ${(source(location.path)[location.line] ?? "").trim()}`,
-					path: location.path,
-					line: location.line,
-					col: location.col,
-					faint: bringsIn(source(location.path), location.line),
-				}));
-				const used = new Set(
-					places.filter((place) => !place.faint).map((place) => place.path),
-				);
-				const imports = places.filter((place) => place.faint).length;
-				Sidebar.showInTree(
-					this,
-					name ? `:refs ${name}` : ":refs",
-					[
-						...places.filter((place) => used.has(place.path)),
-						...places.filter((place) => !used.has(place.path)),
-					],
-					{keep: true, fixed: true},
-				);
-				if (imports) {
-					const uses = places.length - imports;
-					this.info(
-						`${uses} use${uses === 1 ? "" : "s"}, ${imports} import${imports === 1 ? "" : "s"}`,
-					);
-				}
-			},
-		);
-	}
-
 	// Shows a buffer in a pane beside the one in hand, which keeps the
 	// cursor, unless a pane shows it already.
 	showBeside(buffer: Buffer): void {
@@ -2873,95 +2717,9 @@ export class Editor {
 	}
 
 	bufferAt(path: string): Buffer | undefined {
-		return this.isCurrentFile(path)
+		return Language.isCurrentFile(this, path)
 			? Windows.windowById(this, this.shown).buffer
 			: Buffers.bufferFor(this, path);
-	}
-
-	formatLines(lines: [number, number] | undefined): void {
-		const {host, filename} = this;
-		if (
-			filename === undefined ||
-			!host.format ||
-			!host.hasLanguageServer?.(filename)
-		) {
-			if (!lines) {
-				this.error("No language server formats this file");
-				return;
-			}
-			const [from, to] = lines;
-			const wrapped = wrapParagraphs(
-				this.lines.slice(from, to + 1),
-				this.options.textwidth || 79,
-			);
-			this.change();
-			this.lines.splice(from, to - from + 1, ...wrapped);
-			this.cursor = {
-				line: Math.min(this.last, from + wrapped.length - 1),
-				col: 0,
-			};
-			this.cursor.col = firstNonBlank(this.lines[this.cursor.line]);
-			return;
-		}
-		const options = {
-			tabSize: this.options.shiftwidth || this.options.tabstop,
-			insertSpaces: this.options.expandtab,
-		};
-		this.askServer(
-			"Formatting...",
-			(path) => host.format!(path, this.lines.join("\n"), lines, options),
-			(edits) => {
-				if (!this.applyLines(edits)) {
-					this.info("Already formatted");
-				}
-			},
-		);
-	}
-
-	isCurrentFile(path: string): boolean {
-		return this.filename !== undefined &&
-			resolve(this.cwd(), path) === resolve(this.cwd(), this.filename);
-	}
-
-	applyLines(edits: TextEdit[]): boolean {
-		const next = applyTextEdits(this.lines, edits);
-		if (
-			next.length === this.lines.length &&
-			next.every((line, index) => line === this.lines[index])
-		) {
-			return false;
-		}
-		this.closeChange();
-		this.change();
-		this.lines = next;
-		this.closeChange();
-		Screen.clampCursor(this);
-		return true;
-	}
-
-	applyFileEdits(files: FileEdit[]): number {
-		let places = 0;
-		for (const file of files) {
-			if (!file.edits.length) {
-				continue;
-			}
-			if (this.isCurrentFile(file.path)) {
-				this.applyLines(file.edits);
-				places += file.edits.length;
-				continue;
-			}
-			const buffer =
-				Buffers.bufferFor(this, file.path) ?? this.loadBuffer(file.path);
-			if (!buffer) {
-				continue;
-			}
-			Buffers.withBuffer(this, buffer, () => {
-				this.applyLines(file.edits);
-				this.host.startLanguageServer?.(file.path, this.lines.join("\n"));
-			});
-			places += file.edits.length;
-		}
-		return places;
 	}
 
 	loadBuffer(path: string): Buffer | undefined {
@@ -2980,105 +2738,6 @@ export class Editor {
 		});
 		this.options.foldlevel = level;
 		return buffer;
-	}
-
-	startServer(): void {
-		if (this.filename !== undefined) {
-			this.host.startLanguageServer?.(this.filename, this.lines.join("\n"));
-		}
-	}
-
-	showSymbols(query = ""): void {
-		const {host, filename} = this;
-		this.askServer(
-			"Looking for symbols...",
-			host.symbols && ((path) => host.symbols!(path, this.lines.join("\n"))),
-			(symbols) => {
-				if (!symbols.length) {
-					this.error("No symbols found");
-					return;
-				}
-				Sidebar.showInTree(this,
-					listCommand("symbols", query),
-					symbols.map((symbol) => ({
-						label: `${symbol.line + 1}  ${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
-						path: filename,
-						line: symbol.line,
-						col: symbol.col,
-					})),
-					{keep: true},
-				);
-			},
-		);
-	}
-
-	// What plugins note, by whole path, in the shape a language server's
-	// reports have.
-	pluginNotes(): Map<string, Diagnostic[]> {
-		if (this.noted?.generation !== this.generation) {
-			const all = new Map<string, Diagnostic[]>();
-			for (const {name, plugged} of this.plugged) {
-				for (const [path, notes] of (plugged.notes &&
-					Plugging.ask(this, name, "notes", () => plugged.notes?.())) || []) {
-					all.set(path, [
-						...(all.get(path) ?? []),
-						...notes.map(
-							({
-								line,
-								col = 0,
-								endLine = line,
-								endCol = col + 1,
-								severity = "error",
-								message,
-							}: Note) => ({line, col, endLine, endCol, severity, message}),
-						),
-					]);
-				}
-			}
-			this.noted = {generation: this.generation, all, files: new Map()};
-		}
-		return this.noted.all;
-	}
-
-	showDiagnostics(query = ""): void {
-		const items: PickerItem[] = [];
-		const noted = [...this.pluginNotes()].map(
-			([path, list]): [string, Diagnostic[]] => [this.displayPath(path), list],
-		);
-		for (const [path, list] of [...this.diagnostics, ...noted]) {
-			for (const note of list) {
-				items.push({
-					label: `${note.line + 1}  ${note.severity}: ${note.message.split("\n")[0]}`,
-					path,
-					line: note.line,
-					col: note.col,
-				});
-			}
-		}
-		if (items.length) {
-			Sidebar.showInTree(this, listCommand("errors", query), items, {
-				keep: true,
-			});
-			return;
-		}
-		if (this.filename !== undefined) {
-			this.host.startLanguageServer?.(this.filename, this.lines.join("\n"));
-		}
-		this.info("No errors or warnings reported yet");
-	}
-
-	setDiagnostics(path: string, items: Diagnostic[]): void {
-		if (items.length) {
-			this.diagnostics.set(path, items);
-		} else {
-			this.diagnostics.delete(path);
-		}
-	}
-
-	lineDiagnostics(line: number): Diagnostic[] {
-		return this.fileDiagnostics.filter(
-			(note) => note.line <= line && line <= note.endLine,
-		);
 	}
 
 	normalKey(key: string): void {
@@ -3920,7 +3579,7 @@ export class Editor {
 							? range.end.line - 1
 							: range.end.line,
 					];
-				this.formatLines([from, to]);
+				Language.formatLines(this, [from, to]);
 				return;
 			}
 			case "gc": {

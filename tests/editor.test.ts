@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Language from "../src/language.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import * as Screen from "../src/screen.ts";
@@ -672,7 +673,7 @@ test("K opens a popup with the docs and any key closes it", async () => {
 test("K includes the errors on the line", async () => {
 	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
 	editor.host.hover = async () => undefined;
-	editor.setDiagnostics("a.ts", [
+	Language.setDiagnostics(editor, "a.ts", [
 		{line: 0, col: 0, endLine: 0, endCol: 1, severity: "error", message: "bad"},
 	]);
 	editor.feedKeys("K");
@@ -820,7 +821,7 @@ test("gO lists symbols", async () => {
 
 test("]d and [d go through errors and wrap", () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
-	editor.setDiagnostics("a.ts", [
+	Language.setDiagnostics(editor, "a.ts", [
 		{line: 2, col: 1, endLine: 2, endCol: 2, severity: "error", message: "x"},
 		{line: 1, col: 0, endLine: 1, endCol: 1, severity: "warning", message: "y"},
 	]);
@@ -832,14 +833,14 @@ test("]d and [d go through errors and wrap", () => {
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("[d");
 	assert.equal(editor.cursor.line, 2);
-	assert.equal(editor.lineDiagnostics(1).length, 1);
-	editor.setDiagnostics("a.ts", []);
+	assert.equal(Language.lineDiagnostics(editor, 1).length, 1);
+	Language.setDiagnostics(editor, "a.ts", []);
 	assert.equal(editor.fileDiagnostics.length, 0);
 });
 
 test("g! lists errors from every file", () => {
 	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
-	editor.setDiagnostics("a.ts", [
+	Language.setDiagnostics(editor, "a.ts", [
 		{
 			line: 0,
 			col: 0,
@@ -849,7 +850,7 @@ test("g! lists errors from every file", () => {
 			message: "first\nmore",
 		},
 	]);
-	editor.setDiagnostics("b.ts", [
+	Language.setDiagnostics(editor, "b.ts", [
 		{
 			line: 4,
 			col: 0,

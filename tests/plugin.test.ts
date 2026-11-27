@@ -5,6 +5,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
+import * as Language from "../src/language.ts";
 import * as Plugging from "../src/plugging.ts";
 import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
 import check, {read} from "../src/plugins/check.ts";
@@ -455,7 +456,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 			list: () => [{name: "a.txt", directory: false}],
 		},
 	);
-	editor.setDiagnostics("a.txt", [
+	Language.setDiagnostics(editor, "a.txt", [
 		{
 			line: 0,
 			col: 0,
@@ -475,7 +476,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 		"no twos",
 	]);
 	assert.equal(editor.fileDiagnostics, editor.fileDiagnostics);
-	assert.deepEqual(editor.lineDiagnostics(1), [
+	assert.deepEqual(Language.lineDiagnostics(editor, 1), [
 		{
 			line: 1,
 			col: 0,

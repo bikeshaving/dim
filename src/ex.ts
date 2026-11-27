@@ -8,6 +8,7 @@ import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
+import * as Language from "./language.ts";
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
@@ -1223,7 +1224,7 @@ export const own: Record<string, Command> = {
 	},
 
 	refs(editor, {arg}) {
-		editor.findReferences(arg.trim());
+		Language.findReferences(editor, arg.trim());
 	},
 
 	deps(editor, {arg, command}) {
@@ -1271,11 +1272,11 @@ export const own: Record<string, Command> = {
 	},
 
 	symbols(editor, {arg}) {
-		editor.showSymbols(arg);
+		Language.showSymbols(editor, arg);
 	},
 
 	errors(editor, {arg}) {
-		editor.showDiagnostics(arg);
+		Language.showDiagnostics(editor, arg);
 	},
 
 	buffers(editor, {arg}) {
@@ -1290,18 +1291,19 @@ export const own: Record<string, Command> = {
 			editor.error("E471: Argument required");
 			return;
 		}
-		editor.askServer(
+		Language.askServer(editor,
 			`Renaming to ${name}...`,
 			host.rename &&
 			((path) => host.rename!(path, editor.lines.join("\n"), line, col, name)),
 			(files) => {
-				const places = editor.applyFileEdits(files);
+				const places = Language.applyFileEdits(editor, files);
 				if (!places) {
 					editor.error("Nothing to rename");
 					return;
 				}
 				const others = files.filter(
-					(file) => file.edits.length && !editor.isCurrentFile(file.path),
+					(file) => file.edits.length &&
+						!Language.isCurrentFile(editor, file.path),
 				).length;
 				editor.info(
 					`Renamed ${places} ${places === 1 ? "place" : "places"}` +
@@ -1312,7 +1314,7 @@ export const own: Record<string, Command> = {
 	},
 
 	format(editor) {
-		editor.formatLines(undefined);
+		Language.formatLines(editor, undefined);
 	},
 };
 

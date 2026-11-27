@@ -13,6 +13,7 @@ import {
 	samePlace,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Language from "./language.ts";
 import * as Screen from "./screen.ts";
 import * as Tabs from "./tabs.ts";
 import {
@@ -496,15 +497,15 @@ export const normal: Record<string, Key> = {
 	},
 
 	"gO"(editor) {
-		return {run: () => editor.showSymbols()};
+		return {run: () => Language.showSymbols(editor)};
 	},
 
 	"g!"(editor) {
-		return {run: () => editor.showDiagnostics()};
+		return {run: () => Language.showDiagnostics(editor)};
 	},
 
 	"gr"(editor) {
-		return {run: () => editor.findReferences()};
+		return {run: () => Language.findReferences(editor)};
 	},
 
 	"K"(editor) {
@@ -512,10 +513,9 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const {host} = editor;
 				const {line, col} = editor.cursor;
-				const notes = editor
-					.lineDiagnostics(line)
+				const notes = Language.lineDiagnostics(editor, line)
 					.map((note) => `**${note.severity}:** ${note.message}`);
-				editor.askServer(
+				Language.askServer(editor,
 					"Looking up the docs...",
 					host.hover &&
 					((path) => host.hover!(path, editor.lines.join("\n"), line, col)),
@@ -533,19 +533,19 @@ export const normal: Record<string, Key> = {
 	},
 
 	"gd"(editor) {
-		return {run: () => editor.goToDefinition()};
+		return {run: () => Language.goToDefinition(editor)};
 	},
 
 	"gD"(editor) {
-		return {run: () => editor.goToDefinition("declaration")};
+		return {run: () => Language.goToDefinition(editor, "declaration")};
 	},
 
 	"gy"(editor) {
-		return {run: () => editor.goToDefinition("typeDefinition")};
+		return {run: () => Language.goToDefinition(editor, "typeDefinition")};
 	},
 
 	"gi"(editor) {
-		return {run: () => editor.goToDefinition("implementation")};
+		return {run: () => Language.goToDefinition(editor, "implementation")};
 	},
 
 	"ga"(editor) {
@@ -553,7 +553,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const {host} = editor;
 				const {line, col} = editor.cursor;
-				editor.askServer(
+				Language.askServer(editor,
 					"Looking for fixes...",
 					host.codeActions &&
 					((path) =>
@@ -585,10 +585,10 @@ export const normal: Record<string, Key> = {
 									};
 									action.run().then(
 										(files) => done(() => {
-											const places = editor.applyFileEdits(files);
+											const places = Language.applyFileEdits(editor, files);
 											const others = files.filter(
 												(file) => file.edits.length &&
-													!editor.isCurrentFile(file.path),
+													!Language.isCurrentFile(editor, file.path),
 											).length;
 											if (!places) {
 												editor.info("The server made no changes");
