@@ -319,8 +319,8 @@ With no name it shows the commit you're on.
 of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 `:changes` all show what the branch changes: a pull request, as its reviewer
 sees it. With no name it picks the remote's main branch. Staging is off
-while it's on, and `:review off` ends it. A review stays on for its branch
-the next time Dim opens there.
+while it's on, and `:review off` ends it. A review lasts until then or until Dim
+closes: opening Dim never starts one.
 
 In a review, deleted lines show in place without `:diff` being asked for
 (`<C-g>d` hides them), and a changed file opens with what hasn't changed folded away,

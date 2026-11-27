@@ -1,5 +1,5 @@
 import {type ChildProcess, execFileSync, spawn} from "node:child_process";
-import {readFileSync, rmSync, writeFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 
 export interface SearchHit {
@@ -41,7 +41,6 @@ export class Git {
 	private search: ChildProcess | undefined;
 	private cwd: () => string;
 	private reviewed: {name: string; commit: string} | undefined;
-	private restored = false;
 
 	constructor(cwd: () => string) {
 		this.cwd = cwd;
@@ -72,7 +71,6 @@ export class Git {
 			return undefined;
 		}
 		try {
-			this.restore();
 			return git(place.root, ["show", `${this.reviewed?.commit ?? ""}:${place.name}`]);
 		} catch {
 			return undefined;
@@ -86,12 +84,10 @@ export class Git {
 		if (!root) {
 			throw new Error("Not in a git repository");
 		}
-		this.restored = true;
 		for (const ref of name ? [name] : this.mainBranches(root)) {
 			try {
 				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
 				this.reviewed = {name: ref, commit};
-				this.remember(root, `${this.branch()}\n${ref}\n`);
 				return this.reviewed.name;
 			} catch {
 				continue;
@@ -100,50 +96,14 @@ export class Git {
 		throw new Error(name ? `Can't compare with ${name}` : "Can't tell which branch to compare with; name one");
 	}
 
+	// A review lasts until it's ended or Dim closes: it's never on unless
+	// it was asked for in this run.
 	stopReview(): void {
-		const root = this.root();
-		this.restored = true;
 		this.reviewed = undefined;
-		if (root) {
-			this.remember(root, undefined);
-		}
 	}
 
 	reviewing(): string | undefined {
-		this.restore();
 		return this.reviewed?.name;
-	}
-
-	// The review is kept in the repository, for the branch it was started
-	// on, so it's still on the next time Dim opens there.
-	private remember(root: string, text: string | undefined): void {
-		try {
-			const file = resolve(root, git(root, ["rev-parse", "--git-path", "dim-review"]).trim());
-			if (text === undefined) {
-				rmSync(file, {force: true});
-			} else {
-				writeFileSync(file, text);
-			}
-		} catch {
-			// The review still holds for this run.
-		}
-	}
-
-	private restore(): void {
-		const root = this.restored ? undefined : this.root();
-		this.restored = true;
-		if (!root) {
-			return;
-		}
-		try {
-			const file = resolve(root, git(root, ["rev-parse", "--git-path", "dim-review"]).trim());
-			const [branch, ref] = readFileSync(file, "utf8").split("\n");
-			if (branch === this.branch()) {
-				this.review(ref);
-			}
-		} catch {
-			// Nothing was being reviewed.
-		}
 	}
 
 	// The branches work may be measured against, likeliest first. None is
@@ -207,7 +167,6 @@ export class Git {
 		let text: string;
 		try {
 			text = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-			this.restore();
 			if (this.reviewed) {
 				// The other branch may have moved since it was last looked at,
 				// by a push or a fetch, and where this one left it with it.

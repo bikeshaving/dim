@@ -94,12 +94,14 @@ test("reviewing compares with where the branch left another, not with the index"
 		run("commit", "-q", "-m", "fifth");
 		assert.equal(git.review("main"), "main");
 
+		// A review is this run's alone: Dim opened again isn't in one.
 		const later = new Git(() => dir);
-		assert.equal(later.base("a.txt"), "one\ntwo\nthree\n");
-		assert.equal(later.reviewing(), "main");
+		assert.equal(later.reviewing(), undefined);
+		assert.equal(later.base("a.txt"), "one\n2\nthree\n");
+		assert.equal(git.reviewing(), "main");
 
 		git.stopReview();
-		assert.equal(new Git(() => dir).reviewing(), undefined);
+		assert.equal(git.reviewing(), undefined);
 		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
 		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
 	} finally {
