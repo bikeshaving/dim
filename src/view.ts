@@ -656,7 +656,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 		if (!covered) {
 			const treeHeight = areaHeight + areaTop;
-			editor.setTreeHeight(statusShown ? treeHeight - 2 : treeHeight - 1);
+			editor.setTreeSize(treeTextWidth, statusShown ? treeHeight - 2 : treeHeight - 1);
 			treeRowElements = rowsOf(treeRows, treeRowElements, split ? treeHeight - 2 : 0);
 		}
 		pane = panes.get(editor.currentWindow) ?? placed[0];
@@ -1189,8 +1189,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			return;
 		}
 		const search = editor.options.hlsearch && editor.highlight ? editor.searchRegExp() : undefined;
+		const view = editor.treeView();
 		treeRowElements.forEach((rowElement, index) => {
-			const at = tree.top + index;
+			const at = view.top + index;
 			const row = tree.rows[at];
 			if (!row) {
 				setMarks(rowElement, undefined, []);
@@ -1227,9 +1228,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				marks.push([`git-${changed}`, info.name, info.text.length]);
 			}
 			if (search) {
-				for (const match of info.text.slice(info.name).matchAll(search)) {
+				for (const match of info.text.matchAll(search)) {
 					if (match[0].length) {
-						marks.push(["search", info.name + match.index, info.name + match.index + match[0].length]);
+						marks.push(["search", match.index, match.index + match[0].length]);
 					}
 				}
 			}
@@ -1242,7 +1243,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			setMarks(rowElement, text, marks);
 			if (at === tree.cursor) {
 				if (editor.treeFocused && editor.mode !== "cmdline" && !tree.typing) {
-					caret = {node: text, offset: Math.min(info.name, info.text.length)};
+					caret = {node: text, offset: Math.min(view.col, info.text.length)};
 				}
 			}
 		});
@@ -1432,7 +1433,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			left.replaceChildren(...nodes);
 			leftKey = key;
 		}
-		const pending = editor.treeFocused ? (editor.tree?.pending ?? []) : editor.pending;
+		const pending = editor.pending;
 		setText(showcmd, pending.join("").slice(-10));
 		setText(cmdBranch, showBranch ? branch : "");
 		setStyle(showcmd, "display", showKeys ? "block" : "none");

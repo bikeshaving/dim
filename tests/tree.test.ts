@@ -326,3 +326,41 @@ test("each folder of a list ends with a row that opens to what the list leaves o
 	editor.feedKeys("Go");
 	assert.deepEqual(labels(editor).slice(-2), ["package.json", "README.md"]);
 });
+
+test("the tree's rows are a buffer: counts, motions, search and scrolling are the editor's", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>");
+	const tree = editor.tree!;
+	const name = (): string | undefined => tree.selected()?.name;
+	// Rows: up, root, src/, package.json, README.md.
+	editor.feedKeys("gg");
+	assert.equal(tree.cursor, 0);
+	editor.feedKeys("3j");
+	assert.equal(name(), "package.json");
+	editor.feedKeys("G");
+	assert.equal(name(), "README.md");
+	editor.feedKeys("3G");
+	assert.equal(name(), "src");
+	// A folder opened by the tree's own key, then moved about in.
+	editor.feedKeys("oj");
+	assert.equal(name(), "util");
+	editor.feedKeys("oG2k");
+	assert.equal(name(), "main.ts");
+	// * looks for the row's name, and n and N go on from it.
+	editor.feedKeys("*ggn");
+	assert.equal(name(), "main.ts");
+	editor.feedKeys("GN");
+	assert.equal(name(), "main.ts");
+	// The window keeps the cursor in view, a few rows from its edge.
+	editor.setTreeSize(30, 3);
+	editor.feedKeys("G");
+	assert.equal(editor.treeView().top, tree.rows.length - 3);
+	editor.feedKeys("gg");
+	assert.equal(editor.treeView().top, 0);
+	// Nothing typed there changes the rows, and the file in hand is as it was.
+	const before = tree.rows.length;
+	editor.feedKeys("ddvjdyyZZ<Esc>");
+	assert.equal(tree.rows.length, before);
+	assert.equal(editor.mode, "normal");
+	assert.equal(editor.treeFocused, true);
+});

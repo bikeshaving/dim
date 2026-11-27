@@ -66,7 +66,7 @@ import {
 	wrapText,
 } from "./text.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
-import {type Entry, FileTree, type FindOptions, type TreeAction} from "./tree.ts";
+import {type Entry, FileTree, type FindOptions, TREE_KEYS, type TreeAction} from "./tree.ts";
 
 export type Mode =
 	| "normal"
@@ -455,6 +455,9 @@ export interface Cmdline {
 	text: string;
 	cursor: number;
 }
+
+// The window the tree's rows are shown in.
+const TREE = 0;
 
 const INCOMPLETE = Symbol("incomplete");
 // Thrown by a change to text that can't be changed, and caught where the
@@ -869,7 +872,6 @@ export class Editor {
 			this.tree.setRoot(root);
 			this.tree.cursor = this.tree.rootIndex();
 		}
-		this.tree.scrolloff = this.options.scrolloff;
 		this.tell("refresh");
 		this.treeOpen = true;
 		this.focusPane("tree");
@@ -888,11 +890,69 @@ export class Editor {
 		}
 	}
 
-	setTreeHeight(height: number): void {
-		if (this.tree) {
-			this.tree.height = Math.max(1, height);
-			this.tree.fixView();
+	// The tree's rows are a buffer's lines, shown in a window of its own
+	// that's no part of the layout. The tree says what the rows are and
+	// which is in hand, and the buffer's cursor is how that one is moved.
+	private treeWindow: EditorWindow | undefined;
+	// What the tree's last command asks of the editor.
+	private treeDid: TreeAction | undefined;
+
+	private treePane(): EditorWindow {
+		if (!this.treeWindow) {
+			const buffer = new Buffer(0);
+			buffer.page = "Tree";
+			buffer.tabular = true;
+			buffer.foldmethod = "manual";
+			const at = {line: 0, col: 0};
+			this.treeWindow = {id: TREE, buffer, state: {
+				cursor: at, anchor: at, top: 0, left: 0, width: 30, height: 20, paneHeight: 20, lead: 0, want: 0, keepWant: false,
+				scrolled: false, skip: 0, jumps: [], jumpIndex: 0, expanded: [], lastVisual: undefined, openFoldAtCursor: false, alternate: undefined,
+			}};
 		}
+		return this.treeWindow;
+	}
+
+	// Writes the tree's rows as the buffer's lines, with the cursor on the
+	// row the tree has in hand. The tree's window is the one shown.
+	private drawTree(): void {
+		const tree = this.tree!;
+		const rows = tree.rows.map((row) => tree.rowText(row));
+		if (rows.length !== this.lines.length || rows.some((row, line) => row.text !== this.lines[line])) {
+			this.load(rows.map((row) => row.text).join("\n"));
+		}
+		if (this.cursor.line !== tree.cursor) {
+			const line = Math.max(0, Math.min(this.last, tree.cursor));
+			this.cursor = {line, col: Math.min(rows[line]?.name ?? 0, Math.max(0, this.lines[line].length - 1))};
+			this.want = displayCol(this.lines[line], this.cursor.col, this.options.tabstop);
+		}
+		this.clampCursor();
+	}
+
+	// Does something in the tree's buffer, and has the tree take the row
+	// the cursor is left on.
+	private inTree<T>(run: () => T): T {
+		const tree = this.tree!;
+		return this.withWindow(TREE, () => {
+			this.drawTree();
+			const result = run();
+			tree.cursor = Math.max(0, Math.min(tree.rows.length - 1, this.cursor.line));
+			return result;
+		});
+	}
+
+	setTreeSize(width: number, height: number): void {
+		if (this.tree) {
+			this.inTree(() => this.setSize(width, height));
+		}
+	}
+
+	// Where the tree's window is in its rows: the first one shown, and
+	// the cursor's column.
+	treeView(): {top: number; col: number} {
+		return this.tree ? this.inTree(() => {
+			this.fixView();
+			return {top: this.top, col: this.cursor.col};
+		}) : {top: 0, col: 0};
 	}
 
 	clickTree(row: number, column: number, detail: number): void {
@@ -904,11 +964,13 @@ export class Editor {
 		}
 		this.pending = [];
 		this.focusPane("tree");
-		this.treeAction(this.tree.click(row, column, detail));
+		this.treeAction(this.tree.click(this.treeView().top + row, column, detail));
 	}
 
 	scrollTree(lines: number): void {
-		this.tree?.scroll(lines);
+		if (this.tree) {
+			this.inTree(() => this.scrollLines(lines));
+		}
 	}
 
 	displayPath(path: string): string {
@@ -925,14 +987,31 @@ export class Editor {
 
 	private treeKey(key: string): void {
 		const tree = this.tree!;
-		const waiting = tree.pending.length > 0;
+		const waiting = this.pending.length > 0;
 		if (!waiting && !tree.typing && (key === "<C-s>" || key === "<C-t>" || key === "<C-q>")) {
 			this.focusPane("editor");
 			this.feed(key);
 			return;
 		}
 		const query = tree.finder?.query;
-		this.treeAction(tree.typing ? tree.findKey(key) : tree.key(key));
+		let action: TreeAction | undefined;
+		if (tree.typing) {
+			action = tree.findKey(key);
+		} else if (!waiting && (key === "<Esc>" || key === "<C-c>") && tree.finder) {
+			tree.stopFind();
+			action = {type: "stop-find"};
+		} else {
+			// Any other key is read as the buffer's.
+			action = this.inTree(() => {
+				this.treeDid = undefined;
+				this.normalKey(key);
+				this.settleFolds();
+				this.clampCursor();
+				this.fixView();
+				return this.treeDid;
+			});
+		}
+		this.treeAction(action);
 		if (tree.finder?.live && tree.finder.query !== query) {
 			this.runSearch();
 		}
@@ -1007,29 +1086,16 @@ export class Editor {
 			case "cmdline":
 				this.startCmdline(":");
 				return;
-			case "search":
-				const key = action.key;
-				const count = action.count;
-				const tree = this.tree!;
-				if (key === "*" || key === "#") {
-					const node = tree.selected();
-					if (!node) {
-						this.error("E348: No string under cursor");
-						return;
-					}
-					const pattern = escapeVim(node.name);
-					this.lastSearch = {pattern, forward: key === "*"};
-					this.history["/"].push(pattern);
-					this.treeSearch(pattern, key === "*", count ?? 1);
-					return;
+			case "search": {
+				// * and # look for the row's name, as n and N then do.
+				const pattern = escapeVim(action.name);
+				this.lastSearch = {pattern, forward: action.key === "*"};
+				this.history["/"].push(pattern);
+				for (let i = 0; i < action.count; i++) {
+					this.treeKey("n");
 				}
-				if (!this.lastSearch) {
-					this.error("E35: No previous regular expression");
-					return;
-				}
-				const forward = key === "n" ? this.lastSearch.forward : !this.lastSearch.forward;
-				this.treeSearch(this.lastSearch.pattern, forward, count ?? 1);
 				return;
+			}
 			case "window":
 				this.windowCommand(action.key);
 				return;
@@ -1067,30 +1133,6 @@ export class Editor {
 			this.focusPane("tree");
 		} else {
 			this.findInTree();
-		}
-	}
-
-	private treeSearch(pattern: string, forward: boolean, count: number): void {
-		const tree = this.tree!;
-		let regexp: RegExp;
-		try {
-			regexp = vimToRegExp(pattern, this.options);
-		} catch {
-			this.error(`E383: Invalid search string: ${pattern}`);
-			return;
-		}
-		this.highlight = true;
-		const found = tree.find(regexp, forward, count);
-		if (!found) {
-			this.error(`E486: Pattern not found: ${pattern}`);
-			return;
-		}
-		tree.cursor = found.index;
-		tree.fixView();
-		if (found.wrapped) {
-			this.error(forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM");
-		} else {
-			this.info((forward ? "/" : "?") + pattern);
 		}
 	}
 
@@ -1365,7 +1407,7 @@ export class Editor {
 	}
 
 	private windowById(id: number): EditorWindow {
-		return this.windows.find((window) => window.id === id)!;
+		return id === TREE ? this.treePane() : this.windows.find((window) => window.id === id)!;
 	}
 
 	saveWindow(): void {
@@ -4579,6 +4621,28 @@ export class Editor {
 		return null;
 	}
 
+	// The keys of the tree's buffer: the tree's own commands, and of the
+	// editor's, those that move the cursor and scroll.
+	private parseTree(key: string, k: KeyReader, count: number | undefined): Parsed | null {
+		const tree = this.tree!;
+		if (key === "m" || key === "c" || key === "<C-w>") {
+			key += k.next();
+		}
+		if (TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
+			return {run: () => {
+				tree.cursor = this.cursor.line;
+				this.treeDid = tree.run(key, count);
+				this.drawTree();
+			}};
+		}
+		const scroll = this.parseScroll(key, count);
+		if (scroll) {
+			return scroll;
+		}
+		const motion = this.parseMotion(key, k);
+		return motion ? {run: () => this.moveBy(motion, count)} : null;
+	}
+
 	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
 		let digits = "";
 		while (/^[1-9]$/.test(key) || (digits !== "" && key === "0")) {
@@ -4608,6 +4672,9 @@ export class Editor {
 			key = keys.join("");
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
+		}
+		if (this.shown === TREE) {
+			return this.parseTree(key, k, count);
 		}
 		const heading = count === undefined && register === undefined ? this.headingKey(key) : undefined;
 		if (heading) {
@@ -6965,8 +7032,8 @@ export class Editor {
 			pattern = this.lastSearch.pattern;
 		}
 		this.lastSearch = {pattern, forward};
-		if (this.treeFocused) {
-			this.treeSearch(pattern, forward, count);
+		if (this.treeFocused && this.shown !== TREE) {
+			this.inTree(() => this.search(pattern, forward, count));
 			return;
 		}
 		this.highlight = true;

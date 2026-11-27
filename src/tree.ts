@@ -63,7 +63,7 @@ export type TreeAction =
 	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"; line?: number; col?: number}
 	| {type: "close"}
 	| {type: "cmdline"}
-	| {type: "search"; key: string; count: number | undefined}
+	| {type: "search"; key: string; name: string; count: number}
 	| {type: "find"}
 	| {type: "stop-find"}
 	| {type: "run"; text: string}
@@ -104,6 +104,13 @@ const HELP = [
 
 const MAX_RECURSIVE_OPEN = 500;
 
+// The keys that are the tree's own in its buffer. Any other is the
+// buffer's, if it only moves about.
+export const TREE_KEYS = new Set([
+	"<C-j>", "<C-k>", "<C-p>", "o", "<CR>", "go", "s", "gs", "i", "gi", "O", "x", "X", "p", "P", "K", "J", "C", "u", "U",
+	"ma", "mm", "md", "mc", "cd", "r", "R", "I", "F", "A", "?", "q", "<C-n>", ":", "/", "<Tab>", "*", "#",
+]);
+
 const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
 
 // The tree's field holds the command that made its list: "/text" for
@@ -127,11 +134,9 @@ export class FileTree {
 	showFiles = true;
 	help = false;
 	zoomed = false;
+	// The row in hand. The rows are shown as a buffer's lines, and this
+	// follows that buffer's cursor.
 	cursor = 0;
-	top = 0;
-	height = 20;
-	scrolloff = 5;
-	pending: string[] = [];
 	rows: TreeRow[] = [];
 	error: string | undefined;
 	finder: Picker | undefined;
@@ -200,30 +205,6 @@ export class FileTree {
 				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
 			}
 		}
-	}
-
-	find(regexp: RegExp, forward: boolean, count: number): {index: number; wrapped: boolean} | undefined {
-		const total = this.rows.length;
-		let at = this.cursor;
-		let wrapped = false;
-		for (let n = 0; n < count; n++) {
-			let found = -1;
-			for (let i = 1; i <= total; i++) {
-				const index = forward ? (at + i) % total : (at - i + total) % total;
-				const info = this.rowText(this.rows[index]);
-				regexp.lastIndex = 0;
-				if (regexp.test(info.text.slice(info.name))) {
-					found = index;
-					wrapped ||= forward ? at + i >= total : at - i < 0;
-					break;
-				}
-			}
-			if (found < 0) {
-				return undefined;
-			}
-			at = found;
-		}
-		return {index: at, wrapped};
 	}
 
 	selected(): TreeNode | undefined {
@@ -399,40 +380,7 @@ export class FileTree {
 		return action;
 	}
 
-	key(key: string): TreeAction | undefined {
-		if (key === "<Esc>" || key === "<C-c>") {
-			const waiting = this.pending.length > 0;
-			this.pending = [];
-			if (!waiting && this.finder) {
-				this.stopFind();
-				return {type: "stop-find"};
-			}
-			return undefined;
-		}
-		this.pending.push(key);
-		const keys = this.pending;
-		let i = 0;
-		let digits = "";
-		while (i < keys.length && /^[0-9]$/.test(keys[i]) && !(digits === "" && keys[i] === "0")) {
-			digits += keys[i++];
-		}
-		if (i >= keys.length) {
-			return undefined;
-		}
-		const first = keys[i];
-		const prefix = first === "g" || first === "<C-w>" || first === "m" || first === "c";
-		if (prefix && i + 1 >= keys.length) {
-			return undefined;
-		}
-		const command = prefix ? first + keys[i + 1] : first;
-		this.pending = [];
-		const action = this.run(command, digits ? Number(digits) : undefined);
-		this.fixView();
-		return action;
-	}
-
-	click(row: number, column: number, detail: number): TreeAction | undefined {
-		const index = this.top + row;
+	click(index: number, column: number, detail: number): TreeAction | undefined {
 		if (index >= this.rows.length) {
 			return undefined;
 		}
@@ -457,30 +405,8 @@ export class FileTree {
 		return action;
 	}
 
-	scroll(lines: number): void {
-		const maxTop = Math.max(0, this.rows.length - this.height);
-		this.top = Math.max(0, Math.min(maxTop, this.top + lines));
-		const scrolloff = this.currentScrolloff();
-		const min = this.top === 0 ? 0 : this.top + scrolloff;
-		const max = this.top + this.height >= this.rows.length
-			? this.rows.length - 1
-			: this.top + this.height - 1 - scrolloff;
-		this.cursor = Math.max(min, Math.min(max, this.cursor));
-	}
-
-	fixView(): void {
+	private fixView(): void {
 		this.cursor = Math.max(0, Math.min(this.rows.length - 1, this.cursor));
-		const scrolloff = this.currentScrolloff();
-		if (this.cursor < this.top + scrolloff) {
-			this.top = Math.max(0, this.cursor - scrolloff);
-		}
-		if (this.cursor > this.top + this.height - 1 - scrolloff) {
-			this.top = Math.max(
-				this.cursor - this.height + 1,
-				Math.min(this.cursor - this.height + 1 + scrolloff, this.rows.length - this.height),
-			);
-		}
-		this.top = Math.max(0, this.top);
 	}
 
 	setRoot(path: string): void {
@@ -682,10 +608,6 @@ export class FileTree {
 		}
 	}
 
-	private currentScrolloff(): number {
-		return Math.min(this.scrolloff, Math.floor((this.height - 1) / 2));
-	}
-
 	private indexOf(path: string): number {
 		return this.rows.findIndex((row) => row.kind === "node" && (row.node.key ?? row.node.path) === path);
 	}
@@ -737,59 +659,25 @@ export class FileTree {
 		}
 	}
 
-	private run(command: string, count: number | undefined): TreeAction | undefined {
-		const n = count ?? 1;
+	// Does one of the tree's own commands on the row in hand. The keys
+	// that only move about are the buffer's.
+	run(command: string, count: number | undefined): TreeAction | undefined {
+		const action = this.act(command, count ?? 1);
+		this.fixView();
+		return action;
+	}
+
+	private act(command: string, n: number): TreeAction | undefined {
 		const node = this.selected();
-		const half = Math.max(1, Math.floor(this.height / 2));
-		const page = Math.max(1, this.height - 2);
 		switch (command) {
-			case "j":
-			case "<Down>":
 			case "<C-j>":
-				if (command === "<C-j>") {
-					this.sibling(n);
-				} else {
-					this.cursor += n;
-				}
+				this.sibling(n);
+				return undefined;
+			case "<C-k>":
+				this.sibling(-n);
 				return undefined;
 			case "<C-p>":
 				return {type: "find"};
-			case "k":
-			case "<Up>":
-			case "<C-k>":
-				if (command === "<C-k>") {
-					this.sibling(-n);
-				} else {
-					this.cursor -= n;
-				}
-				return undefined;
-			case "gg":
-				this.cursor = count === undefined ? 0 : count - 1;
-				return undefined;
-			case "G":
-				this.cursor = count === undefined ? this.rows.length - 1 : count - 1;
-				return undefined;
-			case "<C-d>":
-			case "<C-u>": {
-				const amount = (command === "<C-d>" ? 1 : -1) * (count ?? half);
-				this.top = Math.max(0, Math.min(Math.max(0, this.rows.length - this.height), this.top + amount));
-				this.cursor += amount;
-				return undefined;
-			}
-			case "<C-f>":
-			case "<PageDown>":
-				this.scroll(page * n);
-				return undefined;
-			case "<C-b>":
-			case "<PageUp>":
-				this.scroll(-page * n);
-				return undefined;
-			case "<C-e>":
-				this.scroll(n);
-				return undefined;
-			case "<C-y>":
-				this.scroll(-n);
-				return undefined;
 			case "o":
 			case "<CR>":
 				return this.activate(false);
@@ -916,11 +804,9 @@ export class FileTree {
 					return undefined;
 				}
 				return command === "/" ? {type: "find"} : undefined;
-			case "n":
-			case "N":
 			case "*":
 			case "#":
-				return {type: "search", key: command, count};
+				return node ? {type: "search", key: command, name: node.name, count: n} : undefined;
 		}
 		if (command.startsWith("<C-w>")) {
 			return {type: "window", key: command.slice(5)};
