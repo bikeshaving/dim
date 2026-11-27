@@ -434,9 +434,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		node.remove();
 	}
 
-	let treeRowElements: HTMLElement[] = [];
 	let caret: {node: Node; offset: number} | undefined;
-	const treeRowState = new WeakMap<HTMLElement, {key: string; text: Text | undefined}>();
 	const rowMarks = new Map<HTMLElement, {node: Text; key: string; ranges: Array<[Highlight, StaticRange]>}>();
 	let sidebarWidth = TREE_WIDTH;
 	let treeTextWidth = TREE_WIDTH - 1;
@@ -573,6 +571,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 
 	const panes = new Map<number, Pane>();
 	let pane = makePane(editor.currentWindow);
+	// The tree's rows are drawn as a pane's are, though it's no window of
+	// the layout: the rows are all it has of a pane.
+	const side = {id: 0, rows: treeRows, rowElements: [], rowState: new WeakMap(), screen: [], lead: 0, rowKeys: []} as unknown as Pane;
 	panes.set(pane.id, pane);
 
 	function dropPane(gone: Pane): void {
@@ -657,7 +658,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		if (!covered) {
 			const treeHeight = areaHeight + areaTop;
 			editor.setTreeSize(treeTextWidth, statusShown ? treeHeight - 2 : treeHeight - 1);
-			treeRowElements = rowsOf(treeRows, treeRowElements, split ? treeHeight - 2 : 0);
+			side.rowElements = rowsOf(treeRows, side.rowElements, split ? treeHeight - 2 : 0);
 		}
 		pane = panes.get(editor.currentWindow) ?? placed[0];
 		return placed;
@@ -923,7 +924,9 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 			const source = editor.lines[line];
 			const last = at.to >= source.length;
-			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${source}`;
+			// A file's row in the tree ends with how many lines it has.
+			const count = pane === side ? editor.treeCount(line) : "";
+			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			setClass(rowElement, main && editor.options.cursorline && line === editor.cursor.line && pane.id === editor.currentWindow ? "row cursorline" : "row");
 			let row = state?.key === key ? state.row : undefined;
@@ -936,7 +939,11 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 				const start = whole.offsets[at.from] ?? 0;
 				const end = last ? whole.out.length : whole.offsets[at.to];
 				const offsets = whole.offsets.slice(at.from, at.to + 1).map((offset) => offset - start);
-				row = fillRow(rowElement, label, whole.out.slice(start, end), offsets, whole.columns, state?.row);
+				row = fillRow(rowElement, label, whole.out.slice(start, end), offsets, whole.columns, count ? undefined : state?.row);
+				const pad = width - row.text.data.length - count.length;
+				if (count && pad >= 1) {
+					rowElement.append(span(" ".repeat(pad) + count, "count"));
+				}
 				pane.rowState.set(rowElement, {key, row});
 			}
 			const segment = {element: rowElement, row, from: at.from, to: at.to, last};
@@ -1031,7 +1038,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 		}
 
-		const active = main && pane.id === editor.currentWindow;
+		const active = main && (pane === side ? editor.treeFocused : pane.id === editor.currentWindow);
 		const selection = active ? editor.shownSelection() : undefined;
 		if (selection) {
 			const {range, block} = selection;
@@ -1076,7 +1083,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 		});
 
-		if (active && editor.focus === "editor" && editor.mode !== "cmdline") {
+		if (active && (pane === side ? !editor.tree?.typing : editor.focus === "editor") && editor.mode !== "cmdline") {
 			const marker = markerRows.get(editor.cursor.line);
 			if (marker) {
 				caret = {node: marker.row.text, offset: Math.max(0, Math.min(marker.indent, editor.markerColumn() - editor.left))};
@@ -1188,65 +1195,10 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		if (!tree || !editor.treeOpen) {
 			return;
 		}
-		const search = editor.options.hlsearch && editor.highlight ? editor.searchRegExp() : undefined;
-		const view = editor.treeView();
-		treeRowElements.forEach((rowElement, index) => {
-			const at = view.top + index;
-			const row = tree.rows[at];
-			if (!row) {
-				setMarks(rowElement, undefined, []);
-				if (treeRowState.get(rowElement)?.key !== "~") {
-					rowElement.replaceChildren(span("~", "eob"));
-					treeRowState.set(rowElement, {key: "~", text: undefined});
-				}
-				return;
-			}
-			const info = tree.rowText(row);
-			const lines = row.kind === "node" && !row.node.directory && row.node.line === undefined ? editor.host.lineCount?.(row.node.path) : undefined;
-			const count = lines === undefined ? "" : String(lines);
-			const pad = treeTextWidth - info.text.length - count.length;
-			const shown = count && pad >= 2 ? `${" ".repeat(pad - 1)}${count}` : "";
-			const key = `${info.text}\u0000${shown}`;
-			let text = treeRowState.get(rowElement)?.text;
-			if (!text || treeRowState.get(rowElement)?.key !== key) {
-				text = document.createTextNode(info.text + " ");
-				rowElement.replaceChildren(text, ...(shown ? [span(shown, "count")] : []));
-				treeRowState.set(rowElement, {key, text});
-			}
-			const marks: Mark[] = [];
-			if (info.kind) {
-				marks.push([info.kind, 0, info.text.length]);
-			}
-			if (info.faint) {
-				marks.push(["faint", 0, info.text.length]);
-			}
-			if (row.kind === "node" && row.node.more) {
-				marks.push(["collapsed", info.name, info.text.length]);
-			}
-			const changed = row.kind === "node" && !row.node.more ? editor.fileTone(row.node.path) : undefined;
-			if (changed) {
-				marks.push([`git-${changed}`, info.name, info.text.length]);
-			}
-			if (search) {
-				for (const match of info.text.matchAll(search)) {
-					if (match[0].length) {
-						marks.push(["search", match.index, match.index + match[0].length]);
-					}
-				}
-			}
-			for (const position of row.kind === "node" ? row.node.positions ?? [] : []) {
-				marks.push(["match", info.name + position, info.name + position + 1]);
-			}
-			if (at === tree.cursor) {
-				marks.push(["cursorline", 0, info.text.length]);
-			}
-			setMarks(rowElement, text, marks);
-			if (at === tree.cursor) {
-				if (editor.treeFocused && editor.mode !== "cmdline" && !tree.typing) {
-					caret = {node: text, offset: Math.min(view.col, info.text.length)};
-				}
-			}
-		});
+		const drawn = pane;
+		pane = side;
+		editor.withTree(() => renderBuffer());
+		pane = drawn;
 		const finder = tree.finder;
 		if (finder) {
 			const command = /^(?:\/|:\S*\s?)?/.exec(tree.field)![0];
@@ -1963,7 +1915,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 
 	press(treeRows, (event) => {
 		const row = (event.target as Element).closest?.(".row") as HTMLElement | null | undefined;
-		const index = row ? treeRowElements.indexOf(row) : -1;
+		const index = row ? side.rowElements.indexOf(row) : -1;
 		if (index >= 0) {
 			editor.clickTree(index, Math.floor(event.clientX - row!.getBoundingClientRect().left), event.detail);
 		}

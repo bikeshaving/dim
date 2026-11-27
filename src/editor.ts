@@ -947,6 +947,57 @@ export class Editor {
 		});
 	}
 
+	// How a row of the tree is drawn: what kind of row it is, what a list
+	// leaves out, what git says of its file, and the letters a search for
+	// a file matched.
+	private treeMarks(line: number): Array<[string, number, number]> {
+		const tree = this.tree;
+		const row = tree?.rows[line];
+		if (!tree || !row) {
+			return NO_MARKS;
+		}
+		const info = tree.rowText(row);
+		const end = info.text.length;
+		const marks: Array<[string, number, number]> = [];
+		if (info.kind) {
+			marks.push([info.kind, 0, end]);
+		}
+		if (info.faint) {
+			marks.push(["faint", 0, end]);
+		}
+		if (row.kind === "node") {
+			if (row.node.more) {
+				marks.push(["collapsed", info.name, end]);
+			} else {
+				const tone = this.fileTone(row.node.path);
+				if (tone) {
+					marks.push([`git-${tone}`, info.name, end]);
+				}
+			}
+			for (const at of row.node.positions ?? []) {
+				marks.push(["match", info.name + at, info.name + at + 1]);
+			}
+		}
+		if (line === this.cursor.line) {
+			marks.push(["cursorline", 0, end]);
+		}
+		return marks;
+	}
+
+	// How many lines the file on a row of the tree has, to show at the
+	// row's end.
+	treeCount(line: number): string {
+		const row = this.tree?.rows[line];
+		const lines = row?.kind === "node" && !row.node.directory && row.node.line === undefined ? this.host.lineCount?.(row.node.path) : undefined;
+		return lines === undefined ? "" : String(lines);
+	}
+
+	// Does something with the tree's buffer the one in hand, as the view
+	// does to draw it.
+	withTree<T>(run: () => T): T | undefined {
+		return this.tree ? this.inTree(run) : undefined;
+	}
+
 	setTreeSize(width: number, height: number): void {
 		if (this.tree) {
 			this.inTree(() => this.setSize(width, height));
@@ -2471,6 +2522,9 @@ export class Editor {
 
 	// The parts of a line that plugins show as a syntax group.
 	marksOn(line: number): Array<[group: string, from: number, to: number]> {
+		if (this.shown === TREE) {
+			return this.treeMarks(line);
+		}
 		if (!this.plugged.some(({plugged}) => plugged.marks)) {
 			return NO_MARKS;
 		}
