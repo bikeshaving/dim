@@ -9,6 +9,7 @@ import {
 	type EditorWindow,
 	type Focus,
 	type Place,
+	type Terminal,
 	TREE,
 	WINDOW_FIELDS,
 	type WindowRect,

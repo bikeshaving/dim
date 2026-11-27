@@ -304,9 +304,9 @@ export function showSymbols(editor: Editor, query = ""): void {
 // What plugins note, by whole path, in the shape a language server's
 // reports have.
 export function pluginNotes(editor: Editor): Map<string, Diagnostic[]> {
-	if (editor.noted?.generation !== editor.generation) {
+	if (editor.noted?.generation !== editor.plugins.generation) {
 		const all = new Map<string, Diagnostic[]>();
-		for (const {name, plugged} of editor.plugged) {
+		for (const {name, plugged} of editor.plugins.plugged) {
 			for (const [path, notes] of (plugged.notes &&
 				Plugging.ask(editor, name, "notes", () => plugged.notes?.())) || []) {
 				all.set(path, [
@@ -324,7 +324,11 @@ export function pluginNotes(editor: Editor): Map<string, Diagnostic[]> {
 				]);
 			}
 		}
-		editor.noted = {generation: editor.generation, all, files: new Map()};
+		editor.noted = {
+			generation: editor.plugins.generation,
+			all,
+			files: new Map(),
+		};
 	}
 	return editor.noted.all;
 }

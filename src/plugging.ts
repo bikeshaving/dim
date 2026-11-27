@@ -33,6 +33,22 @@ import * as Sidebar from "./sidebar.ts";
 import {movedOffset, offsetOf, posAt} from "./text.ts";
 import * as Windows from "./windows.ts";
 
+export interface PluginState {
+	// Whether a plugin is changing the text, as it may even on a page.
+	writing: boolean;
+	pickerClosed: (() => void) | undefined;
+	// Plugins: what each added, the keys they bind, and what they last answered.
+	plugged: Array<{name: string; plugged: Plugged}>;
+	bound: Bound[];
+	data: Record<string, Record<string, unknown>>;
+	// Goes up whenever a plugin's answers may have changed.
+	generation: number;
+	telling: boolean;
+	// The files and pages that read one after another as one scroll, which
+	// plugins name: each series under the plugin's name and its own.
+	series: Map<string, string[]>;
+}
+
 // Takes these plugins, by name, in place of any it had. Each is a
 // function that's given Dim and gives back what it adds. What went
 // wrong with any of them is given back.
@@ -41,7 +57,7 @@ export function plug(
 	plugins: Record<string, Plugin>,
 ): string[] {
 	const wrong: string[] = [];
-	editor.plugged = [];
+	editor.plugins.plugged = [];
 	for (const [name, plugin] of Object.entries(plugins)) {
 		let made: Plugged;
 		try {
@@ -63,9 +79,9 @@ export function plug(
 				delete commands[command];
 			}
 		}
-		editor.plugged.push({name, plugged: {...made, commands}});
+		editor.plugins.plugged.push({name, plugged: {...made, commands}});
 	}
-	editor.bound = editor.plugged.flatMap(({name, plugged}) => [
+	editor.plugins.bound = editor.plugins.plugged.flatMap(({name, plugged}) => [
 		...Object.entries(plugged.keys ?? {})
 			.map(([keys, run]): Bound => ({keys: parseKeys(keys), from: name, run})),
 		...Object.entries(plugged.motions ?? {})
@@ -74,7 +90,7 @@ export function plug(
 				move,
 			]): Bound => ({keys: parseKeys(keys), from: name, move})),
 	]);
-	editor.generation++;
+	editor.plugins.generation++;
 	if (wrong.length) {
 		editor.error(wrong[0]);
 	}
@@ -91,7 +107,7 @@ export function ask<T>(
 	try {
 		return run();
 	} catch (error) {
-		const from = editor.plugged.find((each) => each.name === name);
+		const from = editor.plugins.plugged.find((each) => each.name === name);
 		if (from && what) {
 			delete from.plugged[what];
 		}
@@ -108,13 +124,16 @@ export function tell(
 	what: "changed" | "opened" | "saved" | "refresh",
 	edit?: Edit,
 ): void {
-	if (editor.telling || !editor.plugged.some(({plugged}) => plugged[what])) {
+	if (
+		editor.plugins.telling ||
+		!editor.plugins.plugged.some(({plugged}) => plugged[what])
+	) {
 		return;
 	}
-	editor.telling = true;
+	editor.plugins.telling = true;
 	try {
 		const record = Windows.windowById(editor, editor.shown).buffer;
-		for (const {name, plugged} of editor.plugged) {
+		for (const {name, plugged} of editor.plugins.plugged) {
 			ask(editor,
 				name,
 				what,
@@ -122,9 +141,9 @@ export function tell(
 			);
 		}
 	} finally {
-		editor.telling = false;
+		editor.plugins.telling = false;
 	}
-	editor.generation++;
+	editor.plugins.generation++;
 }
 
 export function pluginCommand(
@@ -135,7 +154,7 @@ export function pluginCommand(
 ): boolean {
 	// The capitalised spellings Dim's commands had still work.
 	const has = (each: string) =>
-		editor.plugged.find(
+		editor.plugins.plugged.find(
 			({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, each),
 		);
 	const from = has(name) ?? has((name = name.toLowerCase()));
@@ -143,7 +162,7 @@ export function pluginCommand(
 		return false;
 	}
 	const settle = (): void => {
-		editor.generation++;
+		editor.plugins.generation++;
 		editor.host.redraw?.();
 	};
 	const done = held(editor, () =>
@@ -171,7 +190,7 @@ export function held<T>(editor: Editor, run: () => T): T {
 	const {line, col} = editor.cursor;
 	const want = Screen.cursorRow(editor);
 	const done = run();
-	editor.generation++;
+	editor.plugins.generation++;
 	if (
 		record !== Windows.windowById(editor, editor.shown).buffer ||
 		line !== editor.cursor.line ||
@@ -197,7 +216,7 @@ export function boundKeys(editor: Editor, key: string, k: KeyReader): string[] {
 	const keys = [key];
 	while (
 		!editor.own &&
-		editor.bound.some(
+		editor.plugins.bound.some(
 			(each) => each.keys.length > keys.length &&
 				keys.every((typed, i) => typed === each.keys[i]),
 		)
@@ -214,7 +233,7 @@ export function answered<T>(editor: Editor, what: string): T | undefined {
 	const had = extra(editor).answers?.[what];
 	return had &&
 		had.revision === editor.revisionCounter &&
-		had.generation === editor.generation
+		had.generation === editor.plugins.generation
 		? (had.value as T)
 		: undefined;
 }
@@ -222,7 +241,7 @@ export function answered<T>(editor: Editor, what: string): T | undefined {
 export function answer<T>(editor: Editor, what: string, value: T): T {
 	(extra(editor).answers ??= {})[what] = {
 		revision: editor.revisionCounter,
-		generation: editor.generation,
+		generation: editor.plugins.generation,
 		value,
 	};
 	return value;
@@ -235,7 +254,7 @@ export function gather<T>(
 ): T[] {
 	const record = Windows.windowById(editor, editor.shown).buffer;
 	const all: T[] = [];
-	for (const {name, plugged} of editor.plugged) {
+	for (const {name, plugged} of editor.plugins.plugged) {
 		const said =
 			plugged[what] && ask(editor,
 				name,
@@ -251,7 +270,7 @@ export function gather<T>(
 
 // What the gutter shows beside a line.
 export function sign(editor: Editor, line: number): Sign | undefined {
-	if (!editor.plugged.some(({plugged}) => plugged.signs)) {
+	if (!editor.plugins.plugged.some(({plugged}) => plugged.signs)) {
 		return undefined;
 	}
 	const signs =
@@ -276,7 +295,7 @@ export function marksOn(
 	if (editor.shown === TREE) {
 		return Sidebar.treeMarks(editor, line);
 	}
-	if (!editor.plugged.some(({plugged}) => plugged.marks)) {
+	if (!editor.plugins.plugged.some(({plugged}) => plugged.marks)) {
 		return NO_MARKS;
 	}
 	let marks = answered<Map<number, Array<[string, number, number]>>>(
@@ -302,7 +321,7 @@ export function fileTone(
 	editor: Editor,
 	path: string,
 ): "new" | "changed" | undefined {
-	for (const {name, plugged} of editor.plugged) {
+	for (const {name, plugged} of editor.plugins.plugged) {
 		const tone =
 			plugged.file && ask(editor, name, "file", () => plugged.file?.(path));
 		if (tone) {
@@ -314,7 +333,7 @@ export function fileTone(
 
 // What plugins add to a buffer's status line.
 export function pluginStatus(editor: Editor): string {
-	if (!editor.plugged.some(({plugged}) => plugged.status)) {
+	if (!editor.plugins.plugged.some(({plugged}) => plugged.status)) {
 		return "";
 	}
 	return answered<string>(editor, "status") ??
@@ -423,11 +442,11 @@ export function pluginBuffer(
 					.map((window) => window.id);
 			on((editor) => {
 				editor.closeChange();
-				editor.writing = true;
+				editor.plugins.writing = true;
 				try {
 					editor.change();
 				} finally {
-					editor.writing = false;
+					editor.plugins.writing = false;
 				}
 				editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
 				editor.closeChange();
@@ -466,7 +485,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 		cwd: () => editor.cwd(),
 		// What the plugin knows may have changed since it was last asked.
 		run: (command) => {
-			editor.generation++;
+			editor.plugins.generation++;
 			Commands.ex(editor, command);
 		},
 		say: (text) => editor.info(text),
@@ -542,13 +561,13 @@ export function dimFor(editor: Editor, name: string): Dim {
 				title,
 				choices.map((label, index) => ({label, run: () => answer(index)})),
 			);
-			editor.pickerClosed = () => answer(undefined);
+			editor.plugins.pickerClosed = () => answer(undefined);
 			editor.host.redraw?.();
 		}),
 		feed: (keys) => editor.feedKeys(keys),
 		width: () => editor.width,
 		series: (paths, series = "") => {
-			editor.everySeries.set(
+			editor.plugins.series.set(
 				`${name}\u0000${series}`,
 				paths.map((path) =>
 					(editor.buffers.some((each) => each.page === path)
@@ -579,9 +598,9 @@ export function dimFor(editor: Editor, name: string): Dim {
 			return done.output;
 		},
 		redraw: () => {
-			editor.generation++;
+			editor.plugins.generation++;
 			editor.host.redraw?.();
 		},
-		data: (editor.pluginData[name] ??= {}),
+		data: (editor.plugins.data[name] ??= {}),
 	};
 }

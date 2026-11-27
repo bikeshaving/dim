@@ -76,6 +76,7 @@ import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
+import type {PluginState} from "./plugging.ts";
 import type {Between, Plugged, Row} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import * as Series from "./series.ts";
@@ -869,8 +870,7 @@ export class Editor {
 	lastParse: {register?: string; count?: number; bodyStart: number};
 	// Whether a key is being read as Dim's own, a plugin having left it.
 	own: boolean;
-	// Whether a plugin is changing the text, as it may even on a page.
-	writing: boolean;
+	plugins: PluginState;
 	blockToEnd: boolean;
 	// What's remembered between commands: registers, the last change for a dot,
 	// the last search, and where the cursor has been in other files.
@@ -976,19 +976,11 @@ export class Editor {
 	searchTimer: ReturnType<typeof setTimeout> | undefined;
 	stopSearch: (() => void) | undefined;
 	picker: Picker | undefined;
-	pickerClosed: (() => void) | undefined;
 	popup: string | undefined;
 	viewing: string | undefined;
 	term: TerminalState;
 	// What the language server has said of each file.
 	diagnostics: Map<string, Diagnostic[]>;
-	// Plugins: what each added, the keys they bind, and what they last answered.
-	plugged: Array<{name: string; plugged: Plugged}>;
-	bound: Bound[];
-	pluginData: Record<string, Record<string, unknown>>;
-	// Goes up whenever a plugin's answers may have changed.
-	generation: number;
-	telling: boolean;
 	noted: {
 		generation: number;
 		all: Map<string, Diagnostic[]>;
@@ -997,9 +989,6 @@ export class Editor {
 
 	files: FileChanges;
 	recent: string[];
-	// The files and pages that read one after another as one scroll, which
-	// plugins name: each series under the plugin's name and its own.
-	everySeries: Map<string, string[]>;
 
 	constructor(host: Host) {
 		this.buffer = new Buffer(1);
@@ -1046,7 +1035,16 @@ export class Editor {
 		this.pending = [];
 		this.lastParse = {bodyStart: 0};
 		this.own = false;
-		this.writing = false;
+		this.plugins = {
+			writing: false,
+			plugged: [],
+			bound: [],
+			data: {},
+			generation: 0,
+			telling: false,
+			series: new Map<string, string[]>(),
+			pickerClosed: undefined,
+		};
 		this.blockToEnd = false;
 		this.registers = new Map<string, Register>();
 		this.clipboard = "unnamedplus";
@@ -1131,14 +1129,8 @@ export class Editor {
 			rows: undefined,
 		};
 		this.diagnostics = new Map<string, Diagnostic[]>();
-		this.plugged = [];
-		this.bound = [];
-		this.pluginData = {};
-		this.generation = 0;
-		this.telling = false;
 		this.files = {undo: [], redo: [], trashed: 0, steps: undefined};
 		this.recent = [];
-		this.everySeries = new Map<string, string[]>();
 		this.host = host;
 		try {
 			const saved = JSON.parse(this.host.state?.load("session") ?? "null") as {
@@ -1195,7 +1187,9 @@ export class Editor {
 	get seriesHere(): string[] {
 		const name = this.filename ?? this.page;
 		return (name !== undefined &&
-			[...this.everySeries.values()].find((series) => series.includes(name))) ||
+			[...this.plugins.series.values()].find((series) =>
+				series.includes(name),
+			)) ||
 			[];
 	}
 
@@ -1237,7 +1231,8 @@ export class Editor {
 		const reported =
 			(filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
 		if (
-			filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)
+			filename === undefined ||
+			!this.plugins.plugged.some(({plugged}) => plugged.notes)
 		) {
 			return reported;
 		}
@@ -1575,7 +1570,7 @@ export class Editor {
 
 	// Every row plugins draw around this buffer's lines.
 	around(): Around {
-		if (!this.plugged.some(({plugged}) => plugged.rows)) {
+		if (!this.plugins.plugged.some(({plugged}) => plugged.rows)) {
 			return NOTHING_AROUND;
 		}
 		const had = Plugging.answered<Around>(this, "rows");
@@ -2154,7 +2149,7 @@ export class Editor {
 
 	change(): void {
 		// A page is its plugin's to write, and no one else's.
-		if (this.page !== undefined && !this.writing) {
+		if (this.page !== undefined && !this.plugins.writing) {
 			throw FIXED;
 		}
 		this.revisionCounter = nextRevision();
@@ -2533,13 +2528,13 @@ export class Editor {
 		}
 		if (action === "close") {
 			this.picker = undefined;
-			const closed = this.pickerClosed;
-			this.pickerClosed = undefined;
+			const closed = this.plugins.pickerClosed;
+			this.plugins.pickerClosed = undefined;
 			closed?.();
 		} else if (action) {
 			const item = picker.current!;
 			this.picker = undefined;
-			this.pickerClosed = undefined;
+			this.plugins.pickerClosed = undefined;
 			Windows.focusPane(this, "editor");
 			if (action !== "pick") {
 				Windows.split(this, action === "pick-beside" ? "row" : "column");
@@ -2867,7 +2862,9 @@ export class Editor {
 		}
 		const bound = this.own
 			? []
-			: this.bound.filter((each) => each.run && each.keys.join("") === key);
+			: this.plugins.bound.filter(
+				(each) => each.run && each.keys.join("") === key,
+			);
 		if (bound.length) {
 			const typed = k.keys.slice(0, k.i);
 			// One that changed the text is a change, and a dot repeats it.
@@ -3012,7 +3009,7 @@ export class Editor {
 	}
 
 	parseMotion(key: string, k: KeyReader): Motion | null | undefined {
-		const bound = this.bound.find(
+		const bound = this.plugins.bound.find(
 			(each) => each.move && each.keys.join("") === key,
 		);
 		if (bound) {

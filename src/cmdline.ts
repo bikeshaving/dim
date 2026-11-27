@@ -104,7 +104,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 					...Object.keys(ownCommands),
 					...OWN_COMMANDS,
 					...editor.userCommands.keys(),
-					...editor.plugged.flatMap(({plugged}) =>
+					...editor.plugins.plugged.flatMap(({plugged}) =>
 						Object.keys(plugged.commands ?? {})),
 				]),
 			]
