@@ -1268,8 +1268,8 @@ test("more operators: = reindents, g? is rot13, gw wraps, ! starts a filter", ()
 	check("Hello you", "g?w", "Uryyb you");
 	const filter = edit("a\nb\nc", "!j");
 	assert.equal(filter.mode, "cmdline");
-	assert.equal(filter.cmdline.text, ".,.+1!");
-	assert.equal(edit("a\nb\nc", "Vj!").cmdline.text, "'<,'>!");
+	assert.equal(filter.command.line.text, ".,.+1!");
+	assert.equal(edit("a\nb\nc", "Vj!").command.line.text, "'<,'>!");
 	check(
 		"x ".repeat(50).trim(),
 		":set tw=20<CR>gww",
@@ -1352,13 +1352,16 @@ test("the command line: incremental search, <Tab>, and <C-r><C-w>", () => {
 	assert.equal(editor.cursor.line, 0);
 	editor.feedKeys("/th<CR>");
 	assert.equal(editor.cursor.line, 2);
-	assert.equal(edit("", ":sor<Tab>").cmdline.text, "sort");
-	assert.equal(edit("", ":set relat<Tab>").cmdline.text, "set relativenumber");
+	assert.equal(edit("", ":sor<Tab>").command.line.text, "sort");
 	assert.equal(
-		edit("", ":set norelat<Tab>").cmdline.text,
+		edit("", ":set relat<Tab>").command.line.text,
+		"set relativenumber",
+	);
+	assert.equal(
+		edit("", ":set norelat<Tab>").command.line.text,
 		"set norelativenumber",
 	);
-	assert.equal(edit("word", ":s/<C-r><C-w>").cmdline.text, "s/word");
+	assert.equal(edit("word", ":s/<C-r><C-w>").command.line.text, "s/word");
 	const host = fakeHost();
 	host.cwd = () => "/work";
 	host.list = (path) =>
@@ -1367,11 +1370,11 @@ test("the command line: incremental search, <Tab>, and <C-r><C-w>", () => {
 			: [{name: "main.ts", directory: false}]);
 	const files = new Editor(host);
 	files.feedKeys(":e s<Tab>");
-	assert.equal(files.cmdline.text, "e set.txt");
+	assert.equal(files.command.line.text, "e set.txt");
 	files.feedKeys("<Tab>");
-	assert.equal(files.cmdline.text, "e src/");
+	assert.equal(files.command.line.text, "e src/");
 	files.feedKeys("m<Tab>");
-	assert.equal(files.cmdline.text, "e src/main.ts");
+	assert.equal(files.command.line.text, "e src/main.ts");
 });
 
 test("mappings wait only so long for a longer one", async () => {
@@ -1450,7 +1453,7 @@ test("history, places and undo come back in the next run", () => {
 	second.feedKeys("u");
 	assert.deepEqual(second.lines, ["one", "two", "three"]);
 	second.feedKeys(":<Up>");
-	assert.equal(second.cmdline.text, "set undofile");
+	assert.equal(second.command.line.text, "set undofile");
 	second.feedKeys("<Esc><C-r>:diff opened<CR>");
 	assert.equal(second.message?.text, "0 changes since the file as it opened");
 	files.set("a.txt", "changed\n");
@@ -1570,7 +1573,7 @@ test("pasting over a selection replaces it", () => {
 
 test("a command typed from visual mode keeps its selection showing until it runs", () => {
 	const dim = edit("a\nb\nc\nd", "jVj:");
-	assert.equal(dim.cmdline.text, "'<,'>");
+	assert.equal(dim.command.line.text, "'<,'>");
 	assert.deepEqual(Visual.shownSelection(dim)?.range, {
 		linewise: true,
 		from: 1,

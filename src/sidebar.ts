@@ -457,7 +457,7 @@ export function treeAction(
 			// * and # look for the row's name, as n and N then do.
 			const pattern = escapeVim(action.name);
 			editor.lastSearch = {pattern, forward: action.key === "*"};
-			editor.history["/"].push(pattern);
+			editor.command.history["/"].push(pattern);
 			for (let i = 0; i < action.count; i++) {
 				treeKey(editor, "n");
 			}

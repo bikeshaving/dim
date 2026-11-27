@@ -677,7 +677,7 @@ export const motions: Record<string, MotionKey> = {
 					? `\\<${escapeVim(word.text)}\\>`
 					: escapeVim(word.text);
 				editor.lastSearch = {pattern, forward: key.endsWith("*")};
-				editor.history["/"].push(pattern);
+				editor.command.history["/"].push(pattern);
 				editor.highlight = true;
 				return Objects.findPattern(
 					editor,

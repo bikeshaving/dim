@@ -177,7 +177,7 @@ export function exOne(editor: Editor, input: string): void {
 	}
 	if (rest.startsWith("@")) {
 		const text = rest[1] === ":"
-			? editor.history[":"].at(-2)
+			? editor.command.history[":"].at(-2)
 			: editor.getRegister(rest[1] ?? '"')?.text;
 		for (const line of text?.split("\n") ?? []) {
 			ex(editor, line);

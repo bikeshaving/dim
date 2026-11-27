@@ -444,10 +444,10 @@ export const commands: Record<string, Command> = {
 	history(editor, {arg}) {
 		editor.popup = [
 			"```",
-			...editor.history[arg.startsWith("/") || arg.startsWith("s")
+			...editor.command.history[arg.startsWith("/") || arg.startsWith("s")
 				? "/"
-				: ":"].map(
-				(text, index) => `${String(index + 1).padStart(4)}  ${text}`,
+				: ":"].map((text, index) =>
+				`${String(index + 1).padStart(4)}  ${text}`,
 			),
 			"```",
 		].join("\n");

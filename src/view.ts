@@ -1742,7 +1742,7 @@ export function mountView(
 			editor.term.pane?.open === true ||
 			editor.windowCount > 1;
 		if (editor.mode === "cmdline") {
-			const {type, text: value, cursor} = editor.cmdline;
+			const {type, text: value, cursor} = editor.command.line;
 			const line = `${type}${value} `;
 			if (leftKey !== `:${line}` || !(left.firstChild instanceof window.Text)) {
 				left.replaceChildren(document.createTextNode(line));

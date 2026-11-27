@@ -5,12 +5,33 @@ import {resolve} from "node:path";
 
 import * as Buffers from "./buffers.ts";
 import * as Commands from "./commands.ts";
-import {type Editor, OPTION_NAMES, OWN_COMMANDS, TREE} from "./editor.ts";
+import {
+	type Cmdline,
+	type Editor,
+	OPTION_NAMES,
+	OWN_COMMANDS,
+	TREE,
+} from "./editor.ts";
 import {own as ownCommands, commands as vimCommands} from "./ex.ts";
 import * as Objects from "./objects.ts";
 import * as Sidebar from "./sidebar.ts";
-import {charClass, displayCol, isChar} from "./text.ts";
+import {charClass, displayCol, isChar, type Pos} from "./text.ts";
 import type {Entry} from "./tree.ts";
+
+export interface CommandLineState {
+	// The command line, and what's said on it.
+	line: Cmdline;
+	selected: boolean;
+	register: boolean;
+	count: number | undefined;
+	complete: {base: string; tail: string; items: string[]; index: number} |
+		undefined;
+	history: Record<string, string[]>;
+	historyIndex: number;
+	searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} |
+		undefined;
+	incPattern: string | undefined;
+}
 
 export function startCmdline(
 	editor: Editor,
@@ -18,7 +39,7 @@ export function startCmdline(
 	initial = "",
 ): void {
 	editor.mode = "cmdline";
-	editor.searchOrigin =
+	editor.command.searchOrigin =
 		type !== ":" &&
 		editor.options.incsearch &&
 		!editor.treeFocused
@@ -29,31 +50,32 @@ export function startCmdline(
 				highlight: editor.highlight,
 			}
 			: undefined;
-	editor.cmdComplete = undefined;
+	editor.command.complete = undefined;
 	// A command typed from visual mode is for what was selected.
-	editor.cmdlineSelected = type === ":" && initial.startsWith("'<,'>");
-	editor.cmdline = {type, text: initial, cursor: initial.length};
-	editor.cmdlineCount = undefined;
-	editor.historyIndex = editor.history[type === ":" ? ":" : "/"].length;
+	editor.command.selected = type === ":" && initial.startsWith("'<,'>");
+	editor.command.line = {type, text: initial, cursor: initial.length};
+	editor.command.count = undefined;
+	editor.command.historyIndex =
+		editor.command.history[type === ":" ? ":" : "/"].length;
 	editor.message = undefined;
 }
 
 // A search shows where it will land while it is typed.
 export function cmdlineKey(editor: Editor, key: string): void {
-	const origin = editor.searchOrigin;
+	const origin = editor.command.searchOrigin;
 	if (origin) {
 		editor.cursor = {...origin.cursor};
-		editor.incPattern = undefined;
+		editor.command.incPattern = undefined;
 	}
 	if (key !== "<Tab>" && key !== "<S-Tab>") {
-		editor.cmdComplete = undefined;
+		editor.command.complete = undefined;
 	}
 	cmdlineEdit(editor, key);
 	if (!origin) {
 		return;
 	}
 	if (editor.mode !== "cmdline") {
-		editor.searchOrigin = undefined;
+		editor.command.searchOrigin = undefined;
 		if (key !== "<CR>" && key !== "<C-m>" && key !== "<C-j>") {
 			editor.top = origin.top;
 			editor.skip = origin.skip;
@@ -61,7 +83,7 @@ export function cmdlineKey(editor: Editor, key: string): void {
 		}
 		return;
 	}
-	const {text, type} = editor.cmdline;
+	const {text, type} = editor.command.line;
 	const said = editor.message;
 	const to = text
 		? Objects.findPattern(
@@ -69,13 +91,13 @@ export function cmdlineKey(editor: Editor, key: string): void {
 			origin.cursor,
 			text,
 			type === "/",
-			editor.cmdlineCount ?? 1,
+			editor.command.count ?? 1,
 		)
 		: null;
 	editor.message = said;
 	if (to) {
 		editor.cursor = to;
-		editor.incPattern = text;
+		editor.command.incPattern = text;
 		editor.highlight = true;
 	} else {
 		editor.top = origin.top;
@@ -87,8 +109,8 @@ export function cmdlineKey(editor: Editor, key: string): void {
 // <Tab> finishes the word being typed on the command line: a command's
 // name, a file, an option or a buffer, going round the ones that fit.
 export function completeCmdline(editor: Editor, step: number): void {
-	const cmd = editor.cmdline;
-	let state = editor.cmdComplete;
+	const cmd = editor.command.line;
+	let state = editor.command.complete;
 	if (!state) {
 		const head = cmd.text.slice(0, cmd.cursor);
 		const word = /\S*$/.exec(head)![0];
@@ -152,7 +174,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 			return;
 		}
 		state =
-			editor.cmdComplete =
+			editor.command.complete =
 			{base, tail: cmd.text.slice(cmd.cursor), items, index: -1};
 	}
 	const count = state.items.length;
@@ -174,10 +196,10 @@ export function completeCmdline(editor: Editor, step: number): void {
 }
 
 export function cmdlineEdit(editor: Editor, key: string): void {
-	const cmd = editor.cmdline;
-	const history = editor.history[cmd.type === ":" ? ":" : "/"];
-	if (editor.cmdlineRegister) {
-		editor.cmdlineRegister = false;
+	const cmd = editor.command.line;
+	const history = editor.command.history[cmd.type === ":" ? ":" : "/"];
+	if (editor.command.register) {
+		editor.command.register = false;
 		const text = key === "<C-w>"
 			? Objects.wordUnderCursor(editor, editor.cursor)?.text
 			: key === "<C-a>"
@@ -208,7 +230,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			if (cmd.type === ":") {
 				Commands.ex(editor, text);
 			} else {
-				search(editor, text, cmd.type === "/", editor.cmdlineCount ?? 1);
+				search(editor, text, cmd.type === "/", editor.command.count ?? 1);
 			}
 			editor.want = displayCol(
 				editor.lines[editor.cursor.line],
@@ -262,18 +284,19 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			return;
 		}
 		case "<C-r>":
-			editor.cmdlineRegister = true;
+			editor.command.register = true;
 			return;
 		case "<Up>":
 		case "<Down>":
 		case "<C-p>":
 		case "<C-n>": {
 			const index =
-				editor.historyIndex + (key === "<Up>" || key === "<C-p>" ? -1 : 1);
+				editor.command.historyIndex +
+				(key === "<Up>" || key === "<C-p>" ? -1 : 1);
 			if (index < 0 || index > history.length) {
 				return;
 			}
-			editor.historyIndex = index;
+			editor.command.historyIndex = index;
 			cmd.text = history[index] ?? "";
 			cmd.cursor = cmd.text.length;
 			return;

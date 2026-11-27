@@ -82,7 +82,7 @@ export function shownSelection(
 	const last = editor.lastVisual;
 	if (
 		editor.mode !== "cmdline" ||
-		!editor.cmdlineSelected ||
+		!editor.command.selected ||
 		!last ||
 		last.cursor.line > editor.last ||
 		last.anchor.line > editor.last

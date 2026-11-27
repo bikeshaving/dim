@@ -349,7 +349,7 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 	editor.feedKeys(":tree<CR>");
 	editor.feedKeys("jjma");
 	assert.equal(editor.mode, "cmdline");
-	assert.equal(editor.cmdline.text, "treeadd ");
+	assert.equal(editor.command.line.text, "treeadd ");
 	editor.feedKeys("notes.txt<CR>");
 	assert.equal(fake.files.get("/p/notes.txt"), "");
 	assert.deepEqual(labels(editor), [
@@ -359,7 +359,7 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 		"README.md",
 	]);
 	editor.feedKeys("mm");
-	assert.equal(editor.cmdline.text, "treemove notes.txt notes.txt");
+	assert.equal(editor.command.line.text, "treemove notes.txt notes.txt");
 	editor.feedKeys("<BS><BS><BS>md<CR>");
 	assert.deepEqual(labels(editor), [
 		"src/",
@@ -368,11 +368,11 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 		"README.md",
 	]);
 	editor.feedKeys("mc");
-	assert.equal(editor.cmdline.text, "treecopy notes.md notes.md");
+	assert.equal(editor.command.line.text, "treecopy notes.md notes.md");
 	editor.feedKeys("<C-u>treecopy notes.md copy.md<CR>");
 	assert.equal(fake.files.has("/p/copy.md"), true);
 	editor.feedKeys("md");
-	assert.equal(editor.cmdline.text, "treedelete copy.md");
+	assert.equal(editor.command.line.text, "treedelete copy.md");
 	editor.feedKeys("<CR>");
 	assert.equal(fake.files.has("/p/copy.md"), false);
 	editor.feedKeys(":treemove README.md package.json<CR>");
@@ -583,7 +583,7 @@ test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r un
 	const all = here();
 	// dd asks on the command line, and Enter is the answer.
 	editor.feedKeys(":tree<CR>Gdd");
-	assert.equal(editor.cmdline.text, "treedelete README.md");
+	assert.equal(editor.command.line.text, "treedelete README.md");
 	editor.feedKeys("<CR>");
 	assert.equal(fake.files.has("/p/README.md"), false);
 	assert.equal(
@@ -601,7 +601,7 @@ test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r un
 	editor.feedKeys("u");
 	// A selection is deleted whole, folders with what's in them, as one change.
 	editor.feedKeys("3GVjd");
-	assert.equal(editor.cmdline.text, "treedelete src package.json");
+	assert.equal(editor.command.line.text, "treedelete src package.json");
 	editor.feedKeys("<CR>");
 	assert.deepEqual(here(), ["/p/README.md"]);
 	editor.feedKeys("u");
@@ -618,7 +618,7 @@ test("a selection is moved or copied into a folder, and what's written over come
 	const all = [...fake.files.entries()].sort().join();
 	// Rows: up, root, src/, package.json, README.md.
 	editor.feedKeys(":tree<CR>4GVjmm");
-	assert.equal(editor.cmdline.text, "treemove package.json README.md ./");
+	assert.equal(editor.command.line.text, "treemove package.json README.md ./");
 	editor.feedKeys("<BS><BS>src/util/<CR>");
 	assert.equal(fake.files.get("/p/src/util/README.md"), "# Hi\n");
 	assert.equal(fake.files.has("/p/README.md"), false);

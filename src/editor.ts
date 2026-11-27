@@ -52,6 +52,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 import {Buffer, BUFFER_FIELDS, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
+import type {CommandLineState} from "./cmdline.ts";
 import * as Commands from "./commands.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
@@ -898,20 +899,7 @@ export class Editor {
 	// Where the cursor last was in each file, to go back there on opening it.
 	lastPlaces: Map<string, [number, number]>;
 	insert: InsertState;
-	// The command line, and what's said on it.
-	cmdline: Cmdline;
-	cmdlineSelected: boolean;
-	cmdlineRegister: boolean;
-	cmdlineCount: number | undefined;
-	cmdComplete: {base: string; tail: string; items: string[]; index: number} |
-		undefined;
-
-	history: Record<string, string[]>;
-	historyIndex: number;
-	searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} |
-		undefined;
-
-	incPattern: string | undefined;
+	command: CommandLineState;
 	subConfirm: {
 		regexp: RegExp;
 		expand: (match: string, groups: Array<string | undefined>) => string;
@@ -1034,11 +1022,17 @@ export class Editor {
 			completion: undefined,
 			completeTimer: undefined,
 		};
-		this.cmdline = {type: ":", text: "", cursor: 0};
-		this.cmdlineSelected = false;
-		this.cmdlineRegister = false;
-		this.history = {":": [], "/": []};
-		this.historyIndex = 0;
+		this.command = {
+			line: {type: ":", text: "", cursor: 0},
+			selected: false,
+			register: false,
+			history: {":": [], "/": []},
+			historyIndex: 0,
+			count: undefined,
+			complete: undefined,
+			searchOrigin: undefined,
+			incPattern: undefined,
+		};
 		this.messageLog = [];
 		this.options = {
 			number: true,
@@ -1114,7 +1108,7 @@ export class Editor {
 			if (!saved) {
 				return;
 			}
-			this.history = {
+			this.command.history = {
 				":": saved.history?.[":"] ?? [],
 				"/": saved.history?.["/"] ?? [],
 			};
@@ -1245,8 +1239,8 @@ export class Editor {
 				"session",
 				JSON.stringify({
 					history: {
-						":": this.history[":"].slice(-200),
-						"/": this.history["/"].slice(-200),
+						":": this.command.history[":"].slice(-200),
+						"/": this.command.history["/"].slice(-200),
 					},
 					recent: this.recent,
 					places: [...this.lastPlaces]
@@ -1964,10 +1958,10 @@ export class Editor {
 		}
 		if (this.mode === "cmdline") {
 			const line = text.split("\n")[0];
-			const {text: current, cursor} = this.cmdline;
-			this.cmdline.text =
+			const {text: current, cursor} = this.command.line;
+			this.command.line.text =
 				current.slice(0, cursor) + line + current.slice(cursor);
-			this.cmdline.cursor += line.length;
+			this.command.line.cursor += line.length;
 			return;
 		}
 		if (this.selecting) {
@@ -2079,7 +2073,7 @@ export class Editor {
 	}
 
 	searchRegExp(): RegExp | undefined {
-		const pattern = this.incPattern ?? this.lastSearch?.pattern;
+		const pattern = this.command.incPattern ?? this.lastSearch?.pattern;
 		if (pattern === undefined) {
 			return undefined;
 		}
@@ -2380,7 +2374,7 @@ export class Editor {
 			: name === "#"
 ? Buffers.bufferByNumber(this, this.alternate)?.filename as string | undefined
 			: name === ":"
-? this.history[":"].at(-1)
+? this.command.history[":"].at(-1)
 			: name === "/"
 ? this.lastSearch?.pattern
 			: name === "." ? this.insert.lastInserted || undefined : undefined;

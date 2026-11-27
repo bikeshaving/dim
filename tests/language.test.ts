@@ -108,7 +108,7 @@ test("cr asks for a new name, then renames in this file and in others, which sta
 	const {dim} = editor();
 	dim.feedKeys("wcr");
 	assert.equal(dim.mode, "cmdline");
-	assert.equal(dim.cmdline?.text, "rename old");
+	assert.equal(dim.command.line?.text, "rename old");
 	dim.feedKeys("<C-w>fresh<CR>");
 	await settle();
 	assert.deepEqual(dim.lines, ["const fresh = 1;", "fresh;"]);

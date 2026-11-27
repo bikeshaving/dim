@@ -378,7 +378,7 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				CommandLine.startCmdline(editor, key as "/" | "?");
-				editor.cmdlineCount = count;
+				editor.command.count = count;
 			},
 		};
 	},
@@ -1130,7 +1130,7 @@ export const visual: Record<string, Key> = {
 				const pattern = escapeVim(editor.rangeText(range).split("\n")[0]);
 				Visual.exitVisual(editor);
 				editor.lastSearch = {pattern, forward: key === "*"};
-				editor.history["/"].push(pattern);
+				editor.command.history["/"].push(pattern);
 				editor.highlight = true;
 				const to = Objects.findPattern(
 					editor,
