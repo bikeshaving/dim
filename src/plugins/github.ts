@@ -125,7 +125,7 @@ export default (dim: Dim): Plugged => {
 					part("faint", [pr.author.login, pr.headRefName, said, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(", "));
 					return text;
 				});
-				const buffer = dim.page(PRS, lines.join("\n"));
+				const buffer = dim.page(PRS, lines.join("\n"), {tabular: true});
 				buffer.data.listed = {version: buffer.version, marks} satisfies Listed;
 				dim.say(`${prs.length} open pull request${prs.length === 1 ? "" : "s"}; Enter reviews one`);
 			},

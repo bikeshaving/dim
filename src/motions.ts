@@ -94,7 +94,7 @@ export const motions: Record<string, MotionKey> = {
 		const sign = key === "gj" ? 1 : -1;
 		return {
 			kind: "exclusive",
-			move: (p, c, op) => (editor.options.wrap ? editor.screenStep(p, sign, c ?? 1) : vertical(editor, sign).move(p, c, op)),
+			move: (p, c, op) => (editor.wraps ? editor.screenStep(p, sign, c ?? 1) : vertical(editor, sign).move(p, c, op)),
 		};
 	},
 

@@ -1,8 +1,8 @@
-// The commits of every branch, newest first, with a line down the page
-// for each line of history.
+// The commits of this branch and the others here, newest first and each
+// branch's together, with a line down the page for each line of history.
 //
-//   :log [args]   every branch, or what git log would list for the args:
-//                 :log main..   :log -n 50   :log -- src/view.ts
+//   :log [args]   your branches, or what git log would list for the args:
+//                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
 //   <CR>     on a commit, what it changed
@@ -17,7 +17,6 @@ const LOG = "Log";
 const COMMIT = "Commit";
 const MOST = 2000;
 const LANES = 6;
-const SUBJECT = 72;
 
 // What each column of a row joins: the rows above and below, and the
 // columns to either side.
@@ -102,9 +101,20 @@ function named(refs: string): string {
 	return refs.split(", ").filter((ref) => ref && !/^[^/]+\/HEAD$/.test(ref)).map((ref) => ref.replace(/^HEAD -> |^tag: /, "")).join(", ");
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// A date as few letters as say it: the day, in the year of the newest
+// commit, and the month of the year before that.
+function day(date: string, year: string): string {
+	const [y, month, d] = date.split("-");
+	return y === year ? `${MONTHS[Number(month) - 1]} ${d}` : `${y}-${month}`.slice(2).padStart(6);
+}
+
 interface Logged {
 	version: number;
 	marks: Mark[];
+	// The commit on each line.
+	hashes: string[];
 }
 
 // Git, as much of it as the log asks.
@@ -115,8 +125,8 @@ export interface Source {
 export function log(source: Source): Plugin {
 	return (dim) => {
 		const show = (arg: string): void => {
-			const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["--all"];
-			const {output, ok} = source.run(["log", "--date-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
+			const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["HEAD", "--branches"];
+			const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
 			if (!ok) {
 				dim.fail(output.trim().split("\n")[0] || "git log failed");
 				return;
@@ -127,12 +137,19 @@ export function log(source: Source): Plugin {
 				return;
 			}
 			const rows = graph(records.map(([hash, parents]) => ({hash, parents: parents.split(" ").filter(Boolean)})));
-			// The page reads in columns: the lines of history, then each
-			// commit's hash, day, author and subject. A day is written once,
-			// on its newest commit, and the author only where there are several.
-			const wide = Math.min(2 * LANES, Math.max(...rows.map((row) => row.length)));
-			const several = new Set(records.map(([, , , , author]) => author)).size > 1;
-			const longest = Math.min(16, Math.max(...records.map(([, , , , author]) => author.length)));
+			// A row reads as git's one-line log does: the lines of history,
+			// the day, any branches and tags, and the subject. After those,
+			// faint, come whoever made it, if that isn't who made most of
+			// them, and its hash.
+			// Rows with more lines than a few push their text aside, so that
+			// one busy stretch doesn't indent the whole page.
+			const wide = Math.min(8, Math.max(...rows.map((row) => row.length)));
+			const authors = new Map<string, number>();
+			for (const [, , , , author] of records) {
+				authors.set(author, (authors.get(author) ?? 0) + 1);
+			}
+			const usual = [...authors].sort((one, other) => other[1] - one[1])[0][0];
+			const year = records[0][5].slice(0, 4);
 			const marks: Mark[] = [];
 			const lines = records.map(([, , short, refs, author, date, subject], line) => {
 				const row = rows[line];
@@ -143,32 +160,29 @@ export function log(source: Source): Plugin {
 					}
 				}
 				let text = `${row.padEnd(wide)} `;
-				const part = (group: string, value: string, width = value.length): void => {
+				const part = (group: string, value: string, after = "  "): void => {
 					marks.push([line, group, text.length, text.length + value.length]);
-					text += `${value.padEnd(width)}  `;
+					text += value + after;
 				};
-				part("faint", short);
-				part("faint", date === records[line - 1]?.[5] ? "" : date, date.length);
-				if (several) {
-					part("faint", author.slice(0, longest), longest);
-				}
+				part("faint", day(date, year));
 				const names = named(refs);
 				if (names) {
-					marks.push([line, "match", text.length, text.length + names.length]);
-					text += `${names} `;
+					part("match", names, " ");
 				}
-				// A subject that runs on would wrap and break the lines of history;
-				// the commit's own page has it whole.
-				return text + (subject.length > SUBJECT ? `${subject.slice(0, SUBJECT - 1)}…` : subject);
+				text += `${subject}  `;
+				if (author !== usual) {
+					part("faint", author);
+				}
+				part("faint", short, "");
+				return text;
 			});
-			const buffer = dim.page(LOG, lines.join("\n"));
-			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks};
+			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true});
+			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes: records.map(([hash]) => hash)};
 			dim.say(`${records.length}${records.length === MOST ? " newest" : ""} commit${records.length === 1 ? "" : "s"}`);
 		};
 
 		const commit = (buffer: Buffer): void => {
-			// The row's own characters aren't letters, so the first word is the hash.
-			const hash = /\b[0-9a-f]{7,40}\b/.exec(buffer.lines[dim.cursor().line])?.[0];
+			const hash = (buffer.data as {log?: Logged}).log?.hashes[dim.cursor().line];
 			if (!hash) {
 				dim.say("No commit on this line");
 				return;

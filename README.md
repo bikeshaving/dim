@@ -341,25 +341,27 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` shows the commits of every branch in the pane, newest first, in
-columns: its hash, its day, and its subject after any branches and tags on
-it. A day is written once, on its newest commit, and who made each commit
-only when more than one person did. Down the left a line runs for each line
-of history, in its own colour, so you can see where branches left and where
-they were merged:
+`:log` shows the commits of the branch you're on and your other branches
+in the pane, newest first, a row each: its day, any branches and tags on
+it, and its subject. After those, faint, come its author, where that isn't
+whoever made most of the commits, and its hash. Each branch's commits stay
+together, and down the left a line runs for each line of history, in its
+own colour, so you can see where branches left and where they were merged:
 
 ```
-●      456be6e  2026-11-24  main Long file
-│ ●    41250f6              topic Topic work
-●─┼─╮  91bedd2  2026-11-23  Merge feature
-│ │ ●  bc34164              feature Feature two
-●─┴─╯  1eebf02  2026-11-21  Add a thing
+●      Nov 24  main Long file  456be6e
+│ ●    Nov 24  topic Topic work  41250f6
+●─┼─╮  Nov 23  Merge feature  91bedd2
+│ │ ●  Nov 22  feature Feature two  Bo  bc34164
+●─┴─╯  Nov 21  Add a thing  1eebf02
 ```
 
-`<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
-and then to your file. What follows `:log` goes to `git log`, in place of
-every branch: `:log main..`, `:log -n 50`, `:log -- src/view.ts`. It shows
-the newest 2000 commits at most.
+Rows aren't wrapped or numbered; a long subject runs off the side. `<CR>`
+on a commit shows what it changed, and `<C-o>` goes back to the log and
+then to your file. What follows `:log` goes to `git log`, in place of your
+branches: `:log --all` for every branch, the remote's too, `:log main..`,
+`:log -n 50`, `:log -- src/view.ts`. It shows the newest 2000 commits at
+most.
 
 ## GitHub
 

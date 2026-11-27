@@ -361,20 +361,25 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	editor.feedKeys("j<CR>");
 	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys(":log<CR>");
-	assert.deepEqual(ran[0].slice(-1), ["--all"]);
+	assert.deepEqual(ran[0].slice(-2), ["HEAD", "--branches"]);
 	assert.equal(editor.displayName, "[Log]");
-	assert.deepEqual(editor.lines, ["● bbbbbbb  2026-11-24  Ann  main Second", "● aaaaaaa  2026-11-23  Bo   First"]);
-	assert.deepEqual(editor.marksOn(0), [["lane-0", 0, 2], ["faint", 2, 9], ["faint", 11, 21], ["faint", 23, 26], ["match", 28, 32]]);
+	// Who made a commit is said only where it isn't who made most of them.
+	assert.deepEqual(editor.lines, ["● Nov 24  main Second  bbbbbbb", "● Nov 23  First  Bo  aaaaaaa"]);
+	assert.deepEqual(editor.marksOn(0), [["lane-0", 0, 2], ["faint", 2, 8], ["match", 10, 14], ["faint", 23, 30]]);
+	// It's a table: no line is wrapped or numbered.
+	editor.feedKeys(":set number<CR>");
+	assert.equal(editor.gutterWidth(), 0);
+	assert.equal(editor.wraps, false);
 	// A page is read, not written: nothing typed changes it.
 	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");
 	assert.equal(editor.message?.text, "E21: [Log] can't be changed");
-	assert.equal(editor.lines[0], "● bbbbbbb  2026-11-24  Ann  main Second");
+	assert.equal(editor.lines[0], "● Nov 24  main Second  bbbbbbb");
 	assert.equal(editor.mode, "normal");
-	assert.deepEqual(editor.marksOn(0).length, 5);
+	assert.deepEqual(editor.marksOn(0).length, 4);
 	editor.feedKeys("yyj");
 	assert.equal(editor.modified, false);
 	editor.feedKeys("<CR>");
-	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaa"]);
+	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaaa"]);
 	assert.equal(editor.displayName, "[Commit]");
 	assert.equal(editor.lines[0], "commit aaaaaaaa");
 	editor.feedKeys("<C-o>");

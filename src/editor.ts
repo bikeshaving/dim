@@ -499,6 +499,7 @@ export class Editor {
 	declare filename: Buffer["filename"];
 	declare filetype: Buffer["filetype"];
 	declare page: Buffer["page"];
+	declare tabular: Buffer["tabular"];
 	declare private eol: Buffer["eol"];
 	declare private dos: Buffer["dos"];
 	declare marks: Buffer["marks"];
@@ -2065,8 +2066,13 @@ export class Editor {
 		return this.lines.length - 1;
 	}
 
+	// Whether long lines go on to further rows.
+	get wraps(): boolean {
+		return this.options.wrap && !this.tabular;
+	}
+
 	gutterWidth(): number {
-		if (!this.options.number && !this.options.relativenumber) {
+		if (this.tabular || (!this.options.number && !this.options.relativenumber)) {
 			return 0;
 		}
 		return Math.max(3, String(this.lines.length).length) + 1;
@@ -2554,6 +2560,7 @@ export class Editor {
 				const had = this.buffers.find((each) => each.page === title);
 				const buffer = had ?? this.blankBuffer();
 				buffer.page = title;
+				buffer.tabular = options?.tabular ?? buffer.tabular ?? false;
 				const fill = (): void => {
 					if (text !== undefined) {
 						this.load(text);
@@ -3338,7 +3345,7 @@ export class Editor {
 		} else {
 			this.scrollToCursor(scrolloff);
 		}
-		if (this.options.wrap) {
+		if (this.wraps) {
 			this.left = 0;
 			return;
 		}
@@ -3430,7 +3437,7 @@ export class Editor {
 
 	wrapStarts(line: number): number[] {
 		const text = this.lines[line];
-		if (!this.options.wrap || text === undefined || this.isFoldMarker(line)) {
+		if (!this.wraps || text === undefined || this.isFoldMarker(line)) {
 			return [0];
 		}
 		const width = this.textWidth();
@@ -3471,7 +3478,7 @@ export class Editor {
 		if (to < from) {
 			return -this.rowsBetween(to, from);
 		}
-		if (!this.options.wrap && this.bare()) {
+		if (!this.wraps && this.bare()) {
 			return this.rowCount(from, to);
 		}
 		let rows = 0;

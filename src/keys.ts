@@ -663,7 +663,7 @@ export const normal: Record<string, Key> = {
 	"zh"(editor, {key, n}) {
 		return {
 			run: () => {
-				if (editor.options.wrap) {
+				if (editor.wraps) {
 					return;
 				}
 				const width = editor.textWidth();

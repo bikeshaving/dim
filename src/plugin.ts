@@ -141,7 +141,9 @@ export interface Dim {
 	// a line is given.
 	// With no text the page keeps what it has, and one shown beside goes in
 	// a pane of its own, leaving the cursor where it is.
-	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean}): Buffer;
+	// A tabular page is columns, a row to a line: its lines aren't wrapped
+	// or numbered.
+	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean; tabular?: boolean}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.
 	file(path: string): Buffer;
 	// Shows a menu and gives which was chosen, or nothing when it's closed.

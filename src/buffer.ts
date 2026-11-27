@@ -47,6 +47,9 @@ export class Buffer {
 	// made. A buffer with neither has no name.
 	filename: string | undefined;
 	page: string | undefined;
+	// Whether it's a page laid out in columns, one row to a line: its lines
+	// aren't wrapped and aren't numbered.
+	tabular = false;
 	// Where it was being read when its pane went on to another.
 	place: BufferPlace | undefined = undefined;
 
@@ -124,4 +127,5 @@ export const BUFFER_FIELDS = [
 	"revisionCounter",
 	"ext",
 	"page",
+	"tabular",
 ] as const;

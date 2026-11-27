@@ -644,7 +644,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			setStyle(target.divider, "top", `${rect.y}lh`);
 			setStyle(target.divider, "height", `${rect.height}lh`);
 			setStyle(target.status, "display", statusShown ? "flex" : "none");
-			setClass(target.rows, editor.options.wrap ? "rows wrap" : "rows");
+			setClass(target.rows, editor.withWindow(rect.id, () => editor.wraps) ? "rows wrap" : "rows");
 			const mapWidth = editor.options.minimap && !covered && !zoomed && rect.width >= MIN_MAP_PANE ? MAP_WIDTH : 0;
 			setStyle(target.minimap, "display", mapWidth ? "block" : "none");
 			setStyle(target.context, "right", `${mapWidth}ch`);
@@ -923,7 +923,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			}
 			const source = editor.lines[line];
 			const last = at.to >= source.length;
-			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.options.wrap}\u0000${source}`;
+			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			setClass(rowElement, main && editor.options.cursorline && line === editor.cursor.line && pane.id === editor.currentWindow ? "row cursorline" : "row");
 			let row = state?.key === key ? state.row : undefined;
