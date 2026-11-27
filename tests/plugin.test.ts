@@ -361,7 +361,9 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 				: {ok: true, output: "commit aaaaaaaa\n\n    First\n"};
 		},
 	};
-	const editor = editorWith({log: logPlugin(source)});
+	// What a commit changed is the git plugin's to show.
+	const shown: string[] = [];
+	const editor = editorWith({log: logPlugin(source), git: () => ({commands: {show: (arg) => void shown.push(arg)}})});
 	editor.feedKeys("j<CR>");
 	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys(":log<CR>");
@@ -385,16 +387,11 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	editor.feedKeys("yyjj");
 	assert.equal(editor.modified, false);
 	editor.feedKeys("<CR>");
-	assert.deepEqual(ran[1], ["show", "--stat", "--patch", "--first-parent", "aaaaaaaa"]);
-	assert.equal(editor.displayName, "[Commit]");
-	assert.equal(editor.lines[0], "commit aaaaaaaa");
-	editor.feedKeys("<C-o>");
-	assert.equal(editor.displayName, "[Log]");
-	assert.equal(editor.cursor.line, 2);
+	assert.deepEqual(shown, ["aaaaaaaa"]);
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.displayName, "a.txt");
 	editor.feedKeys(":log main..<CR>");
-	assert.deepEqual(ran[2].slice(-1), ["main.."]);
+	assert.deepEqual(ran[1].slice(-1), ["main.."]);
 	assert.equal(editor.lines.length, 3);
 });
 
@@ -484,7 +481,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 		reviewing: () => "main",
 	};
 	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": `${lines.join("\n")}\n`, "b.txt": "one\ntwo\nthree\n", "other.txt": "x\n"});
-	assert.deepEqual(editor.series, ["a.txt", "b.txt"]);
+	assert.deepEqual(editor.seriesHere, ["a.txt", "b.txt"]);
 
 	// The first file is 11 rows folded, and the next starts under its name.
 	editor.feedKeys("<Esc>");

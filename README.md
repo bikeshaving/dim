@@ -305,6 +305,16 @@ the buffer that long ago. The gutter, `]c` and `<C-g>r` follow the same
 comparison, so `<C-g>r` on a change puts back what was there. `:diff off`
 goes back to gutter marks against what's staged.
 
+`:show [commit]` shows what a commit changed, read as a review is. First is
+a page with what the commit says of itself and the files it touched; under
+it comes each file as the commit left it, compared with the file as the
+commit found it, with deleted lines in place and what didn't change folded
+away. They read as one scroll, `]f` and `[f` go from file to file, and the
+status line says `commit 4986c12e`. These are copies to read, not your
+files: nothing typed changes them, and the language server doesn't know
+them. A file the commit deleted is named on the first page and not shown.
+With no name it shows the commit you're on.
+
 `:review [branch]` compares with where your branch left another one instead
 of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 `:changes` all show what the branch changes: a pull request, as its reviewer
@@ -365,8 +375,8 @@ branch is a heading that says in words where it stands, over its commits:
   branch built on another is measured against that one: `1 ahead of work`.
 
 Enter, `zo` or `l` on a shut heading opens it, `zc` inside shuts it again,
-and `zR` opens everything. Enter on a commit shows what it changed, and
-`<C-o>` goes back to the log and then to your file. On the main branch
+and `zR` opens everything, and `]]` and `[[` go from heading to heading.
+Enter on a commit shows it with `:show`, and `<C-o>` steps back to the log. On the main branch
 itself, with nothing of your own, its history is what's open.
 
 A commit's row has its day and subject, and at the pane's right edge,

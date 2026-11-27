@@ -1305,8 +1305,15 @@ export class Editor {
 
 	recent: string[] = [];
 
-	// Files that read one after another as one scroll, which a plugin names.
-	series: string[] = [];
+	// The files and pages that read one after another as one scroll, which
+	// plugins name: each series under the plugin's name and its own.
+	private everySeries = new Map<string, string[]>();
+
+	// The series the buffer in hand is part of, if it's in one.
+	get seriesHere(): string[] {
+		const name = this.filename ?? this.page;
+		return (name !== undefined && [...this.everySeries.values()].find((series) => series.includes(name))) || [];
+	}
 
 	focusWindow(id: number): void {
 		if (!this.windows.some((window) => window.id === id)) {
@@ -2096,13 +2103,13 @@ export class Editor {
 
 	// Where the file in hand comes in the series, if it's in it.
 	private seriesAt(): number {
-		return this.filename === undefined ? -1 : this.series.indexOf(this.filename);
+		return this.seriesHere.indexOf(this.filename ?? this.page ?? "");
 	}
 
 	// What a pane with so many rows to spare shows of another file: its
 	// first rows, or its last.
 	private glimpse(path: string, room: number, end: boolean): Glimpse | undefined {
-		const buffer = isImagePath(path) ? undefined : this.bufferFor(path) ?? this.loadBuffer(path);
+		const buffer = isImagePath(path) ? undefined : this.buffers.find((each) => each.page === path) ?? this.bufferFor(path) ?? this.loadBuffer(path);
 		if (!buffer) {
 			return undefined;
 		}
@@ -2131,7 +2138,7 @@ export class Editor {
 		// The last row of the lead is this file's own name.
 		let room = (this.lead || 0) - 1;
 		for (let i = at - 1; i >= 0 && room > 0; i--) {
-			const part = this.glimpse(this.series[i], room, true);
+			const part = this.glimpse(this.seriesHere[i], room, true);
 			if (part) {
 				above.unshift(part);
 				room -= part.rows + (part.named ? 1 : 0);
@@ -2139,8 +2146,8 @@ export class Editor {
 		}
 		const spare = Math.max(0, room);
 		room = this.height - this.screenRows().filter((row) => row.line <= this.last).length;
-		for (let i = at + 1; i < this.series.length && room > 1; i++) {
-			const part = this.glimpse(this.series[i], room - 1, false);
+		for (let i = at + 1; i < this.seriesHere.length && room > 1; i++) {
+			const part = this.glimpse(this.seriesHere[i], room - 1, false);
 			if (part) {
 				below.push(part);
 				room -= part.rows + 1;
@@ -2165,14 +2172,20 @@ export class Editor {
 	// before, leaving on the pane what was there: the file left stays above
 	// or below. A jump starts the other file at the top of the pane.
 	private cross(forward: boolean, jump = false): void {
-		const path = this.series[this.seriesAt() + (forward ? 1 : -1)];
+		const path = this.seriesHere[this.seriesAt() + (forward ? 1 : -1)];
 		if (this.seriesAt() < 0 || path === undefined) {
 			return;
 		}
 		const lead = this.lead || 0;
 		const used = this.screenRows().filter((row) => row.line <= this.last).length;
-		this.edit(path, false);
-		if (this.filename !== path) {
+		const page = this.buffers.find((each) => each.page === path);
+		if (page) {
+			this.setJump();
+			this.useBuffer(page);
+		} else {
+			this.edit(path, false);
+		}
+		if ((this.filename ?? this.page) !== path) {
 			return;
 		}
 		this.refold();
@@ -2207,7 +2220,7 @@ export class Editor {
 		}
 		const down = key === "]f" || (DOWN_KEYS.has(key) && this.rowEnd(this.cursor.line) >= this.last);
 		const up = key === "[f" || (UP_KEYS.has(key) && this.rowStart(this.cursor.line) <= 0);
-		if (down && at + 1 < this.series.length) {
+		if (down && at + 1 < this.seriesHere.length) {
 			return () => this.cross(true, key === "]f");
 		}
 		if (up && at > 0) {
@@ -2235,7 +2248,7 @@ export class Editor {
 				this.cross(false);
 			}
 			return;
-		} else if (at >= 0 && count > 0 && at + 1 < this.series.length && this.top >= this.rowStart(this.last)) {
+		} else if (at >= 0 && count > 0 && at + 1 < this.seriesHere.length && this.top >= this.rowStart(this.last)) {
 			this.cross(true);
 			return;
 		}
@@ -2569,6 +2582,10 @@ export class Editor {
 						this.filetype = options?.filetype ?? "";
 					}
 				};
+				if (options?.hidden) {
+					this.withBuffer(buffer, fill);
+					return this.pluginBuffer(buffer, name);
+				}
 				if (options?.beside) {
 					this.withBuffer(buffer, fill);
 					this.showBeside(buffer);
@@ -2610,8 +2627,8 @@ export class Editor {
 				}),
 			feed: (keys) => this.feedKeys(keys),
 			width: () => this.width,
-			series: (paths) => {
-				this.series = paths.map((path) => this.shownName(resolve(this.cwd(), path)));
+			series: (paths, series = "") => {
+				this.everySeries.set(`${name}\u0000${series}`, paths.map((path) => (this.buffers.some((each) => each.page === path) ? path : this.shownName(resolve(this.cwd(), path)))));
 			},
 			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
 			exec: async (program, args, input) => {

@@ -362,7 +362,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		run("switch", "-q", "work");
 		const editor = new Editor({read: () => "x\n", write: () => {}, exists: () => true, quit: () => {}, cwd: () => dir});
 		editor.setSize(60, 30);
-		editor.plug({log: log(git)});
+		editor.plug({log: log(git), git: gitPlugin(git)});
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
 		const page = (): string[] => editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
@@ -399,9 +399,26 @@ test("the log is an outline told from the branch in hand, with every other branc
 		editor.feedKeys("4j<CR>");
 		assert.equal(editor.displayName, "[Log]");
 		assert.deepEqual(editor.folds.list.map((fold) => fold.closed), [false, true, true, true]);
+		// A commit is shown as a review is: what it says of itself, then
+		// each file as it left it, compared with the file as it found it.
 		editor.feedKeys("j<CR>");
-		assert.equal(editor.displayName, "[Commit]");
+		const short = run("rev-parse", "--short", "main").trim();
+		assert.equal(editor.displayName, `[${short}]`);
 		assert.match(editor.lines.join("\n"), /Main moves/);
+		assert.deepEqual(editor.seriesHere, [short, `${short}:m.txt`]);
+		assert.equal(editor.pluginStatus(), `commit ${short}`);
+		// Past the end of the first page is the file, every line of it new.
+		editor.feedKeys("Gj");
+		assert.equal(editor.displayName, `[${short}:m.txt]`);
+		assert.deepEqual(editor.lines, ["Main moves"]);
+		assert.equal(editor.sign(0), "add");
+		// It's a copy to read, and the log is a step back.
+		editor.feedKeys("x");
+		assert.match(editor.message?.text ?? "", /can't be changed/);
+		for (let i = 0; i < 4 && editor.displayName !== "[Log]"; i++) {
+			editor.feedKeys("<C-o>");
+		}
+		assert.equal(editor.displayName, "[Log]");
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 	}

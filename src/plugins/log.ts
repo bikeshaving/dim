@@ -8,7 +8,7 @@
 //                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
-//   <CR>     on a commit, what it changed; on a shut heading, opens it
+//   <CR>     on a commit, :show it; on a shut heading, opens it
 //   ]] [[    the next heading and the last
 import type {Buffer, Mark, Plugin} from "../plugin.ts";
 
@@ -18,7 +18,6 @@ export interface Commit {
 }
 
 const LOG = "Log";
-const COMMIT = "Commit";
 const MOST = 2000;
 const LANES = 6;
 
@@ -449,13 +448,8 @@ export function log(source: Source): Plugin {
 				dim.say("No commit on this line");
 				return;
 			}
-			// A merge is shown against the branch it was merged into.
-			const {output, ok} = source.run(["show", "--stat", "--patch", "--first-parent", hash]);
-			if (!ok) {
-				dim.fail(output.trim().split("\n")[0] || "git show failed");
-				return;
-			}
-			dim.page(COMMIT, output.replace(/\n+$/, ""), {filetype: "diff", line: 0});
+			// What it changed is read as a review is.
+			dim.run(`show ${hash}`);
 		};
 
 		return {

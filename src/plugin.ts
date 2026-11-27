@@ -143,7 +143,8 @@ export interface Dim {
 	// a pane of its own, leaving the cursor where it is.
 	// A tabular page is columns, a row to a line: its lines aren't wrapped
 	// or numbered.
-	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean; tabular?: boolean}): Buffer;
+	// A hidden page is made or changed without being shown.
+	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean; tabular?: boolean; hidden?: boolean}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.
 	file(path: string): Buffer;
 	// Shows a menu and gives which was chosen, or nothing when it's closed.
@@ -153,8 +154,10 @@ export interface Dim {
 	// How many columns the pane in hand is across.
 	width(): number;
 	// Says which files read one after another as one scroll: past the end
-	// of each, a pane shows the next. None ends it.
-	series(paths: string[]): void;
+	// of each, a pane shows the next. None ends it. A page can be one of
+	// them, by its name, and a plugin can keep several series, each under
+	// a name of its own.
+	series(paths: string[], name?: string): void;
 	// Shows places in the tree, under the command that listed them. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.

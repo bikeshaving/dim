@@ -6,6 +6,10 @@
 //   :changes                          the changed files, in the tree
 //   :review [branch|off]              compare with where this branch left
 //                                     another, as a pull request does
+//   :show [commit]                    what a commit changed, read as a
+//                                     review is: its files one after
+//                                     another as it left them, with what
+//                                     it didn't change folded away
 //   :git ...                          run git
 //
 //   ]c [c    the next and the last change
@@ -17,6 +21,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
 import type {Between, Buffer, Mark, Plugin, Row, Sign, Where} from "../plugin.ts";
+import {detectFiletype} from "../syntax.ts";
 
 // Git itself, as much of it as is asked.
 export interface Source {
@@ -55,6 +60,10 @@ interface Notes {
 	opened?: number;
 	saved?: number;
 	staged?: {looked: number; path: string | undefined; lines: string[] | undefined};
+	// A page that's a file as a commit left it: the commit, and the file's
+	// lines as the commit found it, which the page is compared with.
+	commit?: string;
+	found?: string[];
 	past?: {version: number; lines: string[] | undefined};
 	diff?: Diff;
 }
@@ -69,6 +78,9 @@ interface Diff {
 	marks?: Mark[];
 	folds?: Array<[number, number]>;
 }
+
+// How many of a commit's files are shown at the most.
+const FILES = 200;
 
 // How many unchanged lines stay in view on each side of a change.
 const CONTEXT = 3;
@@ -128,6 +140,10 @@ export function git(source: Source): Plugin {
 		// The lines a buffer is compared with. The text it had at a point in
 		// its own history is reached by undoing every change since.
 		const base = (buffer: Buffer): string[] | undefined => {
+			const {found} = notes(buffer);
+			if (found) {
+				return found;
+			}
 			const since = state.since ?? "git";
 			if (since === "git") {
 				return staged(buffer);
@@ -192,13 +208,52 @@ export function git(source: Source): Plugin {
 			return {rows: found.rows, marks: found.marks};
 		};
 
-		const folded = (): boolean => state.folded ?? state.review !== undefined;
-		const shown = (): boolean => state.shown ?? state.review !== undefined;
+		// A commit's pages are read as a review is, whatever else is so.
+		const folded = (buffer?: Buffer): boolean => (buffer && notes(buffer).found !== undefined) || (state.folded ?? state.review !== undefined);
+		const shown = (buffer?: Buffer): boolean => (buffer && notes(buffer).found !== undefined) || (state.shown ?? state.review !== undefined);
+
+		// Shows what a commit changed: a page for what it says of itself,
+		// then one for each file as the commit left it, compared with the
+		// file as it was before. They read as one scroll.
+		const show = (arg: string): void => {
+			const said = (args: string[]): string | undefined => {
+				const {output, ok} = source.run(args);
+				return ok ? output : undefined;
+			};
+			const commit = said(["rev-parse", "--verify", "--quiet", `${arg.trim() || "HEAD"}^{commit}`])?.trim();
+			if (!commit) {
+				dim.fail(`There's no commit called ${arg.trim()}`);
+				return;
+			}
+			const short = said(["rev-parse", "--short", commit])?.trim() ?? commit.slice(0, 8);
+			// A merge is shown against the branch it was merged into.
+			const parent = said(["rev-parse", "--verify", "--quiet", `${commit}^`])?.trim();
+			const listed = (said(parent ? ["diff", "--name-status", "--no-renames", parent, commit] : ["show", "--name-status", "--no-renames", "--format=", commit]) ?? "")
+				.split("\n").filter(Boolean).map((line) => line.split("\t"));
+			const titles = [short];
+			notes(dim.page(short, (said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(/\n+$/, ""), {hidden: true})).commit = short;
+			for (const [code, path] of listed.slice(0, FILES)) {
+				const text = code === "D" ? undefined : said(["show", `${commit}:${path}`]);
+				// A file it deleted, or one that isn't text, is only named.
+				if (text === undefined || text.includes("\0")) {
+					continue;
+				}
+				const before = parent && code !== "A" ? said(["show", `${parent}:${path}`]) : undefined;
+				const title = `${short}:${path}`;
+				const page = dim.page(title, text, {filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))), hidden: true});
+				notes(page).commit = short;
+				notes(page).found = before === undefined ? [] : before.replace(/\n$/, "").split("\n");
+				titles.push(title);
+			}
+			dim.series(titles, "show");
+			dim.page(short, undefined, {line: 0});
+			dim.say(`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}`);
+		};
 
 		const folds = (buffer: Buffer): Array<[number, number]> | undefined => {
 			const found = diff(buffer);
 			// A file with no changes is read whole.
-			if (!folded() || !found.hunks.length) {
+			if (!folded(buffer) || !found.hunks.length) {
 				return undefined;
 			}
 			return (found.folds ??= unchanged(found.hunks, buffer.lines.length));
@@ -320,6 +375,8 @@ export function git(source: Source): Plugin {
 
 				changes,
 
+				show,
+
 				review(arg) {
 					if (!source.review || !source.stopReview) {
 						dim.fail("Git isn't available here");
@@ -388,22 +445,26 @@ export function git(source: Source): Plugin {
 				"[c": (buffer, from, count) => step(buffer, from, false, count),
 			},
 
-			rows: (buffer) => (shown() ? inline(buffer).rows : undefined),
+			rows: (buffer) => (shown(buffer) ? inline(buffer).rows : undefined),
 
 			folds,
 
-			marks: (buffer) => (shown() ? inline(buffer).marks : undefined),
+			marks: (buffer) => (shown(buffer) ? inline(buffer).marks : undefined),
 
 			// A deleted line that shows in place needs no sign as well.
 			signs(buffer) {
 				const all = diff(buffer).signs;
-				return shown() ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
+				return shown(buffer) ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
 			},
 
 			// The branch, and what the buffer is compared with when that isn't
 			// what's staged. A review is written as git writes it: three dots,
 			// for where the branch left the other.
-			status() {
+			status(buffer) {
+				const {commit} = notes(buffer);
+				if (commit) {
+					return `commit ${commit}`;
+				}
 				const since = state.since ?? "git";
 				if (since === "git") {
 					return state.branch && state.review ? `${state.review}...${state.branch}` : state.branch;
