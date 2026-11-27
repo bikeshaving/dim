@@ -106,8 +106,8 @@ export function visualRange(editor: Editor): Range {
 	if (editor.mode === "visual-line") {
 		return {
 			linewise: true,
-			from: Folding.foldStart(editor, start.line),
-			to: Folding.foldEnd(editor, end.line),
+			from: Folding.foldStart(editor.buffer, start.line),
+			to: Folding.foldEnd(editor.buffer, end.line),
 		};
 	}
 	const endText = editor.buffer.lines[end.line];

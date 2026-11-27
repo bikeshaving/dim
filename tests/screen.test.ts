@@ -132,7 +132,7 @@ function check(editor: Editor): void {
 		} else {
 			assert.deepEqual(
 				[b.line, b.part],
-				[Folding.nextRow(editor, a.line), 0],
+				[Folding.nextRow(editor.buffer, a.line), 0],
 				"the next line follows a finished one",
 			);
 		}
@@ -169,7 +169,7 @@ function check(editor: Editor): void {
 	) {
 		const above = Screen.lineHeight(
 			editor,
-			Folding.rowStart(editor, editor.window.top - 1),
+			Folding.rowStart(editor.buffer, editor.window.top - 1),
 		);
 		const part = Screen.partOf(editor, cursor, editor.window.cursor.col);
 		const fits =

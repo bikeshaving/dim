@@ -131,7 +131,8 @@ export function findReferences(editor: Editor, name = ""): void {
 			? undefined
 			: {line: found, col: editor.buffer.lines[found].search(word)};
 	} else {
-		name = Objects.wordUnderCursor(editor, editor.window.cursor)?.text ?? "";
+		name =
+			Objects.wordUnderCursor(editor.buffer, editor.window.cursor)?.text ?? "";
 	}
 	if (!at) {
 		editor.error(`${name} isn't in this file`);

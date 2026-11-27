@@ -1614,7 +1614,7 @@ export class Editor {
 		this.buffer.revisionCounter = nextRevision();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.buffer.lastFoldLevel = OPEN_ALL_LEVEL;
-		Folding.dropFolds(this);
+		Folding.dropFolds(this.buffer);
 		if (this.buffer.ext) {
 			this.buffer.ext.dropped += this.buffer.editLog.length;
 		}
@@ -1964,7 +1964,7 @@ export class Editor {
 		this.keys.pending = [];
 		Windows.focusPane(this, "editor");
 		line = Folding.rowStart(
-			this,
+			this.buffer,
 			Math.max(0, Math.min(this.buffer.last, line)),
 		);
 		const col = colFromDisplay(
@@ -1974,7 +1974,7 @@ export class Editor {
 		);
 		this.window.cursor = {line, col};
 		Screen.clampCursor(this);
-		this.window.want = Folding.isFoldMarker(this, line)
+		this.window.want = Folding.isFoldMarker(this.buffer, line)
 			? Math.min(column, Folding.foldIndent(this, line))
 			: displayCol(
 				this.buffer.lines[this.window.cursor.line],
@@ -1989,7 +1989,7 @@ export class Editor {
 			return;
 		}
 		line = Folding.rowStart(
-			this,
+			this.buffer,
 			Math.max(0, Math.min(this.buffer.last, line)),
 		);
 		const col = colFromDisplay(
@@ -2653,19 +2653,19 @@ export class Editor {
 						const sign = key === "<C-d>" ? 1 : -1;
 						if (
 							sign > 0
-								? Folding.rowEnd(this, this.window.cursor.line) >=
+								? Folding.rowEnd(this.buffer, this.window.cursor.line) >=
 									this.buffer.last
-								: Folding.rowStart(this, this.window.cursor.line) <= 0
+								: Folding.rowStart(this.buffer, this.window.cursor.line) <= 0
 						) {
 							return;
 						}
 					this.window.top = Math.min(
 						Screen.lastTop(this),
-						Folding.moveRows(this, this.window.top, sign * amount),
+						Folding.moveRows(this.buffer, this.window.top, sign * amount),
 					);
 					this.window.skip = 0;
 					const line = Folding.moveRows(
-						this,
+						this.buffer,
 						this.window.cursor.line,
 						sign * amount,
 					);
@@ -2686,7 +2686,7 @@ export class Editor {
 						const page = Math.max(1, this.window.height - 2) * n;
 					this.window.top = Math.min(
 						Screen.lastTop(this),
-						Folding.moveRows(this, this.window.top, sign * page),
+						Folding.moveRows(this.buffer, this.window.top, sign * page),
 					);
 					this.window.skip = 0;
 					this.window.scrolled = true;
@@ -2710,7 +2710,10 @@ export class Editor {
 							this.options.scrolloff,
 							Math.floor((this.window.height - 1) / 2),
 						);
-						const size = Screen.lineHeight(this, Folding.rowStart(this, line));
+						const size = Screen.lineHeight(
+							this,
+							Folding.rowStart(this.buffer, line),
+						);
 						if (key === "zz" || key === "z.") {
 						this.window.top = Screen.topAbove(
 							this,
@@ -2870,7 +2873,7 @@ export class Editor {
 
 		if (
 			MARKER_KEYS.has(key) &&
-			Folding.isFoldMarker(this, this.window.cursor.line)
+			Folding.isFoldMarker(this.buffer, this.window.cursor.line)
 		) {
 			return {
 				run: () => {
@@ -2885,7 +2888,10 @@ export class Editor {
 						if (at < indent) {
 							this.window.want = Math.min(indent, at + n);
 						} else {
-							const line = Folding.foldPreview(this, this.window.cursor.line);
+							const line = Folding.foldPreview(
+								this.buffer,
+								this.window.cursor.line,
+							);
 							this.window.cursor = {
 								line,
 								col: firstNonBlank(this.buffer.lines[line]),

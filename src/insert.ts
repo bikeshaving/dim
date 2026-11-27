@@ -643,7 +643,7 @@ export function insertEdit(editor: Editor, key: string): void {
 		// A closing bracket alone on its line lines up with the line that opened it.
 		const open = key === ")" ? "(" : key === "]" ? "[" : "{";
 		const opener = Objects.scanBracket(
-			editor,
+			editor.buffer,
 			{line, col: Math.max(0, col - 1)},
 			open,
 			key,

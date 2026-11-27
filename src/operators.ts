@@ -1,6 +1,7 @@
 // Operators: reading one and what it's to work on, and doing it to a
 // range of text. Deleting, changing, copying, shifting, joining, putting
 // and the rest, with surrounding and re-indenting among them.
+import type {Buffer} from "./buffer.ts";
 import * as CommandLine from "./cmdline.ts";
 import {
 	commentMarks,
@@ -57,7 +58,10 @@ export function parseOperator(
 	if (operator === "c" && key === "r") {
 		return {
 			run: () => {
-				const word = Objects.wordUnderCursor(editor, editor.window.cursor);
+				const word = Objects.wordUnderCursor(
+					editor.buffer,
+					editor.window.cursor,
+				);
 				if (!word || charClass(word.text[0], false) !== 2) {
 					editor.error("E348: No string under cursor");
 					return;
@@ -110,7 +114,7 @@ export function parseOperator(
 				apply({
 					linewise: true,
 					from,
-					to: Folding.moveRows(editor, from, n - 1),
+					to: Folding.moveRows(editor.buffer, from, n - 1),
 				});
 			},
 		};
@@ -464,7 +468,7 @@ export function changeWordRange(
 	}
 	let pos: Pos = {line, col: end};
 	for (let i = 1; i < count; i++) {
-		pos = Objects.wordEnd(editor, pos, big) ?? pos;
+		pos = Objects.wordEnd(editor.buffer, pos, big) ?? pos;
 	}
 	return {
 		linewise: false,
@@ -512,7 +516,7 @@ export function motionRange(
 	return {linewise: false, start, end};
 }
 
-export function wholeChars(editor: Editor, range: Range): Range {
+export function wholeChars(buffer: Buffer, range: Range): Range {
 	if (range.linewise) {
 		return range;
 	}
@@ -521,21 +525,19 @@ export function wholeChars(editor: Editor, range: Range): Range {
 		...range,
 		start: {
 			line: start.line,
-			col: insideChar(editor.buffer.lines[start.line], start.col)
+			col: insideChar(buffer.lines[start.line], start.col)
 				? start.col - 1
 				: start.col,
 		},
 		end: {
 			line: end.line,
-			col: insideChar(editor.buffer.lines[end.line], end.col)
-				? end.col + 1
-				: end.col,
+			col: insideChar(buffer.lines[end.line], end.col) ? end.col + 1 : end.col,
 		},
 	};
 }
 
-export function wholeFolds(editor: Editor, range: Range): Range {
-	if (!editor.buffer.folds.hasClosed) {
+export function wholeFolds(buffer: Buffer, range: Range): Range {
+	if (!buffer.folds.hasClosed) {
 		return range;
 	}
 	let from: number;
@@ -548,15 +550,13 @@ export function wholeFolds(editor: Editor, range: Range): Range {
 			? range.end.line - 1
 			: range.end.line;
 	}
-	if (
-		!editor.buffer.folds.closedAt(from) && !editor.buffer.folds.closedAt(to)
-	) {
+	if (!buffer.folds.closedAt(from) && !buffer.folds.closedAt(to)) {
 		return range;
 	}
 	return {
 		linewise: true,
-		from: Folding.foldStart(editor, from),
-		to: Folding.foldEnd(editor, to),
+		from: Folding.foldStart(buffer, from),
+		to: Folding.foldEnd(buffer, to),
 	};
 }
 
@@ -584,7 +584,7 @@ export function applyOperator(
 		}
 		return;
 	}
-	const range = wholeFolds(editor, wholeChars(editor, whole));
+	const range = wholeFolds(editor.buffer, wholeChars(editor.buffer, whole));
 	const empty =
 		!range.linewise &&
 		range.start.line === range.end.line &&
@@ -959,7 +959,7 @@ export function put(
 		for (let i = 0; i < count; i++) {
 			all.push(...block);
 		}
-		const at = before ? line : Folding.foldEnd(editor, line) + 1;
+		const at = before ? line : Folding.foldEnd(editor.buffer, line) + 1;
 		editor.buffer.lines.splice(at, 0, ...all);
 		editor.window.cursor = {
 			line: at,
@@ -1048,7 +1048,7 @@ export function openLine(editor: Editor, below: boolean): void {
 			(editor.options.shiftwidth || editor.options.tabstop),
 		);
 	}
-	const at = below ? Folding.foldEnd(editor, line) + 1 : line;
+	const at = below ? Folding.foldEnd(editor.buffer, line) + 1 : line;
 	editor.buffer.lines.splice(at, 0, indent);
 	editor.window.cursor = {line: at, col: indent.length};
 }

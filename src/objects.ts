@@ -2,6 +2,7 @@
 // the line, the bracket that matches, a pattern; and the text objects,
 // which are the stretches around the cursor that iw, a(, it and the like
 // name.
+import type {Buffer} from "./buffer.ts";
 import type {Editor, Range} from "./editor.ts";
 import * as Operators from "./operators.ts";
 import {
@@ -14,9 +15,9 @@ import {
 	vimToRegExp,
 } from "./text.ts";
 
-export function nextWordStart(editor: Editor, p: Pos, big: boolean): Pos {
+export function nextWordStart(buffer: Buffer, p: Pos, big: boolean): Pos {
 	let {line, col} = p;
-	const text = editor.buffer.lines[line];
+	const text = buffer.lines[line];
 	if (col < text.length) {
 		const cls = charClass(text[col], big);
 		if (cls !== 0) {
@@ -26,66 +27,66 @@ export function nextWordStart(editor: Editor, p: Pos, big: boolean): Pos {
 		}
 	}
 	while (true) {
-		if (col >= editor.buffer.lines[line].length) {
-			if (line === editor.buffer.last) {
-				return {line, col: editor.buffer.lines[line].length};
+		if (col >= buffer.lines[line].length) {
+			if (line === buffer.last) {
+				return {line, col: buffer.lines[line].length};
 			}
 			line++;
 			col = 0;
-			if (editor.buffer.lines[line].length === 0) {
+			if (buffer.lines[line].length === 0) {
 				return {line, col: 0};
 			}
 			continue;
 		}
-		if (charClass(editor.buffer.lines[line][col], big) !== 0) {
+		if (charClass(buffer.lines[line][col], big) !== 0) {
 			return {line, col};
 		}
 		col++;
 	}
 }
 
-export function stepBack(editor: Editor, p: Pos): Pos | null {
+export function stepBack(buffer: Buffer, p: Pos): Pos | null {
 	if (p.col > 0) {
 		return {
 			line: p.line,
-			col: Math.min(p.col, editor.buffer.lines[p.line].length) - 1,
+			col: Math.min(p.col, buffer.lines[p.line].length) - 1,
 		};
 	}
 	if (p.line === 0) {
 		return null;
 	}
-	return {line: p.line - 1, col: editor.buffer.lines[p.line - 1].length};
+	return {line: p.line - 1, col: buffer.lines[p.line - 1].length};
 }
 
-export function stepForward(editor: Editor, p: Pos): Pos | null {
-	if (p.col < editor.buffer.lines[p.line].length) {
+export function stepForward(buffer: Buffer, p: Pos): Pos | null {
+	if (p.col < buffer.lines[p.line].length) {
 		return {line: p.line, col: p.col + 1};
 	}
-	if (p.line === editor.buffer.last) {
+	if (p.line === buffer.last) {
 		return null;
 	}
 	return {line: p.line + 1, col: 0};
 }
 
-export function wordEnd(editor: Editor, p: Pos, big: boolean): Pos | null {
-	let pos = stepForward(editor, p);
+export function wordEnd(buffer: Buffer, p: Pos, big: boolean): Pos | null {
+	let pos = stepForward(buffer, p);
 	if (!pos) {
 		return null;
 	}
 	while (
-		pos.col >= editor.buffer.lines[pos.line].length ||
-		charClass(editor.buffer.lines[pos.line][pos.col], big) === 0
+		pos.col >= buffer.lines[pos.line].length ||
+		charClass(buffer.lines[pos.line][pos.col], big) === 0
 	) {
-		const next = stepForward(editor, pos);
+		const next = stepForward(buffer, pos);
 		if (!next) {
 			return {
 				line: pos.line,
-				col: Math.max(0, editor.buffer.lines[pos.line].length - 1),
+				col: Math.max(0, buffer.lines[pos.line].length - 1),
 			};
 		}
 		pos = next;
 	}
-	const text = editor.buffer.lines[pos.line];
+	const text = buffer.lines[pos.line];
 	const cls = charClass(text[pos.col], big);
 	let col = pos.col;
 	while (col + 1 < text.length && charClass(text[col + 1], big) === cls) {
@@ -95,13 +96,13 @@ export function wordEnd(editor: Editor, p: Pos, big: boolean): Pos | null {
 }
 
 export function findChar(
-	editor: Editor,
+	buffer: Buffer,
 	p: Pos,
 	find: {ch: string; forward: boolean; till: boolean},
 	count: number,
 	repeat: boolean,
 ): Pos | null {
-	const text = editor.buffer.lines[p.line];
+	const text = buffer.lines[p.line];
 	let col = p.col;
 	const skip = repeat && find.till ? 1 : 0;
 	if (find.forward) {
@@ -125,7 +126,7 @@ export function findChar(
 }
 
 export function scanBracket(
-	editor: Editor,
+	buffer: Buffer,
 	from: Pos,
 	open: string,
 	close: string,
@@ -133,22 +134,22 @@ export function scanBracket(
 ): Pos | null {
 	const step = (p: Pos): Pos | null => {
 		if (forward) {
-			if (p.col + 1 < editor.buffer.lines[p.line].length) {
+			if (p.col + 1 < buffer.lines[p.line].length) {
 				return {line: p.line, col: p.col + 1};
 			}
-			for (let line = p.line + 1; line <= editor.buffer.last; line++) {
-				if (editor.buffer.lines[line].length) {
+			for (let line = p.line + 1; line <= buffer.last; line++) {
+				if (buffer.lines[line].length) {
 					return {line, col: 0};
 				}
 			}
 			return null;
 		}
-		if (p.col - 1 >= 0 && p.col - 1 < editor.buffer.lines[p.line].length) {
+		if (p.col - 1 >= 0 && p.col - 1 < buffer.lines[p.line].length) {
 			return {line: p.line, col: p.col - 1};
 		}
 		for (let line = p.line - 1; line >= 0; line--) {
-			if (editor.buffer.lines[line].length) {
-				return {line, col: editor.buffer.lines[line].length - 1};
+			if (buffer.lines[line].length) {
+				return {line, col: buffer.lines[line].length - 1};
 			}
 		}
 		return null;
@@ -156,7 +157,7 @@ export function scanBracket(
 	let depth = 0;
 	let pos = step(from);
 	while (pos) {
-		const ch = editor.buffer.lines[pos.line][pos.col];
+		const ch = buffer.lines[pos.line][pos.col];
 		if (ch === (forward ? open : close)) {
 			depth++;
 		} else if (ch === (forward ? close : open)) {
@@ -171,10 +172,10 @@ export function scanBracket(
 }
 
 export function wordUnderCursor(
-	editor: Editor,
+	buffer: Buffer,
 	p: Pos,
 ): {text: string; start: number} | undefined {
-	const text = editor.buffer.lines[p.line];
+	const text = buffer.lines[p.line];
 	let col = p.col;
 	while (col < text.length && charClass(text[col], false) !== 2) {
 		col++;
@@ -404,17 +405,29 @@ export function bracketObject(
 	if (here === open) {
 		start = {...editor.window.cursor};
 	} else if (here === close) {
-		start = scanBracket(editor, editor.window.cursor, open, close, false);
+		start = scanBracket(
+			editor.buffer,
+			editor.window.cursor,
+			open,
+			close,
+			false,
+		);
 	} else {
-		start = scanBracket(editor, editor.window.cursor, open, close, false);
+		start = scanBracket(
+			editor.buffer,
+			editor.window.cursor,
+			open,
+			close,
+			false,
+		);
 	}
 	for (let i = 1; i < count && start; i++) {
-		start = scanBracket(editor, start, open, close, false);
+		start = scanBracket(editor.buffer, start, open, close, false);
 	}
 	if (!start) {
 		return null;
 	}
-	const end = scanBracket(editor, start, open, close, true);
+	const end = scanBracket(editor.buffer, start, open, close, true);
 	if (!end) {
 		return null;
 	}
@@ -468,13 +481,13 @@ export function paragraphObject(
 
 // Where each sentence begins: after a full stop, ! or ? and a space, and
 // at the top of each paragraph. A run of blank lines counts as one.
-export function sentenceStarts(editor: Editor): Pos[] {
+export function sentenceStarts(buffer: Buffer): Pos[] {
 	const starts: Pos[] = [];
 	let fresh = true;
-	for (let line = 0; line <= editor.buffer.last; line++) {
-		const text = editor.buffer.lines[line];
+	for (let line = 0; line <= buffer.last; line++) {
+		const text = buffer.lines[line];
 		if (!text.trim()) {
-			if (line === 0 || editor.buffer.lines[line - 1].trim()) {
+			if (line === 0 || buffer.lines[line - 1].trim()) {
 				starts.push({line, col: 0});
 			}
 			fresh = true;
@@ -491,7 +504,7 @@ export function sentenceStarts(editor: Editor): Pos[] {
 }
 
 export function sentenceObject(editor: Editor, inner: boolean): Range {
-	const starts = sentenceStarts(editor);
+	const starts = sentenceStarts(editor.buffer);
 	const start =
 		starts.findLast((other) => !before(editor.window.cursor, other)) ??
 		{line: 0, col: 0};
@@ -603,7 +616,7 @@ export function findPattern(
 	let pos = from;
 	let wrapped = false;
 	for (let i = 0; i < count; i++) {
-		const next = findNext(editor, pos, regexp, forward);
+		const next = findNext(editor.buffer, pos, regexp, forward);
 		if (!next) {
 			editor.error(`E486: Pattern not found: ${pattern}`);
 			return null;
@@ -624,20 +637,18 @@ export function findPattern(
 }
 
 export function findNext(
-	editor: Editor,
+	buffer: Buffer,
 	from: Pos,
 	regexp: RegExp,
 	forward: boolean,
 ): (Pos & {wrapped: boolean}) | null {
-	const total = editor.buffer.lines.length;
+	const total = buffer.lines.length;
 	for (let i = 0; i <= total; i++) {
 		const line = forward
 			? (from.line + i) % total
 			: (from.line - i + total * 2) % total;
 		const wrapped = forward ? from.line + i >= total : from.line - i < 0;
-		const starts = [...editor.buffer.lines[line].matchAll(regexp)].map(
-			(m) => m.index,
-		);
+		const starts = [...buffer.lines[line].matchAll(regexp)].map((m) => m.index);
 		const ok = (col: number) => {
 			if (i === 0) {
 				return forward ? col > from.col : col < from.col;

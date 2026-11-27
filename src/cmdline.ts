@@ -201,7 +201,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 	if (editor.command.register) {
 		editor.command.register = false;
 		const text = key === "<C-w>"
-			? Objects.wordUnderCursor(editor, editor.window.cursor)?.text
+			? Objects.wordUnderCursor(editor.buffer, editor.window.cursor)?.text
 			: key === "<C-a>"
 			? /\S+/.exec(
 				editor.buffer.lines[editor.window.cursor.line].slice(

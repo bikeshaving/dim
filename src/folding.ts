@@ -2,7 +2,7 @@
 // stands for them, the folds a buffer has from its code's shape or from a
 // plugin, and the keys that open and shut them. The folds themselves are
 // in folds.ts.
-import {OPEN_ALL_LEVEL} from "./buffer.ts";
+import {type Buffer, OPEN_ALL_LEVEL} from "./buffer.ts";
 import {type Editor, TREE} from "./editor.ts";
 import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
 import * as Plugging from "./plugging.ts";
@@ -10,58 +10,58 @@ import type {Folded} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import {displayCol} from "./text.ts";
 
-export function foldStart(editor: Editor, line: number): number {
-	return editor.buffer.folds.closedAt(line)?.from ?? line;
+export function foldStart(buffer: Buffer, line: number): number {
+	return buffer.folds.closedAt(line)?.from ?? line;
 }
 
-export function foldEnd(editor: Editor, line: number): number {
-	return editor.buffer.folds.closedAt(line)?.to ?? line;
+export function foldEnd(buffer: Buffer, line: number): number {
+	return buffer.folds.closedAt(line)?.to ?? line;
 }
 
-export function rowStart(editor: Editor, line: number): number {
-	const fold = editor.buffer.folds.closedAt(line);
+export function rowStart(buffer: Buffer, line: number): number {
+	const fold = buffer.folds.closedAt(line);
 	return !fold || line === fold.from ? line : fold.from + kept(fold);
 }
 
-export function rowEnd(editor: Editor, line: number): number {
-	const fold = editor.buffer.folds.closedAt(line);
+export function rowEnd(buffer: Buffer, line: number): number {
+	const fold = buffer.folds.closedAt(line);
 	return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
 }
 
-export function isFoldMarker(editor: Editor, line: number): boolean {
-	const fold = editor.buffer.folds.closedAt(line);
+export function isFoldMarker(buffer: Buffer, line: number): boolean {
+	const fold = buffer.folds.closedAt(line);
 	return fold !== undefined && line === fold.from + kept(fold);
 }
 
-export function nextRow(editor: Editor, line: number): number {
-	return rowEnd(editor, line) + 1;
+export function nextRow(buffer: Buffer, line: number): number {
+	return rowEnd(buffer, line) + 1;
 }
 
-export function moveRows(editor: Editor, line: number, count: number): number {
-	if (!editor.buffer.folds.hasClosed) {
-		return Math.max(0, Math.min(editor.buffer.last, line + count));
+export function moveRows(buffer: Buffer, line: number, count: number): number {
+	if (!buffer.folds.hasClosed) {
+		return Math.max(0, Math.min(buffer.last, line + count));
 	}
-	let at = rowStart(editor, Math.max(0, Math.min(editor.buffer.last, line)));
-	for (let i = 0; i < count && rowEnd(editor, at) < editor.buffer.last; i++) {
-		at = nextRow(editor, at);
+	let at = rowStart(buffer, Math.max(0, Math.min(buffer.last, line)));
+	for (let i = 0; i < count && rowEnd(buffer, at) < buffer.last; i++) {
+		at = nextRow(buffer, at);
 	}
 	for (let i = 0; i < -count && at > 0; i++) {
-		at = rowStart(editor, at - 1);
+		at = rowStart(buffer, at - 1);
 	}
 	return at;
 }
 
-export function rowCount(editor: Editor, from: number, to: number): number {
-	if (!editor.buffer.folds.hasClosed) {
+export function rowCount(buffer: Buffer, from: number, to: number): number {
+	if (!buffer.folds.hasClosed) {
 		return to - from;
 	}
 	return from <= to
-		? to - from - editor.buffer.folds.hiddenBetween(from, to)
-		: -(from - to - editor.buffer.folds.hiddenBetween(to, from));
+		? to - from - buffer.folds.hiddenBetween(from, to)
+		: -(from - to - buffer.folds.hiddenBetween(to, from));
 }
 
-export function foldPreview(editor: Editor, line: number): number {
-	const fold = editor.buffer.folds.closedAt(line);
+export function foldPreview(buffer: Buffer, line: number): number {
+	const fold = buffer.folds.closedAt(line);
 	if (!fold) {
 		return line;
 	}
@@ -69,19 +69,19 @@ export function foldPreview(editor: Editor, line: number): number {
 		return fold.from + kept(fold);
 	}
 	for (let at = fold.from + 1; at <= fold.to; at++) {
-		if (editor.buffer.lines[at].trim()) {
+		if (buffer.lines[at].trim()) {
 			return at;
 		}
 	}
 	return fold.from + 1;
 }
 
-export function foldText(editor: Editor, line: number): string {
-	const fold = editor.buffer.folds.closedAt(line);
+export function foldText(buffer: Buffer, line: number): string {
+	const fold = buffer.folds.closedAt(line);
 	if (!fold) {
 		return "";
 	}
-	const count = fold.to - foldPreview(editor, line);
+	const count = fold.to - foldPreview(buffer, line);
 	return count ? `··· ${count} more line${count === 1 ? "" : "s"}` : "";
 }
 
@@ -130,7 +130,7 @@ export function headingKey(
 	}
 	const {line} = editor.window.cursor;
 	const shut = editor.buffer.folds.closedAt(line);
-	if (key === "<CR>" && shut?.given && isFoldMarker(editor, line)) {
+	if (key === "<CR>" && shut?.given && isFoldMarker(editor.buffer, line)) {
 		return "zo";
 	}
 	const chain = editor.buffer.folds.chain(line);
@@ -142,7 +142,7 @@ export function foldIndent(editor: Editor, line: number): number {
 	if (editor.buffer.folds.closedAt(line)?.given) {
 		return 0;
 	}
-	const shown = editor.buffer.lines[foldPreview(editor, line)];
+	const shown = editor.buffer.lines[foldPreview(editor.buffer, line)];
 	return displayCol(
 		shown,
 		shown.length - shown.trimStart().length,
@@ -158,18 +158,18 @@ export function markerColumn(editor: Editor): number {
 }
 
 export function enterFold(editor: Editor): void {
-	if (isFoldMarker(editor, editor.window.cursor.line)) {
+	if (isFoldMarker(editor.buffer, editor.window.cursor.line)) {
 		editor.window.cursor = {
-			line: foldPreview(editor, editor.window.cursor.line),
+			line: foldPreview(editor.buffer, editor.window.cursor.line),
 			col: editor.window.cursor.col,
 		};
 	}
 }
 
-export function dropFolds(editor: Editor): void {
-	editor.buffer.folds.set([]);
-	editor.buffer.foldLines = undefined;
-	editor.buffer.foldsGiven = undefined;
+export function dropFolds(buffer: Buffer): void {
+	buffer.folds.set([]);
+	buffer.foldLines = undefined;
+	buffer.foldsGiven = undefined;
 }
 
 // The folds a plugin gives this buffer. Folds made by hand outrank them.
@@ -304,11 +304,11 @@ export function settleFolds(editor: Editor): void {
 	if (insert || editor.window.openFoldAtCursor) {
 		if (editor.buffer.folds.closedAt(editor.window.cursor.line)) {
 			enterFold(editor);
-			openChain(editor, editor.window.cursor.line);
+			openChain(editor.buffer, editor.window.cursor.line);
 		}
 	} else {
 		const line = rowStart(
-			editor,
+			editor.buffer,
 			Math.max(0, Math.min(editor.buffer.last, editor.window.cursor.line)),
 		);
 		if (line !== editor.window.cursor.line) {
@@ -323,15 +323,15 @@ export function settleFolds(editor: Editor): void {
 		editor.options.foldlevel >= OPEN_ALL_LEVEL &&
 		!editor.buffer.folds.list.some((fold) => fold.closed)
 	) {
-		dropFolds(editor);
+		dropFolds(editor.buffer);
 	}
 }
 
-export function openChain(editor: Editor, line: number): void {
-	for (const fold of editor.buffer.folds.chain(line)) {
+export function openChain(buffer: Buffer, line: number): void {
+	for (const fold of buffer.folds.chain(line)) {
 		fold.closed &&= line > fold.to;
 	}
-	editor.buffer.folds.rebuild();
+	buffer.folds.rebuild();
 }
 
 export function setFoldmethod(
@@ -343,7 +343,7 @@ export function setFoldmethod(
 	}
 	editor.buffer.foldmethod = method;
 	if (method !== "manual") {
-		dropFolds(editor);
+		dropFolds(editor.buffer);
 		foldOptionsChanged(editor);
 	}
 }
@@ -409,7 +409,7 @@ export function foldRange(
 	const {folds} = editor.buffer;
 	const targets = new Set<Fold>();
 	const each = (visit: (line: number) => void): void => {
-		for (let line = from; line <= to; line = nextRow(editor, line)) {
+		for (let line = from; line <= to; line = nextRow(editor.buffer, line)) {
 			visit(line);
 		}
 	};
@@ -527,8 +527,8 @@ export function runFoldCommand(
 				foldRange(
 					editor,
 					"zc",
-					foldStart(editor, editor.window.cursor.line),
-					foldStart(editor, editor.window.cursor.line),
+					foldStart(editor.buffer, editor.window.cursor.line),
+					foldStart(editor.buffer, editor.window.cursor.line),
 				);
 			}
 			return;
@@ -545,11 +545,11 @@ export function runFoldCommand(
 			foldRange(editor, folds.closedAt(line) ? "zO" : "zC", line, line);
 			return;
 		case "zv":
-			openChain(editor, line);
+			openChain(editor.buffer, line);
 			return;
 		case "zx":
 			folds.applyLevel(options.foldlevel);
-			openChain(editor, line);
+			openChain(editor.buffer, line);
 			return;
 		case "zX":
 			folds.applyLevel(options.foldlevel);

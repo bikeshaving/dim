@@ -44,7 +44,7 @@ function rows(editor: Editor, count: number): number[] {
 		i < count && line <= editor.buffer.last;
 		i++) {
 		out.push(line);
-		line = Folding.nextRow(editor, line);
+		line = Folding.nextRow(editor.buffer, line);
 	}
 	return out;
 }
@@ -96,13 +96,13 @@ test("nothing is folded when a file opens", () => {
 test("zc closes the fold and leaves the cursor on its count row", () => {
 	const editor = edit(CODE, "jjzc");
 	assert.equal(editor.window.cursor.line, 2);
-	assert.equal(Folding.isFoldMarker(editor, 2), true);
+	assert.equal(Folding.isFoldMarker(editor.buffer, 2), true);
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
-	assert.equal(Folding.isFoldMarker(editor, 2), true);
-	assert.equal(Folding.isFoldMarker(editor, 1), false);
-	assert.equal(Folding.foldPreview(editor, 2), 2);
-	assert.equal(Folding.foldText(editor, 1), "··· 1 more line");
-	assert.equal(Folding.foldText(editor, 0), "");
+	assert.equal(Folding.isFoldMarker(editor.buffer, 2), true);
+	assert.equal(Folding.isFoldMarker(editor.buffer, 1), false);
+	assert.equal(Folding.foldPreview(editor.buffer, 2), 2);
+	assert.equal(Folding.foldText(editor.buffer, 1), "··· 1 more line");
+	assert.equal(Folding.foldText(editor.buffer, 0), "");
 });
 
 test("zc on a line in no fold is an error", () => {
@@ -434,19 +434,22 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 				);
 			}
 			assert.equal(
-				Folding.rowStart(editor, editor.window.cursor.line),
+				Folding.rowStart(editor.buffer, editor.window.cursor.line),
 				editor.window.cursor.line,
 				key,
 			);
 			assert.equal(
-				Folding.rowStart(editor, editor.window.top),
+				Folding.rowStart(editor.buffer, editor.window.top),
 				editor.window.top,
 				key,
 			);
 			assert.ok(editor.window.cursor.line >= editor.window.top, key);
 			assert.ok(
-				Folding.rowCount(editor, editor.window.top, editor.window.cursor.line) <
-				editor.window.height,
+				Folding.rowCount(
+					editor.buffer,
+					editor.window.top,
+					editor.window.cursor.line,
+				) < editor.window.height,
 				key,
 			);
 		}
@@ -479,8 +482,8 @@ test("syntax folds close from the line that opens a block and leave its closer",
 	assert.equal(editor.buffer.folds.closedAt(0)?.from, 0);
 	assert.equal(editor.buffer.folds.closedAt(3)?.to, 3);
 	assert.deepEqual(rows(editor, 99).slice(0, 3), [0, 1, 4]);
-	assert.equal(Folding.foldPreview(editor, 1), 1);
-	assert.equal(Folding.foldText(editor, 0), "··· 2 more lines");
+	assert.equal(Folding.foldPreview(editor.buffer, 1), 1);
+	assert.equal(Folding.foldText(editor.buffer, 0), "··· 2 more lines");
 });
 
 test("syntax folds nest, and a fold is kept when a line above changes", () => {
@@ -592,7 +595,7 @@ test("random edits keep syntax folds in bounds", () => {
 				);
 			}
 			assert.equal(
-				Folding.rowStart(editor, editor.window.cursor.line),
+				Folding.rowStart(editor.buffer, editor.window.cursor.line),
 				editor.window.cursor.line,
 				key,
 			);
@@ -603,8 +606,8 @@ test("random edits keep syntax folds in bounds", () => {
 test("the count row shows the fold's first non-empty line, and opening it lands there", () => {
 	const text = "function f() {\n\n  first();\n  second();\n  third();\n}\n";
 	const editor = typed(text, "zc");
-	assert.equal(Folding.foldPreview(editor, 1), 2);
-	assert.equal(Folding.foldText(editor, 1), "··· 2 more lines");
+	assert.equal(Folding.foldPreview(editor.buffer, 1), 2);
+	assert.equal(Folding.foldText(editor.buffer, 1), "··· 2 more lines");
 	editor.feedKeys("jzo");
 	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("ggzcj^l");
@@ -701,6 +704,10 @@ test("a shrunken header keeps the outermost line, and the cursor keeps room for 
 	editor.feedKeys("k");
 	assert.equal(editor.window.cursor.line, 46);
 	assert.ok(
-		Folding.rowCount(editor, editor.window.top, editor.window.cursor.line) >= 2,
+		Folding.rowCount(
+			editor.buffer,
+			editor.window.top,
+			editor.window.cursor.line,
+		) >= 2,
 	);
 });

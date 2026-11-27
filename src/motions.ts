@@ -4,6 +4,7 @@
 // it lands.
 import {resolve} from "node:path";
 
+import type {Buffer} from "./buffer.ts";
 import type {Editor, KeyReader, Motion} from "./editor.ts";
 import * as Folding from "./folding.ts";
 import type {Diagnostic} from "./lsp.ts";
@@ -31,25 +32,25 @@ export interface Typed {
 // Gives the motion, or null when what follows the key makes no sense.
 export type MotionKey = (editor: Editor, typed: Typed) => Motion | null;
 
-function length(editor: Editor, line: number): number {
-	return editor.buffer.lines[line].length;
+function length(buffer: Buffer, line: number): number {
+	return buffer.lines[line].length;
 }
 
 // Up or down by rows, keeping the column.
-function vertical(editor: Editor, sign: number): Motion {
+function vertical(buffer: Buffer, sign: number): Motion {
 	return {
 		kind: "linewise",
 		vertical: true,
 		move: (p, c) => {
 			if (
 				sign > 0
-					? Folding.rowEnd(editor, p.line) >= editor.buffer.last
-					: Folding.rowStart(editor, p.line) <= 0
+					? Folding.rowEnd(buffer, p.line) >= buffer.last
+					: Folding.rowStart(buffer, p.line) <= 0
 			) {
 				return null;
 			}
 			return {
-				line: Folding.moveRows(editor, p.line, sign * (c ?? 1)),
+				line: Folding.moveRows(buffer, p.line, sign * (c ?? 1)),
 				col: p.col,
 			};
 		},
@@ -57,19 +58,19 @@ function vertical(editor: Editor, sign: number): Motion {
 }
 
 // Up or down by rows, to the first character that isn't blank.
-function lineStart(editor: Editor, sign: number): Motion {
+function lineStart(buffer: Buffer, sign: number): Motion {
 	return {
 		kind: "linewise",
 		move: (p, c) => {
 			if (
 				sign > 0
-					? Folding.rowEnd(editor, p.line) >= editor.buffer.last
-					: Folding.rowStart(editor, p.line) <= 0
+					? Folding.rowEnd(buffer, p.line) >= buffer.last
+					: Folding.rowStart(buffer, p.line) <= 0
 			) {
 				return null;
 			}
-			const line = Folding.moveRows(editor, p.line, sign * (c ?? 1));
-			return {line, col: firstNonBlank(editor.buffer.lines[line])};
+			const line = Folding.moveRows(buffer, p.line, sign * (c ?? 1));
+			return {line, col: firstNonBlank(buffer.lines[line])};
 		},
 	};
 }
@@ -116,11 +117,11 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"j"(editor) {
-		return vertical(editor, 1);
+		return vertical(editor.buffer, 1);
 	},
 
 	"k"(editor) {
-		return vertical(editor, -1);
+		return vertical(editor.buffer, -1);
 	},
 
 	"gj"(editor, {key}) {
@@ -130,16 +131,16 @@ export const motions: Record<string, MotionKey> = {
 			move: (p, c, op) =>
 				(editor.wraps
 					? Screen.screenStep(editor, p, sign, c ?? 1)
-					: vertical(editor, sign).move(p, c, op)),
+					: vertical(editor.buffer, sign).move(p, c, op)),
 		};
 	},
 
 	"+"(editor) {
-		return lineStart(editor, 1);
+		return lineStart(editor.buffer, 1);
 	},
 
 	"-"(editor) {
-		return lineStart(editor, -1);
+		return lineStart(editor.buffer, -1);
 	},
 
 	"_"(editor) {
@@ -172,7 +173,7 @@ export const motions: Record<string, MotionKey> = {
 			toEnd: true,
 			move: (p, c) => {
 				const line = Math.min(editor.buffer.last, p.line + (c ?? 1) - 1);
-				return {line, col: Math.max(0, length(editor, line) - 1)};
+				return {line, col: Math.max(0, length(editor.buffer, line) - 1)};
 			},
 		};
 	},
@@ -195,7 +196,10 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			move: (p, c) => ({
 				line: p.line,
-				col: Math.min((c ?? 1) - 1, Math.max(0, length(editor, p.line) - 1)),
+				col: Math.min(
+					(c ?? 1) - 1,
+					Math.max(0, length(editor.buffer, p.line) - 1),
+				),
 			}),
 		};
 	},
@@ -207,9 +211,9 @@ export const motions: Record<string, MotionKey> = {
 			move: (p, c, op) => {
 				let pos = p;
 				for (let i = 0; i < (c ?? 1); i++) {
-					const next = Objects.nextWordStart(editor, pos, big);
+					const next = Objects.nextWordStart(editor.buffer, pos, big);
 					if (op && i === (c ?? 1) - 1 && next.line > pos.line) {
-						return {line: pos.line, col: length(editor, pos.line)};
+						return {line: pos.line, col: length(editor.buffer, pos.line)};
 					}
 					pos = next;
 				}
@@ -223,7 +227,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			move: repeat((p) => {
 				const big = key === "B";
-				let pos = Objects.stepBack(editor, p);
+				let pos = Objects.stepBack(editor.buffer, p);
 				if (!pos) {
 					return null;
 				}
@@ -235,7 +239,7 @@ export const motions: Record<string, MotionKey> = {
 					if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
 						break;
 					}
-					const back = Objects.stepBack(editor, pos);
+					const back = Objects.stepBack(editor.buffer, pos);
 					if (!back) {
 						return {line: 0, col: 0};
 					}
@@ -255,7 +259,7 @@ export const motions: Record<string, MotionKey> = {
 	"e"(editor, {key}) {
 		return {
 			kind: "inclusive",
-			move: repeat((p) => Objects.wordEnd(editor, p, key === "E")),
+			move: repeat((p) => Objects.wordEnd(editor.buffer, p, key === "E")),
 		};
 	},
 
@@ -272,7 +276,7 @@ export const motions: Record<string, MotionKey> = {
 						col--;
 					}
 				}
-				let pos = Objects.stepBack(editor, {line: p.line, col});
+				let pos = Objects.stepBack(editor.buffer, {line: p.line, col});
 				while (pos) {
 					const line = editor.buffer.lines[pos.line];
 					if (line.length === 0) {
@@ -281,7 +285,7 @@ export const motions: Record<string, MotionKey> = {
 					if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
 						return pos;
 					}
-					pos = Objects.stepBack(editor, pos);
+					pos = Objects.stepBack(editor.buffer, pos);
 				}
 				return {line: 0, col: 0};
 			}),
@@ -305,7 +309,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: find.forward ? "inclusive" : "exclusive",
 			move: (p, c) => {
 				editor.search.lastFind = find;
-				return Objects.findChar(editor, p, find, c ?? 1, false);
+				return Objects.findChar(editor.buffer, p, find, c ?? 1, false);
 			},
 		};
 	},
@@ -318,7 +322,7 @@ export const motions: Record<string, MotionKey> = {
 		const find = {...last, forward: key === ";" ? last.forward : !last.forward};
 		return {
 			kind: find.forward ? "inclusive" : "exclusive",
-			move: (p, c) => Objects.findChar(editor, p, find, c ?? 1, true),
+			move: (p, c) => Objects.findChar(editor.buffer, p, find, c ?? 1, true),
 		};
 	},
 
@@ -362,12 +366,12 @@ export const motions: Record<string, MotionKey> = {
 				if (key === "H") {
 					line = Math.max(
 						screen[low].line,
-						Folding.moveRows(editor, editor.window.top, (c ?? 1) - 1),
+						Folding.moveRows(editor.buffer, editor.window.top, (c ?? 1) - 1),
 					);
 				} else if (key === "L") {
 					line = c === undefined
 						? screen[high].line
-						: Folding.moveRows(editor, bottom, 1 - c);
+						: Folding.moveRows(editor.buffer, bottom, 1 - c);
 				} else {
 					line =
 						shown[Math.floor((shown.length - 1) / 2)]?.line ??
@@ -384,7 +388,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			move: (p) => {
 				Folding.ensureFolds(editor);
-				const end = Folding.foldEnd(editor, p.line);
+				const end = Folding.foldEnd(editor.buffer, p.line);
 				const fold = editor.buffer.folds.list.find(
 					(candidate) => candidate.from > end,
 				);
@@ -398,7 +402,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			move: (p) => {
 				Folding.ensureFolds(editor);
-				const start = Folding.foldStart(editor, p.line);
+				const start = Folding.foldStart(editor.buffer, p.line);
 				const ends = editor
 					.buffer.folds.list.filter((candidate) => candidate.to < start)
 					.map((candidate) => candidate.to);
@@ -481,8 +485,8 @@ export const motions: Record<string, MotionKey> = {
 					return {
 						line,
 						col: op
-							? length(editor, line)
-							: Math.max(0, length(editor, line) - 1),
+							? length(editor.buffer, line)
+							: Math.max(0, length(editor.buffer, line) - 1),
 					};
 				}
 				return {line, col: 0};
@@ -508,7 +512,7 @@ export const motions: Record<string, MotionKey> = {
 					const pair = pairs[text[col]];
 					if (pair) {
 						return Objects.scanBracket(
-							editor,
+							editor.buffer,
 							{line: p.line, col},
 							pair[0],
 							pair[1],
@@ -550,7 +554,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: repeat((p) => {
-				const starts = Objects.sentenceStarts(editor);
+				const starts = Objects.sentenceStarts(editor.buffer);
 				const to = key === ")"
 					? starts.find((start) => before(p, start))
 					: starts.findLast((start) => before(start, p));
@@ -558,7 +562,7 @@ export const motions: Record<string, MotionKey> = {
 					(key === ")"
 						? {
 							line: editor.buffer.last,
-							col: Math.max(0, length(editor, editor.buffer.last) - 1),
+							col: Math.max(0, length(editor.buffer, editor.buffer.last) - 1),
 						}
 						: {line: 0, col: 0});
 			}),
@@ -593,7 +597,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: repeat((p) =>
-				Objects.scanBracket(editor, p, open, close, key[0] === "]"),
+				Objects.scanBracket(editor.buffer, p, open, close, key[0] === "]"),
 			),
 		};
 	},
@@ -658,9 +662,10 @@ export const motions: Record<string, MotionKey> = {
 	"gM"(editor) {
 		return {
 			kind: "exclusive",
-			move: (
-				p,
-			) => ({line: p.line, col: Math.floor(length(editor, p.line) / 2)}),
+			move: (p) => ({
+				line: p.line,
+				col: Math.floor(length(editor.buffer, p.line) / 2),
+			}),
 		};
 	},
 
@@ -671,11 +676,13 @@ export const motions: Record<string, MotionKey> = {
 			move: (_, c) => {
 				let offset = (c ?? 1) - 1;
 				let line = 0;
-				while (line < editor.buffer.last && offset > length(editor, line)) {
-					offset -= length(editor, line) + 1;
+				while (
+					line < editor.buffer.last && offset > length(editor.buffer, line)
+				) {
+					offset -= length(editor.buffer, line) + 1;
 					line++;
 				}
-				return {line, col: Math.min(offset, length(editor, line))};
+				return {line, col: Math.min(offset, length(editor.buffer, line))};
 			},
 		};
 	},
@@ -685,7 +692,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: (p, c) => {
-				const word = Objects.wordUnderCursor(editor, p);
+				const word = Objects.wordUnderCursor(editor.buffer, p);
 				if (!word) {
 					editor.error("E348: No string under cursor");
 					return null;

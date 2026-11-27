@@ -57,7 +57,7 @@ export function ruler(editor: Editor): {position: string; percent: string} {
 	}
 	let percent: string;
 	const rows = editor.buffer.lines.length - editor.buffer.folds.hiddenLines;
-	const topRow = Folding.rowCount(editor, 0, editor.window.top);
+	const topRow = Folding.rowCount(editor.buffer, 0, editor.window.top);
 	if (rows <= editor.window.height) {
 		percent = "All";
 	} else if (editor.window.top === 0) {
@@ -104,7 +104,7 @@ export function fixView(editor: Editor): void {
 		Math.floor((height - 1) / 2),
 	);
 	editor.window.top = Folding.rowStart(
-		editor,
+		editor.buffer,
 		Math.max(0, Math.min(editor.buffer.last, editor.window.top)),
 	);
 	editor.window.skip = Math.max(
@@ -184,7 +184,7 @@ export function scrollToCursor(editor: Editor, scrolloff: number): void {
 	}
 	while (bottom > height - 1 && editor.window.top < line) {
 		bottom -= lineHeight(editor, editor.window.top) - editor.window.skip;
-		editor.window.top = Folding.nextRow(editor, editor.window.top);
+		editor.window.top = Folding.nextRow(editor.buffer, editor.window.top);
 		editor.window.skip = 0;
 	}
 	const margin = topMargin(editor, scrolloff);
@@ -213,9 +213,9 @@ export function scrollToCursor(editor: Editor, scrolloff: number): void {
 
 export function rowsAfter(editor: Editor, line: number, limit: number): number {
 	let rows = 0;
-	for (let next = Folding.nextRow(editor, line);
+	for (let next = Folding.nextRow(editor.buffer, line);
 		next <= editor.buffer.last && rows < limit;
-		next = Folding.nextRow(editor, next)) {
+		next = Folding.nextRow(editor.buffer, next)) {
 		rows += lineHeight(editor, next);
 	}
 	return Math.min(rows, limit);
@@ -232,7 +232,7 @@ export function cursorRows(
 	);
 	const final = screen[content - 1];
 	const ends =
-		final.line === Folding.rowStart(editor, editor.buffer.last) &&
+		final.line === Folding.rowStart(editor.buffer, editor.buffer.last) &&
 		final.part === lineHeight(editor, final.line) - 1;
 	const low = editor.window.top === 0 && editor.window.skip === 0
 		? 0
@@ -253,10 +253,10 @@ export function topAbove(
 	want: number,
 	atMost: boolean,
 ): number {
-	let top = Folding.rowStart(editor, line);
+	let top = Folding.rowStart(editor.buffer, line);
 	let rows = part;
 	while (top > 0 && rows < want) {
-		const previous = Folding.rowStart(editor, top - 1);
+		const previous = Folding.rowStart(editor.buffer, top - 1);
 		const size = lineHeight(editor, previous);
 		if (atMost && rows + size > want) {
 			break;
@@ -268,7 +268,7 @@ export function topAbove(
 }
 
 export function lastTop(editor: Editor): number {
-	const last = Folding.rowStart(editor, editor.buffer.last);
+	const last = Folding.rowStart(editor.buffer, editor.buffer.last);
 	return topAbove(
 		editor,
 		last,
@@ -281,7 +281,9 @@ export function lastTop(editor: Editor): number {
 export function wrapStarts(editor: Editor, line: number): number[] {
 	const text = editor.buffer.lines[line];
 	if (
-		!editor.wraps || text === undefined || Folding.isFoldMarker(editor, line)
+		!editor.wraps ||
+		text === undefined ||
+		Folding.isFoldMarker(editor.buffer, line)
 	) {
 		return [0];
 	}
@@ -326,12 +328,12 @@ export function rowsBetween(editor: Editor, from: number, to: number): number {
 		return -rowsBetween(editor, to, from);
 	}
 	if (!editor.wraps && editor.bare()) {
-		return Folding.rowCount(editor, from, to);
+		return Folding.rowCount(editor.buffer, from, to);
 	}
 	let rows = 0;
 	for (let line = from;
 		line < to && line <= editor.buffer.last;
-		line = Folding.nextRow(editor, line)) {
+		line = Folding.nextRow(editor.buffer, line)) {
 		rows += lineHeight(editor, line);
 	}
 	return rows;
@@ -342,10 +344,8 @@ export function cursorRow(editor: Editor): number {
 	return rowsBetween(
 		editor,
 		editor.window.top,
-		Folding.rowStart(editor, line),
-	) -
-		editor.window.skip +
-		rowIn(editor, line, col);
+		Folding.rowStart(editor.buffer, line),
+	) - editor.window.skip + rowIn(editor, line, col);
 }
 
 export function screenRows(editor: Editor): ScreenRow[] {
@@ -381,7 +381,7 @@ export function screenRows(editor: Editor): ScreenRow[] {
 			}
 		}
 		part = 0;
-		line = Folding.nextRow(editor, line);
+		line = Folding.nextRow(editor.buffer, line);
 	}
 	return rows;
 }
@@ -390,7 +390,7 @@ export function lineAtRow(editor: Editor, top: number, row: number): number {
 	let rows = row;
 	for (let line = top;
 		line <= editor.buffer.last;
-		line = Folding.nextRow(editor, line)) {
+		line = Folding.nextRow(editor.buffer, line)) {
 		const size = lineHeight(editor, line);
 		if (rows < size) {
 			return line;
@@ -435,7 +435,7 @@ export function stickyLines(
 	let around: Array<{from: number; end: number}> = [];
 	for (; rows < limit; rows++) {
 		const line = lineAtRow(editor, top, rows);
-		const next = Folding.nextRow(editor, line);
+		const next = Folding.nextRow(editor.buffer, line);
 		const blocks = editor.buffer.parsed.contextRanges(line)
 			.filter((block) => block.end >= next);
 		if (blocks.length <= rows) {
@@ -500,16 +500,19 @@ export function screenStep(
 		if (sign > 0) {
 			if (part + 1 < wrapStarts(editor, line).length) {
 				part++;
-			} else if (Folding.rowEnd(editor, line) < editor.buffer.last) {
-				line = Folding.nextRow(editor, line);
+			} else if (Folding.rowEnd(editor.buffer, line) < editor.buffer.last) {
+				line = Folding.nextRow(editor.buffer, line);
 				part = 0;
 			} else {
 				break;
 			}
 		} else if (part > 0) {
 			part--;
-		} else if (Folding.rowStart(editor, line) > 0) {
-			line = Folding.rowStart(editor, Folding.rowStart(editor, line) - 1);
+		} else if (Folding.rowStart(editor.buffer, line) > 0) {
+			line = Folding.rowStart(
+				editor.buffer,
+				Folding.rowStart(editor.buffer, line) - 1,
+			);
 			part = wrapStarts(editor, line).length - 1;
 		} else {
 			break;

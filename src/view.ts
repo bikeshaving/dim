@@ -872,7 +872,9 @@ export function mountView(
 		let label: string;
 		if (relativenumber && !current) {
 			label = String(
-				Math.abs(Folding.rowCount(editor, line, editor.window.cursor.line)),
+				Math.abs(
+					Folding.rowCount(editor.buffer, line, editor.window.cursor.line),
+				),
 			);
 		} else if (relativenumber && !number) {
 			label = "0";
@@ -1133,7 +1135,7 @@ export function mountView(
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
 				}
 			}
-			const bar = Folding.isFoldMarker(editor, line)
+			const bar = Folding.isFoldMarker(editor.buffer, line)
 				? Folding.foldBar(editor, line)
 				: undefined;
 			if (bar) {
@@ -1156,9 +1158,9 @@ export function mountView(
 				});
 				return;
 			}
-			if (Folding.isFoldMarker(editor, line)) {
-				const shown = Folding.foldPreview(editor, line);
-				const suffix = Folding.foldText(editor, line);
+			if (Folding.isFoldMarker(editor.buffer, line)) {
+				const shown = Folding.foldPreview(editor.buffer, line);
+				const suffix = Folding.foldText(editor.buffer, line);
 				const {out, offsets} = bufferRow(shown);
 				const whole = out.trimEnd();
 				const room = Math.max(0, width - suffix.length - 1);
@@ -1975,8 +1977,8 @@ export function mountView(
 		ctx.fillStyle = dark ? "#303030" : "#e4e4e4";
 		const bandTop = Math.floor(editor.window.top / scale);
 		const bandBottom = Math.ceil(
-			(Folding.foldEnd(editor, Math.min(editor.buffer.last, lastRow)) + 1) /
-			scale,
+			(Folding.foldEnd(editor.buffer, Math.min(editor.buffer.last, lastRow)) +
+				1) / scale,
 		);
 		ctx.fillRect(0, bandTop, MAP_WIDTH * 2, Math.max(1, bandBottom - bandTop));
 		const {tabstop} = editor.options;

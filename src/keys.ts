@@ -74,7 +74,7 @@ function lineRange(editor: Editor, n: number): Range {
 	return {
 		linewise: true,
 		from: editor.window.cursor.line,
-		to: Folding.moveRows(editor, editor.window.cursor.line, n - 1),
+		to: Folding.moveRows(editor.buffer, editor.window.cursor.line, n - 1),
 	};
 }
 
@@ -906,7 +906,7 @@ export const normal: Record<string, Key> = {
 				const {line, col} = editor.window.cursor;
 				Visual.insertLines(
 					editor,
-					key === "] " ? Folding.foldEnd(editor, line) + 1 : line,
+					key === "] " ? Folding.foldEnd(editor.buffer, line) + 1 : line,
 					new Array<string>(n).fill(""),
 				);
 				editor.window.cursor = {line: key === "] " ? line : line + n, col};
@@ -929,7 +929,10 @@ export const normal: Record<string, Key> = {
 				Folding.createFold(
 					editor,
 					from,
-					Folding.foldEnd(editor, Folding.moveRows(editor, from, n - 1)),
+					Folding.foldEnd(
+						editor.buffer,
+						Folding.moveRows(editor.buffer, from, n - 1),
+					),
 				);
 			},
 		};

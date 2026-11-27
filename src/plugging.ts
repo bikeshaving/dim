@@ -199,10 +199,10 @@ export function held<T>(editor: Editor, run: () => T): T {
 	) {
 		return done;
 	}
-	let top = Folding.rowStart(editor, line);
+	let top = Folding.rowStart(editor.buffer, line);
 	let rows = Screen.rowIn(editor, line, col);
 	while (top > 0 && rows < want) {
-		top = Folding.rowStart(editor, top - 1);
+		top = Folding.rowStart(editor.buffer, top - 1);
 		rows += Screen.lineHeight(editor, top);
 	}
 	editor.window.top = top;
@@ -230,7 +230,7 @@ export function boundKeys(editor: Editor, key: string, k: KeyReader): string[] {
 // and what they know are as they were.
 export function answered<T>(editor: Editor, what: string): T | undefined {
 	editor.commitStep();
-	const had = extra(editor).answers?.[what];
+	const had = extra(editor.buffer).answers?.[what];
 	return had &&
 		had.revision === editor.buffer.revisionCounter &&
 		had.generation === editor.plugins.generation
@@ -239,7 +239,7 @@ export function answered<T>(editor: Editor, what: string): T | undefined {
 }
 
 export function answer<T>(editor: Editor, what: string, value: T): T {
-	(extra(editor).answers ??= {})[what] = {
+	(extra(editor.buffer).answers ??= {})[what] = {
 		revision: editor.buffer.revisionCounter,
 		generation: editor.plugins.generation,
 		value,
@@ -340,14 +340,14 @@ export function pluginStatus(editor: Editor): string {
 		answer(editor, "status", gather<string>(editor, "status").join("  "));
 }
 
-export function extra(editor: Editor): Ext {
-	return (editor.buffer.ext ??= {anchors: [], data: {}, dropped: 0});
+export function extra(buffer: Buffer): Ext {
+	return (buffer.ext ??= {anchors: [], data: {}, dropped: 0});
 }
 
 // How many edits this buffer's text has had.
 export function logged(editor: Editor): number {
 	editor.commitStep();
-	return extra(editor).dropped + editor.buffer.editLog.length;
+	return extra(editor.buffer).dropped + editor.buffer.editLog.length;
 }
 
 export function editsSince(editor: Editor, version: number): Edit | undefined {
@@ -394,7 +394,7 @@ export function pluginBuffer(
 			return on((editor) => logged(editor));
 		},
 		get data() {
-			return on((editor) => (extra(editor).data[name] ??= {}));
+			return on((editor) => (extra(editor.buffer).data[name] ??= {}));
 		},
 		text: () => on((editor) => editor.buffer.lines.join("\n")),
 		since: (version) => on((editor) => editsSince(editor, version)),
@@ -429,7 +429,7 @@ export function pluginBuffer(
 			// The editor moves an anchor for as long as its plugin keeps
 			// it, and no longer: nothing else says when a plugin is done.
 			// eslint-disable-next-line no-restricted-globals
-			extra(editor).anchors.push(new WeakRef(anchor));
+			extra(editor.buffer).anchors.push(new WeakRef(anchor));
 			return anchor;
 		}),
 		apply: (edit) => {

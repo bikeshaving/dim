@@ -148,7 +148,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		// Its name goes under the last row of the file left.
 		setLead(editor, jump ? 1 : lead + used + 1);
 	} else {
-		const last = Folding.rowStart(editor, editor.buffer.last);
+		const last = Folding.rowStart(editor.buffer, editor.buffer.last);
 		editor.window.cursor = {
 			line: last,
 			col: firstNonBlank(editor.buffer.lines[last]),
@@ -195,11 +195,12 @@ export function acrossSeries(
 	const down =
 		key === "]f" ||
 		(DOWN_KEYS.has(key) &&
-			Folding.rowEnd(editor, editor.window.cursor.line) >= editor.buffer.last);
+			Folding.rowEnd(editor.buffer, editor.window.cursor.line) >=
+			editor.buffer.last);
 	const up =
 		key === "[f" ||
 		(UP_KEYS.has(key) &&
-			Folding.rowStart(editor, editor.window.cursor.line) <= 0);
+			Folding.rowStart(editor.buffer, editor.window.cursor.line) <= 0);
 	if (down && at + 1 < editor.seriesHere.length) {
 		return () => cross(editor, true, key === "]f");
 	}
@@ -234,11 +235,11 @@ export function scrollRows(editor: Editor, count: number): void {
 		at >= 0 &&
 		count > 0 &&
 		at + 1 < editor.seriesHere.length &&
-		editor.window.top >= Folding.rowStart(editor, editor.buffer.last)
+		editor.window.top >= Folding.rowStart(editor.buffer, editor.buffer.last)
 	) {
 		cross(editor, true);
 		return;
 	}
-	editor.window.top = Folding.moveRows(editor, editor.window.top, count);
+	editor.window.top = Folding.moveRows(editor.buffer, editor.window.top, count);
 	editor.window.skip = 0;
 }
