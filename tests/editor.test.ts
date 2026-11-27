@@ -7,6 +7,7 @@ import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import * as Screen from "../src/screen.ts";
 import {detectIndent} from "../src/text.ts";
+import * as Visual from "../src/visual.ts";
 
 interface FakeHost extends Host {
 	files: Map<string, string>;
@@ -528,7 +529,7 @@ test("the cursor never rests inside an emoji", () => {
 	assert.equal(edit("😀😀b", "2l").cursor.col, 4);
 	assert.equal(edit("a😀b", "tb").cursor.col, 1);
 	assert.equal(edit("a😀b", "$T😀").cursor.col, 3);
-	assert.deepEqual(edit("a😀b", "lv").visualRange(), {
+	assert.deepEqual(Visual.visualRange(edit("a😀b", "lv")), {
 		linewise: false,
 		start: {line: 0, col: 1},
 		end: {line: 0, col: 3},
@@ -1570,14 +1571,14 @@ test("pasting over a selection replaces it", () => {
 test("a command typed from visual mode keeps its selection showing until it runs", () => {
 	const dim = edit("a\nb\nc\nd", "jVj:");
 	assert.equal(dim.cmdline.text, "'<,'>");
-	assert.deepEqual(dim.shownSelection()?.range, {
+	assert.deepEqual(Visual.shownSelection(dim)?.range, {
 		linewise: true,
 		from: 1,
 		to: 2,
 	});
 	dim.feedKeys("d<CR>");
 	assert.deepEqual(dim.lines, ["a", "d"]);
-	assert.equal(dim.shownSelection(), undefined);
+	assert.equal(Visual.shownSelection(dim), undefined);
 	dim.feedKeys(":");
-	assert.equal(dim.shownSelection(), undefined);
+	assert.equal(Visual.shownSelection(dim), undefined);
 });

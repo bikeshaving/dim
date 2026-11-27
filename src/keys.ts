@@ -32,6 +32,7 @@ import {
 	PAIRS,
 	toggleCase,
 } from "./text.ts";
+import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
 // What was typed around a key.
@@ -333,11 +334,11 @@ export const normal: Record<string, Key> = {
 	},
 
 	"v"(editor) {
-		return {run: () => editor.startVisual("visual")};
+		return {run: () => Visual.startVisual(editor, "visual")};
 	},
 
 	"V"(editor) {
-		return {run: () => editor.startVisual("visual-line")};
+		return {run: () => Visual.startVisual(editor, "visual-line")};
 	},
 
 	"gv"(editor) {
@@ -356,7 +357,7 @@ export const normal: Record<string, Key> = {
 	},
 
 	"<C-v>"(editor) {
-		return {run: () => editor.startVisual("visual-block")};
+		return {run: () => Visual.startVisual(editor, "visual-block")};
 	},
 
 	":"(editor, {count}) {
@@ -683,7 +684,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const match = Operators.matchNear(editor, key === "gn");
 				if (match) {
-					editor.startVisual("visual");
+					Visual.startVisual(editor, "visual");
 					editor.anchor = match.start;
 					editor.cursor = {
 						line: match.end.line,
@@ -880,7 +881,8 @@ export const normal: Record<string, Key> = {
 			repeatable: true,
 			run: () => {
 				const {line, col} = editor.cursor;
-				editor.insertLines(
+				Visual.insertLines(
+					editor,
 					key === "] " ? Folding.foldEnd(editor, line) + 1 : line,
 					new Array<string>(n).fill(""),
 				);
@@ -1027,8 +1029,8 @@ function operate(
 	return {
 		repeatable: operator !== "y" && operator !== "zf",
 		run: () => {
-			let range = editor.visualRange();
-			editor.exitVisual();
+			let range = Visual.visualRange(editor);
+			Visual.exitVisual(editor);
 			if (linewise && !range.linewise) {
 				range = {linewise: true, from: range.start.line, to: range.end.line};
 			}
@@ -1041,7 +1043,7 @@ function operate(
 // of the selection, as it would move the cursor.
 export const visual: Record<string, Key> = {
 	"<Esc>"(editor) {
-		return {run: () => editor.exitVisual()};
+		return {run: () => Visual.exitVisual(editor)};
 	},
 
 	"zf"(editor, {register}) {
@@ -1071,7 +1073,7 @@ export const visual: Record<string, Key> = {
 	"!"(editor) {
 		return {
 			run: () => {
-				editor.exitVisual();
+				Visual.exitVisual(editor);
 				editor.startCmdline(":", "'<,'>!");
 			},
 		};
@@ -1082,8 +1084,8 @@ export const visual: Record<string, Key> = {
 		return around && {
 			repeatable: true,
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				Operators.surround(editor, range, around);
 			},
 		};
@@ -1093,8 +1095,8 @@ export const visual: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				const [from, to] = range.linewise
 					? [range.from, range.to]
 					: [range.start.line, range.end.line];
@@ -1117,9 +1119,9 @@ export const visual: Record<string, Key> = {
 	"*"(editor, {key, n}) {
 		return {
 			run: () => {
-				const range = editor.visualRange();
+				const range = Visual.visualRange(editor);
 				const pattern = escapeVim(editor.rangeText(range).split("\n")[0]);
-				editor.exitVisual();
+				Visual.exitVisual(editor);
 				editor.lastSearch = {pattern, forward: key === "*"};
 				editor.history["/"].push(pattern);
 				editor.highlight = true;
@@ -1156,7 +1158,7 @@ export const visual: Record<string, Key> = {
 					editor.cursor = last.from.cursor;
 				} else {
 					editor.cursor = last.from.cursor;
-					editor.exitVisual();
+					Visual.exitVisual(editor);
 					editor.cursor = last.from.cursor;
 				}
 			},
@@ -1166,8 +1168,8 @@ export const visual: Record<string, Key> = {
 	"zo"(editor, {key}) {
 		return {
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				const [from, to] = range.linewise
 					? [range.from, range.to]
 					: [range.start.line, range.end.line];
@@ -1183,7 +1185,7 @@ export const visual: Record<string, Key> = {
 		return {
 			run: () => {
 				if (editor.mode === mode) {
-					editor.exitVisual();
+					Visual.exitVisual(editor);
 				} else {
 					editor.mode = mode;
 				}
@@ -1261,8 +1263,8 @@ export const visual: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				const [from, to] = range.linewise
 					? [range.from, range.to]
 					: [range.start.line, range.end.line];
@@ -1278,8 +1280,8 @@ export const visual: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				const [from, to] = range.linewise
 					? [range.from, range.to]
 					: [range.start.line, range.end.line];
@@ -1299,8 +1301,8 @@ export const visual: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				Operators.mapRange(editor, range, (text) => text.replace(/[^\n]/g, ch));
 				editor.cursor = range.linewise
 					? {line: range.from, col: 0}
@@ -1318,13 +1320,13 @@ export const visual: Record<string, Key> = {
 					editor.error(`E353: Nothing in register ${name}`);
 					return;
 				}
-				const range = editor.visualRange();
-				editor.exitVisual();
+				const range = Visual.visualRange(editor);
+				Visual.exitVisual(editor);
 				const replacedText = editor.rangeText(range);
 				editor.deleteRange(range);
 				if (range.linewise) {
 					const text = reg.text;
-					editor.insertLines(range.from, text.split("\n"));
+					Visual.insertLines(editor, range.from, text.split("\n"));
 					editor.cursor = {
 						line: range.from,
 						col: firstNonBlank(editor.lines[range.from]),
@@ -1346,7 +1348,7 @@ export const visual: Record<string, Key> = {
 	":"(editor) {
 		return {
 			run: () => {
-				editor.exitVisual();
+				Visual.exitVisual(editor);
 				editor.startCmdline(":", "'<,'>");
 			},
 		};

@@ -17,6 +17,7 @@ import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
 import {charWidth, colFromDisplay, displayCol, type ScreenRow} from "./text.ts";
+import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
 const TREE_WIDTH = 31;
@@ -1351,14 +1352,14 @@ export function mountView(
 			(pane === side ? editor.treeFocused : pane.id === editor.currentWindow);
 		// A selection made in the tree is no pane's.
 		const selection = active && (pane === side || !editor.treeFocused)
-			? editor.shownSelection()
+			? Visual.shownSelection(editor)
 			: undefined;
 		if (selection) {
 			const {range, block} = selection;
 			for (const line of rows.keys()) {
 				const length = editor.lines[line].length;
 				if (block) {
-					const [from, to] = editor.blockCols(line, block);
+					const [from, to] = Visual.blockCols(editor, line, block);
 					if (line >= block.from && line <= block.to && to > from) {
 						mark("visual", line, from, to);
 					}

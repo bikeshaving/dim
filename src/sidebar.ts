@@ -33,6 +33,7 @@ import {
 	TREE_KEYS,
 	type TreeAction,
 } from "./tree.ts";
+import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
 export function openTree(editor: Editor, dir?: string, fresh = false): void {
@@ -238,7 +239,7 @@ export function clickTree(
 		return;
 	}
 	if (editor.selecting) {
-		editor.exitVisual();
+		Visual.exitVisual(editor);
 	}
 	editor.pending = [];
 	Windows.focusPane(editor, "tree");
@@ -296,7 +297,7 @@ export function treeKey(editor: Editor, key: string): void {
 		action = inTree(editor, () => {
 			editor.treeDid = undefined;
 			if (selecting) {
-				editor.visualKey(key);
+				Visual.visualKey(editor, key);
 			} else {
 				editor.normalKey(key);
 			}

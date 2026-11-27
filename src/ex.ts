@@ -17,6 +17,7 @@ import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
+import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
 // A command as it was typed.
@@ -982,7 +983,7 @@ export const commands: Record<string, Command> = {
 		}
 		if (lines?.length) {
 			const first = line.trim().startsWith("0") ? 0 : at + 1;
-			editor.insertLines(first, lines);
+			Visual.insertLines(editor, first, lines);
 			editor.cursor = {line: first, col: firstNonBlank(editor.lines[first])};
 		}
 	},
@@ -993,7 +994,7 @@ export const commands: Record<string, Command> = {
 			editor.error(`E353: Nothing in register ${arg || '"'}`);
 			return;
 		}
-		editor.insertLines(to + 1, register.text.split("\n"));
+		Visual.insertLines(editor, to + 1, register.text.split("\n"));
 		const line = to + register.text.split("\n").length;
 		editor.cursor = {line, col: firstNonBlank(editor.lines[line])};
 	},
@@ -1056,7 +1057,7 @@ export const commands: Record<string, Command> = {
 		}
 		const count = to - from + 1;
 		if (command !== "move") {
-			editor.insertLines(target + 1, editor.lines.slice(from, to + 1));
+			Visual.insertLines(editor, target + 1, editor.lines.slice(from, to + 1));
 			editor.cursor = {
 				line: target + count,
 				col: firstNonBlank(editor.lines[target + count]),

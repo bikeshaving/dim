@@ -22,6 +22,7 @@ import {
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Tabs from "./tabs.ts";
+import * as Visual from "./visual.ts";
 
 export function openTerminal(editor: Editor, command?: string): void {
 	const shell = editor.host.shell ?? "/bin/sh";
@@ -298,15 +299,15 @@ export function focusWindow(editor: Editor, id: number): void {
 // Ends a selection where it was made, in the tree or in a pane.
 export function dropSelection(editor: Editor): void {
 	if (editor.selecting && editor.treeFocused && editor.shown !== TREE) {
-		Sidebar.inTree(editor, () => editor.exitVisual());
+		Sidebar.inTree(editor, () => Visual.exitVisual(editor));
 	} else if (editor.selecting) {
-		editor.exitVisual();
+		Visual.exitVisual(editor);
 	}
 }
 
 export function leaveMode(editor: Editor): void {
 	if (editor.selecting) {
-		editor.exitVisual();
+		Visual.exitVisual(editor);
 	} else if (editor.mode === "insert" || editor.mode === "replace") {
 		editor.feed("<Esc>");
 	}

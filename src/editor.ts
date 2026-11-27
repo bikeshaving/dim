@@ -37,7 +37,7 @@ import {
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
 import * as Insert from "./insert.ts";
-import {normal as normalKeys, visual as visualKeys} from "./keys.ts";
+import {normal as normalKeys} from "./keys.ts";
 import * as Language from "./language.ts";
 import type {Layout} from "./layout.ts";
 import type {
@@ -66,7 +66,6 @@ import {
 	before,
 	charClass,
 	charEnd,
-	charWidth,
 	colFromDisplay,
 	detectIndent,
 	displayCol,
@@ -78,10 +77,10 @@ import {
 	offsetOf,
 	type Pos,
 	posAt,
-	toggleCase,
 	vimToRegExp,
 } from "./text.ts";
 import type {Entry, FileTree, TreeAction} from "./tree.ts";
+import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
 export type Mode =
@@ -616,7 +615,7 @@ export interface Register {
 	block?: boolean;
 }
 
-interface BlockSpan {
+export interface BlockSpan {
 	from: number;
 	to: number;
 	// Screen columns; right is Infinity when the block runs to each line's end.
@@ -638,7 +637,7 @@ export interface Motion {
 	move(from: Pos, count: number | undefined, operator: boolean): Pos | null;
 }
 
-interface VisualShape {
+export interface VisualShape {
 	linewise: boolean;
 	block?: boolean;
 	lines: number;
@@ -698,7 +697,7 @@ export const TREE_NORMAL = new Set([
 	"gv",
 	"Y",
 ]);
-const TREE_VISUAL = new Set([
+export const TREE_VISUAL = new Set([
 	"v",
 	"V",
 	"<C-v>",
@@ -711,7 +710,10 @@ const TREE_VISUAL = new Set([
 	"a",
 ]);
 
-const INCOMPLETE = Symbol("incomplete");
+// Thrown by a reader of keys when the ones typed so far aren't a whole
+// command yet. It's known by name, since more than one module throws it.
+export const INCOMPLETE = Symbol.for("dim.incomplete");
+
 // Thrown by a change to text that can't be changed, and caught where the
 // key that asked for it was fed.
 const FIXED = Symbol("fixed");
@@ -1948,7 +1950,7 @@ export class Editor {
 			case "visual":
 			case "visual-line":
 			case "visual-block":
-				this.visualKey(key);
+				Visual.visualKey(this, key);
 				break;
 			case "cmdline":
 				this.cmdlineKey(key);
@@ -2030,7 +2032,7 @@ export class Editor {
 			return;
 		}
 		if (this.selecting) {
-			this.exitVisual();
+			Visual.exitVisual(this);
 		}
 		this.pending = [];
 		Windows.focusPane(this, "editor");
@@ -2058,7 +2060,7 @@ export class Editor {
 			if (line === this.cursor.line && col === this.cursor.col) {
 				return;
 			}
-			this.startVisual("visual");
+			Visual.startVisual(this, "visual");
 		}
 		this.cursor = {line, col};
 		Screen.clampCursor(this);
@@ -2076,110 +2078,20 @@ export class Editor {
 			return;
 		}
 		if (clicks >= 3) {
-			this.startVisual("visual-line");
+			Visual.startVisual(this, "visual-line");
 			return;
 		}
 		const range = Objects.wordObject(this, true, false, 1);
 		if (!range || range.linewise) {
 			return;
 		}
-		this.startVisual("visual");
+		Visual.startVisual(this, "visual");
 		this.anchor = {...range.start};
 		this.cursor = {
 			line: range.end.line,
 			col: Math.max(range.start.col, range.end.col - 1),
 		};
 		Screen.fixView(this);
-	}
-
-	blockSpan(): BlockSpan {
-		const {tabstop} = this.options;
-		const edges = (pos: Pos): [number, number] => {
-			const text = this.lines[pos.line];
-			const left = displayCol(text, pos.col, tabstop);
-			return [
-				left,
-				left +
-				(pos.col < text.length
-					? Math.max(1, charWidth(text, pos.col, left, tabstop))
-					: 1),
-			];
-		};
-		const a = edges(this.anchor);
-		const b = edges(this.cursor);
-		return {
-			from: Math.min(this.anchor.line, this.cursor.line),
-			to: Math.max(this.anchor.line, this.cursor.line),
-			left: Math.min(a[0], b[0]),
-			right: this.blockToEnd ? Infinity : Math.max(a[1], b[1]),
-		};
-	}
-
-	// The part of a line inside the block, as columns of its text.
-	blockCols(line: number, span: BlockSpan): [number, number] {
-		const text = this.lines[line];
-		const {tabstop} = this.options;
-		const from = colFromDisplay(text, span.left, tabstop);
-		const to = span.right === Infinity
-			? text.length
-			: colFromDisplay(text, span.right, tabstop);
-		return [from, Math.max(from, to)];
-	}
-
-	// What's selected, to draw: the selection being made, or the one a
-	// command typed from visual mode is for, until the command runs.
-	shownSelection(): {range: Range; block: BlockSpan | undefined} | undefined {
-		const read = (): {range: Range; block: BlockSpan | undefined} =>
-			({
-				range: this.visualRange(),
-				block: this.mode === "visual-block" ? this.blockSpan() : undefined,
-			});
-		if (this.selecting) {
-			return read();
-		}
-		const last = this.lastVisual;
-		if (
-			this.mode !== "cmdline" ||
-			!this.cmdlineSelected ||
-			!last ||
-			last.cursor.line > this.last ||
-			last.anchor.line > this.last
-		) {
-			return undefined;
-		}
-		const {mode, anchor, cursor} = this;
-		Object.assign(this, last);
-		try {
-			return read();
-		} finally {
-			Object.assign(this, {mode, anchor, cursor});
-		}
-	}
-
-	visualRange(): Range {
-		const [start, end] = before(this.cursor, this.anchor)
-			? [this.cursor, this.anchor]
-			: [this.anchor, this.cursor];
-		if (this.mode === "visual-line") {
-			return {
-				linewise: true,
-				from: Folding.foldStart(this, start.line),
-				to: Folding.foldEnd(this, end.line),
-			};
-		}
-		const endText = this.lines[end.line];
-		if (end.col >= endText.length && end.line < this.last) {
-			return {
-				linewise: false,
-				start: {...start},
-				end: {line: end.line + 1, col: 0},
-			};
-		}
-		return {
-			linewise: false,
-			start: {...start},
-			end: {line: end.line, col: charEnd(endText, end.col)},
-		};
 	}
 
 	searchRegExp(): RegExp | undefined {
@@ -2675,7 +2587,7 @@ export class Editor {
 				col: Math.max(0, this.lines[found.end.line - 1].length - 1),
 			};
 		if (!visual) {
-			this.startVisual("visual");
+			Visual.startVisual(this, "visual");
 		}
 		this.mode = "visual";
 		this.anchor = {...found.start};
@@ -3139,341 +3051,6 @@ export class Editor {
 			this.want = Infinity;
 			this.keepWant = true;
 		}
-	}
-
-	startVisual(mode: "visual" | "visual-line" | "visual-block"): void {
-		this.mode = mode;
-		this.blockToEnd = false;
-		this.anchor = {...this.cursor};
-		this.message = undefined;
-	}
-
-	exitVisual(): void {
-		const range = this.visualRange();
-		this.lastVisual = {
-			mode: this.mode,
-			anchor: {...this.anchor},
-			cursor: {...this.cursor},
-		};
-		if (range.linewise) {
-			this.marks.set("<", {line: range.from, col: 0});
-			this.marks.set(">", {
-				line: range.to,
-				col: Math.max(0, this.lines[range.to].length - 1),
-			});
-		} else {
-			this.marks.set("<", {...range.start});
-			this.marks.set(">", {
-				line: range.end.line,
-				col: Math.max(0, range.end.col - 1),
-			});
-		}
-		this.mode = "normal";
-	}
-
-	visualKey(key: string): void {
-		if ((key === "<Esc>" || key === "<C-c>") && this.pending.length === 0) {
-			this.exitVisual();
-			return;
-		}
-		this.pending.push(key);
-		let parsed: Parsed | null;
-		try {
-			parsed = this.parseVisual(new KeyReader(this.pending));
-		} catch (error) {
-			if (error === INCOMPLETE) {
-				return;
-			}
-			this.pending = [];
-			throw error;
-		}
-		const keys = this.pending;
-		this.pending = [];
-		if (parsed) {
-			const select = this.visualShape();
-			parsed.run();
-			this.afterCommand();
-			if (parsed.repeatable && !this.dotReplaying) {
-				this.dot = {body: keys, select};
-				if (this.mode === "insert" || this.mode === "replace") {
-					this.dotRecording = this.dot.body;
-				}
-			}
-		}
-	}
-
-	visualShape(): VisualShape {
-		const [start, end] = before(this.anchor, this.cursor)
-			? [this.anchor, this.cursor]
-			: [this.cursor, this.anchor];
-		const lines = end.line - start.line;
-		if (this.mode === "visual-line") {
-			return {linewise: true, lines, col: 0};
-		}
-		if (this.mode === "visual-block") {
-			return {
-				linewise: false,
-				block: true,
-				lines,
-				col: Math.abs(this.cursor.col - this.anchor.col),
-			};
-		}
-		return {linewise: false, lines, col: lines ? end.col : end.col - start.col};
-	}
-
-	parseVisual(k: KeyReader): Parsed | null {
-		let key = k.next();
-		let register: string | undefined;
-		if (key === '"') {
-			register = k.next();
-			key = k.next();
-		}
-		const parsedCount = this.parseCount(k, key);
-		key = parsedCount.key;
-		const count = parsedCount.count;
-		const n = count ?? 1;
-		const keys = Plugging.boundKeys(this, key, k);
-		if (keys.length > 1) {
-			key = keys.join("");
-		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
-			key += k.next();
-		}
-		const tree = this.shown === TREE;
-		// In the tree Enter opens every file selected, and d, or m and then
-		// m, c or d, asks to delete, move or copy what's selected.
-		if (tree && (key === "<CR>" || key === "d" || key === "x" || key === "m")) {
-			const menu = key === "m" ? k.next() : key === "<CR>" ? "" : "d";
-			if (menu !== "" && menu !== "m" && menu !== "c" && menu !== "d") {
-				return null;
-			}
-			return {
-				run: () => {
-					const [from, to] = [this.anchor.line, this.cursor.line].sort(
-						(one, other) => one - other,
-					);
-					this.exitVisual();
-					this.treeDid = menu
-						? {
-							type: "menu",
-							key: menu,
-							paths: this.tree!.paths(from, to),
-							directory: false,
-						}
-						: {type: "open-all", paths: this.tree!.files(from, to)};
-				},
-			};
-		}
-		if (this.mode === "visual-block" && !tree) {
-			const block = this.parseBlock(key, k, register);
-			if (block) {
-				return block;
-			}
-		}
-		if (Object.hasOwn(visualKeys, key) && (!tree || TREE_VISUAL.has(key))) {
-			return visualKeys[key](this, {key, k, count, n, register});
-		}
-		const scroll = this.parseScroll(key, count);
-		if (scroll) {
-			return scroll;
-		}
-		const motion = this.parseMotion(key, k);
-		if (!motion) {
-			return null;
-		}
-		return {
-			run: () => {
-				this.moveBy(motion, count);
-				if (!motion.vertical) {
-					this.blockToEnd = false;
-				}
-			},
-		};
-	}
-
-	// What the keys do to a block, where that differs from other selections.
-	parseBlock(
-		key: string,
-		k: KeyReader,
-		register: string | undefined,
-	): Parsed | undefined {
-		const {tabstop} = this.options;
-		const take = (toEnd = false): BlockSpan => {
-			const span = this.blockSpan();
-			this.exitVisual();
-			return toEnd ? {...span, right: Infinity} : span;
-		};
-		const text = (span: BlockSpan): string => {
-			const rows: string[] = [];
-			for (let i = span.from; i <= span.to; i++) {
-				const [from, to] = this.blockCols(i, span);
-				rows.push(this.lines[i].slice(from, to));
-			}
-			return rows.join("\n");
-		};
-		const map = (span: BlockSpan, change: (text: string) => string): void => {
-			this.change();
-			for (let i = span.from; i <= span.to; i++) {
-				const [from, to] = this.blockCols(i, span);
-				const line = this.lines[i];
-				this.lines[i] =
-					line.slice(0, from) + change(line.slice(from, to)) + line.slice(to);
-			}
-			this.cursor = {
-				line: span.from,
-				col: colFromDisplay(this.lines[span.from], span.left, tabstop),
-			};
-		};
-		const insert = (span: BlockSpan, column: number, append: boolean): void => {
-			this.change();
-			let line = this.lines[span.from];
-			const width = displayCol(line, line.length, tabstop);
-			if (append && column !== Infinity && width < column) {
-				line = this.lines[span.from] = line + " ".repeat(column - width);
-			}
-			const start = {
-				line: span.from,
-				col: column === Infinity
-					? line.length
-					: colFromDisplay(line, column, tabstop),
-			};
-			this.cursor = {...start};
-			Insert.startInsert(this, 1);
-			this.blockInsert = {
-				from: span.from + 1,
-				to: span.to,
-				column,
-				append,
-				start,
-			};
-		};
-		switch (key) {
-			case "$":
-				return {
-					run: () => {
-						this.cursor.col = Math.max(
-							0,
-							this.lines[this.cursor.line].length - 1,
-						);
-						this.blockToEnd = true;
-					},
-				};
-			case "O":
-				return {
-					run: () => {
-						[this.anchor.col, this.cursor.col] = [
-							this.cursor.col,
-							this.anchor.col,
-						];
-					},
-				};
-			case "y":
-				return {
-					run: () => {
-						const span = take();
-						this.setRegister(register, text(span), false, "yank", true);
-						this.cursor = {
-							line: span.from,
-							col: colFromDisplay(this.lines[span.from], span.left, tabstop),
-						};
-					},
-				};
-			case "d":
-			case "x":
-			case "<Del>":
-			case "X":
-			case "D":
-				return {
-					repeatable: true,
-					run: () => {
-						const span = take(key === "X" || key === "D");
-						this.setRegister(register, text(span), false, "delete", true);
-						map(span, () => "");
-					},
-				};
-			case "c":
-			case "s":
-			case "C":
-				return {
-					repeatable: true,
-					run: () => {
-						const span = take(key === "C");
-						this.setRegister(register, text(span), false, "delete", true);
-						map(span, () => "");
-						insert(span, span.left, false);
-					},
-				};
-			case "I":
-				return {
-					repeatable: true,
-					run: () => {
-						const span = take();
-						insert(span, span.left, false);
-					},
-				};
-			case "A":
-				return {
-					repeatable: true,
-					run: () => {
-						const span = take();
-						insert(span, span.right, true);
-					},
-				};
-			case "r": {
-				let ch = k.next();
-				if (ch === "<Tab>") {
-					ch = "\t";
-				}
-				if (!isChar(ch)) {
-					return undefined;
-				}
-				return {
-					repeatable: true,
-					run: () => map(take(), (inside) => inside.replace(/[^]/gu, ch)),
-				};
-			}
-			case "~":
-				return {repeatable: true, run: () => map(take(), toggleCase)};
-			case "u":
-				return {
-					repeatable: true,
-					run: () => map(take(), (inside) => inside.toLowerCase()),
-				};
-			case "U":
-				return {
-					repeatable: true,
-					run: () => map(take(), (inside) => inside.toUpperCase()),
-				};
-			case "p":
-			case "P":
-				return {
-					run: () => {
-						const reg = this.getRegister(register ?? '"');
-						if (!reg) {
-							this.error(`E353: Nothing in register ${register ?? '"'}`);
-							return;
-						}
-						const span = take();
-						const old = text(span);
-						map(span, () => "");
-						this.registers.set("\u0000", reg);
-						Operators.put(this, "\u0000", true, 1);
-						this.registers.delete("\u0000");
-						if (key === "p") {
-							this.setRegister(undefined, old, false, "delete", true);
-						}
-					},
-				};
-		}
-		return undefined;
-	}
-
-	insertLines(at: number, lines: string[]): void {
-		this.change();
-		if (this.lines.length === 1 && this.lines[0] === "" && at === 0) {
-			this.lines.splice(0, 1, ...lines);
-			return;
-		}
-		this.lines.splice(at, 0, ...lines);
 	}
 
 	startCmdline(type: ":" | "/" | "?", initial = ""): void {
