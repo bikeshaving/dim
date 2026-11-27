@@ -47,11 +47,20 @@ export function adopt(roots: object[], classes: Class[]): object[] {
 	return moved;
 }
 
-// Gives a running object the fields its class has gained since it was made.
+// Gives a running object the fields its class has gained since it was
+// made, and the same for each plain record it holds, which is how the
+// editor keeps its state together.
 export function fillFields(live: object, fresh: object): void {
+	const plain = (value: unknown): value is Record<string, unknown> =>
+		typeof value === "object" &&
+		value !== null &&
+		Object.getPrototypeOf(value) === Object.prototype;
+	const mine = live as Record<string, unknown>;
 	for (const [key, value] of Object.entries(fresh)) {
 		if (!(key in live)) {
-			(live as Record<string, unknown>)[key] = value;
+			mine[key] = value;
+		} else if (plain(value) && plain(mine[key])) {
+			fillFields(mine[key], value);
 		}
 	}
 }

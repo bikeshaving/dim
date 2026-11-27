@@ -53,6 +53,7 @@ import {Buffer, BUFFER_FIELDS, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
 import * as Commands from "./commands.ts";
+import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
 import * as Insert from "./insert.ts";
@@ -1008,13 +1009,7 @@ export class Editor {
 	treeDrawn: FileTree["rows"] | undefined;
 	// What the tree's last command asks of the editor.
 	treeDid: TreeAction | undefined;
-	// The changes made to files on disk from the tree, each as the moves
-	// that take it back, and those taken back, as the moves that make them
-	// again.
-	fileUndo: Array<Array<[string, string]>>;
-	fileRedo: Array<Array<[string, string]>>;
-	fileSteps: Array<[string, string]> | undefined;
-	trashed: number;
+	files: FileChanges;
 	recent: string[];
 	// The files and pages that read one after another as one scroll, which
 	// plugins name: each series under the plugin's name and its own.
@@ -1145,9 +1140,7 @@ export class Editor {
 		this.pluginData = {};
 		this.generation = 0;
 		this.telling = false;
-		this.fileUndo = [];
-		this.fileRedo = [];
-		this.trashed = 0;
+		this.files = {undo: [], redo: [], trashed: 0, steps: undefined};
 		this.recent = [];
 		this.everySeries = new Map<string, string[]>();
 		this.host = host;

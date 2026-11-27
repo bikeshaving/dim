@@ -7,17 +7,27 @@ import type {Editor} from "./editor.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Windows from "./windows.ts";
 
+export interface FileChanges {
+	// The changes made to files on disk from the tree, each as the moves
+	// that take it back, and those taken back, as the moves that make them
+	// again.
+	undo: Array<Array<[string, string]>>;
+	redo: Array<Array<[string, string]>>;
+	steps: Array<[string, string]> | undefined;
+	trashed: number;
+}
+
 // Makes one change to the files that undoing takes back whole.
 export function changeFiles(editor: Editor, run: () => void): void {
 	const steps: Array<[string, string]> = [];
-	editor.fileSteps = steps;
+	editor.files.steps = steps;
 	try {
 		run();
 	} finally {
-		editor.fileSteps = undefined;
+		editor.files.steps = undefined;
 		if (steps.length) {
-			(editor.fileUndo ??= []).push(steps);
-			editor.fileRedo = [];
+			(editor.files.undo ??= []).push(steps);
+			editor.files.redo = [];
 		}
 	}
 }
@@ -46,14 +56,14 @@ export function rename(editor: Editor, from: string, to: string): void {
 export function trashFor(editor: Editor, path: string): string {
 	return join(
 		editor.host.disk!.trash,
-		`${Date.now()}-${++editor.trashed}`,
+		`${Date.now()}-${++editor.files.trashed}`,
 		basename(path),
 	);
 }
 
 export function moveFile(editor: Editor, from: string, to: string): void {
 	rename(editor, from, to);
-	editor.fileSteps?.unshift([to, from]);
+	editor.files.steps?.unshift([to, from]);
 }
 
 // Deleting is a move into the trash.
@@ -63,11 +73,11 @@ export function trashFile(editor: Editor, path: string): void {
 
 // Notes a file or folder just made: undoing moves it into the trash.
 export function madeFile(editor: Editor, path: string): void {
-	editor.fileSteps?.unshift([path, trashFor(editor, path)]);
+	editor.files.steps?.unshift([path, trashFor(editor, path)]);
 }
 
 export function undoFiles(editor: Editor, redo: boolean): void {
-	const steps = (redo ? editor.fileRedo : editor.fileUndo)?.pop();
+	const steps = (redo ? editor.files.redo : editor.files.undo)?.pop();
 	if (!steps || !editor.host.disk) {
 		editor.info(
 			redo ? "Nothing to redo in the files" : "Nothing to undo in the files",
@@ -84,7 +94,7 @@ export function undoFiles(editor: Editor, redo: boolean): void {
 		editor.error((error as Error).message);
 	}
 	if (back.length) {
-		((redo ? editor.fileUndo : editor.fileRedo) ?? []).push(back);
+		((redo ? editor.files.undo : editor.files.redo) ?? []).push(back);
 	}
 	Sidebar.treeCommand(editor, "treerefresh", "");
 	const shown = steps
