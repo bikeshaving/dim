@@ -201,7 +201,7 @@ export default (dim: Dim): Plugged => {
 				try {
 					await dim.exec("git", ["fetch", "--quiet", "origin", base]);
 					await dim.exec("git", ["rev-parse", "--verify", "--quiet", from]);
-				} catch {
+				} catch (_err) {
 					from = base;
 				}
 				dim.run(`review ${from}`);

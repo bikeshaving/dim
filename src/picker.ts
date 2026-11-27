@@ -336,13 +336,13 @@ export class Picker {
 		this.filter();
 	}
 
+	get current(): PickerItem | undefined {
+		return this.matches[this.selected]?.item;
+	}
+
 	setItems(items: PickerItem[]): void {
 		this.items = items;
 		this.filter();
-	}
-
-	get current(): PickerItem | undefined {
-		return this.matches[this.selected]?.item;
 	}
 
 	insert(text: string): void {

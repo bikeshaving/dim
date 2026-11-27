@@ -247,6 +247,19 @@ export class FileTree {
 		this.cursor = Math.min(this.rows.length - 1, this.rootIndex() + 1);
 	}
 
+	get finding(): boolean {
+		return this.finder !== undefined &&
+			(!this.browse || this.finder.query.trim() !== "");
+	}
+
+	// The field no longer says what the list is: Enter runs it instead
+	// of opening a row.
+	get stale(): boolean {
+		const {name, arg} = parseField(this.field);
+		return name !== this.name ||
+			(this.fixed && arg.trim() !== this.shown.trim());
+	}
+
 	rootIndex(): number {
 		return this.rows.findIndex((row) => row.kind === "root");
 	}
@@ -354,11 +367,6 @@ export class FileTree {
 		return row?.kind === "node" ? row.node : undefined;
 	}
 
-	get finding(): boolean {
-		return this.finder !== undefined &&
-			(!this.browse || this.finder.query.trim() !== "");
-	}
-
 	// With fixed, the command's text names the list (the word :refs asked
 	// about); otherwise it narrows the list.
 	startFind(
@@ -401,14 +409,6 @@ export class FileTree {
 			this.field += " ";
 		}
 		this.fieldCursor = this.field.length;
-	}
-
-	// The field no longer says what the list is: Enter runs it instead
-	// of opening a row.
-	get stale(): boolean {
-		const {name, arg} = parseField(this.field);
-		return name !== this.name ||
-			(this.fixed && arg.trim() !== this.shown.trim());
 	}
 
 	setItems(items: PickerItem[]): void {

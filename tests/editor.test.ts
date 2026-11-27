@@ -1410,12 +1410,15 @@ test("capital marks name a file, and registers % : / . hold what they should", (
 
 test("history, places and undo come back in the next run", () => {
 	const kept = new Map<string, string>();
+	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
 	const make = (): Editor => {
 		const host = fakeHost({"a.txt": "one\ntwo\nthree\n"});
 		host.cwd = () => "/work";
 		host.state = {
 			load: (name) => kept.get(name),
-			save: (name, text) => void kept.set(name, text),
+			save(name, text) {
+				kept.set(name, text);
+			},
 		};
 		host.files = files;
 		const editor = new Editor(host);
@@ -1431,7 +1434,6 @@ test("history, places and undo come back in the next run", () => {
 		});
 		return editor;
 	};
-	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
 	const first = make();
 	first.feedKeys(":set undofile<CR>");
 	first.open("a.txt");

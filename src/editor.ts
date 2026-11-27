@@ -68,6 +68,7 @@ import type {
 	TextEdit,
 } from "./lsp.ts";
 import {motions as motionKeys} from "./motions.ts";
+import {Picker, type PickerItem} from "./picker.ts";
 import type {
 	Between,
 	Dim,
@@ -80,7 +81,7 @@ import type {
 	Row,
 	Sign,
 } from "./plugin.ts";
-import {Picker, type PickerItem} from "./picker.ts";
+import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {
 	applyTextEdits,
 	before,
@@ -111,7 +112,6 @@ import {
 	wrapParagraphs,
 	wrapText,
 } from "./text.ts";
-import {detectFiletype, FILETYPES} from "./syntax.ts";
 import {
 	type Entry,
 	FileTree,
@@ -444,7 +444,7 @@ const OWN_COMMANDS = [
 const MODIFIERS = /^(?:sil(?:e(?:nt?)?)?!?|noa(?:utocmd)?|keepj(?:umps)?|keepa(?:lt)?|kee(?:pmarks)?|lockm(?:arks)?|conf(?:irm)?|verb(?:ose)?|nos(?:wapfile)?|uns(?:ilent)?)\s+/;
 
 // Commands whose argument may hold a | of its own.
-const KEEPS_BAR = /^[\s:%\d.,$;+\-]*(?:'[a-zA-Z<>[\]][\s,;\d.$+\-]*)*(?:(?:g|global|v|vglobal|norm\w*|[nvxi]?(?:nore|un)?map|au\w*|com\w*|windo|bufdo|tabdo|argdo|[ic]?(?:nore)?ab\w*)!?(?:\s|\/|$)|!|r\w*\s*!|w\w*\s*!)/;
+const KEEPS_BAR = /^[\s:%\d.,$;+-]*(?:'[a-zA-Z<>[\]][\s,;\d.$+-]*)*(?:(?:g|global|v|vglobal|norm\w*|[nvxi]?(?:nore|un)?map|au\w*|com\w*|windo|bufdo|tabdo|argdo|[ic]?(?:nore)?ab\w*)!?(?:\s|\/|$)|!|r\w*\s*!|w\w*\s*!)/;
 
 // What goes each side of text for a key: an opening bracket pads with
 // spaces, a closing one doesn't, and anything else goes on both sides.
@@ -885,11 +885,9 @@ export class Editor {
 	// The clipboard as last written or read, to tell when another program
 	// has put something new there.
 	copied: string | undefined;
-	dot: {
-		register?: string;
-		count?: number;
-		body: string[];
-		select?: VisualShape} | undefined;
+	dot:
+		{register?: string; count?: number; body: string[]; select?: VisualShape} |
+		undefined;
 
 	dotRecording: string[] | undefined;
 	dotReplaying: number;
@@ -1186,9 +1184,93 @@ export class Editor {
 					{path, line, col},
 				]),
 			);
-		} catch {
+		} catch (_err) {
 			// A session that won't read is started over.
 		}
+	}
+
+	get modified(): boolean {
+		return this.version !== this.savedVersion && this.page === undefined;
+	}
+
+	get revision(): number {
+		return this.revisionCounter;
+	}
+
+	get treeFocused(): boolean {
+		return this.treeOpen && this.focus === "tree" && this.tree !== undefined;
+	}
+
+	get terminalFocused(): boolean {
+		return this.focus === "terminal" && this.terminal?.open === true;
+	}
+
+	get windowCount(): number {
+		return this.windows.length;
+	}
+
+	// The series the buffer in hand is part of, if it's in one.
+	get seriesHere(): string[] {
+		const name = this.filename ?? this.page;
+		return (name !== undefined &&
+			[...this.everySeries.values()].find((series) => series.includes(name))) ||
+			[];
+	}
+
+	get displayName(): string {
+		return this.filename ??
+			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
+	}
+
+	get tabCount(): number {
+		return this.tabs.length;
+	}
+
+	get untouched(): boolean {
+		return (
+			this.filename === undefined &&
+			this.version === 0 &&
+			this.lines.length === 1 &&
+			this.lines[0] === ""
+		);
+	}
+
+	get last(): number {
+		return this.lines.length - 1;
+	}
+
+	// Whether long lines go on to further rows.
+	get wraps(): boolean {
+		return this.options.wrap && !this.tabular;
+	}
+
+	get selecting(): boolean {
+		return this.mode === "visual" ||
+			this.mode === "visual-line" ||
+			this.mode === "visual-block";
+	}
+
+	get fileDiagnostics(): Diagnostic[] {
+		const {filename} = this;
+		const reported =
+			(filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
+		if (
+			filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)
+		) {
+			return reported;
+		}
+		const noted = this.pluginNotes().get(resolve(this.cwd(), filename));
+		if (!noted) {
+			return reported;
+		}
+		// The two together are worked out once for each time either changes.
+		const files = this.noted!.files;
+		let both = files.get(filename);
+		if (both?.reported !== reported) {
+			both = {reported, all: [...reported, ...noted]};
+			files.set(filename, both);
+		}
+		return both.all;
 	}
 
 	// Keeps what the next run picks up: history, recent files, where the
@@ -1228,7 +1310,7 @@ export class Editor {
 					]),
 				}),
 			);
-		} catch {
+		} catch (_err) {
 			// Nowhere to keep it; the session just isn't remembered.
 		}
 	}
@@ -1259,7 +1341,7 @@ export class Editor {
 					redo: this.undoHistory.redoStack.map((edit) => edit.parts),
 				}),
 			);
-		} catch {
+		} catch (_err) {
 			// The history stays in memory only.
 		}
 	}
@@ -1292,7 +1374,7 @@ export class Editor {
 			}));
 			this.undoHistory.undoStack = saved.undo.map((parts) => new Edit(parts));
 			this.undoHistory.redoStack = saved.redo.map((parts) => new Edit(parts));
-		} catch {
+		} catch (_err) {
 			// A history that won't read is left behind.
 		}
 	}
@@ -1319,18 +1401,6 @@ export class Editor {
 				return anchor !== undefined;
 			});
 		}
-	}
-
-	get modified(): boolean {
-		return this.version !== this.savedVersion && this.page === undefined;
-	}
-
-	get revision(): number {
-		return this.revisionCounter;
-	}
-
-	get treeFocused(): boolean {
-		return this.treeOpen && this.focus === "tree" && this.tree !== undefined;
 	}
 
 	cwd(): string {
@@ -1896,10 +1966,6 @@ export class Editor {
 		return true;
 	}
 
-	get terminalFocused(): boolean {
-		return this.focus === "terminal" && this.terminal?.open === true;
-	}
-
 	openTerminal(command?: string): void {
 		const shell = this.host.shell ?? "/bin/sh";
 		this.terminal = {
@@ -1939,10 +2005,6 @@ export class Editor {
 		if (pane !== "tree" && this.tree) {
 			this.tree.zoomed = false;
 		}
-	}
-
-	get windowCount(): number {
-		return this.windows.length;
 	}
 
 	windowIds(): number[] {
@@ -2133,14 +2195,6 @@ export class Editor {
 		}
 	}
 
-	// The series the buffer in hand is part of, if it's in one.
-	get seriesHere(): string[] {
-		const name = this.filename ?? this.page;
-		return (name !== undefined &&
-			[...this.everySeries.values()].find((series) => series.includes(name))) ||
-			[];
-	}
-
 	focusWindow(id: number): void {
 		if (!this.windows.some((window) => window.id === id)) {
 			return;
@@ -2322,11 +2376,6 @@ export class Editor {
 		return buffer.version !== buffer.savedVersion && buffer.page === undefined;
 	}
 
-	get displayName(): string {
-		return this.filename ??
-			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
-	}
-
 	bufferName(buffer: Buffer): string {
 		return (buffer.filename as string | undefined) ??
 			(buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
@@ -2418,8 +2467,10 @@ export class Editor {
 		}
 		const rest = this.buffers.filter((other) => other !== buffer);
 		const replacement =
-			this.bufferByNumber(this.alternate) !== buffer &&
-			this.bufferByNumber(this.alternate) || rest.at(-1) || this.blankBuffer();
+			(this.bufferByNumber(this.alternate) !== buffer &&
+				this.bufferByNumber(this.alternate)) ||
+			rest.at(-1) ||
+			this.blankBuffer();
 		this.buffers = this.buffers.filter((other) => other !== buffer);
 		for (const window of this.allWindows()) {
 			if (window.buffer === buffer && window.id !== this.shown) {
@@ -2484,10 +2535,6 @@ export class Editor {
 			});
 		items.sort((a, b) => a.order - b.order);
 		this.showInTree(listCommand("buffers", query), items.map(({item}) => item));
-	}
-
-	get tabCount(): number {
-		return this.tabs.length;
 	}
 
 	tabLabels(): TabLabel[] {
@@ -3066,24 +3113,6 @@ export class Editor {
 		}
 	}
 
-	get untouched(): boolean {
-		return (
-			this.filename === undefined &&
-			this.version === 0 &&
-			this.lines.length === 1 &&
-			this.lines[0] === ""
-		);
-	}
-
-	get last(): number {
-		return this.lines.length - 1;
-	}
-
-	// Whether long lines go on to further rows.
-	get wraps(): boolean {
-		return this.options.wrap && !this.tabular;
-	}
-
 	gutterWidth(): number {
 		if (
 			this.tabular || (!this.options.number && !this.options.relativenumber)
@@ -3647,6 +3676,9 @@ export class Editor {
 					).line;
 				}
 				const anchor = {line: Math.max(0, Math.min(editor.last, line))};
+				// The editor moves an anchor for as long as its plugin keeps
+				// it, and no longer: nothing else says when a plugin is done.
+				// eslint-disable-next-line no-restricted-globals
 				editor.extra().anchors.push(new WeakRef(anchor));
 				return anchor;
 			}),
@@ -3752,15 +3784,16 @@ export class Editor {
 				this.clampCursor();
 				return this.pluginBuffer(buffer, name);
 			},
-			list: (command, places, options) =>
-				void this.showInTree(
+			list: (command, places, options) => {
+				this.showInTree(
 					command.startsWith(":") ? command : `:${command}`,
 					places.map((place) => ({
 						label: place.label ?? this.displayPath(place.path),
 						...place,
 					})),
 					options,
-				),
+				);
+			},
 			file: (path) => {
 				this.saveWindow();
 				const shown = this.shownName(resolve(this.cwd(), path));
@@ -4469,12 +4502,6 @@ export class Editor {
 		return column;
 	}
 
-	get selecting(): boolean {
-		return this.mode === "visual" ||
-			this.mode === "visual-line" ||
-			this.mode === "visual-block";
-	}
-
 	blockSpan(): BlockSpan {
 		const {tabstop} = this.options;
 		const edges = (pos: Pos): [number, number] => {
@@ -4572,7 +4599,7 @@ export class Editor {
 		}
 		try {
 			return vimToRegExp(pattern, this.options);
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 	}
@@ -5649,7 +5676,7 @@ export class Editor {
 					if (!lines) {
 						try {
 							lines = (host.read(path) ?? "").split("\n");
-						} catch {
+						} catch (_err) {
 							lines = [];
 						}
 						sources.set(path, lines);
@@ -5806,7 +5833,7 @@ export class Editor {
 		let content: string | undefined;
 		try {
 			content = this.host.read(path);
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 		const buffer = this.blankBuffer();
@@ -5909,29 +5936,6 @@ export class Editor {
 		} else {
 			this.diagnostics.delete(path);
 		}
-	}
-
-	get fileDiagnostics(): Diagnostic[] {
-		const {filename} = this;
-		const reported =
-			(filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
-		if (
-			filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)
-		) {
-			return reported;
-		}
-		const noted = this.pluginNotes().get(resolve(this.cwd(), filename));
-		if (!noted) {
-			return reported;
-		}
-		// The two together are worked out once for each time either changes.
-		const files = this.noted!.files;
-		let both = files.get(filename);
-		if (both?.reported !== reported) {
-			both = {reported, all: [...reported, ...noted]};
-			files.set(filename, both);
-		}
-		return both.all;
 	}
 
 	lineDiagnostics(line: number): Diagnostic[] {
@@ -6155,7 +6159,7 @@ export class Editor {
 		let register: string | undefined;
 		if (key === '"') {
 			register = k.next();
-			if (!/^[a-zA-Z0-9"_+*%#:\/.-]$/.test(register)) {
+			if (!/^[a-zA-Z0-9"_+*%#:/.-]$/.test(register)) {
 				return null;
 			}
 			key = k.next();
@@ -6431,7 +6435,7 @@ export class Editor {
 		let regexp: RegExp;
 		try {
 			regexp = vimToRegExp(pattern, this.options);
-		} catch {
+		} catch (_err) {
 			return null;
 		}
 		const {line, col} = this.cursor;
@@ -6462,7 +6466,7 @@ export class Editor {
 	// The file name the cursor is on, with the line that follows it as :12.
 	fileUnderCursor(): {name: string; line?: number} | undefined {
 		const text = this.lines[this.cursor.line];
-		for (const match of text.matchAll(/([\w.\/~@+$-]+)(?::(\d+))?/g)) {
+		for (const match of text.matchAll(/([\w./~@+$-]+)(?::(\d+))?/g)) {
 			if (
 				match.index <= this.cursor.col &&
 				this.cursor.col < match.index + match[0].length
@@ -6722,7 +6726,8 @@ export class Editor {
 				to: Math.max(from.line, to.line),
 			};
 		}
-		let [start, end] = before(to, from) ? [to, from] : [from, to];
+		const [start, last] = before(to, from) ? [to, from] : [from, to];
+		let end = last;
 		if (motion.kind === "inclusive") {
 			end = {line: end.line, col: end.col + 1};
 		} else if (end.line > start.line && end.col === 0) {
@@ -7847,7 +7852,7 @@ export class Editor {
 		let regexp: RegExp;
 		try {
 			regexp = vimToRegExp(pattern, this.options);
-		} catch {
+		} catch (_err) {
 			this.error(`E383: Invalid search string: ${pattern}`);
 			return null;
 		}
@@ -8186,7 +8191,7 @@ export class Editor {
 			: [resolve(base, dir), resolve(this.cwd(), dir)]) {
 			try {
 				entries = this.host.list?.(root) ?? [];
-			} catch {
+			} catch (_err) {
 				entries = [];
 			}
 			if (entries.length) {
@@ -8266,15 +8271,21 @@ export class Editor {
 			this.mode === "insert" &&
 			this.cursor.line === line &&
 			this.cursor.col === col;
-		Promise.allSettled(asked).then((settled) => {
+		// One source that fails doesn't cost the others their answers.
+		const failures: unknown[] = [];
+		Promise.all(
+			asked.map((each) =>
+				each.catch((error: unknown) => {
+					failures.push(error);
+					return [];
+				})),
+		).then((answers) => {
 			if (!here()) {
 				return;
 			}
-			const failed = settled.find((each) => each.status === "rejected");
-			const found = settled.flatMap((each) =>
-				(each.status === "fulfilled" ? each.value : []));
-			if (failed && !found.length) {
-				throw failed.reason;
+			const found = answers.flat();
+			if (failures.length && !found.length) {
+				throw failures[0];
 			}
 			const typed = prefix.toLowerCase();
 			const items = found
@@ -8946,10 +8957,10 @@ export class Editor {
 				const dir = word.slice(0, slash + 1);
 				const {home} = this.host;
 				const shown = home && dir.startsWith("~/") ? home + dir.slice(1) : dir;
-				let entries: Entry[] = [];
+				let entries: Entry[];
 				try {
 					entries = this.host.list?.(resolve(this.cwd(), shown || ".")) ?? [];
-				} catch {
+				} catch (_err) {
 					entries = [];
 				}
 				const name = word.slice(slash + 1);
@@ -9497,7 +9508,7 @@ export class Editor {
 		}
 		try {
 			host.chdir(resolve(old, target));
-		} catch {
+		} catch (_err) {
 			this.error(`E344: Can't find directory "${target}"`);
 			return;
 		}
@@ -9685,7 +9696,7 @@ export class Editor {
 		let regexp: RegExp;
 		try {
 			regexp = vimToRegExp(pattern, this.options);
-		} catch {
+		} catch (_err) {
 			this.error(`E383: Invalid search string: ${pattern}`);
 			return;
 		}
@@ -10520,7 +10531,7 @@ export class Editor {
 		let regexp: RegExp;
 		try {
 			regexp = vimToRegExp(source, this.options, global);
-		} catch {
+		} catch (_err) {
 			this.error(`E383: Invalid search string: ${pattern}`);
 			return;
 		}

@@ -278,7 +278,7 @@ export class ModuleGraph {
 			let text: string | undefined;
 			try {
 				text = readsModules(path) ? this.host.read(path) : undefined;
-			} catch {
+			} catch (_err) {
 				text = undefined;
 			}
 			this.modules.set(
@@ -347,10 +347,14 @@ export function moduleOutline(
 	path: string,
 	dependents: boolean,
 ): OutlineNode {
-	const further = (file: string, above: string[]): OutlineNode[] =>
-		(dependents ? graph.importers(file) : graph.imports(file)).map((edge) =>
-			fileNode(edge, above));
-	const fileNode = (edge: Edge, above: string[]): OutlineNode => {
+	// Each of the two finds its rows with the other.
+	function further(file: string, above: string[]): OutlineNode[] {
+		return (dependents ? graph.importers(file) : graph.imports(file)).map(
+			(edge) => fileNode(edge, above),
+		);
+	}
+
+	function fileNode(edge: Edge, above: string[]): OutlineNode {
 		const file = dependents ? edge.from : edge.to;
 		const cycle = file !== undefined && above.includes(file);
 		const user = graph.module(edge.from);
@@ -395,7 +399,9 @@ export function moduleOutline(
 				...(file === undefined || cycle ? [] : further(file, [...above, file])),
 			],
 		};
-	};
+	}
+
+	;
 	return {
 		id: path,
 		name: path,

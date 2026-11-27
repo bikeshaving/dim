@@ -142,7 +142,7 @@ export class Agent {
 			if (line) {
 				try {
 					this.handle(JSON.parse(line));
-				} catch {
+				} catch (_err) {
 					continue;
 				}
 			}
@@ -267,14 +267,13 @@ export class Agent {
 				return;
 			case "tool_call":
 			case "tool_call_update": {
-				const locations = update.locations as Array<{path?: string}> |
-					undefined;
+				const [location] = (update.locations ?? []) as Array<{path?: string}>;
 				this.client.update({
 					kind: "tool",
 					id: String(update.toolCallId),
 					title: typeof update.title === "string" ? update.title : undefined,
 					status: typeof update.status === "string" ? update.status : undefined,
-					path: locations?.[0]?.path,
+					path: location?.path,
 				});
 				return;
 			}

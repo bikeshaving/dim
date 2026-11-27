@@ -107,7 +107,7 @@ function typescriptMajor(
 					/^(\d+)/.exec(JSON.parse(readFileSync(file, "utf8")).version)?.[1],
 				);
 				return Number.isFinite(major) ? {major, dir} : undefined;
-			} catch {
+			} catch (_err) {
 				return undefined;
 			}
 		}
@@ -425,13 +425,12 @@ function toSignature(result: unknown): string | undefined {
 		activeSignature?: number;
 		activeParameter?: number;
 	} | null;
-	const signature = help?.signatures?.[help.activeSignature ?? 0];
-	if (!signature) {
+	const signature = (help?.signatures ?? [])[help?.activeSignature ?? 0];
+	if (!help || !signature) {
 		return undefined;
 	}
-	const parameter = signature.parameters?.[signature.activeParameter ??
-		help?.activeParameter ??
-		0]?.label;
+	const active = signature.activeParameter ?? help.activeParameter ?? 0;
+	const parameter = (signature.parameters ?? [])[active]?.label;
 	const name = typeof parameter === "string"
 		? parameter
 		: parameter ? signature.label.slice(parameter[0], parameter[1]) : undefined;
@@ -509,6 +508,8 @@ class Client {
 		this.child.on("exit", () => this.closed(`${command} stopped`));
 		this.ready = this.request("initialize", {
 			processId: process.pid,
+			// The protocol's own spelling.
+			// eslint-disable-next-line acrocase/acrocase
 			rootUri: pathToFileURL(root).href,
 			workspaceFolders: [{uri: pathToFileURL(root).href, name: root}],
 			initializationOptions: options,
@@ -731,7 +732,8 @@ class Client {
 		},
 	): void {
 		if (message.method === "$/progress") {
-			this.progress(message.params?.token, message.params?.value?.kind);
+			const {token, value} = message.params ?? {};
+			this.progress(token, value?.kind);
 			return;
 		}
 		if (message.method === "textDocument/publishDiagnostics") {
@@ -830,7 +832,7 @@ export class Lsp {
 				return toLocations(
 					await this.ask(file, text, "textDocument/declaration", {position}),
 				);
-			} catch {
+			} catch (_err) {
 				return toLocations(
 					await this.ask(file, text, "textDocument/definition", {position}),
 				);
@@ -1005,7 +1007,7 @@ export class Lsp {
 		try {
 			this.clientFor(path, server)
 				.update(path, server.languageId(extname(path).toLowerCase()), text);
-		} catch {
+		} catch (_err) {
 			return;
 		}
 	}

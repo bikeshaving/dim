@@ -81,7 +81,9 @@ function editor(): Editor {
 	const files = new Map([["a.ts", "one\ntwo\n"], ["b.ts", "x\ny\n"]]);
 	const host: Host = {
 		read: (path) => files.get(path),
-		write: (path, text) => void files.set(path, text),
+		write(path, text) {
+			files.set(path, text);
+		},
 		exists: (path) => files.has(path),
 		quit: () => {},
 		listFiles: () => [...files.keys()],

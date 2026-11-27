@@ -17,7 +17,9 @@ function editorWith(
 ): Editor {
 	const host: Host = {
 		read: (path) => files[path],
-		write: (path, text) => void (files[path] = text),
+		write(path, text) {
+			files[path] = text;
+		},
 		exists: (path) => path in files,
 		quit: () => {},
 		cwd: () => "/p",
@@ -50,7 +52,9 @@ test("a plugin's commands run by name, complete, and can't take a name Dim has",
 		greeter: (dim) => ({
 			commands: {
 				hello: (arg) => dim.say(`Hello, ${arg || "world"}`),
-				grep: () => void said.push("never"),
+				grep() {
+					said.push("never");
+				},
 			},
 		}),
 	});
@@ -137,11 +141,15 @@ test("a buffer hands plugins its changes as edits, and takes edits back as one u
 		watcher: (given) => {
 			dim = given;
 			return {
-				changed: (_buffer, edit) => void seen.push(
-					`${edit.deleted}>${edit.inserted}`,
-				),
-				opened: (opened) => void (buffer = opened),
-				saved: (saved) => void seen.push(`saved ${saved.path}`),
+				changed(_buffer, edit) {
+					seen.push(`${edit.deleted}>${edit.inserted}`);
+				},
+				opened(opened) {
+					buffer = opened;
+				},
+				saved(saved) {
+					seen.push(`saved ${saved.path}`);
+				},
 			};
 		},
 	});
@@ -318,7 +326,10 @@ test(":review with a number checks out that pull request and compares with its b
 		stage: () => undefined,
 		blame: () => "",
 		run: () => ({output: "", ok: true}),
-		review: (name?: string) => (reviewed.push(name), name),
+		review(name?: string) {
+			reviewed.push(name);
+			return name;
+		},
 		stopReview: () => {},
 		reviewing: () => reviewed.at(-1)?.replace("origin/", ""),
 	};
@@ -469,7 +480,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 		},
 	]);
 	assert.deepEqual(
-		editor.tree?.finder?.matches.map((match) => match.item.label),
+		editor.tree!.finder?.matches.map((match) => match.item.label),
 		["1  warning: from the server", "2  error: no twos", "1  warning: hm"],
 	);
 	editor.feedKeys("<C-w>l]d");
@@ -543,7 +554,13 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	const shown: string[] = [];
 	const editor = editorWith({
 		log: logPlugin(source),
-		git: () => ({commands: {show: (arg) => void shown.push(arg)}}),
+		git: () => ({
+			commands: {
+				show(arg) {
+					shown.push(arg);
+				},
+			},
+		}),
 	});
 	editor.feedKeys("j<CR>");
 	assert.equal(editor.cursor.line, 2);
@@ -643,7 +660,9 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 		blame: () => "",
 		run: () => ({output: "", ok: true}),
 		review: (name?: string) => (reviewing = name ?? "main"),
-		stopReview: () => void (reviewing = undefined),
+		stopReview() {
+			reviewing = undefined;
+		},
 		reviewing: () => reviewing,
 	};
 	const text = `${lines.join("\n")}\n`;

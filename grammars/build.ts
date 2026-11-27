@@ -58,7 +58,7 @@ function grammarDir(root: string, name: string, depth = 0): string | undefined {
 		) {
 			return root;
 		}
-	} catch {
+	} catch (_err) {
 		// Not a grammar's folder; look further in.
 	}
 	if (depth >= 2) {

@@ -2,12 +2,15 @@ let input = Buffer.alloc(0);
 let text = "";
 let loaded = false;
 let uri = "";
-const send = (message) => {
+
+function send(message) {
 	const body = JSON.stringify({jsonrpc: "2.0", ...message});
 	process.stdout.write(
 		`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
 	);
-};
+}
+
+;
 process.stdin.on("data", (chunk) => {
 	input = Buffer.concat([input, chunk]);
 	for (;;) {
@@ -234,6 +237,7 @@ process.stdin.on("data", (chunk) => {
 					id,
 					result: [
 						{
+							// eslint-disable-next-line acrocase/acrocase
 							targetUri: uri,
 							targetRange: {start: {line: 9, character: 9}},
 							targetSelectionRange: {

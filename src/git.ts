@@ -63,7 +63,7 @@ export class Git {
 			let root: string | undefined;
 			try {
 				root = git(dir, ["rev-parse", "--show-toplevel"]).trim() || undefined;
-			} catch {
+			} catch (_err) {
 				root = undefined;
 			}
 			this.roots.set(dir, root);
@@ -87,7 +87,7 @@ export class Git {
 				"show",
 				`${this.reviewed?.commit ?? ""}:${place.name}`,
 			]);
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 	}
@@ -104,7 +104,7 @@ export class Git {
 				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
 				this.reviewed = {name: ref, commit};
 				return this.reviewed.name;
-			} catch {
+			} catch (_err) {
 				continue;
 			}
 		}
@@ -137,7 +137,7 @@ export class Git {
 					.split("\n")
 					.map((line) => line.trim())
 					.filter(Boolean);
-			} catch {
+			} catch (_err) {
 				return [];
 			}
 		};
@@ -170,7 +170,7 @@ export class Git {
 			try {
 				git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
 				return true;
-			} catch {
+			} catch (_err) {
 				return false;
 			}
 		});
@@ -183,10 +183,10 @@ export class Git {
 		}
 		try {
 			return git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).trim();
-		} catch {
+		} catch (_err) {
 			try {
 				return git(root, ["rev-parse", "--short", "HEAD"]).trim();
-			} catch {
+			} catch (_err) {
 				return undefined;
 			}
 		}
@@ -215,7 +215,7 @@ export class Git {
 						this.reviewed.name,
 						"HEAD",
 					]).trim();
-				} catch {
+				} catch (_err) {
 					// The branch is gone; the comparison stays where it was.
 				}
 				// Everything that differs from the base, committed or not,
@@ -238,7 +238,7 @@ export class Git {
 					.filter((entry) => entry.startsWith("??"))
 					.join("\0");
 			}
-		} catch {
+		} catch (_err) {
 			return out;
 		}
 		const parts = text.split("\0");
@@ -419,7 +419,7 @@ function scan(
 		let text: string;
 		try {
 			text = readFileSync(path, "utf8");
-		} catch {
+		} catch (_err) {
 			continue;
 		}
 		if (text.includes("\0")) {

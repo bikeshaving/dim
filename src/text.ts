@@ -1,8 +1,7 @@
 import {Edit} from "@b9g/revise/edit.js";
 
-import type {Row} from "./plugin.ts";
-
 import type {TextEdit} from "./lsp.ts";
+import type {Row} from "./plugin.ts";
 
 export interface Pos {
 	line: number;
@@ -578,7 +577,7 @@ export function vimToRegExp(
 	const flags = (global ? "g" : "") + (ignore ? "i" : "");
 	try {
 		return new RegExp(source, `${flags}u`);
-	} catch {
+	} catch (_err) {
 		return new RegExp(source, flags);
 	}
 }

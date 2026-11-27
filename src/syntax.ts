@@ -119,7 +119,7 @@ function language(grammar: string): Language | undefined {
 					),
 				),
 			);
-		} catch {
+		} catch (_err) {
 			found = undefined;
 		}
 		languages.set(grammar, found);
@@ -289,11 +289,11 @@ export function detectFiletype(
 	filename: string | undefined,
 	firstLine: string,
 ): string {
-	const base = filename?.match(/[^/\\]+$/)?.[0].toLowerCase();
+	const base = (filename ?? "").match(/[^/\\]+$/)?.[0].toLowerCase();
 	if (base && NAMES[base]) {
 		return NAMES[base];
 	}
-	const extension = base?.match(/\.([^.]+)$/)?.[1];
+	const extension = (base ?? "").match(/\.([^.]+)$/)?.[1];
 	if (extension && EXTENSIONS[extension]) {
 		return EXTENSIONS[extension];
 	}

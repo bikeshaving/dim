@@ -22,7 +22,8 @@ export function adopt(roots: object[], classes: Class[]): object[] {
 		seen.add(value);
 		const proto =
 			Object.getPrototypeOf(value) as {constructor?: {name?: string}} | null;
-		const replacement = named.get(proto?.constructor?.name ?? "");
+		const made = proto?.constructor;
+		const replacement = named.get(made?.name ?? "");
 		if (replacement && proto !== Object.prototype) {
 			Object.setPrototypeOf(value, replacement);
 			moved.push(value);

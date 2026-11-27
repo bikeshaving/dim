@@ -36,8 +36,8 @@ import type {Plugin} from "./plugin.ts";
 import {agent as agentPlugin} from "./plugins/agent.ts";
 import check from "./plugins/check.ts";
 import {git as gitPlugin} from "./plugins/git.ts";
-import {log as logPlugin} from "./plugins/log.ts";
 import github from "./plugins/github.ts";
+import {log as logPlugin} from "./plugins/log.ts";
 import {Syntax} from "./syntax.ts";
 import {FileTree} from "./tree.ts";
 import {mountView} from "./view.ts";
@@ -78,7 +78,7 @@ try {
 			rmSync(join(trashDir, name), {recursive: true, force: true});
 		}
 	}
-} catch {
+} catch (_err) {
 	// There's no trash yet.
 }
 const {version} = JSON.parse(
@@ -98,11 +98,13 @@ for (let i = 0; i < given.length; i++) {
 	}
 }
 if (args[0] === "-h" || args[0] === "--help") {
-	console.log("usage: dim [+line | +/pattern | -c command] [file ...]");
+	process.stdout.write(
+		"usage: dim [+line | +/pattern | -c command] [file ...]\n",
+	);
 	process.exit(0);
 }
 if (args[0] === "-v" || args[0] === "--version") {
-	console.log(`dim ${version}`);
+	process.stdout.write(`dim ${version}\n`);
 	process.exit(0);
 }
 
@@ -129,7 +131,7 @@ const seen = kept?.seen ?? new Map<string, number | undefined>();
 function modified(path: string): number | undefined {
 	try {
 		return statSync(path).mtimeMs;
-	} catch {
+	} catch (_err) {
 		return undefined;
 	}
 }
@@ -168,7 +170,7 @@ const host: Host = {
 		let stat;
 		try {
 			stat = statSync(path);
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 		if (!stat.isFile()) {
@@ -191,7 +193,7 @@ const host: Host = {
 						count++;
 					}
 				}
-			} catch {
+			} catch (_err) {
 				count = undefined;
 			}
 		}
@@ -238,7 +240,7 @@ const host: Host = {
 				stdio: ["ignore", "pipe", "ignore"],
 				timeout: 500,
 			});
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 	},
@@ -288,7 +290,7 @@ const host: Host = {
 		load(name) {
 			try {
 				return readFileSync(join(stateDir, name), "utf8");
-			} catch {
+			} catch (_err) {
 				return undefined;
 			}
 		},
@@ -299,7 +301,9 @@ const host: Host = {
 		},
 	},
 	disk: {
-		mkdir: (path) => void mkdirSync(path, {recursive: true}),
+		mkdir(path) {
+			mkdirSync(path, {recursive: true});
+		},
 		rename(from, to) {
 			try {
 				renameSync(from, to);
@@ -370,7 +374,7 @@ const host: Host = {
 	imageData(path) {
 		try {
 			return `data:${IMAGE_TYPES[extname(path).toLowerCase()]};base64,${readFileSync(path).toString("base64")}`;
-		} catch {
+		} catch (_err) {
 			return undefined;
 		}
 	},
@@ -516,7 +520,7 @@ function listFiles(): string[] {
 		return output
 			.split("\n")
 			.filter((path) => path && existsSync(path) && !isDirectory(path));
-	} catch {
+	} catch (_err) {
 		const files: string[] = [];
 		const walk = (dir: string): void => {
 			for (const entry of readdirSync(dir || ".", {withFileTypes: true})) {
@@ -537,7 +541,7 @@ function listFiles(): string[] {
 		};
 		try {
 			walk("");
-		} catch {
+		} catch (_err) {
 			return files;
 		}
 		return files;
@@ -547,7 +551,7 @@ function listFiles(): string[] {
 function isDirectory(path: string): boolean {
 	try {
 		return statSync(path).isDirectory();
-	} catch {
+	} catch (_err) {
 		return false;
 	}
 }
@@ -597,7 +601,7 @@ const watch = setInterval(() => {
 			try {
 				editor.fileChanged(path, readFileSync(path, "utf8"));
 				changed = true;
-			} catch {
+			} catch (_err) {
 				// The file went away; the buffer keeps what it has.
 			}
 		}

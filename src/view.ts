@@ -547,6 +547,9 @@ export function mountView(
 		});
 	}
 
+	// The pane being drawn or acted on.
+	let pane: Pane;
+
 	function makePane(id: number): Pane {
 		const rows = element("div", "rows");
 		const name = element("span", "name");
@@ -655,7 +658,7 @@ export function mountView(
 	}
 
 	const panes = new Map<number, Pane>();
-	let pane = makePane(editor.currentWindow);
+	pane = makePane(editor.currentWindow);
 	// The tree's rows are drawn as a pane's are, though it's no window of
 	// the layout: the rows are all it has of a pane.
 	const side = {
@@ -680,7 +683,8 @@ export function mountView(
 	}
 
 	function paneAt(event: MouseEvent): Pane | undefined {
-		const box = (event.target as Element | null)?.closest?.(".window");
+		const target = event.target as Element | null;
+		const box = target?.closest(".window");
 		return [...panes.values()].find((candidate) => candidate.box === box);
 	}
 
@@ -1640,7 +1644,7 @@ export function mountView(
 				(embed as unknown as {postMessage(message: string): void}).postMessage(
 					data,
 				);
-			} catch {
+			} catch (_err) {
 				break;
 			}
 		}
@@ -1986,7 +1990,7 @@ export function mountView(
 			let content: string | undefined;
 			try {
 				content = path === undefined ? undefined : editor.host.read(path);
-			} catch {
+			} catch (_err) {
 				content = undefined;
 			}
 			previewLines = path === editor.filename && path !== undefined

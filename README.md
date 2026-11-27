@@ -7,7 +7,12 @@ bun install
 bun src/main.ts [file]
 bun test
 bun run typecheck
+bun run lint
 ```
+
+The code follows the Bike Shaving house rules
+([`@b9g/eslint-config`](https://github.com/bikeshaving/bikeshaving.org/tree/main/eslint-config));
+`bun run lint -- --fix` lays it out.
 
 To work on Dim in Dim, `bun run dev [file]` starts it so that saving a source
 file loads the new code into the editor that's running. Buffers, undo history,
