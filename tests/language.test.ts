@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
+import * as Buffers from "../src/buffers.ts";
 import {Editor, type Host} from "../src/editor.ts";
 import type {LocationKind, TextEdit} from "../src/lsp.ts";
 
@@ -111,7 +112,7 @@ test("cr asks for a new name, then renames in this file and in others, which sta
 	await settle();
 	assert.deepEqual(dim.lines, ["const fresh = 1;", "fresh;"]);
 	assert.match(dim.message?.text ?? "", /Renamed 3 places in 2 files/);
-	const b = dim.bufferList().find((buffer) => buffer.name === "b.ts");
+	const b = Buffers.bufferList(dim).find((buffer) => buffer.name === "b.ts");
 	assert.equal(b?.modified, true);
 	dim.feedKeys(":b b.ts<CR>");
 	assert.deepEqual(dim.lines, ["import {fresh} from './a';"]);

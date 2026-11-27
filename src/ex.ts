@@ -3,6 +3,7 @@
 // command up here.
 import {basename, dirname, join, resolve} from "node:path";
 
+import * as Buffers from "./buffers.ts";
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
@@ -360,16 +361,16 @@ export const commands: Record<string, Command> = {
 			editor.modified &&
 			!bang &&
 			!editor.options.hidden &&
-			!editor.bufferShared()
+			!Buffers.bufferShared(editor)
 		) {
 			editor.error("E37: No write since last change (add ! to override)");
 			return;
 		}
-		editor.useBuffer(editor.blankBuffer());
+		Buffers.useBuffer(editor, Buffers.blankBuffer(editor));
 	},
 
 	bwipeout(editor, {arg, bang}) {
-		editor.deleteBuffer(arg, bang);
+		Buffers.deleteBuffer(editor, arg, bang);
 	},
 
 	checktime() {
@@ -396,7 +397,7 @@ export const commands: Record<string, Command> = {
 
 	bufdo(editor, {arg}) {
 		for (const buffer of editor.buffers.slice()) {
-			editor.switchBuffer(buffer, true);
+			Buffers.switchBuffer(editor, buffer, true);
 			editor.ex(arg);
 		}
 	},
@@ -519,10 +520,10 @@ export const commands: Record<string, Command> = {
 	},
 
 	sbuffer(editor, {arg}) {
-		const buffer = arg ? editor.findBuffer(arg) : undefined;
+		const buffer = arg ? Buffers.findBuffer(editor, arg) : undefined;
 		Windows.split(editor, "column");
 		if (buffer) {
-			editor.switchBuffer(buffer, true);
+			Buffers.switchBuffer(editor, buffer, true);
 		}
 	},
 
@@ -530,22 +531,27 @@ export const commands: Record<string, Command> = {
 		if (command[0] === "w" && editor.modified && !editor.write("", bang)) {
 			return;
 		}
-		editor.stepBuffer(
+		Buffers.stepBuffer(
+			editor,
 			(command.endsWith("next") ? 1 : -1) * (Number(arg) || 1),
 			bang,
 		);
 	},
 
 	first(editor, {bang}) {
-		editor.switchBuffer(editor.buffers[0], bang);
+		Buffers.switchBuffer(editor, editor.buffers[0], bang);
 	},
 
 	last(editor, {bang}) {
-		editor.switchBuffer(editor.buffers[editor.buffers.length - 1], bang);
+		Buffers.switchBuffer(
+			editor,
+			editor.buffers[editor.buffers.length - 1],
+			bang,
+		);
 	},
 
 	args(editor) {
-		editor.listBuffers();
+		Buffers.listBuffers(editor);
 	},
 
 	make(editor, {arg}) {
@@ -659,14 +665,14 @@ export const commands: Record<string, Command> = {
 	},
 
 	qall(editor, {bang}) {
-		const changed = editor.changedBuffers()[0];
+		const changed = Buffers.changedBuffers(editor)[0];
 		if (changed && !bang) {
 			const window = editor.windows.find((each) => each.buffer === changed);
 			if (window) {
 				Windows.focusWindow(editor, window.id);
 			}
 			editor.error(
-				`E162: No write since last change for buffer "${editor.bufferName(changed)}"`,
+				`E162: No write since last change for buffer "${Buffers.bufferName(changed)}"`,
 			);
 			return;
 		}
@@ -729,9 +735,9 @@ export const commands: Record<string, Command> = {
 
 	edit(editor, {arg, bang}) {
 		if (arg === "#") {
-			const buffer = editor.findBuffer(arg);
+			const buffer = Buffers.findBuffer(editor, arg);
 			if (buffer) {
-				editor.switchBuffer(buffer, bang);
+				Buffers.switchBuffer(editor, buffer, bang);
 			}
 			return;
 		}
@@ -739,34 +745,38 @@ export const commands: Record<string, Command> = {
 	},
 
 	ls(editor) {
-		editor.listBuffers();
+		Buffers.listBuffers(editor);
 	},
 
 	buffer(editor, {arg, bang}) {
-		const buffer = arg ? editor.findBuffer(arg) : undefined;
+		const buffer = arg ? Buffers.findBuffer(editor, arg) : undefined;
 		if (buffer) {
-			editor.switchBuffer(buffer, bang);
+			Buffers.switchBuffer(editor, buffer, bang);
 		}
 	},
 
 	bnext(editor, {arg, bang}) {
-		editor.stepBuffer(Number(arg) || 1, bang);
+		Buffers.stepBuffer(editor, Number(arg) || 1, bang);
 	},
 
 	bprevious(editor, {arg, bang}) {
-		editor.stepBuffer(-(Number(arg) || 1), bang);
+		Buffers.stepBuffer(editor, -(Number(arg) || 1), bang);
 	},
 
 	bfirst(editor, {bang}) {
-		editor.switchBuffer(editor.buffers[0], bang);
+		Buffers.switchBuffer(editor, editor.buffers[0], bang);
 	},
 
 	blast(editor, {bang}) {
-		editor.switchBuffer(editor.buffers[editor.buffers.length - 1], bang);
+		Buffers.switchBuffer(
+			editor,
+			editor.buffers[editor.buffers.length - 1],
+			bang,
+		);
 	},
 
 	bdelete(editor, {arg, bang}) {
-		editor.deleteBuffer(arg, bang);
+		Buffers.deleteBuffer(editor, arg, bang);
 	},
 
 	tabnew(editor, {arg}) {
@@ -787,7 +797,7 @@ export const commands: Record<string, Command> = {
 		const current = editor.tabs[editor.tabIndex];
 		editor.tabs = keep;
 		editor.tabIndex = keep.indexOf(current);
-		editor.prune();
+		Buffers.prune(editor);
 		if (keep.length > 1) {
 			editor.error("E445: Other window contains changes");
 		}
@@ -848,7 +858,7 @@ export const commands: Record<string, Command> = {
 						? ">"
 						: " ";
 				rows.push(
-					`${mark} ${editor.bufferChanged(window.buffer) ? "+" : " "} ${editor.bufferName(window.buffer)}`,
+					`${mark} ${Buffers.bufferChanged(window.buffer) ? "+" : " "} ${Buffers.bufferName(window.buffer)}`,
 				);
 			}
 		});
@@ -1267,7 +1277,7 @@ export const own: Record<string, Command> = {
 	},
 
 	buffers(editor, {arg}) {
-		editor.openBufferPicker(arg);
+		Buffers.openBufferPicker(editor, arg);
 	},
 
 	rename(editor, {arg}) {

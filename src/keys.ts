@@ -2,6 +2,7 @@
 // motions and scrolling are read by the editor before these are looked up.
 import {dirname, resolve} from "node:path";
 
+import * as Buffers from "./buffers.ts";
 import {
 	byteLength,
 	type Editor,
@@ -438,7 +439,7 @@ export const normal: Record<string, Key> = {
 	},
 
 	"gb"(editor) {
-		return {run: () => editor.openBufferPicker()};
+		return {run: () => Buffers.openBufferPicker(editor)};
 	},
 
 	"gt"(editor, {count}) {
@@ -455,11 +456,12 @@ export const normal: Record<string, Key> = {
 	"<C-^>"(editor, {count}) {
 		return {
 			run: () => {
-				const buffer = editor.findBuffer(
+				const buffer = Buffers.findBuffer(
+					editor,
 					count === undefined ? "#" : String(count),
 				);
 				if (buffer) {
-					editor.switchBuffer(buffer, false);
+					Buffers.switchBuffer(editor, buffer, false);
 				}
 			},
 		};

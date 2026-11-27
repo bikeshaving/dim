@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
+import * as Buffers from "../src/buffers.ts";
 import {Editor, type Host} from "../src/editor.ts";
 
 const files: Record<string, string> = {
@@ -31,7 +32,7 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 }
 
 const names = (dim: Editor): string[] =>
-	dim.bufferList().map((buffer) => buffer.name);
+	Buffers.bufferList(dim).map((buffer) => buffer.name);
 
 test("opening another file keeps the first in the buffer list, with its cursor", () => {
 	const {dim} = editor();
@@ -73,7 +74,7 @@ test("unsaved changes stay in their buffer when you leave it, and quitting asks 
 	const {dim, written, quits} = editor();
 	dim.feedKeys("x:e b.txt<CR>");
 	assert.equal(dim.filename, "b.txt");
-	assert.deepEqual(dim.bufferList().map((buffer) => buffer.modified), [
+	assert.deepEqual(Buffers.bufferList(dim).map((buffer) => buffer.modified), [
 		true,
 		false,
 	]);

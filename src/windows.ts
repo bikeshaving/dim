@@ -1,6 +1,7 @@
 // Windows and panes: which windows there are and where each sits, how the
 // editor takes one in hand and puts it back, splitting and closing, and
 // going from pane to pane, the tree and the terminal among them.
+import * as Buffers from "./buffers.ts";
 import {
 	type Editor,
 	type EditorWindow,
@@ -387,7 +388,7 @@ export function split(
 	editor.windows.push({
 		id,
 		state,
-		buffer: empty ? editor.blankBuffer() : from.buffer,
+		buffer: empty ? Buffers.blankBuffer(editor) : from.buffer,
 	});
 	const after = direction === "row"
 		? editor.options.splitright
@@ -416,7 +417,7 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 		!force &&
 		!editor.options.hidden &&
 		editor.modified &&
-		!editor.bufferShared()
+		!Buffers.bufferShared(editor)
 	) {
 		editor.error("E37: No write since last change (add ! to override)");
 		return false;
@@ -430,7 +431,7 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 			? editor.previous.window
 			: order[at > 0 ? at - 1 : 1];
 	saveWindow(editor);
-	if (force && editor.modified && !editor.bufferShared()) {
+	if (force && editor.modified && !Buffers.bufferShared(editor)) {
 		const {buffer} = windowById(editor, id);
 		editor.buffers = editor.buffers.filter((other) => other !== buffer);
 	}
@@ -440,7 +441,7 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 	loadWindow(editor, next);
 	editor.currentWindow = next;
 	editor.focus = "editor";
-	editor.prune();
+	Buffers.prune(editor);
 	return true;
 }
 
@@ -453,7 +454,7 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 		(!force &&
 			!editor.options.hidden &&
 			window.buffer !== current.buffer &&
-			editor.bufferChanged(window.buffer));
+			Buffers.bufferChanged(window.buffer));
 	for (const window of editor.windows) {
 		if (!keep(window)) {
 			editor.windowLayout = removeWindow(editor.windowLayout, window.id)!;
@@ -465,7 +466,7 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 		Sidebar.closeTree(editor);
 	}
 	focusWindow(editor, current.id);
-	editor.prune();
+	Buffers.prune(editor);
 	if (editor.windows.length > 1) {
 		editor.error("E445: Other window contains changes");
 	}
