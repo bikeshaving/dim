@@ -7,6 +7,7 @@ import {type Editor, TREE} from "./editor.ts";
 import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
 import * as Plugging from "./plugging.ts";
 import type {Folded} from "./plugin.ts";
+import * as Screen from "./screen.ts";
 import {displayCol} from "./text.ts";
 
 export function foldStart(editor: Editor, line: number): number {
@@ -372,7 +373,7 @@ export function cursorToClosedFold(editor: Editor): void {
 	if (fold && editor.cursor.line > fold.from + kept(fold)) {
 		editor.cursor = {
 			line: fold.from + kept(fold),
-			col: editor.wantCol(fold.from + kept(fold)),
+			col: Screen.wantCol(editor, fold.from + kept(fold)),
 		};
 	}
 }

@@ -8,6 +8,7 @@ import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
+import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
@@ -346,7 +347,7 @@ export const commands: Record<string, Command> = {
 		editor.change();
 		editor.lines = text.split("\n");
 		editor.closeChange();
-		editor.clampCursor();
+		Screen.clampCursor(editor);
 		editor.travel = index === end
 			? undefined
 			: {log, length: log.length, index, end, time};

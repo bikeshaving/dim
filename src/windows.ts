@@ -19,6 +19,7 @@ import {
 	shares,
 	type Split,
 } from "./layout.ts";
+import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Tabs from "./tabs.ts";
 
@@ -337,7 +338,7 @@ export function loadWindow(editor: Editor, id: number): void {
 		live[name] = window.state[name];
 	}
 	editor.shown = id;
-	editor.clampCursor();
+	Screen.clampCursor(editor);
 }
 
 export function show(editor: Editor, id: number): void {
@@ -525,12 +526,15 @@ export function moveFocus(editor: Editor, dx: number, dy: number): void {
 		return;
 	}
 	const row =
-		here.y + Math.min(here.height - 1, Math.max(0, editor.cursorRow()));
+		here.y + Math.min(here.height - 1, Math.max(0, Screen.cursorRow(editor)));
 	const col =
 		here.x +
 		Math.min(
 			here.width - 1,
-			Math.max(0, editor.gutterWidth() + editor.cursorColumn() - editor.left),
+			Math.max(
+				0,
+				Screen.gutterWidth(editor) + Screen.cursorColumn(editor) - editor.left,
+			),
 		);
 	const target = rects.find((rect) =>
 		dx

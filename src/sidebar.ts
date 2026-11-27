@@ -22,6 +22,7 @@ import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
 import type {PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
+import * as Screen from "./screen.ts";
 import * as Tabs from "./tabs.ts";
 import {displayCol, escapeVim} from "./text.ts";
 import {
@@ -127,7 +128,7 @@ export function drawTree(editor: Editor): void {
 			editor.options.tabstop,
 		);
 	}
-	editor.clampCursor();
+	Screen.clampCursor(editor);
 }
 
 // Does something in the tree's buffer, and has the tree take the row
@@ -211,7 +212,7 @@ export function setTreeSize(
 	height: number,
 ): void {
 	if (editor.tree) {
-		inTree(editor, () => editor.setSize(width, height));
+		inTree(editor, () => Screen.setSize(editor, width, height));
 	}
 }
 
@@ -220,7 +221,7 @@ export function setTreeSize(
 export function treeView(editor: Editor): {top: number; col: number} {
 	return editor.tree
 		? inTree(editor, () => {
-			editor.fixView();
+			Screen.fixView(editor);
 			return {top: editor.top, col: editor.cursor.col};
 		})
 		: {top: 0, col: 0};
@@ -248,7 +249,7 @@ export function clickTree(
 
 export function scrollTree(editor: Editor, lines: number): void {
 	if (editor.tree) {
-		inTree(editor, () => editor.scrollLines(lines));
+		inTree(editor, () => Screen.scrollLines(editor, lines));
 	}
 }
 
@@ -309,8 +310,8 @@ export function treeKey(editor: Editor, key: string): void {
 				drawTree(editor);
 				Folding.settleFolds(editor);
 			}
-			editor.clampCursor();
-			editor.fixView();
+			Screen.clampCursor(editor);
+			Screen.fixView(editor);
 			return editor.treeDid;
 		});
 	}

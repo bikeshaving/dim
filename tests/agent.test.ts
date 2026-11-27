@@ -6,6 +6,7 @@ import {Agent} from "../src/acp.ts";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Plugging from "../src/plugging.ts";
 import {agent as agentPlugin} from "../src/plugins/agent.ts";
+import * as Screen from "../src/screen.ts";
 
 const FAKE = fileURLToPath(new URL("fake-acp.mjs", import.meta.url));
 
@@ -48,7 +49,7 @@ function editor(t: {after(fn: () => void): void}): {
 			read: (path) => host.read(path),
 		}),
 	});
-	dim.setSize(80, 23);
+	Screen.setSize(dim, 80, 23);
 	dim.open("a.txt");
 	return {dim, written};
 }

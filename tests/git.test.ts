@@ -11,6 +11,7 @@ import * as Folding from "../src/folding.ts";
 import {Git, searchPattern} from "../src/git.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin, type Source} from "../src/plugins/git.ts";
+import * as Screen from "../src/screen.ts";
 
 test("diffLines finds added, changed and deleted lines", () => {
 	const hunks = diffLines(["a", "b", "c", "d"], ["a", "B", "c", "new", "d"]);
@@ -170,10 +171,12 @@ test("git grep search finds lines in tracked and new files", async () => {
 });
 
 const shown = (editor: Editor): string[] =>
-	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
-		row.between === undefined
-			? editor.lines[row.line].slice(row.from, row.to)
-			: `-${row.between.text}`);
+	Screen.screenRows(editor)
+		.filter((row) => row.line <= editor.last)
+		.map((row) =>
+			row.between === undefined
+				? editor.lines[row.line].slice(row.from, row.to)
+				: `-${row.between.text}`);
 
 function gitEditor(
 	base: string,
@@ -199,7 +202,7 @@ function gitEditor(
 		cwd: () => "/p",
 	};
 	const editor = new Editor(host);
-	editor.setSize(80, 23);
+	Screen.setSize(editor, 80, 23);
 	Plugging.plug(editor, {git: gitPlugin(git)});
 	editor.open("a.ts");
 	return {editor, staged};
@@ -257,11 +260,11 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c", "-d", "-e"]);
 	assert.equal(editor.message?.text, "2 changes since what's staged");
 	editor.feedKeys("j");
-	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [1, 2]);
+	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [1, 2]);
 	editor.feedKeys("j");
-	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [2, 3]);
+	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [2, 3]);
 	editor.feedKeys("gk");
-	assert.deepEqual([editor.cursor.line, editor.cursorRow()], [1, 2]);
+	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [1, 2]);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(shown(editor), ["a", "b", "c", "-d", "-e"]);
 	editor.feedKeys(":diff off<CR>");
@@ -279,7 +282,7 @@ test(":diff marks the words a changed line gained, and hides the sign of lines s
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(Plugging.marksOn(editor, 0), [["diff-add", 6, 9]]);
 	assert.equal(Plugging.sign(editor, 1), undefined);
-	assert.deepEqual(editor.screenRows()[0].between?.marks, [
+	assert.deepEqual(Screen.screenRows(editor)[0].between?.marks, [
 		["diff-same", 0, 6],
 		["diff-same", 10, 22],
 	]);
@@ -320,7 +323,7 @@ test("the cursor stays on its own row while deleted lines show, however the view
 		i % 2 ? "wrap" : "nowrap",
 	] as const)) {
 		const {editor} = gitEditor(`${base.join("\n")}\n`, `${now.join("\n")}\n`);
-		editor.setSize(30, 12);
+		Screen.setSize(editor, 30, 12);
 		editor.feedKeys(`:set ${wrap}<CR>:diff<CR>`);
 		let seed: number = start;
 		const keys = [
@@ -349,7 +352,7 @@ test("the cursor stays on its own row while deleted lines show, however the view
 			seed = (seed * 1103515245 + 12345) % 2147483648;
 			const key = keys[seed % keys.length];
 			editor.feedKeys(key);
-			const row = editor.screenRows()[editor.cursorRow()];
+			const row = Screen.screenRows(editor)[Screen.cursorRow(editor)];
 			assert.ok(
 				row && row.between === undefined && row.line === editor.cursor.line,
 				`${wrap} seed ${start} step ${i} after ${key}`,
@@ -373,7 +376,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 		},
 	};
 	const editor = new Editor(host);
-	editor.setSize(80, 23);
+	Screen.setSize(editor, 80, 23);
 	editor.feedKeys("<C-s>thi");
 	assert.equal(editor.tree?.field, ":grep thi");
 	await new Promise((done) => setTimeout(done, 100));
@@ -457,7 +460,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 			quit: () => {},
 			cwd: () => dir,
 		});
-		editor.setSize(60, 30);
+		Screen.setSize(editor, 60, 30);
 		Plugging.plug(editor, {log: log(git), git: gitPlugin(git)});
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
@@ -503,7 +506,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// A shut branch is one row: this branch's heading and two commits,
 		// an empty line, and a bar each for the main branch and the other two.
 		assert.equal(
-			editor.screenRows().filter((row) => row.line <= editor.last).length,
+			Screen.screenRows(editor).filter((row) => row.line <= editor.last).length,
 			7,
 		);
 		// ]] and [[ go from heading to heading.

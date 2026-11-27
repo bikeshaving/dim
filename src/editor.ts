@@ -57,6 +57,7 @@ import {motions as motionKeys} from "./motions.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import type {Between, Note, Plugged, Row} from "./plugin.ts";
+import * as Screen from "./screen.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
@@ -83,12 +84,10 @@ import {
 	PAIRS,
 	type Pos,
 	posAt,
-	type ScreenRow,
 	spanWhitespace,
 	toggleCase,
 	vimToRegExp,
 	wrapParagraphs,
-	wrapText,
 } from "./text.ts";
 import type {Entry, FileTree, TreeAction} from "./tree.ts";
 import * as Windows from "./windows.ts";
@@ -494,7 +493,7 @@ export const DOWN_KEYS = new Set([
 ]);
 export const UP_KEYS = new Set(["k", "<Up>", "<C-u>", "<C-b>", "<PageUp>"]);
 
-const MAX_STICKY = 3;
+export const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
 export const NO_MARKS: Array<[string, number, number]> = [];
 const NO_NOTES: Diagnostic[] = [];
@@ -1461,7 +1460,7 @@ export class Editor {
 		if (other) {
 			// What stops the quit is brought into view, not left out of sight.
 			Buffers.useBuffer(this, other);
-			this.fixView();
+			Screen.fixView(this);
 			this.error(
 				`E162: "${Buffers.bufferName(other)}" has changes that aren't saved (:w saves them, :q! leaves without)`,
 			);
@@ -1485,26 +1484,6 @@ export class Editor {
 			}
 		}
 		return true;
-	}
-
-	gutterWidth(): number {
-		if (
-			this.tabular || (!this.options.number && !this.options.relativenumber)
-		) {
-			return 0;
-		}
-		return Math.max(3, String(this.lines.length).length) + 1;
-	}
-
-	textWidth(): number {
-		return Math.max(1, this.width - this.gutterWidth());
-	}
-
-	setSize(width: number, height: number): void {
-		this.width = Math.max(1, width);
-		this.paneHeight = Math.max(1, height);
-		Series.setLead(this, this.lead || 0);
-		this.fixView();
 	}
 
 	text(): string {
@@ -1750,7 +1729,7 @@ export class Editor {
 			this.pending = [];
 			if (this.mode !== "normal") {
 				this.mode = "normal";
-				this.clampCursor();
+				Screen.clampCursor(this);
 			}
 			this.error(`E21: [${this.page}] can't be changed`);
 		}
@@ -1916,11 +1895,11 @@ export class Editor {
 			this.eol = eol;
 			this.savedVersion = this.version;
 			this.markSaved();
-			this.clampCursor();
+			Screen.clampCursor(this);
 			this.info(`"${name}" changed on disk; loaded it (u undoes)`);
 		});
 		Plugging.tell(this, "refresh");
-		this.fixView();
+		Screen.fixView(this);
 	}
 
 	// The files open in buffers, for whoever watches them.
@@ -1945,15 +1924,15 @@ export class Editor {
 		if (this.picker) {
 			this.pickerKey(key);
 			Folding.settleFolds(this);
-			this.clampCursor();
-			this.fixView();
+			Screen.clampCursor(this);
+			Screen.fixView(this);
 			return;
 		}
 		if (this.subConfirm) {
 			this.confirmKey(key);
 			Folding.settleFolds(this);
-			this.clampCursor();
-			this.fixView();
+			Screen.clampCursor(this);
+			Screen.fixView(this);
 			return;
 		}
 		if (this.mode === "normal" && this.terminalFocused) {
@@ -1963,7 +1942,7 @@ export class Editor {
 		if (this.treeFocused && (this.mode === "normal" || this.selecting)) {
 			Sidebar.treeKey(this, key);
 			Folding.settleFolds(this);
-			this.clampCursor();
+			Screen.clampCursor(this);
 			return;
 		}
 		switch (this.mode) {
@@ -1989,8 +1968,8 @@ export class Editor {
 			this.commitStep();
 		}
 		Folding.settleFolds(this);
-		this.clampCursor();
-		this.fixView();
+		Screen.clampCursor(this);
+		Screen.fixView(this);
 	}
 
 	paste(text: string): void {
@@ -2050,8 +2029,8 @@ export class Editor {
 			this.options.tabstop,
 		);
 		Folding.settleFolds(this);
-		this.clampCursor();
-		this.fixView();
+		Screen.clampCursor(this);
+		Screen.fixView(this);
 	}
 
 	click(line: number, column: number): void {
@@ -2066,7 +2045,7 @@ export class Editor {
 		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
 		this.cursor = {line, col};
-		this.clampCursor();
+		Screen.clampCursor(this);
 		this.want = Folding.isFoldMarker(this, line)
 			? Math.min(column, Folding.foldIndent(this, line))
 			: displayCol(
@@ -2074,7 +2053,7 @@ export class Editor {
 				this.cursor.col,
 				this.options.tabstop,
 			);
-		this.fixView();
+		Screen.fixView(this);
 	}
 
 	drag(line: number, column: number): void {
@@ -2090,13 +2069,13 @@ export class Editor {
 			this.startVisual("visual");
 		}
 		this.cursor = {line, col};
-		this.clampCursor();
+		Screen.clampCursor(this);
 		this.want = displayCol(
 			this.lines[this.cursor.line],
 			this.cursor.col,
 			this.options.tabstop,
 		);
-		this.fixView();
+		Screen.fixView(this);
 	}
 
 	selectAt(line: number, column: number, clicks: number): void {
@@ -2118,49 +2097,7 @@ export class Editor {
 			line: range.end.line,
 			col: Math.max(range.start.col, range.end.col - 1),
 		};
-		this.fixView();
-	}
-
-	scrollLines(count: number): void {
-		Series.scrollRows(this, count);
-		this.fixView();
-	}
-
-	ruler(): {position: string; percent: string} {
-		const {line, col} = this.cursor;
-		const text = this.lines[line];
-		let column: string;
-		if (text.length === 0) {
-			column = "0-1";
-		} else {
-			const display = this.cursorColumn();
-			column = display === col ? `${col + 1}` : `${col + 1}-${display + 1}`;
-		}
-		let percent: string;
-		const rows = this.lines.length - this.folds.hiddenLines;
-		const topRow = Folding.rowCount(this, 0, this.top);
-		if (rows <= this.height) {
-			percent = "All";
-		} else if (this.top === 0) {
-			percent = "Top";
-		} else if (topRow + this.height >= rows) {
-			percent = "Bot";
-		} else {
-			percent = `${Math.floor((topRow * 100) / (rows - this.height))}%`;
-		}
-		return {position: `${line + 1},${column}`, percent};
-	}
-
-	cursorColumn(): number {
-		const {line, col} = this.cursor;
-		const text = this.lines[line];
-		const {tabstop} = this.options;
-		const column = displayCol(text, col, tabstop);
-		const insert = this.mode === "insert" || this.mode === "replace";
-		if (!insert && text[col] === "\t") {
-			return column + charWidth(text, col, column, tabstop) - 1;
-		}
-		return column;
+		Screen.fixView(this);
 	}
 
 	blockSpan(): BlockSpan {
@@ -2282,437 +2219,11 @@ export class Editor {
 		}
 	}
 
-	clampCursor(): void {
-		const line = Math.max(0, Math.min(this.last, this.cursor.line));
-		const length = this.lines[line].length;
-		const insert = this.mode === "insert" || this.mode === "replace";
-		const max = insert ? length : Math.max(0, length - 1);
-		const col = Math.max(0, Math.min(max, this.cursor.col));
-		this.cursor = {
-			line,
-			col: insideChar(this.lines[line], col) ? col - 1 : col,
-		};
-	}
-
-	fixView(): void {
-		const height = Math.max(1, this.height);
-		const scrolloff = Math.min(
-			this.options.scrolloff,
-			Math.floor((height - 1) / 2),
-		);
-		this.top = Folding.rowStart(
-			this,
-			Math.max(0, Math.min(this.last, this.top)),
-		);
-		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
-		if (this.lead) {
-			// A lead is what's above a file's first line, in a series.
-			const stays =
-				this.top === 0 && this.skip === 0 && Series.seriesAt(this) >= 0;
-			Series.setLead(
-				this,
-				stays ? this.lead - Series.neighbours(this).spare : 0,
-			);
-		}
-		if (this.scrolled) {
-			const {screen, low, high} = this.cursorRows(scrolloff);
-			const row = Math.max(low, Math.min(high, this.cursorRow()));
-			const target =
-				screen
-					.slice(row, high + 1)
-					.find((other) => other.between === undefined) ??
-				screen.slice(0, row).findLast((other) => other.between === undefined);
-			if (target) {
-				const text = this.lines[target.line];
-				const end = target.to < text.length
-					? target.to - 1
-					: Math.max(0, text.length - 1);
-				this.cursor = {
-					line: target.line,
-					col: Math.max(target.from, Math.min(end, this.wantCol(target.line))),
-				};
-				this.keepWant = true;
-				this.clampCursor();
-			} else {
-				// Nothing but deleted lines is in view: bring the cursor's line in.
-				this.scrollToCursor(scrolloff);
-			}
-		} else {
-			this.scrollToCursor(scrolloff);
-		}
-		if (this.wraps) {
-			this.left = 0;
-			return;
-		}
-		const width = this.textWidth();
-		const column = this.cursorColumn();
-		const start = displayCol(
-			this.lines[this.cursor.line],
-			this.cursor.col,
-			this.options.tabstop,
-		);
-		if (start < this.left) {
-			this.left = column - start < width ? start : column;
-		} else if (column >= this.left + width) {
-			this.left = column - width + 1;
-		}
-	}
-
-	scrollToCursor(scrolloff: number): void {
-		let height = Math.max(1, this.height);
-		const {line} = this.cursor;
-		const part = this.rowIn(line, this.cursor.col);
-		const size = this.lineHeight(line);
-		const end = size > height ? part : size - 1;
-		let bottom =
-			this.rowsBetween(this.top, line) -
-			this.skip +
-			end +
-			this.rowsAfter(line, scrolloff);
-		// What's above the file's first line gives way before its text moves.
-		while (bottom > height - 1 && this.lead > 0) {
-			Series.setLead(this, this.lead - 1);
-			height = this.height;
-		}
-		while (bottom > height - 1 && this.top < line) {
-			bottom -= this.lineHeight(this.top) - this.skip;
-			this.top = Folding.nextRow(this, this.top);
-			this.skip = 0;
-		}
-		const margin = this.topMargin(scrolloff);
-		if (this.cursorRow() < margin && (this.top > 0 || this.skip > 0)) {
-			let top = this.topAbove(line, part, margin, false);
-			if (this.rowsBetween(top, line) + end > height - 1) {
-				top = this.topAbove(line, part, margin, true);
-			}
-			if (top < this.top || this.skip > 0) {
-				this.top = top;
-				this.skip = 0;
-			}
-		}
-		if (this.top === line) {
-			const row = part - this.skip;
-			if (row > height - 1) {
-				this.skip = part - (height - 1);
-			} else if (row < 0) {
-				this.skip = part;
-			}
-		}
-	}
-
-	rowsAfter(line: number, limit: number): number {
-		let rows = 0;
-		for (let next = Folding.nextRow(this, line);
-			next <= this.last && rows < limit;
-			next = Folding.nextRow(this, next)) {
-			rows += this.lineHeight(next);
-		}
-		return Math.min(rows, limit);
-	}
-
-	cursorRows(scrolloff: number): {
-		screen: ScreenRow[];
-		low: number;
-		high: number;
-	} {
-		const screen = this.screenRows();
-		const content = Math.max(
-			1,
-			screen.filter((row) => row.line <= this.last).length,
-		);
-		const final = screen[content - 1];
-		const ends =
-			final.line === Folding.rowStart(this, this.last) &&
-			final.part === this.lineHeight(final.line) - 1;
-		const low = this.top === 0 && this.skip === 0
-			? 0
-			: Math.min(this.topMargin(scrolloff), content - 1);
-		const high = Math.max(
-			low,
-			ends ? content - 1 : Math.min(content - 1, this.height - 1 - scrolloff),
-		);
-		return {screen, low, high};
-	}
-
-	topAbove(line: number, part: number, want: number, atMost: boolean): number {
-		let top = Folding.rowStart(this, line);
-		let rows = part;
-		while (top > 0 && rows < want) {
-			const previous = Folding.rowStart(this, top - 1);
-			const size = this.lineHeight(previous);
-			if (atMost && rows + size > want) {
-				break;
-			}
-			top = previous;
-			rows += size;
-		}
-		return top;
-	}
-
-	lastTop(): number {
-		const last = Folding.rowStart(this, this.last);
-		return this.topAbove(
-			last,
-			0,
-			Math.max(0, this.height - this.lineHeight(last)),
-			true,
-		);
-	}
-
-	wrapStarts(line: number): number[] {
-		const text = this.lines[line];
-		if (!this.wraps || text === undefined || Folding.isFoldMarker(this, line)) {
-			return [0];
-		}
-		const width = this.textWidth();
-		const {tabstop} = this.options;
-		const key = `${width}\u0000${tabstop}\u0000${text}`;
-		let starts = this.wrapCache.get(key);
-		if (!starts) {
-			starts = wrapText(text, width, tabstop);
-			if (this.wrapCache.size > 4096) {
-				this.wrapCache.clear();
-			}
-			this.wrapCache.set(key, starts);
-		}
-		return starts;
-	}
-
-	lineHeight(line: number): number {
-		return line > this.last
-			? 1
-			: this.rowsAbove(line).length +
-				this.wrapStarts(line).length +
-				this.rowsBelow(line).length;
-	}
-
-	partOf(line: number, col: number): number {
-		const starts = this.wrapStarts(line);
-		let part = 0;
-		while (part + 1 < starts.length && starts[part + 1] <= col) {
-			part++;
-		}
-		return part;
-	}
-
-	// The row of a column within its line's rows, deleted lines included.
-	rowIn(line: number, col: number): number {
-		return this.rowsAbove(line).length + this.partOf(line, col);
-	}
-
-	rowsBetween(from: number, to: number): number {
-		if (to < from) {
-			return -this.rowsBetween(to, from);
-		}
-		if (!this.wraps && this.bare()) {
-			return Folding.rowCount(this, from, to);
-		}
-		let rows = 0;
-		for (let line = from;
-			line < to && line <= this.last;
-			line = Folding.nextRow(this, line)) {
-			rows += this.lineHeight(line);
-		}
-		return rows;
-	}
-
-	cursorRow(): number {
-		const {line, col} = this.cursor;
-		return this.rowsBetween(this.top, Folding.rowStart(this, line)) -
-			this.skip +
-			this.rowIn(line, col);
-	}
-
-	screenRows(): ScreenRow[] {
-		const rows: ScreenRow[] = [];
-		const height = Math.max(1, this.height);
-		let line = this.top;
-		let part = this.skip;
-		while (rows.length < height) {
-			if (line > this.last) {
-				rows.push({line, part: 0, from: 0, to: 0});
-				line++;
-				continue;
-			}
-			const starts = this.wrapStarts(line);
-			const length = this.lines[line].length;
-			const above = this.rowsAbove(line);
-			const below = this.rowsBelow(line);
-			const size = above.length + starts.length + below.length;
-			for (; part < size && rows.length < height; part++) {
-				const at = part - above.length;
-				if (at < 0) {
-					rows.push({line, part, from: 0, to: 0, between: above[part]});
-				} else if (at < starts.length) {
-					rows.push({
-						line,
-						part,
-						from: starts[at],
-						to: starts[at + 1] ?? length,
-					});
-				} else {
-					rows.push({
-						line,
-						part,
-						from: length,
-						to: length,
-						between: below[at - starts.length],
-					});
-				}
-			}
-			part = 0;
-			line = Folding.nextRow(this, line);
-		}
-		return rows;
-	}
-
-	lineAtRow(top: number, row: number): number {
-		let rows = row;
-		for (let line = top;
-			line <= this.last;
-			line = Folding.nextRow(this, line)) {
-			const size = this.lineHeight(line);
-			if (rows < size) {
-				return line;
-			}
-			rows -= size;
-		}
-		return this.last + 1;
-	}
-
-	header(): {lines: number[]; skipped: number} {
-		return this.skip
-			? {lines: [], skipped: 0}
-			: this.stickyLines(this.top, Math.min(MAX_STICKY, this.cursorRow()));
-	}
-
-	stickyLines(
-		top = this.top,
-		room = MAX_STICKY,
-	): {lines: number[]; skipped: number} {
-		if (
-			!this.options.stickyscroll ||
-			!this.syntax ||
-			!this.filetype ||
-			top <= 0 ||
-			room <= 0
-		) {
-			return {lines: [], skipped: 0};
-		}
-		this.parsed.setFiletype(this.filetype);
-		this.parsed.update(this.lines, this.revision);
-		// Each row of the header covers a line, or a closed fold, and holds a
-		// block only while the block goes on past it. So the header grows by
-		// a row as a block's first line slides under it, and gives the row
-		// back as the closing line arrives, without its other rows changing.
-		const limit = Math.min(room, MAX_STICKY);
-		let rows = 0;
-		let around: Array<{from: number; end: number}> = [];
-		for (; rows < limit; rows++) {
-			const line = this.lineAtRow(top, rows);
-			const next = Folding.nextRow(this, line);
-			const blocks = this.parsed.contextRanges(line)
-				.filter((block) => block.end >= next);
-			if (blocks.length <= rows) {
-				break;
-			}
-			around = blocks;
-		}
-		if (!rows) {
-			return {lines: [], skipped: 0};
-		}
-		// A full header can have more blocks than rows, counting one whose
-		// first line it covers, and then leaves out the middle ones. One
-		// with a row to spare has only let go of blocks that end on the
-		// first line below it.
-		const below = this.lineAtRow(top, rows);
-		if (rows === limit) {
-			const held = new Set(around.map((block) => block.from));
-			around.push(
-				...this.parsed.contextRanges(below)
-					.filter((block) => !held.has(block.from)),
-			);
-			around.sort((a, b) => a.from - b.from);
-		} else {
-			around.length = rows;
-		}
-		const all = around.map((block) => block.from);
-		const lines = all.length > rows
-			? [all[0], ...all.slice(all.length - rows + 1)]
-			: all;
-		return {lines, skipped: all.length - lines.length};
-	}
-
-	topMargin(scrolloff: number): number {
-		if (!this.options.stickyscroll || !this.syntax || !this.filetype) {
-			return scrolloff;
-		}
-		this.parsed.setFiletype(this.filetype);
-		return this.parsed.parses
-			? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2))
-			: scrolloff;
-	}
-
-	screenStep(p: Pos, sign: number, count: number): Pos | null {
-		const {tabstop} = this.options;
-		let line = p.line;
-		let part = this.partOf(line, p.col);
-		const here = this.lines[line];
-		const goal = this.screenGoal;
-		const offset = goal && goal.line === p.line && goal.col === p.col
-			? goal.offset
-			: displayCol(here, p.col, tabstop) -
-				displayCol(here, this.wrapStarts(line)[part], tabstop);
-		let moved = false;
-		for (let i = 0; i < count; i++) {
-			if (sign > 0) {
-				if (part + 1 < this.wrapStarts(line).length) {
-					part++;
-				} else if (Folding.rowEnd(this, line) < this.last) {
-					line = Folding.nextRow(this, line);
-					part = 0;
-				} else {
-					break;
-				}
-			} else if (part > 0) {
-				part--;
-			} else if (Folding.rowStart(this, line) > 0) {
-				line = Folding.rowStart(this, Folding.rowStart(this, line) - 1);
-				part = this.wrapStarts(line).length - 1;
-			} else {
-				break;
-			}
-			moved = true;
-		}
-		if (!moved) {
-			return null;
-		}
-		const text = this.lines[line];
-		const starts = this.wrapStarts(line);
-		const base = displayCol(text, starts[part], tabstop);
-		const end = part + 1 < starts.length
-			? starts[part + 1] - 1
-			: Math.max(0, text.length - 1);
-		const col = Math.max(
-			starts[part],
-			Math.min(end, colFromDisplay(text, base + offset, tabstop)),
-		);
-		this.screenGoal = {line, col, offset};
-		return {line, col};
-	}
-
-	wantCol(line: number): number {
-		const text = this.lines[line];
-		const insert = this.mode === "insert" || this.mode === "replace";
-		const max = insert ? text.length : Math.max(0, text.length - 1);
-		return Math.min(max, colFromDisplay(text, this.want, this.options.tabstop));
-	}
-
 	afterCommand(): void {
 		if (this.keepWant) {
 			this.keepWant = false;
 		} else {
-			this.clampCursor();
+			Screen.clampCursor(this);
 			this.want = displayCol(
 				this.lines[this.cursor.line],
 				this.cursor.col,
@@ -3213,13 +2724,13 @@ export class Editor {
 			if (stillHere()) {
 				action();
 				Folding.settleFolds(this);
-				this.clampCursor();
+				Screen.clampCursor(this);
 				this.want = displayCol(
 					this.lines[this.cursor.line],
 					this.cursor.col,
 					this.options.tabstop,
 				);
-				this.fixView();
+				Screen.fixView(this);
 			}
 			host.redraw?.();
 		};
@@ -3424,7 +2935,7 @@ export class Editor {
 		this.change();
 		this.lines = next;
 		this.closeChange();
-		this.clampCursor();
+		Screen.clampCursor(this);
 		return true;
 	}
 
@@ -3646,7 +3157,7 @@ export class Editor {
 							return;
 						}
 					this.top = Math.min(
-						this.lastTop(),
+						Screen.lastTop(this),
 						Folding.moveRows(this, this.top, sign * amount),
 					);
 					this.skip = 0;
@@ -3664,7 +3175,7 @@ export class Editor {
 						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
 						const page = Math.max(1, this.height - 2) * n;
 					this.top = Math.min(
-						this.lastTop(),
+						Screen.lastTop(this),
 						Folding.moveRows(this, this.top, sign * page),
 					);
 					this.skip = 0;
@@ -3689,18 +3200,26 @@ export class Editor {
 							this.options.scrolloff,
 							Math.floor((this.height - 1) / 2),
 						);
-						const size = this.lineHeight(Folding.rowStart(this, line));
+						const size = Screen.lineHeight(this, Folding.rowStart(this, line));
 						if (key === "zz" || key === "z.") {
-						this.top = this.topAbove(
+						this.top = Screen.topAbove(
+							this,
 							line,
 							0,
 							Math.floor((this.height - size) / 2),
 							true,
 						);
 						} else if (key === "zt" || key === "z<CR>") {
-						this.top = this.topAbove(line, 0, this.topMargin(scrolloff), false);
+						this.top = Screen.topAbove(
+							this,
+							line,
+							0,
+							Screen.topMargin(this, scrolloff),
+							false,
+						);
 						} else {
-						this.top = this.topAbove(
+						this.top = Screen.topAbove(
+							this,
 							line,
 							0,
 							Math.max(0, this.height - size - scrolloff),
@@ -4642,7 +4161,7 @@ export class Editor {
 			}
 		}
 		this.options.tabstop = tabstop;
-		this.clampCursor();
+		Screen.clampCursor(this);
 	}
 
 	makeIndent(width: number): string {
@@ -4882,7 +4401,7 @@ export class Editor {
 			this.setJump();
 		}
 		this.cursor = motion.vertical
-			? {line: to.line, col: this.wantCol(to.line)}
+			? {line: to.line, col: Screen.wantCol(this, to.line)}
 			: to;
 		if (motion.vertical) {
 			this.keepWant = true;

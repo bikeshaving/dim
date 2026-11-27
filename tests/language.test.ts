@@ -4,6 +4,7 @@ import {test} from "node:test";
 import * as Buffers from "../src/buffers.ts";
 import {Editor, type Host} from "../src/editor.ts";
 import type {LocationKind, TextEdit} from "../src/lsp.ts";
+import * as Screen from "../src/screen.ts";
 
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 
@@ -77,7 +78,7 @@ function editor(): {
 		],
 	};
 	const dim = new Editor(host);
-	dim.setSize(80, 23);
+	Screen.setSize(dim, 80, 23);
 	dim.open("a.ts");
 	return {dim, kinds, started, formats};
 }

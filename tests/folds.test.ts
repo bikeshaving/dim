@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
 import {Folds, indentFolds, patchLines} from "../src/folds.ts";
+import * as Screen from "../src/screen.ts";
 
 const host: Host = {
 	read: () => undefined,
@@ -14,7 +15,7 @@ const host: Host = {
 
 function edit(text: string, keys: string, height = 23): Editor {
 	const editor = new Editor(host);
-	editor.setSize(80, height);
+	Screen.setSize(editor, 80, height);
 	editor.load(text);
 	editor.feedKeys(keys);
 	return editor;
@@ -353,7 +354,7 @@ test("H, M and L count rows", () => {
 
 test("the ruler counts rows", () => {
 	const editor = edit(PLAIN, ":3,35fold<CR>:1<CR>", 10);
-	assert.equal(editor.ruler().percent, "All");
+	assert.equal(Screen.ruler(editor).percent, "All");
 });
 
 test("a new file drops the old folds", () => {
@@ -598,7 +599,7 @@ test("the header gives a row back as a block's closing line arrives, and its oth
 	].join("\n");
 	const editor = typed(text, "", "typescript");
 	const at = (top: number): number[] => {
-		const {lines, skipped} = editor.stickyLines(top);
+		const {lines, skipped} = Screen.stickyLines(editor, top);
 		assert.equal(skipped, 0, `top ${top}`);
 		return lines;
 	};
@@ -632,7 +633,7 @@ test("a full header turns by one block at a time through closing lines", () => {
 	].join("\n");
 	const editor = typed(text, "", "typescript");
 	const seen = [1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((top) => {
-		const {lines, skipped} = editor.stickyLines(top);
+		const {lines, skipped} = Screen.stickyLines(editor, top);
 		return `${lines.join(" ")}+${skipped}`;
 	});
 	assert.deepEqual(seen, [
@@ -666,9 +667,9 @@ test("a shrunken header keeps the outermost line, and the cursor keeps room for 
 	].join("\n");
 	const editor = typed(text, "", "typescript");
 	editor.top = 10;
-	assert.deepEqual(editor.stickyLines(10, 1).lines, [0]);
-	assert.deepEqual(editor.stickyLines(10, 2).lines, [0, 3]);
-	assert.deepEqual(editor.stickyLines(10, 3).lines, [0, 2, 3]);
+	assert.deepEqual(Screen.stickyLines(editor, 10, 1).lines, [0]);
+	assert.deepEqual(Screen.stickyLines(editor, 10, 2).lines, [0, 3]);
+	assert.deepEqual(Screen.stickyLines(editor, 10, 3).lines, [0, 2, 3]);
 	editor.feedKeys(`G${"<C-e>".repeat(20)}`);
 	editor.feedKeys("k");
 	assert.equal(editor.cursor.line, 46);

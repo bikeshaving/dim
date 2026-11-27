@@ -7,6 +7,7 @@ import {resolve} from "node:path";
 import type {Editor, KeyReader, Motion} from "./editor.ts";
 import * as Folding from "./folding.ts";
 import type {Diagnostic} from "./lsp.ts";
+import * as Screen from "./screen.ts";
 import {
 	before,
 	charClass,
@@ -127,7 +128,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			move: (p, c, op) =>
 				(editor.wraps
-					? editor.screenStep(p, sign, c ?? 1)
+					? Screen.screenStep(editor, p, sign, c ?? 1)
 					: vertical(editor, sign).move(p, c, op)),
 		};
 	},
@@ -350,9 +351,9 @@ export const motions: Record<string, MotionKey> = {
 					editor.options.scrolloff,
 					Math.floor((editor.height - 1) / 2),
 				);
-				const {screen, low, high} = editor.cursorRows(scrolloff);
+				const {screen, low, high} = Screen.cursorRows(editor, scrolloff);
 				const shown = screen.filter((row) => row.line <= editor.last);
-				const bottom = screen[editor.cursorRows(0).high].line;
+				const bottom = screen[Screen.cursorRows(editor, 0).high].line;
 				let line: number;
 				if (key === "H") {
 					line = Math.max(
@@ -600,7 +601,7 @@ export const motions: Record<string, MotionKey> = {
 			kind: key === "g$" ? "inclusive" : "exclusive",
 			move: (p) => {
 				const text = editor.lines[p.line];
-				const starts = editor.wrapStarts(p.line);
+				const starts = Screen.wrapStarts(editor, p.line);
 				const part = starts.findLastIndex((start) => start <= p.col);
 				const from = starts[part];
 				const to = starts[part + 1] ?? text.length;
@@ -616,7 +617,7 @@ export const motions: Record<string, MotionKey> = {
 							colFromDisplay(
 								text,
 								displayCol(text, from, tabstop) +
-								Math.floor(editor.textWidth() / 2),
+								Math.floor(Screen.textWidth(editor) / 2),
 								tabstop,
 							),
 						),

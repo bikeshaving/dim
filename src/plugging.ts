@@ -27,6 +27,7 @@ import type {
 	Buffer as PluginBuffer,
 	Sign,
 } from "./plugin.ts";
+import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import {movedOffset, offsetOf, posAt} from "./text.ts";
 import * as Windows from "./windows.ts";
@@ -167,22 +168,22 @@ export function pluginCommand(
 export function held<T>(editor: Editor, run: () => T): T {
 	const record = Windows.windowById(editor, editor.shown).buffer;
 	const {line, col} = editor.cursor;
-	const want = editor.cursorRow();
+	const want = Screen.cursorRow(editor);
 	const done = run();
 	editor.generation++;
 	if (
 		record !== Windows.windowById(editor, editor.shown).buffer ||
 		line !== editor.cursor.line ||
 		col !== editor.cursor.col ||
-		editor.cursorRow() === want
+		Screen.cursorRow(editor) === want
 	) {
 		return done;
 	}
 	let top = Folding.rowStart(editor, line);
-	let rows = editor.rowIn(line, col);
+	let rows = Screen.rowIn(editor, line, col);
 	while (top > 0 && rows < want) {
 		top = Folding.rowStart(editor, top - 1);
-		rows += editor.lineHeight(top);
+		rows += Screen.lineHeight(editor, top);
 	}
 	editor.top = top;
 	editor.skip = Math.max(0, rows - want);
@@ -429,12 +430,12 @@ export function pluginBuffer(
 				}
 				editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
 				editor.closeChange();
-				editor.clampCursor();
+				Screen.clampCursor(editor);
 			});
 			for (const id of following) {
 				Windows.withWindow(dim, id, () => {
 					dim.cursor = {line: dim.last, col: 0};
-					dim.fixView();
+					Screen.fixView(dim);
 				});
 			}
 		},
@@ -512,7 +513,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 			if (options?.line !== undefined) {
 				editor.top = 0;
 			}
-			editor.clampCursor();
+			Screen.clampCursor(editor);
 			return pluginBuffer(editor, buffer, name);
 		},
 		list: (command, places, options) => {

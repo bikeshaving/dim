@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Screen from "../src/screen.ts";
 import * as Windows from "../src/windows.ts";
 
 const host: Host = {
@@ -16,7 +17,7 @@ const host: Host = {
 
 function editor(): Editor {
 	const made = new Editor(host);
-	made.setSize(80, 23);
+	Screen.setSize(made, 80, 23);
 	made.open("a.txt");
 	return made;
 }

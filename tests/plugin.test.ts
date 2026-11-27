@@ -11,6 +11,7 @@ import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import github from "../src/plugins/github.ts";
 import {graph, log as logPlugin} from "../src/plugins/log.ts";
+import * as Screen from "../src/screen.ts";
 import * as Series from "../src/series.ts";
 
 function editorWith(
@@ -29,17 +30,19 @@ function editorWith(
 		...more,
 	};
 	const editor = new Editor(host);
-	editor.setSize(80, 23);
+	Screen.setSize(editor, 80, 23);
 	Plugging.plug(editor, plugins);
 	editor.open(Object.keys(files)[0]);
 	return editor;
 }
 
 const shown = (editor: Editor): string[] =>
-	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
-		row.between
-			? `| ${row.between.text}`
-			: editor.lines[row.line].slice(row.from, row.to));
+	Screen.screenRows(editor)
+		.filter((row) => row.line <= editor.last)
+		.map((row) =>
+			row.between
+				? `| ${row.between.text}`
+				: editor.lines[row.line].slice(row.from, row.to));
 
 // A row of the log in a pane 80 across: the hash ends it at the pane's edge.
 const logged = (lead: string, subject: string, end: string): string => lead +
@@ -88,7 +91,7 @@ test("rows a plugin gives are drawn between lines, and the cursor steps over the
 		"| two has a note",
 		"three",
 	]);
-	assert.equal(editor.lineHeight(1), 3);
+	assert.equal(Screen.lineHeight(editor, 1), 3);
 	editor.feedKeys("jj");
 	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys("ggjdd");
@@ -585,7 +588,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	]);
 	// It's a table: no line is wrapped or numbered.
 	editor.feedKeys(":set number<CR>");
-	assert.equal(editor.gutterWidth(), 0);
+	assert.equal(Screen.gutterWidth(editor), 0);
 	assert.equal(editor.wraps, false);
 	// A page is read, not written: nothing typed changes it.
 	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");

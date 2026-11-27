@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
+import * as Screen from "../src/screen.ts";
 import {detectIndent} from "../src/text.ts";
 
 interface FakeHost extends Host {
@@ -194,7 +195,7 @@ test("dot repeats a visual change on the same amount of text", () => {
 
 test("scrolling keys work in visual mode and grow the selection", () => {
 	const editor = new Editor(fakeHost());
-	editor.setSize(40, 10);
+	Screen.setSize(editor, 40, 10);
 	editor.load(Array.from({length: 50}, (_, i) => `line ${i}`).join("\n"));
 	editor.feedKeys("V<C-d>");
 	assert.equal(editor.mode, "visual-line");
@@ -358,7 +359,7 @@ test("marks and jumps", () => {
 test("scrolling keeps the cursor in view", () => {
 	const text = Array.from({length: 100}, (_, i) => `line ${i + 1}`).join("\n");
 	const editor = edit(text, "");
-	editor.setSize(80, 20);
+	Screen.setSize(editor, 80, 20);
 	editor.feedKeys("50G");
 	assert.ok(
 		editor.cursor.line >= editor.top && editor.cursor.line < editor.top + 20,
@@ -374,16 +375,16 @@ test("scrolling keeps the cursor in view", () => {
 	assert.equal(editor.cursor.line, 11);
 	editor.feedKeys("G");
 	assert.equal(editor.top, 80);
-	assert.equal(editor.ruler().percent, "Bot");
+	assert.equal(Screen.ruler(editor).percent, "Bot");
 });
 
 test("ruler", () => {
 	const editor = edit("\tab\n\n", ":set ts=8<CR>");
-	assert.equal(editor.ruler().position, "1,1-8");
+	assert.equal(Screen.ruler(editor).position, "1,1-8");
 	editor.feedKeys("l");
-	assert.equal(editor.ruler().position, "1,2-9");
+	assert.equal(Screen.ruler(editor).position, "1,2-9");
 	editor.feedKeys("j");
-	assert.equal(editor.ruler().position, "2,0-1");
+	assert.equal(Screen.ruler(editor).position, "2,0-1");
 });
 
 test("j and k keep the display column across tabs", () => {
@@ -395,7 +396,7 @@ test("j and k keep the display column across tabs", () => {
 
 test("a short file never scrolls above the first line", () => {
 	const editor = edit("a\nb\nc\nd\ne", "");
-	editor.setSize(80, 7);
+	Screen.setSize(editor, 80, 7);
 	editor.feedKeys("G");
 	assert.equal(editor.top, 0);
 	editor.feedKeys("ox<Esc>");
@@ -466,7 +467,7 @@ test(":retab converts tabs and spaces", () => {
 
 test("scrolling back to a tab shows the whole tab", () => {
 	const editor = edit(`\t${"x".repeat(100)}`, "");
-	editor.setSize(40, 10);
+	Screen.setSize(editor, 40, 10);
 	editor.feedKeys("$0");
 	assert.equal(editor.left, 0);
 });
@@ -909,7 +910,7 @@ test(":! runs a shell command, filters lines through one, and :r reads its outpu
 			: {output: "sh: nope: not found\n", ok: false};
 	};
 	const editor = new Editor(host);
-	editor.setSize(80, 23);
+	Screen.setSize(editor, 80, 23);
 	editor.open("a.txt");
 	editor.feedKeys(":%!sort<CR>");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);

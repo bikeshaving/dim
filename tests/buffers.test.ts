@@ -3,6 +3,7 @@ import {test} from "node:test";
 
 import * as Buffers from "../src/buffers.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import * as Screen from "../src/screen.ts";
 import * as Tabs from "../src/tabs.ts";
 
 const files: Record<string, string> = {
@@ -27,7 +28,7 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 		cwd: () => "/p",
 	};
 	const dim = new Editor(host);
-	dim.setSize(80, 23);
+	Screen.setSize(dim, 80, 23);
 	dim.open("a.txt");
 	return {dim, written, quits};
 }

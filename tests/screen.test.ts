@@ -3,6 +3,7 @@ import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
+import * as Screen from "../src/screen.ts";
 
 const host: Host = {
 	read: () => undefined,
@@ -111,14 +112,14 @@ const KEYS = [
 function check(editor: Editor): void {
 	const height = editor.height;
 	const last = editor.last;
-	const rows = editor.screenRows();
+	const rows = Screen.screenRows(editor);
 	assert.equal(rows.length, height, "the screen is full");
 	assert.equal(rows[0].line, editor.top, "the screen starts at the top line");
 	for (let i = 1; i < rows.length; i++) {
 		const [a, b] = [rows[i - 1], rows[i]];
 		if (a.line > last) {
 			assert.equal(b.line, a.line + 1, "rows past the end count up");
-		} else if (a.part + 1 < editor.lineHeight(a.line)) {
+		} else if (a.part + 1 < Screen.lineHeight(editor, a.line)) {
 			assert.deepEqual(
 				[b.line, b.part],
 				[a.line, a.part + 1],
@@ -148,7 +149,7 @@ function check(editor: Editor): void {
 		!fold || cursor <= fold.from + 1,
 		"the cursor isn't hidden in a fold",
 	);
-	const row = editor.cursorRow();
+	const row = Screen.cursorRow(editor);
 	assert.ok(row >= 0 && row < height, `the cursor is on screen (row ${row})`);
 	assert.equal(
 		rows[row].line,
@@ -162,16 +163,19 @@ function check(editor: Editor): void {
 		row < margin &&
 		rows[margin].line <= last
 	) {
-		const above = editor.lineHeight(Folding.rowStart(editor, editor.top - 1));
-		const part = editor.partOf(cursor, editor.cursor.col);
+		const above = Screen.lineHeight(
+			editor,
+			Folding.rowStart(editor, editor.top - 1),
+		);
+		const part = Screen.partOf(editor, cursor, editor.cursor.col);
 		const fits =
-			row - part + above + editor.lineHeight(cursor) - 1 <= height - 1;
+			row - part + above + Screen.lineHeight(editor, cursor) - 1 <= height - 1;
 		assert.ok(
 			!fits,
 			`the cursor is on row ${row}, though the line above the screen would fit`,
 		);
 	}
-	const {lines, skipped} = editor.header();
+	const {lines, skipped} = Screen.header(editor);
 	assert.ok(
 		row >= lines.length,
 		`the header (${lines.length} rows) covers the cursor on row ${row}`,
@@ -215,7 +219,8 @@ for (const wrap of [true, false]) {
 		for (let seed = 1; seed <= Number(process.env.SEEDS ?? 150); seed++) {
 			const next = random(seed);
 			const editor = new Editor(host);
-			editor.setSize(
+			Screen.setSize(
+				editor,
 				SIZES[seed % SIZES.length][0],
 				SIZES[seed % SIZES.length][1],
 			);
@@ -239,7 +244,7 @@ for (const wrap of [true, false]) {
 
 test("a wrapped line above nested blocks doesn't make the header repeat lines shown below it", () => {
 	const editor = new Editor(host);
-	editor.setSize(40, 12);
+	Screen.setSize(editor, 40, 12);
 	const long = `  "name": "${"a long description that wraps ".repeat(4)}",`;
 	const inner = Array.from({length: 30}, (_, i) => `      "k${i}": ${i},`);
 	editor.load(
@@ -259,9 +264,8 @@ test("a wrapped line above nested blocks doesn't make the header repeat lines sh
 	editor.feedKeys(":set ft=json<CR>6G");
 	for (let i = 0; i < 6; i++) {
 		editor.feedKeys("k");
-		const {lines} = editor.header();
-		const below = editor
-			.screenRows()
+		const {lines} = Screen.header(editor);
+		const below = Screen.screenRows(editor)
 			.slice(lines.length)
 			.map((row) => row.line);
 		assert.ok(

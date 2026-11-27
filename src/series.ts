@@ -11,6 +11,7 @@ import {
 	UP_KEYS,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Screen from "./screen.ts";
 import {firstNonBlank} from "./text.ts";
 
 export function setLead(editor: Editor, rows: number): void {
@@ -44,8 +45,8 @@ export function glimpse(
 		editor.height = room;
 		editor.skip = 0;
 		Folding.refold(editor);
-		editor.top = end ? editor.lastTop() : 0;
-		const rows = editor.screenRows()
+		editor.top = end ? Screen.lastTop(editor) : 0;
+		const rows = Screen.screenRows(editor)
 			.filter((row) => row.line <= editor.last)
 			.length;
 		// A file that ends above has its name over it only if all of it shows.
@@ -85,7 +86,7 @@ export function neighbours(editor: Editor): {
 	const spare = Math.max(0, room);
 	room =
 		editor.height -
-		editor.screenRows().filter((row) => row.line <= editor.last).length;
+		Screen.screenRows(editor).filter((row) => row.line <= editor.last).length;
 	for (let i = at + 1; i < editor.seriesHere.length && room > 1; i++) {
 		const part = glimpse(editor, editor.seriesHere[i], room - 1, false);
 		if (part) {
@@ -117,7 +118,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		return;
 	}
 	const lead = editor.lead || 0;
-	const used = editor.screenRows()
+	const used = Screen.screenRows(editor)
 		.filter((row) => row.line <= editor.last)
 		.length;
 	const page = editor.buffers.find((each) => each.page === path);
@@ -144,21 +145,22 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		// Its last row goes over the name of the file left.
 		const room = Math.max(0, lead - 1);
 		setLead(editor, 0);
-		editor.top = editor.topAbove(
+		editor.top = Screen.topAbove(
+			editor,
 			last,
 			0,
-			Math.max(0, room - editor.lineHeight(last)),
+			Math.max(0, room - Screen.lineHeight(editor, last)),
 			true,
 		);
 		if (editor.top === 0) {
 			setLead(
 				editor,
-				Math.max(0, room - editor.rowsBetween(0, editor.last + 1)),
+				Math.max(0, room - Screen.rowsBetween(editor, 0, editor.last + 1)),
 			);
 		}
 	}
 	editor.want = 0;
-	editor.fixView();
+	Screen.fixView(editor);
 	// The message line says which file this is now.
 	const series = editor.seriesHere;
 	editor.info(

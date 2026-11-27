@@ -5,6 +5,7 @@ import {resolve} from "node:path";
 
 import {Buffer, type BufferPlace} from "./buffer.ts";
 import {type Editor, listCommand, MAX_RECENT} from "./editor.ts";
+import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Windows from "./windows.ts";
 
@@ -46,7 +47,7 @@ export function useBuffer(editor: Editor, buffer: Buffer): void {
 	editor.left = place?.left ?? 0;
 	editor.expanded = [];
 	editor.alternate = old.number as number;
-	editor.clampCursor();
+	Screen.clampCursor(editor);
 	prune(editor);
 	if (editor.filename !== undefined) {
 		editor.remember(editor.filename);

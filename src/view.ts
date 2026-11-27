@@ -10,6 +10,7 @@ import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
+import * as Screen from "./screen.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -789,7 +790,11 @@ export function mountView(
 			setStyle(target.context, "right", `${mapWidth}ch`);
 			if (!covered) {
 				Windows.withWindow(editor, rect.id, () =>
-					editor.setSize(Math.max(1, rect.width - mapWidth), target.height));
+					Screen.setSize(
+						editor,
+						Math.max(1, rect.width - mapWidth),
+						target.height,
+					));
 				target.rowElements = rowsOf(
 					target.rows,
 					target.rowElements,
@@ -922,7 +927,7 @@ export function mountView(
 		const {tabstop, list, wrap} = editor.options;
 		const trailing = list ? source.replace(/ +$/, "").length : source.length;
 		const start = editor.left;
-		const end = wrap ? Infinity : start + editor.textWidth();
+		const end = wrap ? Infinity : start + Screen.textWidth(editor);
 		const offsets: number[] = [];
 		let out = "";
 		let column = 0;
@@ -1016,9 +1021,9 @@ export function mountView(
 		elements: HTMLElement[] = pane.rowElements,
 		main = true,
 	): void {
-		const gutter = editor.gutterWidth();
+		const gutter = Screen.gutterWidth(editor);
 		const top = editor.top;
-		const screen = editor.screenRows();
+		const screen = Screen.screenRows(editor);
 		if (main) {
 			pane.screen = screen;
 		}
@@ -1040,7 +1045,7 @@ export function mountView(
 		if (elements === pane.rowElements) {
 			shiftRows(screen);
 		}
-		const width = editor.textWidth();
+		const width = Screen.textWidth(editor);
 		const {tabstop} = editor.options;
 		const blank = gutter
 			? {
@@ -1504,7 +1509,11 @@ export function mountView(
 			? displayCol(editor.lines[line], at.from, editor.options.tabstop)
 			: 0;
 		const column =
-			x - Math.floor(box.left) - editor.gutterWidth() + editor.left + start;
+			x -
+			Math.floor(box.left) -
+			Screen.gutterWidth(editor) +
+			editor.left +
+			start;
 		return {line, column: Math.max(0, column)};
 	}
 
@@ -1697,7 +1706,7 @@ export function mountView(
 			"display",
 			ruler ? "flex" : "none",
 		);
-		const info = editor.ruler();
+		const info = Screen.ruler(editor);
 		setText(pane.position, info.position);
 		setText(pane.percent, info.percent);
 	}
@@ -1814,7 +1823,7 @@ export function mountView(
 			setText(position, "");
 			setText(percent, "");
 		} else {
-			const info = editor.ruler();
+			const info = Screen.ruler(editor);
 			setText(position, info.position);
 			setText(percent, info.percent);
 		}
@@ -1852,9 +1861,9 @@ export function mountView(
 	}
 
 	function renderContext(): void {
-		const {lines: visible, skipped} = editor.header();
+		const {lines: visible, skipped} = Screen.header(editor);
 		const marked = skipped && visible.length >= 2 ? 0 : -1;
-		const gutter = editor.gutterWidth();
+		const gutter = Screen.gutterWidth(editor);
 		const key =
 			visible
 				.map((line) =>
@@ -1862,7 +1871,7 @@ export function mountView(
 				)
 				.join("\u0001") +
 			`\u0002${skipped}` +
-			`\u0002${editor.left}\u0002${editor.textWidth()}\u0002${editor.revision}`;
+			`\u0002${editor.left}\u0002${Screen.textWidth(editor)}\u0002${editor.revision}`;
 		if (key === pane.contextKey) {
 			return;
 		}
@@ -1878,7 +1887,7 @@ export function mountView(
 				const code = index === marked ? out.trimEnd() : out;
 				const more = index === marked ? ` ··· ${skipped} more` : "";
 				const text = document.createTextNode(
-					`${code}${more}`.padEnd(editor.textWidth()),
+					`${code}${more}`.padEnd(Screen.textWidth(editor)),
 				);
 				const row = element(
 					"div",
@@ -2533,7 +2542,9 @@ export function mountView(
 		if (treePane.contains(event.target as Node)) {
 			Sidebar.scrollTree(editor, lines);
 		} else if (target) {
-			Windows.withWindow(editor, target.id, () => editor.scrollLines(lines));
+			Windows.withWindow(editor, target.id, () =>
+				Screen.scrollLines(editor, lines),
+			);
 		}
 		render();
 	});

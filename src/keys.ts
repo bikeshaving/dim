@@ -13,6 +13,7 @@ import {
 	samePlace,
 } from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Screen from "./screen.ts";
 import * as Tabs from "./tabs.ts";
 import {
 	charClass,
@@ -578,8 +579,8 @@ export const normal: Record<string, Key> = {
 											editor.message = undefined;
 										}
 										show();
-										editor.clampCursor();
-										editor.fixView();
+										Screen.clampCursor(editor);
+										Screen.fixView(editor);
 										editor.host.redraw?.();
 									};
 									action.run().then(
@@ -816,7 +817,7 @@ export const normal: Record<string, Key> = {
 				if (editor.wraps) {
 					return;
 				}
-				const width = editor.textWidth();
+				const width = Screen.textWidth(editor);
 				const column = displayCol(
 					editor.lines[editor.cursor.line],
 					editor.cursor.col,
