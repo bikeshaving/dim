@@ -833,6 +833,13 @@ export interface Shown {
 	viewing: string | undefined;
 }
 
+export interface ClipboardState {
+	text: string;
+	// The clipboard as last written or read, to tell when another program
+	// has put something new there.
+	copied: string | undefined;
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -927,10 +934,7 @@ export class Editor {
 	// What's remembered between commands: registers, the last change for a dot,
 	// the last search, and where the cursor has been in other files.
 	registers: Map<string, Register>;
-	clipboard: string;
-	// The clipboard as last written or read, to tell when another program
-	// has put something new there.
-	copied: string | undefined;
+	clipboard: ClipboardState;
 	search: SearchState;
 	session: SessionState;
 	insert: InsertState;
@@ -1020,8 +1024,7 @@ export class Editor {
 		};
 		this.blockToEnd = false;
 		this.registers = new Map<string, Register>();
-		this.clipboard = "unnamedplus";
-		this.copied = undefined;
+		this.clipboard = {text: "unnamedplus", copied: undefined};
 		this.search = {
 			highlight: true,
 			lastFind: undefined,
@@ -2358,7 +2361,7 @@ export class Editor {
 		if (!name || name === '"') {
 			if (kind === "yank") {
 				this.registers.set("0", register);
-				if (this.clipboard) {
+				if (this.clipboard.text) {
 					this.registers.set("+", register);
 					this.copy(register);
 				}
@@ -2377,22 +2380,22 @@ export class Editor {
 	}
 
 	copy(register: Register): void {
-		this.copied = register.text + (register.linewise ? "\n" : "");
-		this.host.copy?.(this.copied);
+		this.clipboard.copied = register.text + (register.linewise ? "\n" : "");
+		this.host.copy?.(this.clipboard.copied);
 	}
 
 	// Text copied in another program since the clipboard was last written
 	// or read becomes the + register, and the unnamed one with it.
 	readClipboard(): void {
 		const text = this.host.clipboard?.();
-		if (!text || text === this.copied) {
+		if (!text || text === this.clipboard.copied) {
 			return;
 		}
-		this.copied = text;
+		this.clipboard.copied = text;
 		const linewise = text.endsWith("\n");
 		const register = {text: linewise ? text.slice(0, -1) : text, linewise};
 		this.registers.set("+", register);
-		if (this.clipboard) {
+		if (this.clipboard.text) {
 			this.registers.set('"', register);
 		}
 	}
@@ -2401,7 +2404,7 @@ export class Editor {
 		if (name === "*") {
 			name = "+";
 		}
-		if (name === "+" || (name === '"' && this.clipboard)) {
+		if (name === "+" || (name === '"' && this.clipboard.text)) {
 			this.readClipboard();
 		}
 		const fixed = name === "%"

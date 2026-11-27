@@ -696,9 +696,9 @@ export function set(editor: Editor, arg: string): void {
 	const clipboard = /^(?:clipboard|cb)(\?|=(.*))?$/.exec(arg);
 	if (clipboard) {
 		if (clipboard[1] === undefined || clipboard[1] === "?") {
-			editor.info(`  clipboard=${editor.clipboard}`);
+			editor.info(`  clipboard=${editor.clipboard.text}`);
 		} else if (["", "unnamed", "unnamedplus"].includes(clipboard[2])) {
-			editor.clipboard = clipboard[2];
+			editor.clipboard.text = clipboard[2];
 		} else {
 			editor.error(
 				`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`,
