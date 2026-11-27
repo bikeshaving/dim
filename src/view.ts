@@ -9,6 +9,7 @@ import {
 import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
+import * as Plugging from "./plugging.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
@@ -882,7 +883,7 @@ export function mountView(
 			: notes.some((note) => note.severity === "warning")
 			? " note-warning"
 			: "";
-		const sign = editor.sign(line);
+		const sign = Plugging.sign(editor, line);
 		return {
 			text: padded,
 			className: `nr${current ? " current" : ""}${severity}`,
@@ -1114,7 +1115,7 @@ export function mountView(
 			const wrapped = at.from > 0;
 			let label = wrapped ? blank : gutterLabel(line, gutter);
 			if (blank && wrapped) {
-				const sign = editor.sign(line);
+				const sign = Plugging.sign(editor, line);
 				if (sign === "add" || sign === "change") {
 					label = {...blank, sign: SIGNS[sign], signClass: `sign-${sign}`};
 				}
@@ -1265,7 +1266,7 @@ export function mountView(
 		};
 
 		for (const line of rows.keys()) {
-			for (const [group, from, to] of editor.marksOn(line)) {
+			for (const [group, from, to] of Plugging.marksOn(editor, line)) {
 				mark(group, line, from, to);
 			}
 		}
@@ -1680,7 +1681,7 @@ export function mountView(
 			? RULER_WIDTH
 			: 0;
 		// What plugins have to say about the buffer, its branch among it.
-		const shown = editor.pluginStatus();
+		const shown = Plugging.pluginStatus(editor);
 		const branch = shown && width >= name.length + shown.length + 2 + ruler
 			? shown
 			: "";
@@ -1753,7 +1754,7 @@ export function mountView(
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = editor.picker || split ? "" : editor.pluginStatus();
+		const branch = editor.picker || split ? "" : Plugging.pluginStatus(editor);
 		let showBranch = true;
 		let showRuler = !split;
 		let showKeys = true;

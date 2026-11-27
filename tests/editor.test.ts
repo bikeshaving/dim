@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import {detectIndent} from "../src/text.ts";
 
@@ -1422,7 +1423,7 @@ test("history, places and undo come back in the next run", () => {
 		};
 		host.files = files;
 		const editor = new Editor(host);
-		editor.plug({
+		Plugging.plug(editor, {
 			git: gitPlugin({
 				base: () => undefined,
 				branch: () => undefined,

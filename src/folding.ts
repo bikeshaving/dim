@@ -5,6 +5,7 @@
 import {OPEN_ALL_LEVEL} from "./buffer.ts";
 import {type Editor, TREE} from "./editor.ts";
 import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
+import * as Plugging from "./plugging.ts";
 import type {Folded} from "./plugin.ts";
 import {displayCol} from "./text.ts";
 
@@ -169,7 +170,7 @@ export function givenFolds(editor: Editor): Folded[] | undefined {
 	}
 	return editor.foldmethod === "manual"
 		? undefined
-		: editor.gather<Folded[]>("folds")[0];
+		: Plugging.gather<Folded[]>(editor, "folds")[0];
 }
 
 export function ensureFolds(editor: Editor): void {

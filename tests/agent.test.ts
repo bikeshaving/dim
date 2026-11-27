@@ -4,6 +4,7 @@ import {fileURLToPath} from "node:url";
 
 import {Agent} from "../src/acp.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import * as Plugging from "../src/plugging.ts";
 import {agent as agentPlugin} from "../src/plugins/agent.ts";
 
 const FAKE = fileURLToPath(new URL("fake-acp.mjs", import.meta.url));
@@ -36,7 +37,7 @@ function editor(t: {after(fn: () => void): void}): {
 		}
 	});
 	const dim = new Editor(host);
-	dim.plug({
+	Plugging.plug(dim, {
 		agent: agentPlugin({
 			connect(client) {
 				const agent =

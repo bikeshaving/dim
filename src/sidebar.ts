@@ -21,6 +21,7 @@ import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
 import type {PickerItem} from "./picker.ts";
+import * as Plugging from "./plugging.ts";
 import * as Tabs from "./tabs.ts";
 import {displayCol, escapeVim} from "./text.ts";
 import {
@@ -43,7 +44,7 @@ export function openTree(editor: Editor, dir?: string, fresh = false): void {
 		editor.tree.setRoot(root);
 		editor.tree.cursor = editor.tree.rootIndex();
 	}
-	editor.tell("refresh");
+	Plugging.tell(editor, "refresh");
 	editor.treeOpen = true;
 	Windows.focusPane(editor, "tree");
 	takeTreeError(editor);
@@ -170,7 +171,7 @@ export function treeMarks(
 		if (row.node.more) {
 			marks.push(["collapsed", info.name, end]);
 		} else {
-			const tone = editor.fileTone(row.node.path);
+			const tone = Plugging.fileTone(editor, row.node.path);
 			if (tone) {
 				marks.push([`git-${tone}`, info.name, end]);
 			}
@@ -318,7 +319,7 @@ export function treeKey(editor: Editor, key: string): void {
 		editor.runSearch();
 	}
 	if (!waiting && !selecting && (key === "r" || key === "R")) {
-		editor.tell("refresh");
+		Plugging.tell(editor, "refresh");
 	}
 }
 
@@ -628,7 +629,7 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			openTree(editor, editor.cwd());
 			return;
 		case "treerefresh":
-			editor.tell("refresh");
+			Plugging.tell(editor, "refresh");
 			editor.tree?.refreshAll();
 			takeTreeError(editor);
 			return;

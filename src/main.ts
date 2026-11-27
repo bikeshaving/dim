@@ -32,6 +32,7 @@ import {Git} from "./git.ts";
 import {adopt, fillFields} from "./hot.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
 import {Picker} from "./picker.ts";
+import * as Plugging from "./plugging.ts";
 import type {Plugin} from "./plugin.ts";
 import {agent as agentPlugin} from "./plugins/agent.ts";
 import check from "./plugins/check.ts";
@@ -424,7 +425,7 @@ for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {
 	}
 }
 if (!kept) {
-	pluginErrors.push(...editor.plug(plugins));
+	pluginErrors.push(...Plugging.plug(editor, plugins));
 }
 const configError =
 	(!kept && existsSync(config) ? editor.source(config) : undefined) ??
@@ -449,7 +450,7 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
-	pluginErrors.push(...editor.plug(plugins));
+	pluginErrors.push(...Plugging.plug(editor, plugins));
 	editor.message = pluginErrors[0]
 		? {text: pluginErrors[0], error: true}
 		: {text: "Reloaded", error: false};

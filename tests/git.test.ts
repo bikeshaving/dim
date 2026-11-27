@@ -9,6 +9,7 @@ import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
 import {Git, searchPattern} from "../src/git.ts";
+import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin, type Source} from "../src/plugins/git.ts";
 
 test("diffLines finds added, changed and deleted lines", () => {
@@ -199,20 +200,20 @@ function gitEditor(
 	};
 	const editor = new Editor(host);
 	editor.setSize(80, 23);
-	editor.plug({git: gitPlugin(git)});
+	Plugging.plug(editor, {git: gitPlugin(git)});
 	editor.open("a.ts");
 	return {editor, staged};
 }
 
 test("the gutter marks changed lines and ]c [c move between them", () => {
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\nd\nnew\ne\n");
-	assert.equal(editor.pluginStatus(), "main");
-	assert.equal(editor.fileTone("/p/a.ts"), "changed");
-	assert.equal(editor.fileTone("/p"), "changed");
-	assert.equal(editor.fileTone("/p/b.ts"), undefined);
-	assert.equal(editor.sign(1), "change");
-	assert.equal(editor.sign(4), "add");
-	assert.equal(editor.sign(0), undefined);
+	assert.equal(Plugging.pluginStatus(editor), "main");
+	assert.equal(Plugging.fileTone(editor, "/p/a.ts"), "changed");
+	assert.equal(Plugging.fileTone(editor, "/p"), "changed");
+	assert.equal(Plugging.fileTone(editor, "/p/b.ts"), undefined);
+	assert.equal(Plugging.sign(editor, 1), "change");
+	assert.equal(Plugging.sign(editor, 4), "add");
+	assert.equal(Plugging.sign(editor, 0), undefined);
 	editor.feedKeys("]c");
 	assert.equal(editor.cursor.line, 1);
 	editor.feedKeys("]c");
@@ -223,8 +224,8 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 	assert.deepEqual(editor.lines, ["c", "d", "new", "e"]);
 	editor.feedKeys("u");
 	editor.feedKeys("ggOtop<Esc>");
-	assert.equal(editor.sign(0), "add");
-	assert.equal(editor.sign(2), "change");
+	assert.equal(Plugging.sign(editor, 0), "add");
+	assert.equal(Plugging.sign(editor, 2), "change");
 });
 
 test("<C-g> shows, undoes and stages one change", () => {
@@ -239,7 +240,7 @@ test("<C-g> shows, undoes and stages one change", () => {
 	]);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
-	assert.equal(editor.sign(1), undefined);
+	assert.equal(Plugging.sign(editor, 1), undefined);
 	editor.feedKeys("u");
 	assert.deepEqual(editor.lines, ["a", "B", "c"]);
 	editor.feedKeys("<C-g>r");
@@ -272,12 +273,12 @@ test(":diff marks the words a changed line gained, and hides the sign of lines s
 		"const text = reg.text;\nb\nc\nd\n",
 		"const end = reg.text;\nb\nd\n",
 	);
-	assert.deepEqual(editor.marksOn(0), []);
-	assert.equal(editor.sign(0), "change");
-	assert.equal(editor.sign(1), "delete");
+	assert.deepEqual(Plugging.marksOn(editor, 0), []);
+	assert.equal(Plugging.sign(editor, 0), "change");
+	assert.equal(Plugging.sign(editor, 1), "delete");
 	editor.feedKeys(":diff<CR>");
-	assert.deepEqual(editor.marksOn(0), [["diff-add", 6, 9]]);
-	assert.equal(editor.sign(1), undefined);
+	assert.deepEqual(Plugging.marksOn(editor, 0), [["diff-add", 6, 9]]);
+	assert.equal(Plugging.sign(editor, 1), undefined);
 	assert.deepEqual(editor.screenRows()[0].between?.marks, [
 		["diff-same", 0, 6],
 		["diff-same", 10, 22],
@@ -290,18 +291,18 @@ test(":diff saved and :diff opened compare with the buffer's own history", () =>
 	assert.deepEqual(editor.lines, ["xb"]);
 	assert.deepEqual(shown(editor), ["xb", "-c"]);
 	assert.equal(editor.message?.text, "1 change since the last save");
-	assert.equal(editor.pluginStatus(), "main, since last save");
+	assert.equal(Plugging.pluginStatus(editor), "main, since last save");
 	editor.feedKeys(":diff opened<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "xb"]);
-	assert.equal(editor.pluginStatus(), "main, since opened");
+	assert.equal(Plugging.pluginStatus(editor), "main, since opened");
 	editor.feedKeys("ccnew<Esc>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
 	editor.feedKeys(":diff 1h<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
-	assert.match(editor.pluginStatus(), /^main, since \d\d:\d\d$/);
+	assert.match(Plugging.pluginStatus(editor), /^main, since \d\d:\d\d$/);
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "new"]);
-	assert.equal(editor.pluginStatus(), "main");
+	assert.equal(Plugging.pluginStatus(editor), "main");
 	editor.feedKeys(":w<CR>:diff saved<CR>");
 	assert.deepEqual(shown(editor), ["new"]);
 });
@@ -457,7 +458,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 			cwd: () => dir,
 		});
 		editor.setSize(60, 30);
-		editor.plug({log: log(git), git: gitPlugin(git)});
+		Plugging.plug(editor, {log: log(git), git: gitPlugin(git)});
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
 		const page = (): string[] =>
@@ -540,12 +541,12 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.equal(editor.displayName, `[${short}]`);
 		assert.match(editor.lines.join("\n"), /Main moves/);
 		assert.deepEqual(editor.seriesHere, [short, `${short}:m.txt`]);
-		assert.equal(editor.pluginStatus(), `commit ${short}`);
+		assert.equal(Plugging.pluginStatus(editor), `commit ${short}`);
 		// Past the end of the first page is the file, every line of it new.
 		editor.feedKeys("Gj");
 		assert.equal(editor.displayName, `[${short}:m.txt]`);
 		assert.deepEqual(editor.lines, ["Main moves"]);
-		assert.equal(editor.sign(0), "add");
+		assert.equal(Plugging.sign(editor, 0), "add");
 		// It's a copy to read, and the log is a step back.
 		editor.feedKeys("x");
 		assert.match(editor.message?.text ?? "", /can't be changed/);

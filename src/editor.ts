@@ -26,13 +26,7 @@ import {
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
-import {
-	Buffer,
-	BUFFER_FIELDS,
-	type Ext,
-	nextRevision,
-	OPEN_ALL_LEVEL,
-} from "./buffer.ts";
+import {Buffer, BUFFER_FIELDS, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
 import {
 	commandNamed,
@@ -61,17 +55,8 @@ import type {
 } from "./lsp.ts";
 import {motions as motionKeys} from "./motions.ts";
 import {Picker, type PickerItem} from "./picker.ts";
-import type {
-	Between,
-	Dim,
-	Mark,
-	Note,
-	Plugged,
-	Plugin,
-	Buffer as PluginBuffer,
-	Row,
-	Sign,
-} from "./plugin.ts";
+import * as Plugging from "./plugging.ts";
+import type {Between, Note, Plugged, Row} from "./plugin.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
@@ -409,7 +394,7 @@ const INERT_OPTIONS = new Set([
 ]);
 
 // The commands read before the tables are, for <Tab> on the command line.
-const OWN_COMMANDS = [
+export const OWN_COMMANDS = [
 	"oldfiles",
 	"map",
 	"nmap",
@@ -523,7 +508,7 @@ interface Around {
 const NOTHING_AROUND: Around = {above: new Map(), below: new Map()};
 
 // A key a plugin binds, as the keys it's made of.
-interface Bound {
+export interface Bound {
 	keys: string[];
 	from: string;
 	run?: (count: number | undefined) => void | false;
@@ -1522,535 +1507,6 @@ export class Editor {
 		this.fixView();
 	}
 
-	// Takes these plugins, by name, in place of any it had. Each is a
-	// function that's given Dim and gives back what it adds. What went
-	// wrong with any of them is given back.
-	plug(plugins: Record<string, Plugin>): string[] {
-		const wrong: string[] = [];
-		this.plugged = [];
-		for (const [name, plugin] of Object.entries(plugins)) {
-			let made: Plugged;
-			try {
-				made = plugin(this.dimFor(name));
-			} catch (error) {
-				wrong.push(
-					`${name}: ${error instanceof Error ? error.message : String(error)}`,
-				);
-				continue;
-			}
-			const commands = {...made.commands};
-			for (const command of Object.keys(commands)) {
-				if (
-					OWN_COMMANDS.includes(command) ||
-					Object.hasOwn(ownCommands, command) ||
-					Object.hasOwn(vimCommands, command)
-				) {
-					wrong.push(`${name}: :${command} is Dim's own, and stays so`);
-					delete commands[command];
-				}
-			}
-			this.plugged.push({name, plugged: {...made, commands}});
-		}
-		this.bound = this.plugged.flatMap(({name, plugged}) => [
-			...Object.entries(plugged.keys ?? {})
-				.map(([
-					keys,
-					run,
-				]): Bound => ({keys: parseKeys(keys), from: name, run})),
-			...Object.entries(plugged.motions ?? {})
-				.map(([keys, move]): Bound => ({
-					keys: parseKeys(keys),
-					from: name,
-					move,
-				})),
-		]);
-		this.generation++;
-		if (wrong.length) {
-			this.error(wrong[0]);
-		}
-		return wrong;
-	}
-
-	// A plugin that throws says so, and isn't asked that question again.
-	ask<T>(
-		name: string,
-		what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined,
-		run: () => T,
-	): T | undefined {
-		try {
-			return run();
-		} catch (error) {
-			const from = this.plugged.find((each) => each.name === name);
-			if (from && what) {
-				delete from.plugged[what];
-			}
-			this.error(
-				`${name}: ${error instanceof Error ? error.message : String(error)}`,
-			);
-			return undefined;
-		}
-	}
-
-	// Lets plugins know of something that happened to the buffer in hand.
-	tell(what: "changed" | "opened" | "saved" | "refresh", edit?: Edit): void {
-		if (this.telling || !this.plugged.some(({plugged}) => plugged[what])) {
-			return;
-		}
-		this.telling = true;
-		try {
-			const record = Windows.windowById(this, this.shown).buffer;
-			for (const {name, plugged} of this.plugged) {
-				this.ask(
-					name,
-					what,
-					() => plugged[what]?.(this.pluginBuffer(record, name), edit as Edit),
-				);
-			}
-		} finally {
-			this.telling = false;
-		}
-		this.generation++;
-	}
-
-	pluginCommand(
-		name: string,
-		arg: string,
-		typed: {range?: [number, number]; bang: boolean},
-	): boolean {
-		// The capitalised spellings Dim's commands had still work.
-		const has = (each: string) =>
-			this.plugged.find(
-				({plugged}) => plugged.commands &&
-					Object.hasOwn(plugged.commands, each),
-			);
-		const from = has(name) ?? has((name = name.toLowerCase()));
-		if (!from) {
-			return false;
-		}
-		const settle = (): void => {
-			this.generation++;
-			this.host.redraw?.();
-		};
-		const done = this.held(() =>
-			this.ask(
-				from.name,
-				undefined,
-				() => from.plugged.commands?.[name](arg.trim(), typed),
-			));
-		if (done instanceof Promise) {
-			done.then(settle, (error: unknown) => {
-				this.error(
-					`${from.name}: ${error instanceof Error ? error.message : String(error)}`,
-				);
-				settle();
-			});
-		}
-		return true;
-	}
-
-	// Runs something of a plugin's that may change the rows it draws. Rows
-	// coming or going above the cursor would move its line; the view
-	// scrolls by as much, so the line stays on the row it had.
-	held<T>(run: () => T): T {
-		const record = Windows.windowById(this, this.shown).buffer;
-		const {line, col} = this.cursor;
-		const want = this.cursorRow();
-		const done = run();
-		this.generation++;
-		if (
-			record !== Windows.windowById(this, this.shown).buffer ||
-			line !== this.cursor.line ||
-			col !== this.cursor.col ||
-			this.cursorRow() === want
-		) {
-			return done;
-		}
-		let top = Folding.rowStart(this, line);
-		let rows = this.rowIn(line, col);
-		while (top > 0 && rows < want) {
-			top = Folding.rowStart(this, top - 1);
-			rows += this.lineHeight(top);
-		}
-		this.top = top;
-		this.skip = Math.max(0, rows - want);
-		return done;
-	}
-
-	// Reads on while the keys so far could be the start of one a plugin
-	// binds.
-	boundKeys(key: string, k: KeyReader): string[] {
-		const keys = [key];
-		while (
-			!this.own &&
-			this.bound.some(
-				(each) => each.keys.length > keys.length &&
-					keys.every((typed, i) => typed === each.keys[i]),
-			)
-		) {
-			keys.push(k.next());
-		}
-		return keys;
-	}
-
-	// What plugins last answered about the buffer in hand, while its text
-	// and what they know are as they were.
-	answered<T>(what: string): T | undefined {
-		this.commitStep();
-		const had = this.extra().answers?.[what];
-		return had &&
-			had.revision === this.revisionCounter &&
-			had.generation === this.generation
-			? (had.value as T)
-			: undefined;
-	}
-
-	answer<T>(what: string, value: T): T {
-		(this.extra().answers ??= {})[what] = {
-			revision: this.revisionCounter,
-			generation: this.generation,
-			value,
-		};
-		return value;
-	}
-
-	// Every plugin's answer to one question about the buffer in hand.
-	gather<T>(what: "rows" | "folds" | "signs" | "marks" | "status"): T[] {
-		const record = Windows.windowById(this, this.shown).buffer;
-		const all: T[] = [];
-		for (const {name, plugged} of this.plugged) {
-			const said =
-				plugged[what] &&
-				this.ask(
-					name,
-					what,
-					() => plugged[what]?.(this.pluginBuffer(record, name)),
-				);
-			if (said) {
-				all.push(said as T);
-			}
-		}
-		return all;
-	}
-
-	// What the gutter shows beside a line.
-	sign(line: number): Sign | undefined {
-		if (!this.plugged.some(({plugged}) => plugged.signs)) {
-			return undefined;
-		}
-		const signs =
-			this.answered<Map<number, Sign>>("signs") ??
-			this.answer(
-				"signs",
-				new Map(
-					this.gather<Map<number, Sign>>("signs")
-						.reverse()
-						.flatMap((each) => [...each]),
-				),
-			);
-		return signs.get(line);
-	}
-
-	// The parts of a line that plugins show as a syntax group.
-	marksOn(line: number): Array<[group: string, from: number, to: number]> {
-		if (this.shown === TREE) {
-			return Sidebar.treeMarks(this, line);
-		}
-		if (!this.plugged.some(({plugged}) => plugged.marks)) {
-			return NO_MARKS;
-		}
-		let marks =
-			this.answered<Map<number, Array<[string, number, number]>>>("marks");
-		if (!marks) {
-			marks = this.answer("marks", new Map());
-			for (const [at, group, from, to] of this.gather<Mark[]>("marks").flat()) {
-				marks.set(at, [...(marks.get(at) ?? []), [group, from, to]]);
-			}
-		}
-		return marks.get(line) ?? NO_MARKS;
-	}
-
-	// How a file's name is drawn in the tree.
-	fileTone(path: string): "new" | "changed" | undefined {
-		for (const {name, plugged} of this.plugged) {
-			const tone =
-				plugged.file && this.ask(name, "file", () => plugged.file?.(path));
-			if (tone) {
-				return tone;
-			}
-		}
-		return undefined;
-	}
-
-	// What plugins add to a buffer's status line.
-	pluginStatus(): string {
-		if (!this.plugged.some(({plugged}) => plugged.status)) {
-			return "";
-		}
-		return this.answered<string>("status") ??
-			this.answer("status", this.gather<string>("status").join("  "));
-	}
-
-	extra(): Ext {
-		return (this.ext ??= {anchors: [], data: {}, dropped: 0});
-	}
-
-	// How many edits this buffer's text has had.
-	logged(): number {
-		this.commitStep();
-		return this.extra().dropped + this.editLog.length;
-	}
-
-	editsSince(version: number): Edit | undefined {
-		const from = version - this.logged() + this.editLog.length;
-		if (from < 0 || from > this.editLog.length) {
-			return undefined;
-		}
-		const text = this.lines.join("\n");
-		let all = Edit.builder(text).retain(text.length).build();
-		for (let i = this.editLog.length - 1; i >= from; i--) {
-			all = this.editLog[i].edit.compose(all);
-		}
-		return all;
-	}
-
-	// A buffer as one plugin sees it. Its notes there are its own.
-	pluginBuffer(record: Buffer, name: string): PluginBuffer {
-		const on = <T>(run: (editor: Editor) => T): T =>
-			Buffers.withBuffer(this, record, () => run(this));
-		return {
-			get path() {
-				return on((editor) =>
-					(editor.filename === undefined
-						? undefined
-						: resolve(editor.cwd(), editor.filename)));
-			},
-			get page() {
-				return on((editor) => editor.page);
-			},
-			get filetype() {
-				return on((editor) => editor.filetype);
-			},
-			get lines() {
-				return on((editor) => editor.lines);
-			},
-			get modified() {
-				return on((editor) => editor.modified);
-			},
-			get version() {
-				return on((editor) => editor.logged());
-			},
-			get data() {
-				return on((editor) => (editor.extra().data[name] ??= {}));
-			},
-			text: () => on((editor) => editor.lines.join("\n")),
-			since: (version) => on((editor) => editor.editsSince(version)),
-			at: (time) => on((editor) => {
-				const found = editor.editLog.findIndex((logged) => logged.time > time);
-				return editor.logged() -
-					(found < 0 ? 0 : editor.editLog.length - found);
-			}),
-			anchor: (line, version) => on((editor) => {
-				const edit = version === undefined
-					? undefined
-					: editor.editsSince(version);
-				if (edit) {
-					const before = edit
-						.invert()
-						.apply(editor.lines.join("\n"))
-						.split("\n");
-					line = posAt(
-						editor.lines,
-						movedOffset(
-							edit,
-							offsetOf(before, {
-								line: Math.max(0, Math.min(before.length - 1, line)),
-								col: 0,
-							}),
-						),
-					).line;
-				}
-				const anchor = {line: Math.max(0, Math.min(editor.last, line))};
-				// The editor moves an anchor for as long as its plugin keeps
-				// it, and no longer: nothing else says when a plugin is done.
-				// eslint-disable-next-line no-restricted-globals
-				editor.extra().anchors.push(new WeakRef(anchor));
-				return anchor;
-			}),
-			apply: (edit) => {
-				// A pane at the end of a page stays at its end as it grows.
-				Windows.saveWindow(this);
-				const following = record.page === undefined
-					? []
-					: this.windows
-						.filter((window) => window.buffer === record)
-						.filter((window) =>
-							Windows.withWindow(
-								this,
-								window.id,
-								() => this.cursor.line >= this.last - 1,
-							))
-						.map((window) => window.id);
-				on((editor) => {
-					editor.closeChange();
-					editor.writing = true;
-					try {
-						editor.change();
-					} finally {
-						editor.writing = false;
-					}
-					editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
-					editor.closeChange();
-					editor.clampCursor();
-				});
-				for (const id of following) {
-					Windows.withWindow(this, id, () => {
-						this.cursor = {line: this.last, col: 0};
-						this.fixView();
-					});
-				}
-			},
-			write: () => on((editor) => {
-				if (editor.write("", true) && editor.filename !== undefined) {
-					editor.host.startLanguageServer?.(
-						editor.filename,
-						editor.lines.join("\n"),
-					);
-				}
-			}),
-		};
-	}
-
-	dimFor(name: string): Dim {
-		return {
-			buffers: () => {
-				Windows.saveWindow(this);
-				return this.buffers.map((record) => this.pluginBuffer(record, name));
-			},
-			current: () =>
-				this.pluginBuffer(Windows.windowById(this, this.shown).buffer, name),
-			cwd: () => this.cwd(),
-			// What the plugin knows may have changed since it was last asked.
-			run: (command) => {
-				this.generation++;
-				this.ex(command);
-			},
-			say: (text) => this.info(text),
-			fail: (text) => this.error(text),
-			show: (text) => {
-				this.popup = text;
-			},
-			cursor: () => ({...this.cursor}),
-			go: ({path, line, col}) => {
-				this.setJump();
-				this.goTo(path, line, col ?? 0);
-			},
-			page: (title, text, options) => {
-				Windows.saveWindow(this);
-				const had = this.buffers.find((each) => each.page === title);
-				const buffer = had ?? Buffers.blankBuffer(this);
-				buffer.page = title;
-				buffer.tabular = options?.tabular ?? buffer.tabular ?? false;
-				const fill = (): void => {
-					if (text !== undefined) {
-						this.load(text);
-					}
-					if (text !== undefined || !had) {
-						this.filetype = options?.filetype ?? "";
-					}
-				};
-				if (options?.hidden) {
-					Buffers.withBuffer(this, buffer, fill);
-					return this.pluginBuffer(buffer, name);
-				}
-				if (options?.beside) {
-					Buffers.withBuffer(this, buffer, fill);
-					this.showBeside(buffer);
-					return this.pluginBuffer(buffer, name);
-				}
-				if (buffer !== Windows.windowById(this, this.shown).buffer) {
-					this.setJump();
-					Buffers.useBuffer(this, buffer);
-				}
-				const at = {...this.cursor};
-				fill();
-				this.cursor = options?.line !== undefined
-					? {line: options.line, col: 0}
-					: had ? at : {line: 0, col: 0};
-				if (options?.line !== undefined) {
-					this.top = 0;
-				}
-				this.clampCursor();
-				return this.pluginBuffer(buffer, name);
-			},
-			list: (command, places, options) => {
-				Sidebar.showInTree(
-					this,
-					command.startsWith(":") ? command : `:${command}`,
-					places.map((place) => ({
-						label: place.label ?? this.displayPath(place.path),
-						...place,
-					})),
-					options,
-				);
-			},
-			file: (path) => {
-				Windows.saveWindow(this);
-				const shown = this.shownName(resolve(this.cwd(), path));
-				const buffer = this.bufferAt(shown) ?? this.loadBuffer(shown);
-				if (!buffer) {
-					throw new Error(`${shown} can't be read`);
-				}
-				return this.pluginBuffer(buffer, name);
-			},
-			ask: (title, choices) => new Promise((answer) => {
-				this.openPicker(
-					title,
-					choices.map((label, index) => ({label, run: () => answer(index)})),
-				);
-				this.pickerClosed = () => answer(undefined);
-				this.host.redraw?.();
-			}),
-			feed: (keys) => this.feedKeys(keys),
-			width: () => this.width,
-			series: (paths, series = "") => {
-				this.everySeries.set(
-					`${name}\u0000${series}`,
-					paths.map((path) =>
-						(this.buffers.some((each) => each.page === path)
-							? path
-							: this.shownName(resolve(this.cwd(), path)))),
-				);
-			},
-			pick: (title, choices) =>
-				this.openPicker(
-					title,
-					choices.map(({label, detail, run}) => ({
-						label,
-						detail,
-						run: () => this.ex(run),
-					})),
-				),
-			exec: async (program, args, input) => {
-				if (!this.host.run) {
-					throw new Error("Programs can't be run here");
-				}
-				const done = await this.host.run(program, args, input);
-				if (!done.ok) {
-					throw Object.assign(
-						new Error(done.output.trim().split("\n")[0] || `${program} failed`),
-						{output: done.output},
-					);
-				}
-				return done.output;
-			},
-			redraw: () => {
-				this.generation++;
-				this.host.redraw?.();
-			},
-			data: (this.pluginData[name] ??= {}),
-		};
-	}
-
 	text(): string {
 		if (this.lines.length === 1 && this.lines[0] === "") {
 			return "";
@@ -2114,7 +1570,7 @@ export class Editor {
 		this.filetype = detectFiletype(path, this.lines[0]);
 		this.remember(path);
 		this.startServer();
-		this.tell("opened");
+		Plugging.tell(this, "opened");
 		if (this.autocmds.length) {
 			const said = this.message;
 			for (const event of content === undefined
@@ -2129,7 +1585,7 @@ export class Editor {
 
 	markSaved(): void {
 		this.commitStep();
-		this.tell("saved");
+		Plugging.tell(this, "saved");
 	}
 
 	// Every row plugins draw around this buffer's lines.
@@ -2137,13 +1593,13 @@ export class Editor {
 		if (!this.plugged.some(({plugged}) => plugged.rows)) {
 			return NOTHING_AROUND;
 		}
-		const had = this.answered<Around>("rows");
+		const had = Plugging.answered<Around>(this, "rows");
 		if (had) {
 			return had;
 		}
 		// A plugin that asks how tall a line is while answering finds what
 		// there is so far.
-		const all = this.answer("rows", {
+		const all = Plugging.answer(this, "rows", {
 			above: new Map<number, Row[]>(),
 			below: new Map<number, Row[]>(),
 		});
@@ -2156,7 +1612,7 @@ export class Editor {
 				side.set(line, [...(side.get(line) ?? []), ...rows]);
 			}
 		};
-		for (const each of this.gather<Between[]>("rows").flat()) {
+		for (const each of Plugging.gather<Between[]>(this, "rows").flat()) {
 			add(all.above, each.line, each.above);
 			add(all.below, each.line, each.below);
 		}
@@ -2463,7 +1919,7 @@ export class Editor {
 			this.clampCursor();
 			this.info(`"${name}" changed on disk; loaded it (u undoes)`);
 		});
-		this.tell("refresh");
+		Plugging.tell(this, "refresh");
 		this.fixView();
 	}
 
@@ -3307,7 +2763,7 @@ export class Editor {
 		this.editLog.push({time: Date.now(), edit});
 		this.moveMarks(edit, base);
 		this.group = this.group ? this.group.compose(edit) : edit;
-		this.tell("changed", edit);
+		Plugging.tell(this, "changed", edit);
 	}
 
 	closeChange(): void {
@@ -3387,7 +2843,7 @@ export class Editor {
 			}
 			this.cursor = {line, col: offset};
 		}
-		this.tell("changed", edit);
+		Plugging.tell(this, "changed", edit);
 	}
 
 	insertText(pos: Pos, text: string): Pos {
@@ -4052,7 +3508,7 @@ export class Editor {
 			const all = new Map<string, Diagnostic[]>();
 			for (const {name, plugged} of this.plugged) {
 				for (const [path, notes] of (plugged.notes &&
-					this.ask(name, "notes", () => plugged.notes?.())) || []) {
+					Plugging.ask(this, name, "notes", () => plugged.notes?.())) || []) {
 					all.set(path, [
 						...(all.get(path) ?? []),
 						...notes.map(
@@ -4287,7 +3743,7 @@ export class Editor {
 		const count = parsedCount.count;
 		this.lastParse = {register, count, bodyStart: k.i - 1};
 		const n = count ?? 1;
-		const keys = this.boundKeys(key, k);
+		const keys = Plugging.boundKeys(this, key, k);
 		if (keys.length > 1) {
 			key = keys.join("");
 		} else if (
@@ -4322,9 +3778,13 @@ export class Editor {
 					// Each plugin that binds the key may leave it to the next.
 					if (
 						bound.every(
-							(each) => this.held(() =>
-								this.ask(each.from, undefined, () => each.run?.(count))) ===
-								false,
+							(each) => Plugging.held(this, () =>
+								Plugging.ask(
+									this,
+									each.from,
+									undefined,
+									() => each.run?.(count),
+								)) === false,
 						)
 					) {
 						// They all left it, so it's read again as Dim's own.
@@ -4442,7 +3902,7 @@ export class Editor {
 			? undefined
 			: (count ?? 1) * (parsedCount.count ?? 1);
 		const n = total ?? 1;
-		const keys = this.boundKeys(key, k);
+		const keys = Plugging.boundKeys(this, key, k);
 		if (keys.length > 1) {
 			key = keys.join("");
 		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
@@ -5385,11 +4845,11 @@ export class Editor {
 				jump: true,
 				move: (from, count) => {
 					const record = Windows.windowById(this, this.shown).buffer;
-					const to = this.ask(
+					const to = Plugging.ask(this,
 						bound.from,
 						undefined,
 						() => bound.move?.(
-							this.pluginBuffer(record, bound.from),
+							Plugging.pluginBuffer(this, record, bound.from),
 							from,
 							count ?? 1,
 						),
@@ -6361,12 +5821,11 @@ export class Editor {
 		const record = Windows.windowById(this, this.shown).buffer;
 		for (const {name, plugged} of this.plugged) {
 			const offered =
-				plugged.complete &&
-				this.ask(
+				plugged.complete && Plugging.ask(this,
 					name,
 					"complete",
 					() => plugged.complete?.(
-						this.pluginBuffer(record, name),
+						Plugging.pluginBuffer(this, record, name),
 						{line, col},
 						prefix,
 					),
@@ -6726,7 +6185,7 @@ export class Editor {
 		key = parsedCount.key;
 		const count = parsedCount.count;
 		const n = count ?? 1;
-		const keys = this.boundKeys(key, k);
+		const keys = Plugging.boundKeys(this, key, k);
 		if (keys.length > 1) {
 			key = keys.join("");
 		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
@@ -7495,7 +6954,7 @@ export class Editor {
 			this.mapCommand(name, after) ||
 			this.abbreviate(name, arg) ||
 			this.listCommand(name, arg) ||
-			this.pluginCommand(name, arg, {range, bang})
+			Plugging.pluginCommand(this, name, arg, {range, bang})
 		) {
 			return;
 		}
@@ -7656,7 +7115,7 @@ export class Editor {
 		}
 		Windows.loadWindow(this, this.shown);
 		this.lastDir = old;
-		this.tell("refresh");
+		Plugging.tell(this, "refresh");
 		this.info(now);
 	}
 

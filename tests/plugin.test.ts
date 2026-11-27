@@ -5,6 +5,7 @@ import {Edit} from "@b9g/revise/edit.js";
 
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
+import * as Plugging from "../src/plugging.ts";
 import type {Anchor, Buffer, Dim, Plugin} from "../src/plugin.ts";
 import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
@@ -29,7 +30,7 @@ function editorWith(
 	};
 	const editor = new Editor(host);
 	editor.setSize(80, 23);
-	editor.plug(plugins);
+	Plugging.plug(editor, plugins);
 	editor.open(Object.keys(files)[0]);
 	return editor;
 }
@@ -50,7 +51,7 @@ const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 test("a plugin's commands run by name, complete, and can't take a name Dim has", () => {
 	const said: string[] = [];
 	const editor = editorWith({});
-	const wrong = editor.plug({
+	const wrong = Plugging.plug(editor, {
 		greeter: (dim) => ({
 			commands: {
 				hello: (arg) => dim.say(`Hello, ${arg || "world"}`),
@@ -199,13 +200,13 @@ test("a plugin that throws says so once and is left out, and the rest carry on",
 		},
 	};
 	const editor = editorWith({});
-	assert.deepEqual(editor.plug(plugins), ["worse: won't start"]);
+	assert.deepEqual(Plugging.plug(editor, plugins), ["worse: won't start"]);
 	assert.deepEqual(shown(editor), ["one", "| fine", "two", "three"]);
 	assert.equal(editor.message?.text, "broken: no rows today");
 	editor.feedKeys("x");
 	shown(editor);
 	assert.equal(asked, 1);
-	assert.equal(editor.pluginStatus(), "ok");
+	assert.equal(Plugging.pluginStatus(editor), "ok");
 });
 
 test("the github plugin lists pull requests and shows a review's threads under their lines", async () => {
@@ -305,7 +306,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		"| │ It follows one.",
 		"three",
 	]);
-	assert.equal(editor.pluginStatus(), "#12");
+	assert.equal(Plugging.pluginStatus(editor), "#12");
 	assert.equal(editor.treeFocused, true);
 
 	editor.feedKeys(":threads all<CR>");
@@ -315,7 +316,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	editor.feedKeys(":threads off<CR>");
 	await settled();
 	assert.deepEqual(shown(editor), ["one", "two", "three"]);
-	assert.equal(editor.pluginStatus(), "");
+	assert.equal(Plugging.pluginStatus(editor), "");
 });
 
 test(":review with a number checks out that pull request and compares with its base", async () => {
@@ -359,7 +360,7 @@ test(":review with a number checks out that pull request and compares with its b
 		"git rev-parse --verify --quiet",
 	]);
 	assert.deepEqual(reviewed, ["origin/main"]);
-	assert.equal(editor.pluginStatus(), "main...feature");
+	assert.equal(Plugging.pluginStatus(editor), "main...feature");
 });
 
 test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {
@@ -401,9 +402,9 @@ test("a plugin's keys and motions run, a key that changes text repeats, and a mo
 	assert.deepEqual(editor.lines, ["ree"]);
 	editor.feedKeys("g~~>><<");
 	assert.deepEqual(editor.lines, ["REE"]);
-	assert.equal(editor.sign(1), "add");
-	assert.deepEqual(editor.marksOn(0), [["strong", 0, 2]]);
-	assert.equal(editor.fileTone("/p/a.txt"), "new");
+	assert.equal(Plugging.sign(editor, 1), "add");
+	assert.deepEqual(Plugging.marksOn(editor, 0), [["strong", 0, 2]]);
+	assert.equal(Plugging.fileTone(editor, "/p/a.txt"), "new");
 });
 
 test("a plugin's notes show as a language server's do, and :check reads them from what a program prints", async () => {
@@ -576,8 +577,8 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 		logged("● Nov 24  ", "Second", "bbbbbbb"),
 		logged("● Nov 23  ", "First", "Bo  aaaaaaa"),
 	]);
-	assert.deepEqual(editor.marksOn(0), [["match", 2, 6]]);
-	assert.deepEqual(editor.marksOn(1), [
+	assert.deepEqual(Plugging.marksOn(editor, 0), [["match", 2, 6]]);
+	assert.deepEqual(Plugging.marksOn(editor, 1), [
 		["lane-0", 0, 2],
 		["faint", 2, 8],
 		["faint", 73, 80],
@@ -591,7 +592,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.message?.text, "E21: [Log] can't be changed");
 	assert.equal(editor.lines[0], "  main");
 	assert.equal(editor.mode, "normal");
-	assert.deepEqual(editor.marksOn(0).length, 1);
+	assert.deepEqual(Plugging.marksOn(editor, 0).length, 1);
 	editor.feedKeys("yyjj");
 	assert.equal(editor.modified, false);
 	editor.feedKeys("<CR>");

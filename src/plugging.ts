@@ -1,0 +1,585 @@
+// Where plugins meet the editor: taking them on, asking each what it has
+// to add and keeping the answers until something changes, and the Dim and
+// the buffers a plugin is given to work with. What a plugin is, is in
+// plugin.ts.
+import {resolve} from "node:path";
+
+import {Edit} from "@b9g/revise/edit.js";
+
+import type {Buffer, Ext} from "./buffer.ts";
+import * as Buffers from "./buffers.ts";
+import {
+	type Bound,
+	type Editor,
+	type KeyReader,
+	NO_MARKS,
+	OWN_COMMANDS,
+	parseKeys,
+	TREE,
+} from "./editor.ts";
+import {own as ownCommands, commands as vimCommands} from "./ex.ts";
+import * as Folding from "./folding.ts";
+import type {
+	Dim,
+	Mark,
+	Plugged,
+	Plugin,
+	Buffer as PluginBuffer,
+	Sign,
+} from "./plugin.ts";
+import * as Sidebar from "./sidebar.ts";
+import {movedOffset, offsetOf, posAt} from "./text.ts";
+import * as Windows from "./windows.ts";
+
+// Takes these plugins, by name, in place of any it had. Each is a
+// function that's given Dim and gives back what it adds. What went
+// wrong with any of them is given back.
+export function plug(
+	editor: Editor,
+	plugins: Record<string, Plugin>,
+): string[] {
+	const wrong: string[] = [];
+	editor.plugged = [];
+	for (const [name, plugin] of Object.entries(plugins)) {
+		let made: Plugged;
+		try {
+			made = plugin(dimFor(editor, name));
+		} catch (error) {
+			wrong.push(
+				`${name}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			continue;
+		}
+		const commands = {...made.commands};
+		for (const command of Object.keys(commands)) {
+			if (
+				OWN_COMMANDS.includes(command) ||
+				Object.hasOwn(ownCommands, command) ||
+				Object.hasOwn(vimCommands, command)
+			) {
+				wrong.push(`${name}: :${command} is Dim's own, and stays so`);
+				delete commands[command];
+			}
+		}
+		editor.plugged.push({name, plugged: {...made, commands}});
+	}
+	editor.bound = editor.plugged.flatMap(({name, plugged}) => [
+		...Object.entries(plugged.keys ?? {})
+			.map(([keys, run]): Bound => ({keys: parseKeys(keys), from: name, run})),
+		...Object.entries(plugged.motions ?? {})
+			.map(([
+				keys,
+				move,
+			]): Bound => ({keys: parseKeys(keys), from: name, move})),
+	]);
+	editor.generation++;
+	if (wrong.length) {
+		editor.error(wrong[0]);
+	}
+	return wrong;
+}
+
+// A plugin that throws says so, and isn't asked that question again.
+export function ask<T>(
+	editor: Editor,
+	name: string,
+	what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined,
+	run: () => T,
+): T | undefined {
+	try {
+		return run();
+	} catch (error) {
+		const from = editor.plugged.find((each) => each.name === name);
+		if (from && what) {
+			delete from.plugged[what];
+		}
+		editor.error(
+			`${name}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return undefined;
+	}
+}
+
+// Lets plugins know of something that happened to the buffer in hand.
+export function tell(
+	editor: Editor,
+	what: "changed" | "opened" | "saved" | "refresh",
+	edit?: Edit,
+): void {
+	if (editor.telling || !editor.plugged.some(({plugged}) => plugged[what])) {
+		return;
+	}
+	editor.telling = true;
+	try {
+		const record = Windows.windowById(editor, editor.shown).buffer;
+		for (const {name, plugged} of editor.plugged) {
+			ask(editor,
+				name,
+				what,
+				() => plugged[what]?.(pluginBuffer(editor, record, name), edit as Edit),
+			);
+		}
+	} finally {
+		editor.telling = false;
+	}
+	editor.generation++;
+}
+
+export function pluginCommand(
+	editor: Editor,
+	name: string,
+	arg: string,
+	typed: {range?: [number, number]; bang: boolean},
+): boolean {
+	// The capitalised spellings Dim's commands had still work.
+	const has = (each: string) =>
+		editor.plugged.find(
+			({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, each),
+		);
+	const from = has(name) ?? has((name = name.toLowerCase()));
+	if (!from) {
+		return false;
+	}
+	const settle = (): void => {
+		editor.generation++;
+		editor.host.redraw?.();
+	};
+	const done = held(editor, () =>
+		ask(editor,
+			from.name,
+			undefined,
+			() => from.plugged.commands?.[name](arg.trim(), typed),
+		));
+	if (done instanceof Promise) {
+		done.then(settle, (error: unknown) => {
+			editor.error(
+				`${from.name}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			settle();
+		});
+	}
+	return true;
+}
+
+// Runs something of a plugin's that may change the rows it draws. Rows
+// coming or going above the cursor would move its line; the view
+// scrolls by as much, so the line stays on the row it had.
+export function held<T>(editor: Editor, run: () => T): T {
+	const record = Windows.windowById(editor, editor.shown).buffer;
+	const {line, col} = editor.cursor;
+	const want = editor.cursorRow();
+	const done = run();
+	editor.generation++;
+	if (
+		record !== Windows.windowById(editor, editor.shown).buffer ||
+		line !== editor.cursor.line ||
+		col !== editor.cursor.col ||
+		editor.cursorRow() === want
+	) {
+		return done;
+	}
+	let top = Folding.rowStart(editor, line);
+	let rows = editor.rowIn(line, col);
+	while (top > 0 && rows < want) {
+		top = Folding.rowStart(editor, top - 1);
+		rows += editor.lineHeight(top);
+	}
+	editor.top = top;
+	editor.skip = Math.max(0, rows - want);
+	return done;
+}
+
+// Reads on while the keys so far could be the start of one a plugin
+// binds.
+export function boundKeys(editor: Editor, key: string, k: KeyReader): string[] {
+	const keys = [key];
+	while (
+		!editor.own &&
+		editor.bound.some(
+			(each) => each.keys.length > keys.length &&
+				keys.every((typed, i) => typed === each.keys[i]),
+		)
+	) {
+		keys.push(k.next());
+	}
+	return keys;
+}
+
+// What plugins last answered about the buffer in hand, while its text
+// and what they know are as they were.
+export function answered<T>(editor: Editor, what: string): T | undefined {
+	editor.commitStep();
+	const had = extra(editor).answers?.[what];
+	return had &&
+		had.revision === editor.revisionCounter &&
+		had.generation === editor.generation
+		? (had.value as T)
+		: undefined;
+}
+
+export function answer<T>(editor: Editor, what: string, value: T): T {
+	(extra(editor).answers ??= {})[what] = {
+		revision: editor.revisionCounter,
+		generation: editor.generation,
+		value,
+	};
+	return value;
+}
+
+// Every plugin's answer to one question about the buffer in hand.
+export function gather<T>(
+	editor: Editor,
+	what: "rows" | "folds" | "signs" | "marks" | "status",
+): T[] {
+	const record = Windows.windowById(editor, editor.shown).buffer;
+	const all: T[] = [];
+	for (const {name, plugged} of editor.plugged) {
+		const said =
+			plugged[what] && ask(editor,
+				name,
+				what,
+				() => plugged[what]?.(pluginBuffer(editor, record, name)),
+			);
+		if (said) {
+			all.push(said as T);
+		}
+	}
+	return all;
+}
+
+// What the gutter shows beside a line.
+export function sign(editor: Editor, line: number): Sign | undefined {
+	if (!editor.plugged.some(({plugged}) => plugged.signs)) {
+		return undefined;
+	}
+	const signs =
+		answered<Map<number, Sign>>(editor, "signs") ??
+		answer(
+			editor,
+			"signs",
+			new Map(
+				gather<Map<number, Sign>>(editor, "signs")
+					.reverse()
+					.flatMap((each) => [...each]),
+			),
+		);
+	return signs.get(line);
+}
+
+// The parts of a line that plugins show as a syntax group.
+export function marksOn(
+	editor: Editor,
+	line: number,
+): Array<[group: string, from: number, to: number]> {
+	if (editor.shown === TREE) {
+		return Sidebar.treeMarks(editor, line);
+	}
+	if (!editor.plugged.some(({plugged}) => plugged.marks)) {
+		return NO_MARKS;
+	}
+	let marks = answered<Map<number, Array<[string, number, number]>>>(
+		editor,
+		"marks",
+	);
+	if (!marks) {
+		marks = answer(editor, "marks", new Map());
+		for (const [
+			at,
+			group,
+			from,
+			to,
+		] of gather<Mark[]>(editor, "marks").flat()) {
+			marks.set(at, [...(marks.get(at) ?? []), [group, from, to]]);
+		}
+	}
+	return marks.get(line) ?? NO_MARKS;
+}
+
+// How a file's name is drawn in the tree.
+export function fileTone(
+	editor: Editor,
+	path: string,
+): "new" | "changed" | undefined {
+	for (const {name, plugged} of editor.plugged) {
+		const tone =
+			plugged.file && ask(editor, name, "file", () => plugged.file?.(path));
+		if (tone) {
+			return tone;
+		}
+	}
+	return undefined;
+}
+
+// What plugins add to a buffer's status line.
+export function pluginStatus(editor: Editor): string {
+	if (!editor.plugged.some(({plugged}) => plugged.status)) {
+		return "";
+	}
+	return answered<string>(editor, "status") ??
+		answer(editor, "status", gather<string>(editor, "status").join("  "));
+}
+
+export function extra(editor: Editor): Ext {
+	return (editor.ext ??= {anchors: [], data: {}, dropped: 0});
+}
+
+// How many edits this buffer's text has had.
+export function logged(editor: Editor): number {
+	editor.commitStep();
+	return extra(editor).dropped + editor.editLog.length;
+}
+
+export function editsSince(editor: Editor, version: number): Edit | undefined {
+	const from = version - logged(editor) + editor.editLog.length;
+	if (from < 0 || from > editor.editLog.length) {
+		return undefined;
+	}
+	const text = editor.lines.join("\n");
+	let all = Edit.builder(text).retain(text.length).build();
+	for (let i = editor.editLog.length - 1; i >= from; i--) {
+		all = editor.editLog[i].edit.compose(all);
+	}
+	return all;
+}
+
+// A buffer as one plugin sees it. Its notes there are its own.
+export function pluginBuffer(
+	dim: Editor,
+	record: Buffer,
+	name: string,
+): PluginBuffer {
+	const on = <T>(run: (editor: Editor) => T): T =>
+		Buffers.withBuffer(dim, record, () => run(dim));
+	return {
+		get path() {
+			return on((editor) =>
+				(editor.filename === undefined
+					? undefined
+					: resolve(editor.cwd(), editor.filename)));
+		},
+		get page() {
+			return on((editor) => editor.page);
+		},
+		get filetype() {
+			return on((editor) => editor.filetype);
+		},
+		get lines() {
+			return on((editor) => editor.lines);
+		},
+		get modified() {
+			return on((editor) => editor.modified);
+		},
+		get version() {
+			return on((editor) => logged(editor));
+		},
+		get data() {
+			return on((editor) => (extra(editor).data[name] ??= {}));
+		},
+		text: () => on((editor) => editor.lines.join("\n")),
+		since: (version) => on((editor) => editsSince(editor, version)),
+		at: (time) => on((editor) => {
+			const found = editor.editLog.findIndex((logged) => logged.time > time);
+			return logged(editor) - (found < 0 ? 0 : editor.editLog.length - found);
+		}),
+		anchor: (line, version) => on((editor) => {
+			const edit = version === undefined
+				? undefined
+				: editsSince(editor, version);
+			if (edit) {
+				const before = edit.invert().apply(editor.lines.join("\n")).split("\n");
+				line = posAt(
+					editor.lines,
+					movedOffset(
+						edit,
+						offsetOf(before, {
+							line: Math.max(0, Math.min(before.length - 1, line)),
+							col: 0,
+						}),
+					),
+				).line;
+			}
+			const anchor = {line: Math.max(0, Math.min(editor.last, line))};
+			// The editor moves an anchor for as long as its plugin keeps
+			// it, and no longer: nothing else says when a plugin is done.
+			// eslint-disable-next-line no-restricted-globals
+			extra(editor).anchors.push(new WeakRef(anchor));
+			return anchor;
+		}),
+		apply: (edit) => {
+			// A pane at the end of a page stays at its end as it grows.
+			Windows.saveWindow(dim);
+			const following = record.page === undefined
+				? []
+				: dim.windows
+					.filter((window) => window.buffer === record)
+					.filter((window) =>
+						Windows.withWindow(
+							dim,
+							window.id,
+							() => dim.cursor.line >= dim.last - 1,
+						))
+					.map((window) => window.id);
+			on((editor) => {
+				editor.closeChange();
+				editor.writing = true;
+				try {
+					editor.change();
+				} finally {
+					editor.writing = false;
+				}
+				editor.lines = edit.apply(editor.lines.join("\n")).split("\n");
+				editor.closeChange();
+				editor.clampCursor();
+			});
+			for (const id of following) {
+				Windows.withWindow(dim, id, () => {
+					dim.cursor = {line: dim.last, col: 0};
+					dim.fixView();
+				});
+			}
+		},
+		write: () => on((editor) => {
+			if (editor.write("", true) && editor.filename !== undefined) {
+				editor.host.startLanguageServer?.(
+					editor.filename,
+					editor.lines.join("\n"),
+				);
+			}
+		}),
+	};
+}
+
+export function dimFor(editor: Editor, name: string): Dim {
+	return {
+		buffers: () => {
+			Windows.saveWindow(editor);
+			return editor.buffers.map((record) => pluginBuffer(editor, record, name));
+		},
+		current: () =>
+			pluginBuffer(
+				editor,
+				Windows.windowById(editor, editor.shown).buffer,
+				name,
+			),
+		cwd: () => editor.cwd(),
+		// What the plugin knows may have changed since it was last asked.
+		run: (command) => {
+			editor.generation++;
+			editor.ex(command);
+		},
+		say: (text) => editor.info(text),
+		fail: (text) => editor.error(text),
+		show: (text) => {
+			editor.popup = text;
+		},
+		cursor: () => ({...editor.cursor}),
+		go: ({path, line, col}) => {
+			editor.setJump();
+			editor.goTo(path, line, col ?? 0);
+		},
+		page: (title, text, options) => {
+			Windows.saveWindow(editor);
+			const had = editor.buffers.find((each) => each.page === title);
+			const buffer = had ?? Buffers.blankBuffer(editor);
+			buffer.page = title;
+			buffer.tabular = options?.tabular ?? buffer.tabular ?? false;
+			const fill = (): void => {
+				if (text !== undefined) {
+					editor.load(text);
+				}
+				if (text !== undefined || !had) {
+					editor.filetype = options?.filetype ?? "";
+				}
+			};
+			if (options?.hidden) {
+				Buffers.withBuffer(editor, buffer, fill);
+				return pluginBuffer(editor, buffer, name);
+			}
+			if (options?.beside) {
+				Buffers.withBuffer(editor, buffer, fill);
+				editor.showBeside(buffer);
+				return pluginBuffer(editor, buffer, name);
+			}
+			if (buffer !== Windows.windowById(editor, editor.shown).buffer) {
+				editor.setJump();
+				Buffers.useBuffer(editor, buffer);
+			}
+			const at = {...editor.cursor};
+			fill();
+			editor.cursor = options?.line !== undefined
+				? {line: options.line, col: 0}
+				: had ? at : {line: 0, col: 0};
+			if (options?.line !== undefined) {
+				editor.top = 0;
+			}
+			editor.clampCursor();
+			return pluginBuffer(editor, buffer, name);
+		},
+		list: (command, places, options) => {
+			Sidebar.showInTree(
+				editor,
+				command.startsWith(":") ? command : `:${command}`,
+				places.map((place) => ({
+					label: place.label ?? editor.displayPath(place.path),
+					...place,
+				})),
+				options,
+			);
+		},
+		file: (path) => {
+			Windows.saveWindow(editor);
+			const shown = editor.shownName(resolve(editor.cwd(), path));
+			const buffer = editor.bufferAt(shown) ?? editor.loadBuffer(shown);
+			if (!buffer) {
+				throw new Error(`${shown} can't be read`);
+			}
+			return pluginBuffer(editor, buffer, name);
+		},
+		ask: (title, choices) => new Promise((answer) => {
+			editor.openPicker(
+				title,
+				choices.map((label, index) => ({label, run: () => answer(index)})),
+			);
+			editor.pickerClosed = () => answer(undefined);
+			editor.host.redraw?.();
+		}),
+		feed: (keys) => editor.feedKeys(keys),
+		width: () => editor.width,
+		series: (paths, series = "") => {
+			editor.everySeries.set(
+				`${name}\u0000${series}`,
+				paths.map((path) =>
+					(editor.buffers.some((each) => each.page === path)
+						? path
+						: editor.shownName(resolve(editor.cwd(), path)))),
+			);
+		},
+		pick: (title, choices) =>
+			editor.openPicker(
+				title,
+				choices.map(({label, detail, run}) => ({
+					label,
+					detail,
+					run: () => editor.ex(run),
+				})),
+			),
+		exec: async (program, args, input) => {
+			if (!editor.host.run) {
+				throw new Error("Programs can't be run here");
+			}
+			const done = await editor.host.run(program, args, input);
+			if (!done.ok) {
+				throw Object.assign(
+					new Error(done.output.trim().split("\n")[0] || `${program} failed`),
+					{output: done.output},
+				);
+			}
+			return done.output;
+		},
+		redraw: () => {
+			editor.generation++;
+			editor.host.redraw?.();
+		},
+		data: (editor.pluginData[name] ??= {}),
+	};
+}
