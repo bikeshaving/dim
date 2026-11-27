@@ -30,13 +30,13 @@ export function gutterWidth(editor: Editor): number {
 }
 
 export function textWidth(editor: Editor): number {
-	return Math.max(1, editor.width - gutterWidth(editor));
+	return Math.max(1, editor.window.width - gutterWidth(editor));
 }
 
 export function setSize(editor: Editor, width: number, height: number): void {
-	editor.width = Math.max(1, width);
-	editor.paneHeight = Math.max(1, height);
-	Series.setLead(editor, editor.lead || 0);
+	editor.window.width = Math.max(1, width);
+	editor.window.paneHeight = Math.max(1, height);
+	Series.setLead(editor, editor.window.lead || 0);
 	fixView(editor);
 }
 
@@ -46,7 +46,7 @@ export function scrollLines(editor: Editor, count: number): void {
 }
 
 export function ruler(editor: Editor): {position: string; percent: string} {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	let column: string;
 	if (text.length === 0) {
@@ -57,21 +57,21 @@ export function ruler(editor: Editor): {position: string; percent: string} {
 	}
 	let percent: string;
 	const rows = editor.buffer.lines.length - editor.buffer.folds.hiddenLines;
-	const topRow = Folding.rowCount(editor, 0, editor.top);
-	if (rows <= editor.height) {
+	const topRow = Folding.rowCount(editor, 0, editor.window.top);
+	if (rows <= editor.window.height) {
 		percent = "All";
-	} else if (editor.top === 0) {
+	} else if (editor.window.top === 0) {
 		percent = "Top";
-	} else if (topRow + editor.height >= rows) {
+	} else if (topRow + editor.window.height >= rows) {
 		percent = "Bot";
 	} else {
-		percent = `${Math.floor((topRow * 100) / (rows - editor.height))}%`;
+		percent = `${Math.floor((topRow * 100) / (rows - editor.window.height))}%`;
 	}
 	return {position: `${line + 1},${column}`, percent};
 }
 
 export function cursorColumn(editor: Editor): number {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	const {tabstop} = editor.options;
 	const column = displayCol(text, col, tabstop);
@@ -83,41 +83,43 @@ export function cursorColumn(editor: Editor): number {
 }
 
 export function clampCursor(editor: Editor): void {
-	const line = Math.max(0, Math.min(editor.last, editor.cursor.line));
+	const line = Math.max(0, Math.min(editor.last, editor.window.cursor.line));
 	const length = editor.buffer.lines[line].length;
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	const max = insert ? length : Math.max(0, length - 1);
-	const col = Math.max(0, Math.min(max, editor.cursor.col));
-	editor.cursor = {
+	const col = Math.max(0, Math.min(max, editor.window.cursor.col));
+	editor.window.cursor = {
 		line,
 		col: insideChar(editor.buffer.lines[line], col) ? col - 1 : col,
 	};
 }
 
 export function fixView(editor: Editor): void {
-	const height = Math.max(1, editor.height);
+	const height = Math.max(1, editor.window.height);
 	const scrolloff = Math.min(
 		editor.options.scrolloff,
 		Math.floor((height - 1) / 2),
 	);
-	editor.top = Folding.rowStart(
+	editor.window.top = Folding.rowStart(
 		editor,
-		Math.max(0, Math.min(editor.last, editor.top)),
+		Math.max(0, Math.min(editor.last, editor.window.top)),
 	);
-	editor.skip = Math.max(
+	editor.window.skip = Math.max(
 		0,
-		Math.min(editor.skip, lineHeight(editor, editor.top) - 1),
+		Math.min(editor.window.skip, lineHeight(editor, editor.window.top) - 1),
 	);
-	if (editor.lead) {
+	if (editor.window.lead) {
 		// A lead is what's above a file's first line, in a series.
 		const stays =
-			editor.top === 0 && editor.skip === 0 && Series.seriesAt(editor) >= 0;
+			editor.window.top === 0 &&
+			editor.window.skip === 0 &&
+			Series.seriesAt(editor) >= 0;
 		Series.setLead(
 			editor,
-			stays ? editor.lead - Series.neighbours(editor).spare : 0,
+			stays ? editor.window.lead - Series.neighbours(editor).spare : 0,
 		);
 	}
-	if (editor.scrolled) {
+	if (editor.window.scrolled) {
 		const {screen, low, high} = cursorRows(editor, scrolloff);
 		const row = Math.max(low, Math.min(high, cursorRow(editor)));
 		const target =
@@ -130,11 +132,11 @@ export function fixView(editor: Editor): void {
 			const end = target.to < text.length
 				? target.to - 1
 				: Math.max(0, text.length - 1);
-			editor.cursor = {
+			editor.window.cursor = {
 				line: target.line,
 				col: Math.max(target.from, Math.min(end, wantCol(editor, target.line))),
 			};
-			editor.keepWant = true;
+			editor.window.keepWant = true;
 			clampCursor(editor);
 		} else {
 			// Nothing but deleted lines is in view: bring the cursor's line in.
@@ -144,61 +146,64 @@ export function fixView(editor: Editor): void {
 		scrollToCursor(editor, scrolloff);
 	}
 	if (editor.wraps) {
-		editor.left = 0;
+		editor.window.left = 0;
 		return;
 	}
 	const width = textWidth(editor);
 	const column = cursorColumn(editor);
 	const start = displayCol(
-		editor.buffer.lines[editor.cursor.line],
-		editor.cursor.col,
+		editor.buffer.lines[editor.window.cursor.line],
+		editor.window.cursor.col,
 		editor.options.tabstop,
 	);
-	if (start < editor.left) {
-		editor.left = column - start < width ? start : column;
-	} else if (column >= editor.left + width) {
-		editor.left = column - width + 1;
+	if (start < editor.window.left) {
+		editor.window.left = column - start < width ? start : column;
+	} else if (column >= editor.window.left + width) {
+		editor.window.left = column - width + 1;
 	}
 }
 
 export function scrollToCursor(editor: Editor, scrolloff: number): void {
-	let height = Math.max(1, editor.height);
-	const {line} = editor.cursor;
-	const part = rowIn(editor, line, editor.cursor.col);
+	let height = Math.max(1, editor.window.height);
+	const {line} = editor.window.cursor;
+	const part = rowIn(editor, line, editor.window.cursor.col);
 	const size = lineHeight(editor, line);
 	const end = size > height ? part : size - 1;
 	let bottom =
-		rowsBetween(editor, editor.top, line) -
-		editor.skip +
+		rowsBetween(editor, editor.window.top, line) -
+		editor.window.skip +
 		end +
 		rowsAfter(editor, line, scrolloff);
 	// What's above the file's first line gives way before its text moves.
-	while (bottom > height - 1 && editor.lead > 0) {
-		Series.setLead(editor, editor.lead - 1);
-		height = editor.height;
+	while (bottom > height - 1 && editor.window.lead > 0) {
+		Series.setLead(editor, editor.window.lead - 1);
+		height = editor.window.height;
 	}
-	while (bottom > height - 1 && editor.top < line) {
-		bottom -= lineHeight(editor, editor.top) - editor.skip;
-		editor.top = Folding.nextRow(editor, editor.top);
-		editor.skip = 0;
+	while (bottom > height - 1 && editor.window.top < line) {
+		bottom -= lineHeight(editor, editor.window.top) - editor.window.skip;
+		editor.window.top = Folding.nextRow(editor, editor.window.top);
+		editor.window.skip = 0;
 	}
 	const margin = topMargin(editor, scrolloff);
-	if (cursorRow(editor) < margin && (editor.top > 0 || editor.skip > 0)) {
+	if (
+		cursorRow(editor) < margin &&
+		(editor.window.top > 0 || editor.window.skip > 0)
+	) {
 		let top = topAbove(editor, line, part, margin, false);
 		if (rowsBetween(editor, top, line) + end > height - 1) {
 			top = topAbove(editor, line, part, margin, true);
 		}
-		if (top < editor.top || editor.skip > 0) {
-			editor.top = top;
-			editor.skip = 0;
+		if (top < editor.window.top || editor.window.skip > 0) {
+			editor.window.top = top;
+			editor.window.skip = 0;
 		}
 	}
-	if (editor.top === line) {
-		const row = part - editor.skip;
+	if (editor.window.top === line) {
+		const row = part - editor.window.skip;
 		if (row > height - 1) {
-			editor.skip = part - (height - 1);
+			editor.window.skip = part - (height - 1);
 		} else if (row < 0) {
-			editor.skip = part;
+			editor.window.skip = part;
 		}
 	}
 }
@@ -226,12 +231,14 @@ export function cursorRows(
 	const ends =
 		final.line === Folding.rowStart(editor, editor.last) &&
 		final.part === lineHeight(editor, final.line) - 1;
-	const low = editor.top === 0 && editor.skip === 0
+	const low = editor.window.top === 0 && editor.window.skip === 0
 		? 0
 		: Math.min(topMargin(editor, scrolloff), content - 1);
 	const high = Math.max(
 		low,
-		ends ? content - 1 : Math.min(content - 1, editor.height - 1 - scrolloff),
+		ends
+			? content - 1
+			: Math.min(content - 1, editor.window.height - 1 - scrolloff),
 	);
 	return {screen, low, high};
 }
@@ -263,7 +270,7 @@ export function lastTop(editor: Editor): number {
 		editor,
 		last,
 		0,
-		Math.max(0, editor.height - lineHeight(editor, last)),
+		Math.max(0, editor.window.height - lineHeight(editor, last)),
 		true,
 	);
 }
@@ -328,17 +335,21 @@ export function rowsBetween(editor: Editor, from: number, to: number): number {
 }
 
 export function cursorRow(editor: Editor): number {
-	const {line, col} = editor.cursor;
-	return rowsBetween(editor, editor.top, Folding.rowStart(editor, line)) -
-		editor.skip +
+	const {line, col} = editor.window.cursor;
+	return rowsBetween(
+		editor,
+		editor.window.top,
+		Folding.rowStart(editor, line),
+	) -
+		editor.window.skip +
 		rowIn(editor, line, col);
 }
 
 export function screenRows(editor: Editor): ScreenRow[] {
 	const rows: ScreenRow[] = [];
-	const height = Math.max(1, editor.height);
-	let line = editor.top;
-	let part = editor.skip;
+	const height = Math.max(1, editor.window.height);
+	let line = editor.window.top;
+	let part = editor.window.skip;
 	while (rows.length < height) {
 		if (line > editor.last) {
 			rows.push({line, part: 0, from: 0, to: 0});
@@ -387,14 +398,18 @@ export function lineAtRow(editor: Editor, top: number, row: number): number {
 }
 
 export function header(editor: Editor): {lines: number[]; skipped: number} {
-	return editor.skip
+	return editor.window.skip
 		? {lines: [], skipped: 0}
-		: stickyLines(editor, editor.top, Math.min(MAX_STICKY, cursorRow(editor)));
+		: stickyLines(
+			editor,
+			editor.window.top,
+			Math.min(MAX_STICKY, cursorRow(editor)),
+		);
 }
 
 export function stickyLines(
 	editor: Editor,
-	top = editor.top,
+	top = editor.window.top,
 	room = MAX_STICKY,
 ): {lines: number[]; skipped: number} {
 	if (
@@ -458,7 +473,7 @@ export function topMargin(editor: Editor, scrolloff: number): number {
 	}
 	editor.buffer.parsed.setFiletype(editor.buffer.filetype);
 	return editor.buffer.parsed.parses
-		? Math.min(MAX_STICKY, Math.floor((editor.height - 1) / 2))
+		? Math.min(MAX_STICKY, Math.floor((editor.window.height - 1) / 2))
 		: scrolloff;
 }
 
@@ -521,6 +536,6 @@ export function wantCol(editor: Editor, line: number): number {
 	const max = insert ? text.length : Math.max(0, text.length - 1);
 	return Math.min(
 		max,
-		colFromDisplay(text, editor.want, editor.options.tabstop),
+		colFromDisplay(text, editor.window.want, editor.options.tabstop),
 	);
 }

@@ -868,11 +868,11 @@ export function mountView(
 			return undefined;
 		}
 		const {number, relativenumber} = editor.options;
-		const current = line === editor.cursor.line;
+		const current = line === editor.window.cursor.line;
 		let label: string;
 		if (relativenumber && !current) {
 			label = String(
-				Math.abs(Folding.rowCount(editor, line, editor.cursor.line)),
+				Math.abs(Folding.rowCount(editor, line, editor.window.cursor.line)),
 			);
 		} else if (relativenumber && !number) {
 			label = "0";
@@ -928,7 +928,7 @@ export function mountView(
 		const source = editor.buffer.lines[line];
 		const {tabstop, list, wrap} = editor.options;
 		const trailing = list ? source.replace(/ +$/, "").length : source.length;
-		const start = editor.left;
+		const start = editor.window.left;
 		const end = wrap ? Infinity : start + Screen.textWidth(editor);
 		const offsets: number[] = [];
 		let out = "";
@@ -1024,7 +1024,7 @@ export function mountView(
 		main = true,
 	): void {
 		const gutter = Screen.gutterWidth(editor);
-		const top = editor.top;
+		const top = editor.window.top;
 		const screen = Screen.screenRows(editor);
 		if (main) {
 			pane.screen = screen;
@@ -1077,18 +1077,23 @@ export function mountView(
 				let text = "";
 				const places = [0];
 				for (let i = 0;
-					i < at.between.text.length && text.length < editor.left + width;
+					i < at.between.text.length &&
+					text.length < editor.window.left + width;
 					i++) {
 					text += at.between.text[i] === "\t"
 						? " ".repeat(tabstop - (text.length % tabstop))
 						: at.between.text[i];
 					places.push(text.length);
 				}
-				text = text.slice(editor.left, editor.left + width) || " ";
+				text =
+					text.slice(editor.window.left, editor.window.left + width) || " ";
 				const place = (col: number): number =>
 					Math.max(
 						0,
-						Math.min(text.length, (places[col] ?? Infinity) - editor.left),
+						Math.min(
+							text.length,
+							(places[col] ?? Infinity) - editor.window.left,
+						),
 					);
 				const number =
 					at.between.number !== undefined &&
@@ -1190,13 +1195,13 @@ export function mountView(
 			const last = at.to >= source.length;
 			// A file's row in the tree ends with how many lines it has.
 			const count = pane === side ? Sidebar.treeCount(editor, line) : "";
-			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
+			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.window.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			setClass(
 				rowElement,
 				main &&
 				editor.options.cursorline &&
-				line === editor.cursor.line &&
+				line === editor.window.cursor.line &&
 				pane.id === editor.layout.current
 					? "row cursorline"
 					: "row",
@@ -1410,22 +1415,25 @@ export function mountView(
 				: editor.layout.focus === "editor") &&
 			editor.mode !== "cmdline"
 		) {
-			const marker = markerRows.get(editor.cursor.line);
+			const marker = markerRows.get(editor.window.cursor.line);
 			if (marker) {
 				caret = {
 					node: marker.row.text,
 					offset: Math.max(
 						0,
-						Math.min(marker.indent, Folding.markerColumn(editor) - editor.left),
+						Math.min(
+							marker.indent,
+							Folding.markerColumn(editor) - editor.window.left,
+						),
 					),
 				};
 			}
-			const {col} = editor.cursor;
+			const {col} = editor.window.cursor;
 			const segment = rows
-				.get(editor.cursor.line)
+				.get(editor.window.cursor.line)
 				?.find((each) => col >= each.from && (each.last || col < each.to));
 			if (segment) {
-				const source = editor.buffer.lines[editor.cursor.line];
+				const source = editor.buffer.lines[editor.window.cursor.line];
 				const length = segment.row.text.data.length;
 				let offset = offsetOf(segment, col);
 				const insert = editor.mode === "insert" || editor.mode === "replace";
@@ -1461,11 +1469,11 @@ export function mountView(
 	// files before it above and the starts of those after it below.
 	function renderPane(): void {
 		const {above, below} = Series.neighbours(editor);
-		const lead = editor.lead || 0;
+		const lead = editor.window.lead || 0;
 		const all = pane.rowElements;
 		pane.lead = lead;
 		renderBuffer(
-			lead || below.length ? all.slice(lead, lead + editor.height) : all,
+			lead || below.length ? all.slice(lead, lead + editor.window.height) : all,
 		);
 		const glimpse = (row: number, part: Glimpse): number => {
 			if (part.named) {
@@ -1519,7 +1527,7 @@ export function mountView(
 			x -
 			Math.floor(box.left) -
 			Screen.gutterWidth(editor) +
-			editor.left +
+			editor.window.left +
 			start;
 		return {line, column: Math.max(0, column)};
 	}
@@ -1803,7 +1811,10 @@ export function mountView(
 			nodes.push(span(modeName, "mode"));
 			key = `=${modeName}`;
 		} else if (editor.fileDiagnostics.length) {
-			const [note] = Language.lineDiagnostics(editor, editor.cursor.line);
+			const [note] = Language.lineDiagnostics(
+				editor,
+				editor.window.cursor.line,
+			);
 			if (note) {
 				const room = Math.max(
 					1,
@@ -1880,7 +1891,7 @@ export function mountView(
 				)
 				.join("\u0001") +
 			`\u0002${skipped}` +
-			`\u0002${editor.left}\u0002${Screen.textWidth(editor)}\u0002${editor.revision}`;
+			`\u0002${editor.window.left}\u0002${Screen.textWidth(editor)}\u0002${editor.revision}`;
 		if (key === pane.contextKey) {
 			return;
 		}
@@ -1932,8 +1943,8 @@ export function mountView(
 		const notes = editor.fileDiagnostics;
 		const lastRow =
 			pane.screen.filter((row) => row.line <= editor.last).at(-1)?.line ??
-			editor.top;
-		const key = `${height}\u0000${editor.revision}\u0000${editor.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.cursor.line}`;
+			editor.window.top;
+		const key = `${height}\u0000${editor.revision}\u0000${editor.window.top}\u0000${lastRow}\u0000${notes.length}\u0000${editor.window.cursor.line}`;
 		if (key === pane.mapKey) {
 			return;
 		}
@@ -1955,7 +1966,7 @@ export function mountView(
 		);
 		ctx.clearRect(0, 0, MAP_WIDTH * 2, height);
 		ctx.fillStyle = dark ? "#303030" : "#e4e4e4";
-		const bandTop = Math.floor(editor.top / scale);
+		const bandTop = Math.floor(editor.window.top / scale);
 		const bandBottom = Math.ceil(
 			(Folding.foldEnd(editor, Math.min(editor.last, lastRow)) + 1) / scale,
 		);
@@ -1983,7 +1994,7 @@ export function mountView(
 			);
 			ctx.fillStyle = error
 				? (dark ? "#ff5f5f" : "#d70000")
-				: first === editor.cursor.line
+				: first === editor.window.cursor.line
 				? (dark ? "#d7af00" : "#875f00")
 				: (dark ? "#6c6c6c" : "#a8a8a8");
 			if (width > 0) {

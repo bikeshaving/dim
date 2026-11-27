@@ -45,10 +45,10 @@ test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move be
 	dim.feedKeys("jj<C-w>l");
 	assert.equal(dim.layout.current, right);
 	assert.equal(dim.buffer.filename, "a.txt");
-	assert.equal(dim.cursor.line, 0);
+	assert.equal(dim.window.cursor.line, 0);
 	dim.feedKeys("<C-w>h");
 	assert.equal(dim.buffer.filename, "b.txt");
-	assert.equal(dim.cursor.line, 2);
+	assert.equal(dim.window.cursor.line, 2);
 });
 
 test("windows split the space, with a separator column between side-by-side ones", () => {
@@ -85,7 +85,7 @@ test("two windows on one file share its text and undo, but not the cursor", () =
 	]);
 	dim.feedKeys("<C-w>l");
 	assert.equal(dim.layout.current, right);
-	assert.equal(dim.cursor.line, 0);
+	assert.equal(dim.window.cursor.line, 0);
 	assert.equal(dim.modified, true);
 	dim.feedKeys("u");
 	assert.deepEqual(Windows.withWindow(dim, left, () => dim.buffer.lines), [

@@ -94,7 +94,7 @@ test("rows a plugin gives are drawn between lines, and the cursor steps over the
 	]);
 	assert.equal(Screen.lineHeight(editor, 1), 3);
 	editor.feedKeys("jj");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("ggjdd");
 	assert.deepEqual(shown(editor), [
 		"one",
@@ -399,7 +399,7 @@ test("a plugin's keys and motions run, a key that changes text repeats, and a mo
 	editor.feedKeys("gz.");
 	assert.equal(editor.buffer.lines[0], "!!one");
 	editor.feedKeys("uu]q");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("ggd]q");
 	assert.deepEqual(editor.buffer.lines, ["three"]);
 	editor.feedKeys("d]w");
@@ -491,7 +491,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 		["1  warning: from the server", "2  error: no twos", "1  warning: hm"],
 	);
 	editor.feedKeys("<C-w>l]d");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 
 	editor.feedKeys(":check off<CR>");
 	await settled();
@@ -570,7 +570,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 		}),
 	});
 	editor.feedKeys("j<CR>");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys(":log<CR>");
 	assert.deepEqual(ran[0].slice(-1), ["HEAD"]);
 	assert.equal(editor.displayName, "[Log]");
@@ -753,39 +753,39 @@ test("the files a review changed read as one scroll: each shows under the last, 
 			parts.map(({path, top, rows, named}) => [path, top, rows, named]));
 	};
 	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
-	assert.equal(editor.lead, 0);
+	assert.equal(editor.window.lead, 0);
 
 	// Past the end is the next file, which stays where it was on the pane.
 	editor.feedKeys("Gj");
 	assert.equal(editor.buffer.filename, "b.txt");
-	assert.deepEqual(editor.cursor, {line: 0, col: 0});
-	assert.equal(editor.lead, 12);
+	assert.deepEqual(editor.window.cursor, {line: 0, col: 0});
+	assert.equal(editor.window.lead, 12);
 	// The message line says which file it is now.
 	assert.equal(editor.ui.message?.text, '"b.txt" 3 lines, 2 of 2');
-	assert.equal(editor.height, 11);
+	assert.equal(editor.window.height, 11);
 	assert.deepEqual(glimpsed(), [[["a.txt", 0, 11, false]], []]);
 
 	// And back: the first file's last row, with the second still under it.
 	editor.feedKeys("k");
 	assert.equal(editor.buffer.filename, "a.txt");
-	assert.equal(editor.cursor.line, 19);
+	assert.equal(editor.window.cursor.line, 19);
 	assert.equal(editor.ui.message?.text, '"a.txt" 30 lines, 1 of 2');
-	assert.equal(editor.lead, 0);
+	assert.equal(editor.window.lead, 0);
 	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
 
 	// ]f starts the next file at the top of the pane, under its name, and
 	// scrolling up from there brings back the end of the one before.
 	editor.feedKeys("]f");
 	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(editor.lead, 1);
+	assert.equal(editor.window.lead, 1);
 	editor.feedKeys("3<C-y>");
-	assert.equal(editor.lead, 4);
+	assert.equal(editor.window.lead, 4);
 	assert.deepEqual(glimpsed(), [[["a.txt", 17, 3, false]], []]);
 	editor.feedKeys("4<C-e>");
-	assert.equal(editor.lead, 0);
+	assert.equal(editor.window.lead, 0);
 	editor.feedKeys("[f");
 	assert.equal(editor.buffer.filename, "a.txt");
-	assert.deepEqual(editor.cursor, {line: 0, col: 0});
+	assert.deepEqual(editor.window.cursor, {line: 0, col: 0});
 
 	// A file that's no part of the review is alone in its pane.
 	editor.feedKeys(":e other.txt<CR>");

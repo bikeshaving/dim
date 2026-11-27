@@ -40,7 +40,9 @@ const PLAIN = Array.from({length: 40}, (_, i) => `line ${i}`).join("\n");
 
 function rows(editor: Editor, count: number): number[] {
 	const out: number[] = [];
-	for (let i = 0, line = editor.top; i < count && line <= editor.last; i++) {
+	for (let i = 0, line = editor.window.top;
+		i < count && line <= editor.last;
+		i++) {
 		out.push(line);
 		line = Folding.nextRow(editor, line);
 	}
@@ -93,7 +95,7 @@ test("nothing is folded when a file opens", () => {
 
 test("zc closes the fold and leaves the cursor on its count row", () => {
 	const editor = edit(CODE, "jjzc");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(Folding.isFoldMarker(editor, 2), true);
 	assert.deepEqual(rows(editor, 99), [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
 	assert.equal(Folding.isFoldMarker(editor, 2), true);
@@ -112,7 +114,7 @@ test("zc closes one level at a time and zo opens one", () => {
 	const editor = edit(DEEP, "8Gjzc");
 	assert.equal(editor.buffer.folds.closedAt(9)?.from, 8);
 	editor.feedKeys("zc");
-	assert.equal(editor.cursor.line, 8);
+	assert.equal(editor.window.cursor.line, 8);
 	assert.deepEqual(rows(editor, 99).slice(7), [7, 8, 12]);
 	editor.feedKeys("zo");
 	assert.equal(editor.buffer.folds.closedAt(9)?.from, 8);
@@ -145,16 +147,16 @@ test("zm and zr step through levels", () => {
 
 test("j and k stop on the count row and then step past the fold", () => {
 	const editor = edit(CODE, "jzcj");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(editor.buffer.folds.hasClosed, true);
 	editor.feedKeys("j");
-	assert.equal(editor.cursor.line, 4);
+	assert.equal(editor.window.cursor.line, 4);
 	editor.feedKeys("k");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("kk");
-	assert.equal(editor.cursor.line, 0);
+	assert.equal(editor.window.cursor.line, 0);
 	editor.feedKeys("3j");
-	assert.equal(editor.cursor.line, 4);
+	assert.equal(editor.window.cursor.line, 4);
 });
 
 test("on the count row, h and l move through the indent, l past it opens the fold, and dd takes the whole fold", () => {
@@ -171,8 +173,8 @@ test("on the count row, h and l move through the indent, l past it opens the fol
 	assert.equal(Folding.markerColumn(moving), 2);
 	moving.feedKeys("l");
 	assert.equal(moving.buffer.folds.hasClosed, false);
-	assert.deepEqual(moving.cursor, {line: 2, col: 2});
-	assert.equal(edit(CODE, "jzcjzo").cursor.line, 2);
+	assert.deepEqual(moving.window.cursor, {line: 2, col: 2});
+	assert.equal(edit(CODE, "jzcjzo").window.cursor.line, 2);
 	const deleted = edit(CODE, "jzcjdd");
 	assert.deepEqual(deleted.buffer.lines.slice(0, 2), ["function a() {", "}"]);
 	const typed = edit(CODE, "jzcjix<Esc>");
@@ -181,23 +183,23 @@ test("on the count row, h and l move through the indent, l past it opens the fol
 
 test("zc from the count row closes the outer fold and goes to that fold's count row", () => {
 	const editor = edit(DEEP, "10Gzc");
-	assert.equal(editor.cursor.line, 9);
+	assert.equal(editor.window.cursor.line, 9);
 	assert.equal(editor.buffer.folds.closedAt(9)?.from, 8);
 	editor.feedKeys("zc");
-	assert.equal(editor.cursor.line, 8);
+	assert.equal(editor.window.cursor.line, 8);
 	assert.equal(editor.buffer.folds.closedAt(8)?.from, 7);
 });
 
 test("h and l open a closed fold, and a jump into one lands on its count row", () => {
 	assert.equal(edit(CODE, "jzcl").buffer.folds.hasClosed, false);
 	const editor = edit(PLAIN, ":5,30fold<CR>:1<CR>:20<CR>");
-	assert.equal(editor.cursor.line, 5);
+	assert.equal(editor.window.cursor.line, 5);
 	assert.equal(editor.buffer.folds.hasClosed, true);
 });
 
 test("a search opens the fold it lands in", () => {
 	const editor = edit(CODE, "jzcgg/two<CR>");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
@@ -309,10 +311,10 @@ test("zn turns folding off and zN turns it back on", () => {
 });
 
 test("zj, zk, [z and ]z move between fold edges", () => {
-	assert.equal(edit(CODE, "zj").cursor.line, 1);
-	assert.equal(edit(DEEP, "Gzk").cursor.line, 11);
-	assert.equal(edit(DEEP, "9G]z").cursor.line, 10);
-	assert.equal(edit(DEEP, "10G[z").cursor.line, 8);
+	assert.equal(edit(CODE, "zj").window.cursor.line, 1);
+	assert.equal(edit(DEEP, "Gzk").window.cursor.line, 11);
+	assert.equal(edit(DEEP, "9G]z").window.cursor.line, 10);
+	assert.equal(edit(DEEP, "10G[z").window.cursor.line, 8);
 });
 
 test("closed indent folds stay closed through edits above them", () => {
@@ -338,30 +340,30 @@ test(":set foldmethod and foldlevel apply at once", () => {
 test("the view scrolls by rows", () => {
 	const editor = edit(PLAIN, ":3,30fold<CR>:1<CR>", 10);
 	editor.feedKeys("<C-e>");
-	assert.equal(editor.top, 1);
+	assert.equal(editor.window.top, 1);
 	editor.feedKeys("<C-e>");
-	assert.equal(editor.top, 2);
+	assert.equal(editor.window.top, 2);
 	editor.feedKeys("<C-e>");
-	assert.equal(editor.top, 3);
+	assert.equal(editor.window.top, 3);
 	editor.feedKeys("<C-e>");
-	assert.equal(editor.top, 30);
+	assert.equal(editor.window.top, 30);
 	editor.feedKeys("<C-y>");
-	assert.equal(editor.top, 3);
+	assert.equal(editor.window.top, 3);
 	editor.feedKeys("G");
-	assert.equal(editor.cursor.line, 39);
-	assert.equal(editor.top, 30);
+	assert.equal(editor.window.cursor.line, 39);
+	assert.equal(editor.window.top, 30);
 	editor.feedKeys("gg<C-d>");
-	assert.equal(editor.cursor.line, 34);
+	assert.equal(editor.window.cursor.line, 34);
 });
 
 test("H, M and L count rows", () => {
 	const editor = edit(PLAIN, ":3,30fold<CR>:1<CR>:set so=0<CR>", 10);
 	editor.feedKeys("L");
-	assert.equal(editor.cursor.line, 35);
+	assert.equal(editor.window.cursor.line, 35);
 	editor.feedKeys("M");
-	assert.equal(editor.cursor.line, 30);
+	assert.equal(editor.window.cursor.line, 30);
 	editor.feedKeys("H");
-	assert.equal(editor.cursor.line, 0);
+	assert.equal(editor.window.cursor.line, 0);
 });
 
 test("the ruler counts rows", () => {
@@ -430,15 +432,19 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 				);
 			}
 			assert.equal(
-				Folding.rowStart(editor, editor.cursor.line),
-				editor.cursor.line,
+				Folding.rowStart(editor, editor.window.cursor.line),
+				editor.window.cursor.line,
 				key,
 			);
-			assert.equal(Folding.rowStart(editor, editor.top), editor.top, key);
-			assert.ok(editor.cursor.line >= editor.top, key);
+			assert.equal(
+				Folding.rowStart(editor, editor.window.top),
+				editor.window.top,
+				key,
+			);
+			assert.ok(editor.window.cursor.line >= editor.window.top, key);
 			assert.ok(
-				Folding.rowCount(editor, editor.top, editor.cursor.line) <
-				editor.height,
+				Folding.rowCount(editor, editor.window.top, editor.window.cursor.line) <
+				editor.window.height,
 				key,
 			);
 		}
@@ -516,7 +522,7 @@ test("zc on a block's closing line closes that block, not the one around it", ()
 	const editor = typed(text, "5Gzc");
 	assert.equal(editor.buffer.folds.closedAt(2)?.from, 1);
 	assert.equal(editor.buffer.folds.closedAt(0), undefined);
-	assert.equal(editor.cursor.line, 4);
+	assert.equal(editor.window.cursor.line, 4);
 	editor.feedKeys("ix<Esc>");
 	assert.equal(editor.buffer.folds.closedAt(2)?.from, 1);
 });
@@ -582,8 +588,8 @@ test("random edits keep syntax folds in bounds", () => {
 				);
 			}
 			assert.equal(
-				Folding.rowStart(editor, editor.cursor.line),
-				editor.cursor.line,
+				Folding.rowStart(editor, editor.window.cursor.line),
+				editor.window.cursor.line,
 				key,
 			);
 		}
@@ -596,10 +602,10 @@ test("the count row shows the fold's first non-empty line, and opening it lands 
 	assert.equal(Folding.foldPreview(editor, 1), 2);
 	assert.equal(Folding.foldText(editor, 1), "··· 2 more lines");
 	editor.feedKeys("jzo");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("ggzcj^l");
 	assert.equal(editor.buffer.folds.hasClosed, false);
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 });
 
 test("the header gives a row back as a block's closing line arrives, and its other rows stay put", () => {
@@ -683,12 +689,14 @@ test("a shrunken header keeps the outermost line, and the cursor keeps room for 
 		"}",
 	].join("\n");
 	const editor = typed(text, "", "typescript");
-	editor.top = 10;
+	editor.window.top = 10;
 	assert.deepEqual(Screen.stickyLines(editor, 10, 1).lines, [0]);
 	assert.deepEqual(Screen.stickyLines(editor, 10, 2).lines, [0, 3]);
 	assert.deepEqual(Screen.stickyLines(editor, 10, 3).lines, [0, 2, 3]);
 	editor.feedKeys(`G${"<C-e>".repeat(20)}`);
 	editor.feedKeys("k");
-	assert.equal(editor.cursor.line, 46);
-	assert.ok(Folding.rowCount(editor, editor.top, editor.cursor.line) >= 2);
+	assert.equal(editor.window.cursor.line, 46);
+	assert.ok(
+		Folding.rowCount(editor, editor.window.top, editor.window.cursor.line) >= 2,
+	);
 });

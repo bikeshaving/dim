@@ -128,7 +128,7 @@ export function headingKey(
 	if (key !== "<CR>" && key !== "h") {
 		return undefined;
 	}
-	const {line} = editor.cursor;
+	const {line} = editor.window.cursor;
 	const shut = editor.buffer.folds.closedAt(line);
 	if (key === "<CR>" && shut?.given && isFoldMarker(editor, line)) {
 		return "zo";
@@ -151,14 +151,17 @@ export function foldIndent(editor: Editor, line: number): number {
 }
 
 export function markerColumn(editor: Editor): number {
-	return Math.min(editor.want, foldIndent(editor, editor.cursor.line));
+	return Math.min(
+		editor.window.want,
+		foldIndent(editor, editor.window.cursor.line),
+	);
 }
 
 export function enterFold(editor: Editor): void {
-	if (isFoldMarker(editor, editor.cursor.line)) {
-		editor.cursor = {
-			line: foldPreview(editor, editor.cursor.line),
-			col: editor.cursor.col,
+	if (isFoldMarker(editor, editor.window.cursor.line)) {
+		editor.window.cursor = {
+			line: foldPreview(editor, editor.window.cursor.line),
+			col: editor.window.cursor.col,
 		};
 	}
 }
@@ -171,7 +174,7 @@ export function dropFolds(editor: Editor): void {
 
 // The folds a plugin gives this buffer. Folds made by hand outrank them.
 export function givenFolds(editor: Editor): Folded[] | undefined {
-	if (editor.layout.shown === TREE) {
+	if (editor.window.id === TREE) {
 		return editor.sidebar.tree?.folds();
 	}
 	return editor.buffer.foldmethod === "manual"
@@ -298,21 +301,21 @@ export function settleFolds(editor: Editor): void {
 	syncFolds(editor);
 	refold(editor);
 	const insert = editor.mode === "insert" || editor.mode === "replace";
-	if (insert || editor.openFoldAtCursor) {
-		if (editor.buffer.folds.closedAt(editor.cursor.line)) {
+	if (insert || editor.window.openFoldAtCursor) {
+		if (editor.buffer.folds.closedAt(editor.window.cursor.line)) {
 			enterFold(editor);
-			openChain(editor, editor.cursor.line);
+			openChain(editor, editor.window.cursor.line);
 		}
 	} else {
 		const line = rowStart(
 			editor,
-			Math.max(0, Math.min(editor.last, editor.cursor.line)),
+			Math.max(0, Math.min(editor.last, editor.window.cursor.line)),
 		);
-		if (line !== editor.cursor.line) {
-			editor.cursor = {line, col: editor.cursor.col};
+		if (line !== editor.window.cursor.line) {
+			editor.window.cursor = {line, col: editor.window.cursor.col};
 		}
 	}
-	editor.openFoldAtCursor = false;
+	editor.window.openFoldAtCursor = false;
 	if (
 		editor.buffer.foldLines &&
 		!editor.buffer.foldsGiven &&
@@ -387,9 +390,9 @@ export function setFoldEnable(editor: Editor, enabled: boolean): void {
 }
 
 export function cursorToClosedFold(editor: Editor): void {
-	const fold = editor.buffer.folds.closedAt(editor.cursor.line);
-	if (fold && editor.cursor.line > fold.from + kept(fold)) {
-		editor.cursor = {
+	const fold = editor.buffer.folds.closedAt(editor.window.cursor.line);
+	if (fold && editor.window.cursor.line > fold.from + kept(fold)) {
+		editor.window.cursor = {
 			line: fold.from + kept(fold),
 			col: Screen.wantCol(editor, fold.from + kept(fold)),
 		};
@@ -500,7 +503,7 @@ export function runFoldCommand(
 ): void {
 	const {options} = editor;
 	const {folds} = editor.buffer;
-	const line = editor.cursor.line;
+	const line = editor.window.cursor.line;
 	const setLevel = (level: number): void => {
 		options.foldlevel = Math.max(0, level);
 		editor.buffer.lastFoldLevel = options.foldlevel;
@@ -511,7 +514,12 @@ export function runFoldCommand(
 		case "zo":
 			enterFold(editor);
 			for (let i = 0; i < count; i++) {
-				foldRange(editor, "zo", editor.cursor.line, editor.cursor.line);
+				foldRange(
+					editor,
+					"zo",
+					editor.window.cursor.line,
+					editor.window.cursor.line,
+				);
 			}
 			return;
 		case "zc":
@@ -519,8 +527,8 @@ export function runFoldCommand(
 				foldRange(
 					editor,
 					"zc",
-					foldStart(editor, editor.cursor.line),
-					foldStart(editor, editor.cursor.line),
+					foldStart(editor, editor.window.cursor.line),
+					foldStart(editor, editor.window.cursor.line),
 				);
 			}
 			return;

@@ -248,8 +248,8 @@ export function tagObject(
 	count: number,
 ): Range | null {
 	const text = editor.buffer.lines.join("\n");
-	let at = editor.cursor.col;
-	for (let line = 0; line < editor.cursor.line; line++) {
+	let at = editor.window.cursor.col;
+	for (let line = 0; line < editor.window.cursor.line; line++) {
 		at += editor.buffer.lines[line].length + 1;
 	}
 	const open: Array<{name: string; from: number; to: number}> = [];
@@ -308,7 +308,7 @@ export function wordObject(
 	big: boolean,
 	count: number,
 ): Range | null {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	if (!text.length) {
 		return null;
@@ -347,7 +347,7 @@ export function quoteObject(
 	inner: boolean,
 	quote: string,
 ): Range | null {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	const quotes: number[] = [];
 	for (let i = 0; i < text.length; i++) {
@@ -396,14 +396,15 @@ export function bracketObject(
 	close: string,
 	count: number,
 ): Range | null {
-	const here = editor.buffer.lines[editor.cursor.line][editor.cursor.col];
+	const here =
+		editor.buffer.lines[editor.window.cursor.line][editor.window.cursor.col];
 	let start: Pos | null;
 	if (here === open) {
-		start = {...editor.cursor};
+		start = {...editor.window.cursor};
 	} else if (here === close) {
-		start = scanBracket(editor, editor.cursor, open, close, false);
+		start = scanBracket(editor, editor.window.cursor, open, close, false);
 	} else {
-		start = scanBracket(editor, editor.cursor, open, close, false);
+		start = scanBracket(editor, editor.window.cursor, open, close, false);
 	}
 	for (let i = 1; i < count && start; i++) {
 		start = scanBracket(editor, start, open, close, false);
@@ -440,7 +441,7 @@ export function paragraphObject(
 	count: number,
 ): Range {
 	const blank = (line: number) => editor.buffer.lines[line].trim() === "";
-	let from = editor.cursor.line;
+	let from = editor.window.cursor.line;
 	let to = from;
 	const kind = blank(from);
 	while (from > 0 && blank(from - 1) === kind) from--;
@@ -490,10 +491,10 @@ export function sentenceStarts(editor: Editor): Pos[] {
 export function sentenceObject(editor: Editor, inner: boolean): Range {
 	const starts = sentenceStarts(editor);
 	const start =
-		starts.findLast((other) => !before(editor.cursor, other)) ??
+		starts.findLast((other) => !before(editor.window.cursor, other)) ??
 		{line: 0, col: 0};
 	let end =
-		starts.find((other) => before(editor.cursor, other)) ??
+		starts.find((other) => before(editor.window.cursor, other)) ??
 		{line: editor.last, col: editor.buffer.lines[editor.last].length};
 	if (inner || end.col === 0) {
 		while (
@@ -511,7 +512,7 @@ export function sentenceObject(editor: Editor, inner: boolean): Range {
 // The lines indented at least as far as this one; with "a", the line
 // above that opens them too.
 export function indentObject(editor: Editor, inner: boolean): Range {
-	const {line} = editor.cursor;
+	const {line} = editor.window.cursor;
 	const width = (at: number): number =>
 		(editor.buffer.lines[at].trim()
 			? Operators.indentWidth(editor, leading(editor.buffer.lines[at]))
@@ -537,7 +538,7 @@ export function indentObject(editor: Editor, inner: boolean): Range {
 // One argument of a call or item of a list, between commas inside
 // brackets; with "a", a comma goes with it.
 export function argumentObject(editor: Editor, inner: boolean): Range | null {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	const edge = (step: number): number | undefined => {
 		let depth = 0;

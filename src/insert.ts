@@ -19,7 +19,6 @@ import {
 	type Pos,
 } from "./text.ts";
 import type {Entry} from "./tree.ts";
-import * as Windows from "./windows.ts";
 
 export interface InsertState {
 	// Inserting: what's been typed since it began, and the words on offer.
@@ -85,7 +84,7 @@ export function insertKey(editor: Editor, key: string): void {
 		!editor.insert.register &&
 		!editor.insert.ctrlX
 	) {
-		editor.insert.once = {...editor.cursor};
+		editor.insert.once = {...editor.window.cursor};
 		editor.mode = "normal";
 		return;
 	}
@@ -98,25 +97,27 @@ export function insertKey(editor: Editor, key: string): void {
 			key === "<Tab>" ||
 			(isChar(key) && !/[\p{L}\p{N}_]/u.test(key)))
 	) {
-		const text = editor.buffer.lines[editor.cursor.line];
-		const word = /[\p{L}\p{N}_]+$/u.exec(text.slice(0, editor.cursor.col))?.[0];
+		const text = editor.buffer.lines[editor.window.cursor.line];
+		const word = /[\p{L}\p{N}_]+$/u.exec(
+			text.slice(0, editor.window.cursor.col),
+		)?.[0];
 		const full = word === undefined
 			? undefined
 			: editor.insert.abbreviations.get(word);
 		if (word !== undefined && full !== undefined) {
 			editor.change();
-			const start = editor.cursor.col - word.length;
-			editor.buffer.lines[editor.cursor.line] =
-				text.slice(0, start) + full + text.slice(editor.cursor.col);
-			editor.cursor.col = start + full.length;
+			const start = editor.window.cursor.col - word.length;
+			editor.buffer.lines[editor.window.cursor.line] =
+				text.slice(0, start) + full + text.slice(editor.window.cursor.col);
+			editor.window.cursor.col = start + full.length;
 		}
 	}
 	insertEdit(editor, key);
 	wrapTyped(editor, key);
 	completeTyped(editor, key);
-	editor.want = displayCol(
-		editor.buffer.lines[editor.cursor.line],
-		editor.cursor.col,
+	editor.window.want = displayCol(
+		editor.buffer.lines[editor.window.cursor.line],
+		editor.window.cursor.col,
 		editor.options.tabstop,
 	);
 }
@@ -124,7 +125,7 @@ export function insertKey(editor: Editor, key: string): void {
 // With textwidth set, a line typed past it breaks at its last space.
 export function wrapTyped(editor: Editor, key: string): void {
 	const {textwidth, tabstop} = editor.options;
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	if (
 		!textwidth ||
@@ -148,7 +149,7 @@ export function wrapTyped(editor: Editor, key: string): void {
 		text.slice(0, at).trimEnd(),
 		indent + tail,
 	);
-	editor.cursor = {line: line + 1, col: indent.length + tail.length};
+	editor.window.cursor = {line: line + 1, col: indent.length + tail.length};
 }
 
 export function finishInsert(editor: Editor, repeat: boolean): void {
@@ -175,13 +176,13 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 	editor.insert.block = undefined;
 	if (
 		block &&
-		editor.cursor.line === block.start.line &&
-		editor.cursor.col > block.start.col
+		editor.window.cursor.line === block.start.line &&
+		editor.window.cursor.col > block.start.col
 	) {
 		const {tabstop} = editor.options;
 		const typed = editor.buffer.lines[block.start.line].slice(
 			block.start.col,
-			editor.cursor.col,
+			editor.window.cursor.col,
 		);
 		editor.change();
 		for (let i = block.from; i <= Math.min(block.to, editor.last); i++) {
@@ -198,31 +199,34 @@ export function finishInsert(editor: Editor, repeat: boolean): void {
 				: colFromDisplay(text, block.column, tabstop);
 			editor.buffer.lines[i] = text.slice(0, at) + typed + text.slice(at);
 		}
-		editor.cursor = {line: block.start.line, col: block.start.col + 1};
+		editor.window.cursor = {line: block.start.line, col: block.start.col + 1};
 	}
 	editor.mode = "normal";
 	Commands.fire(editor, "InsertLeave", editor.buffer.filename);
-	editor.buffer.marks.set("^", {...editor.cursor});
-	editor.cursor.col = charStart(
-		editor.buffer.lines[editor.cursor.line],
-		editor.cursor.col,
+	editor.buffer.marks.set("^", {...editor.window.cursor});
+	editor.window.cursor.col = charStart(
+		editor.buffer.lines[editor.window.cursor.line],
+		editor.window.cursor.col,
 	);
-	editor.want = displayCol(
-		editor.buffer.lines[editor.cursor.line],
-		editor.cursor.col,
+	editor.window.want = displayCol(
+		editor.buffer.lines[editor.window.cursor.line],
+		editor.window.cursor.col,
 		editor.options.tabstop,
 	);
 }
 
 export function wordBefore(editor: Editor): string {
 	return /[\p{L}\p{N}_]*$/u.exec(
-		editor.buffer.lines[editor.cursor.line].slice(0, editor.cursor.col),
+		editor.buffer.lines[editor.window.cursor.line].slice(
+			0,
+			editor.window.cursor.col,
+		),
 	)![0];
 }
 
 // Words in the open buffers that begin with what is typed, nearest first.
 export function wordItems(editor: Editor, prefix: string): Completion[] {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const found = new Map<string, number>();
 	const collect = (lines: string[], near: number | undefined): void => {
 		for (let i = 0; i < lines.length; i++) {
@@ -254,8 +258,8 @@ export function wordItems(editor: Editor, prefix: string): Completion[] {
 export function completing(editor: Editor): boolean {
 	const state = editor.insert.completion;
 	return state !== undefined &&
-		state.line === editor.cursor.line &&
-		state.end === editor.cursor.col;
+		state.line === editor.window.cursor.line &&
+		state.end === editor.window.cursor.col;
 }
 
 export function startCompletion(
@@ -263,7 +267,7 @@ export function startCompletion(
 	items: Completion[],
 	prefix: string,
 ): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	editor.insert.completion = {
 		line,
 		start: col - prefix.length,
@@ -287,7 +291,7 @@ export function stepCompletion(editor: Editor, step: number): void {
 	editor.buffer.lines[line] =
 		text.slice(0, state.start) + word + text.slice(state.end);
 	state.end = state.start + word.length;
-	editor.cursor = {line, col: state.end};
+	editor.window.cursor = {line, col: state.end};
 	showMenu(editor);
 }
 
@@ -327,7 +331,7 @@ export function completeWord(editor: Editor, step: number): void {
 
 // <C-x><C-l> finishes the line with another line that starts the same.
 export function completeLine(editor: Editor): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const prefix = editor.buffer.lines[line].slice(0, col).trimStart();
 	const lines = new Set(
 		editor.buffer.lines.filter((_, index) => index !== line)
@@ -348,7 +352,7 @@ export function completeLine(editor: Editor): void {
 
 // <C-x><C-f> finishes the file name being typed.
 export function completeFile(editor: Editor): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const word = /[^\s"'`(){}[\]<>=,;]*$/.exec(
 		editor.buffer.lines[line].slice(0, col),
 	)![0];
@@ -395,7 +399,7 @@ export function completeFile(editor: Editor): void {
 export function completeFromServer(editor: Editor, typing = false): void {
 	const {host, revision} = editor;
 	const {filename} = editor.buffer;
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const prefix = wordBefore(editor);
 	// A language server and plugins are asked alike, and what each
 	// offers goes into one menu.
@@ -409,7 +413,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 			host.completion(filename, editor.buffer.lines.join("\n"), line, col),
 		);
 	}
-	const record = Windows.windowById(editor, editor.layout.shown).buffer;
+	const record = editor.buffer;
 	for (const {name, plugged} of editor.plugins.plugged) {
 		const offered =
 			plugged.complete && Plugging.ask(editor,
@@ -442,8 +446,8 @@ export function completeFromServer(editor: Editor, typing = false): void {
 	const here = (): boolean => editor.buffer.filename === filename &&
 		editor.revision === revision &&
 		editor.mode === "insert" &&
-		editor.cursor.line === line &&
-		editor.cursor.col === col;
+		editor.window.cursor.line === line &&
+		editor.window.cursor.col === col;
 	// One source that fails doesn't cost the others their answers.
 	const failures: unknown[] = [];
 	Promise.all(
@@ -528,14 +532,14 @@ export function completeTyped(editor: Editor, key: string): void {
 }
 
 export function insertEdit(editor: Editor, key: string): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	if (editor.insert.register) {
 		editor.insert.register = false;
 		const register = editor.getRegister(key);
 		if (register) {
-			editor.cursor = editor.insertText(
-				editor.cursor,
+			editor.window.cursor = editor.insertText(
+				editor.window.cursor,
 				register.text + (register.linewise ? "\n" : ""),
 			);
 		}
@@ -599,14 +603,14 @@ export function insertEdit(editor: Editor, key: string): void {
 			editor.error("No language server describes calls in this file");
 			return;
 		}
-		const {line, col} = editor.cursor;
+		const {line, col} = editor.window.cursor;
 		host.signature(filename, editor.buffer.lines.join("\n"), line, col).then(
 			(text) => {
 				if (
 					editor.buffer.filename !== filename ||
 					editor.revision !== revision ||
-					editor.cursor.line !== line ||
-					editor.cursor.col !== col
+					editor.window.cursor.line !== line ||
+					editor.window.cursor.col !== col
 				) {
 					return;
 				}
@@ -649,14 +653,14 @@ export function insertEdit(editor: Editor, key: string): void {
 			const indent = leading(editor.buffer.lines[opener.line]);
 			editor.change();
 			editor.buffer.lines[line] = indent + key;
-			editor.cursor.col = indent.length + 1;
+			editor.window.cursor.col = indent.length + 1;
 			return;
 		}
 	}
 	if (editor.options.autopairs && editor.mode === "insert") {
 		const next = text[col] ?? "";
 		if (")]}\"'`".includes(key) && next === key) {
-			editor.cursor.col = col + 1;
+			editor.window.cursor.col = col + 1;
 			return;
 		}
 		const close = PAIRS[key];
@@ -667,7 +671,7 @@ export function insertEdit(editor: Editor, key: string): void {
 			!(quote && /[\w\\]/.test(text[col - 1] ?? ""))
 		) {
 			typeText(editor, key + close);
-			editor.cursor.col = col + 1;
+			editor.window.cursor.col = col + 1;
 			return;
 		}
 	}
@@ -675,7 +679,7 @@ export function insertEdit(editor: Editor, key: string): void {
 }
 
 export function typeText(editor: Editor, chars: string): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	editor.change();
 	if (editor.mode === "replace") {
@@ -691,5 +695,5 @@ export function typeText(editor: Editor, chars: string): void {
 	} else {
 		editor.buffer.lines[line] = text.slice(0, col) + chars + text.slice(col);
 	}
-	editor.cursor.col = col + chars.length;
+	editor.window.cursor.col = col + chars.length;
 }

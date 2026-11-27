@@ -9,7 +9,6 @@ import * as CommandLine from "./cmdline.ts";
 import * as Commands from "./commands.ts";
 import {
 	type Editor,
-	type EditorWindow,
 	type KeyReader,
 	MAX_RECENT,
 	NO_MARKS,
@@ -37,6 +36,7 @@ import {
 } from "./tree.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export interface SidebarState {
 	// What shows beside the text or over it: the tree and its lists, a menu, a
@@ -92,26 +92,24 @@ export function treePane(editor: Editor): EditorWindow {
 		editor.sidebar.window = {
 			id: TREE,
 			buffer,
-			state: {
-				cursor: at,
-				anchor: at,
-				top: 0,
-				left: 0,
-				width: 30,
-				height: 20,
-				paneHeight: 20,
-				lead: 0,
-				want: 0,
-				keepWant: false,
-				scrolled: false,
-				skip: 0,
-				jumps: [],
-				jumpIndex: 0,
-				expanded: [],
-				lastVisual: undefined,
-				openFoldAtCursor: false,
-				alternate: undefined,
-			},
+			cursor: at,
+			anchor: {...at},
+			top: 0,
+			left: 0,
+			width: 30,
+			height: 20,
+			paneHeight: 20,
+			lead: 0,
+			want: 0,
+			keepWant: false,
+			scrolled: false,
+			skip: 0,
+			jumps: [],
+			jumpIndex: 0,
+			expanded: [],
+			lastVisual: undefined,
+			openFoldAtCursor: false,
+			alternate: undefined,
 		};
 	}
 	return editor.sidebar.window;
@@ -132,19 +130,19 @@ export function drawTree(editor: Editor): void {
 			editor.load(text.join("\n"));
 		}
 	}
-	if (editor.cursor.line !== tree.cursor) {
+	if (editor.window.cursor.line !== tree.cursor) {
 		const line = Math.max(0, Math.min(editor.last, tree.cursor));
 		const row = tree.rows[line];
-		editor.cursor = {
+		editor.window.cursor = {
 			line,
 			col: Math.min(
 				row ? tree.rowText(row).name : 0,
 				Math.max(0, editor.buffer.lines[line].length - 1),
 			),
 		};
-		editor.want = displayCol(
+		editor.window.want = displayCol(
 			editor.buffer.lines[line],
-			editor.cursor.col,
+			editor.window.cursor.col,
 			editor.options.tabstop,
 		);
 	}
@@ -161,7 +159,7 @@ export function inTree<T>(editor: Editor, run: () => T): T {
 		const result = run();
 		tree.cursor = Math.max(
 			0,
-			Math.min(tree.rows.length - 1, editor.cursor.line),
+			Math.min(tree.rows.length - 1, editor.window.cursor.line),
 		);
 		return result;
 	});
@@ -201,7 +199,7 @@ export function treeMarks(
 			marks.push(["match", info.name + at, info.name + at + 1]);
 		}
 	}
-	if (line === editor.cursor.line) {
+	if (line === editor.window.cursor.line) {
 		marks.push(["cursorline", 0, end]);
 	}
 	return marks;
@@ -242,7 +240,7 @@ export function treeView(editor: Editor): {top: number; col: number} {
 	return editor.sidebar.tree
 		? inTree(editor, () => {
 			Screen.fixView(editor);
-			return {top: editor.top, col: editor.cursor.col};
+			return {top: editor.window.top, col: editor.window.cursor.col};
 		})
 		: {top: 0, col: 0};
 }
@@ -325,7 +323,7 @@ export function treeKey(editor: Editor, key: string): void {
 			const shut = editor.buffer.folds.list.filter((fold) => fold.closed)
 				.map((fold) => fold.from);
 			if (shut.length) {
-				tree.cursor = editor.cursor.line;
+				tree.cursor = editor.window.cursor.line;
 				tree.close(shut);
 				drawTree(editor);
 				Folding.settleFolds(editor);
@@ -367,9 +365,9 @@ export function treeAction(
 						action.col ?? 0,
 					)
 				) {
-					editor.want = displayCol(
-						editor.buffer.lines[editor.cursor.line],
-						editor.cursor.col,
+					editor.window.want = displayCol(
+						editor.buffer.lines[editor.window.cursor.line],
+						editor.window.cursor.col,
 						editor.options.tabstop,
 					);
 				}
@@ -595,18 +593,20 @@ export function parseTree(
 	const enter = key === "o" || key === "<CR>";
 	const heading =
 		count === undefined &&
-		!(enter && tree.entered(editor.cursor.line))
+		!(enter && tree.entered(editor.window.cursor.line))
 			? Folding.headingKey(editor, enter ? "<CR>" : key)
 			: undefined;
 	if (heading) {
 		return {run: () => Folding.runFoldCommand(editor, heading, 1)};
 	}
-	const opens = tree.shut(editor.cursor.line) ? TREE_OPENERS[key] : undefined;
+	const opens = tree.shut(editor.window.cursor.line)
+		? TREE_OPENERS[key]
+		: undefined;
 	key = opens ?? key;
 	if (opens || TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
 		return {
 			run: () => {
-				tree.cursor = editor.cursor.line;
+				tree.cursor = editor.window.cursor.line;
 				editor.sidebar.did = tree.run(key, count);
 				drawTree(editor);
 			},

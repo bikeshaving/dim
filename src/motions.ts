@@ -353,7 +353,7 @@ export const motions: Record<string, MotionKey> = {
 			move: (_p, c) => {
 				const scrolloff = Math.min(
 					editor.options.scrolloff,
-					Math.floor((editor.height - 1) / 2),
+					Math.floor((editor.window.height - 1) / 2),
 				);
 				const {screen, low, high} = Screen.cursorRows(editor, scrolloff);
 				const shown = screen.filter((row) => row.line <= editor.last);
@@ -362,16 +362,18 @@ export const motions: Record<string, MotionKey> = {
 				if (key === "H") {
 					line = Math.max(
 						screen[low].line,
-						Folding.moveRows(editor, editor.top, (c ?? 1) - 1),
+						Folding.moveRows(editor, editor.window.top, (c ?? 1) - 1),
 					);
 				} else if (key === "L") {
 					line = c === undefined
 						? screen[high].line
 						: Folding.moveRows(editor, bottom, 1 - c);
 				} else {
-					line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? editor.top;
+					line =
+						shown[Math.floor((shown.length - 1) / 2)]?.line ??
+						editor.window.top;
 				}
-				line = Math.max(editor.top, Math.min(bottom, line));
+				line = Math.max(editor.window.top, Math.min(bottom, line));
 				return {line, col: firstNonBlank(editor.buffer.lines[line])};
 			},
 		};
@@ -724,7 +726,7 @@ export const motions: Record<string, MotionKey> = {
 					) {
 						return null;
 					}
-					editor.buffer.marks.set(name, {...editor.cursor});
+					editor.buffer.marks.set(name, {...editor.window.cursor});
 				}
 				const mark = editor.getMark(name);
 				if (!mark) {

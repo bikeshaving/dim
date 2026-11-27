@@ -110,11 +110,15 @@ const KEYS = [
 ];
 
 function check(editor: Editor): void {
-	const height = editor.height;
+	const height = editor.window.height;
 	const last = editor.last;
 	const rows = Screen.screenRows(editor);
 	assert.equal(rows.length, height, "the screen is full");
-	assert.equal(rows[0].line, editor.top, "the screen starts at the top line");
+	assert.equal(
+		rows[0].line,
+		editor.window.top,
+		"the screen starts at the top line",
+	);
 	for (let i = 1; i < rows.length; i++) {
 		const [a, b] = [rows[i - 1], rows[i]];
 		if (a.line > last) {
@@ -142,7 +146,7 @@ function check(editor: Editor): void {
 			);
 		}
 	}
-	const cursor = editor.cursor.line;
+	const cursor = editor.window.cursor.line;
 	assert.ok(cursor >= 0 && cursor <= last, "the cursor is in the file");
 	const fold = editor.buffer.folds.closedAt(cursor);
 	assert.ok(
@@ -158,16 +162,16 @@ function check(editor: Editor): void {
 	);
 	const margin = Math.min(3, Math.floor((height - 1) / 2));
 	if (
-		editor.top > 0 &&
-		editor.skip === 0 &&
+		editor.window.top > 0 &&
+		editor.window.skip === 0 &&
 		row < margin &&
 		rows[margin].line <= last
 	) {
 		const above = Screen.lineHeight(
 			editor,
-			Folding.rowStart(editor, editor.top - 1),
+			Folding.rowStart(editor, editor.window.top - 1),
 		);
-		const part = Screen.partOf(editor, cursor, editor.cursor.col);
+		const part = Screen.partOf(editor, cursor, editor.window.cursor.col);
 		const fits =
 			row - part + above + Screen.lineHeight(editor, cursor) - 1 <= height - 1;
 		assert.ok(

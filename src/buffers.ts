@@ -11,15 +11,15 @@ import * as Sidebar from "./sidebar.ts";
 import * as Windows from "./windows.ts";
 
 export function bufferShared(editor: Editor): boolean {
-	const {buffer} = Windows.windowById(editor, editor.layout.shown);
+	const {buffer} = editor.window;
 	return Windows.allWindows(editor)
 		.some(
-			(window) => window.id !== editor.layout.shown && window.buffer === buffer,
+			(window) => window.id !== editor.window.id && window.buffer === buffer,
 		);
 }
 
 export function bufferFor(editor: Editor, path: string): Buffer | undefined {
-	const {buffer} = Windows.windowById(editor, editor.layout.shown);
+	const {buffer} = editor.window;
 	const full = resolve(editor.cwd(), path);
 	return editor.buffers.find(
 		(other) =>
@@ -30,26 +30,24 @@ export function bufferFor(editor: Editor, path: string): Buffer | undefined {
 }
 
 export function useBuffer(editor: Editor, buffer: Buffer): void {
-	Windows.saveWindow(editor);
-	const window = Windows.windowById(editor, editor.layout.shown);
+	const window = editor.window;
 	const old = window.buffer;
 	if (old === buffer) {
 		return;
 	}
 	old.place = {
-		cursor: {...editor.cursor},
-		top: editor.top,
-		left: editor.left,
+		cursor: {...editor.window.cursor},
+		top: editor.window.top,
+		left: editor.window.left,
 	} satisfies BufferPlace;
 	window.buffer = buffer;
-	editor.buffer = buffer;
 	const place = buffer.place as BufferPlace | undefined;
-	editor.cursor = place ? {...place.cursor} : {line: 0, col: 0};
-	editor.anchor = {...editor.cursor};
-	editor.top = place?.top ?? 0;
-	editor.left = place?.left ?? 0;
-	editor.expanded = [];
-	editor.alternate = old.number as number;
+	editor.window.cursor = place ? {...place.cursor} : {line: 0, col: 0};
+	editor.window.anchor = {...editor.window.cursor};
+	editor.window.top = place?.top ?? 0;
+	editor.window.left = place?.left ?? 0;
+	editor.window.expanded = [];
+	editor.window.alternate = old.number as number;
 	Screen.clampCursor(editor);
 	prune(editor);
 	if (editor.buffer.filename !== undefined) {
@@ -59,7 +57,6 @@ export function useBuffer(editor: Editor, buffer: Buffer): void {
 }
 
 export function prune(editor: Editor): void {
-	Windows.saveWindow(editor);
 	const shown = new Set(
 		Windows.allWindows(editor).map((window) => window.buffer),
 	);
@@ -72,23 +69,21 @@ export function prune(editor: Editor): void {
 	);
 }
 
+// Runs something with another buffer in the window in hand, which is as
+// it was once that's done.
 export function withBuffer<T>(editor: Editor, buffer: Buffer, run: () => T): T {
-	Windows.saveWindow(editor);
-	const window = Windows.windowById(editor, editor.layout.shown);
+	const {window} = editor;
 	if (window.buffer === buffer) {
 		return run();
 	}
-	const {state, buffer: old} = window;
-	window.state = {...state};
+	const saved = {...window};
 	window.buffer = buffer;
-	Windows.loadWindow(editor, editor.layout.shown);
+	Screen.clampCursor(editor);
 	try {
 		return run();
 	} finally {
-		Windows.saveWindow(editor);
-		window.state = state;
-		window.buffer = old;
-		Windows.loadWindow(editor, editor.layout.shown);
+		Object.assign(window, saved);
+		Screen.clampCursor(editor);
 	}
 }
 
@@ -109,7 +104,6 @@ export function bufferByNumber(
 }
 
 export function findBuffer(editor: Editor, arg: string): Buffer | undefined {
-	Windows.saveWindow(editor);
 	if (/^\d+$/.test(arg)) {
 		const found = bufferByNumber(editor, Number(arg));
 		if (!found) {
@@ -118,14 +112,14 @@ export function findBuffer(editor: Editor, arg: string): Buffer | undefined {
 		return found;
 	}
 	if (arg === "#") {
-		const found = bufferByNumber(editor, editor.alternate);
+		const found = bufferByNumber(editor, editor.window.alternate);
 		if (!found) {
 			editor.error("E23: No alternate file");
 		}
 		return found;
 	}
 	if (arg === "%") {
-		return Windows.windowById(editor, editor.layout.shown).buffer;
+		return editor.buffer;
 	}
 	const full = resolve(editor.cwd(), arg);
 	const named = editor.buffers.filter(
@@ -152,8 +146,7 @@ export function switchBuffer(
 	buffer: Buffer,
 	bang: boolean,
 ): boolean {
-	Windows.saveWindow(editor);
-	if (buffer === Windows.windowById(editor, editor.layout.shown).buffer) {
+	if (buffer === editor.buffer) {
 		return true;
 	}
 	if (
@@ -169,10 +162,7 @@ export function switchBuffer(
 }
 
 export function stepBuffer(editor: Editor, by: number, bang: boolean): void {
-	Windows.saveWindow(editor);
-	const at = editor.buffers.indexOf(
-		Windows.windowById(editor, editor.layout.shown).buffer,
-	);
+	const at = editor.buffers.indexOf(editor.buffer);
 	const count = editor.buffers.length;
 	switchBuffer(
 		editor,
@@ -182,13 +172,10 @@ export function stepBuffer(editor: Editor, by: number, bang: boolean): void {
 }
 
 export function deleteBuffer(editor: Editor, arg: string, bang: boolean): void {
-	const buffer = arg
-		? findBuffer(editor, arg)
-		: Windows.windowById(editor, editor.layout.shown).buffer;
+	const buffer = arg ? findBuffer(editor, arg) : editor.buffer;
 	if (!buffer) {
 		return;
 	}
-	Windows.saveWindow(editor);
 	if (!bang && bufferChanged(buffer)) {
 		editor.error(
 			`E89: No write since last change for buffer ${buffer.number} (add ! to override)`,
@@ -197,21 +184,21 @@ export function deleteBuffer(editor: Editor, arg: string, bang: boolean): void {
 	}
 	const rest = editor.buffers.filter((other) => other !== buffer);
 	const replacement =
-		(bufferByNumber(editor, editor.alternate) !== buffer &&
-			bufferByNumber(editor, editor.alternate)) ||
+		(bufferByNumber(editor, editor.window.alternate) !== buffer &&
+			bufferByNumber(editor, editor.window.alternate)) ||
 		rest.at(-1) ||
 		blankBuffer(editor);
 	editor.buffers = editor.buffers.filter((other) => other !== buffer);
 	for (const window of Windows.allWindows(editor)) {
-		if (window.buffer === buffer && window.id !== editor.layout.shown) {
+		if (window.buffer === buffer && window.id !== editor.window.id) {
 			window.buffer = replacement;
-			window.state.cursor = {line: 0, col: 0};
-			window.state.top = 0;
+			window.cursor = {line: 0, col: 0};
+			window.top = 0;
 		}
 	}
-	if (Windows.windowById(editor, editor.layout.shown).buffer === buffer) {
+	if (editor.buffer === buffer) {
 		useBuffer(editor, replacement);
-		editor.alternate = undefined;
+		editor.window.alternate = undefined;
 	}
 	if (!editor.buffers.includes(replacement)) {
 		editor.buffers.push(replacement);
@@ -228,8 +215,7 @@ export function bufferList(
 	alternate: boolean;
 	shown: boolean;
 }> {
-	Windows.saveWindow(editor);
-	const current = Windows.windowById(editor, editor.layout.shown).buffer;
+	const current = editor.buffer;
 	const shown = new Set(
 		Windows.allWindows(editor).map((window) => window.buffer),
 	);
@@ -238,7 +224,7 @@ export function bufferList(
 		name: bufferName(buffer),
 		modified: bufferChanged(buffer),
 		current: buffer === current,
-		alternate: buffer.number === editor.alternate,
+		alternate: buffer.number === editor.window.alternate,
 		shown: shown.has(buffer),
 	}));
 }
@@ -252,7 +238,6 @@ export function listBuffers(editor: Editor): void {
 }
 
 export function openBufferPicker(editor: Editor, query = ""): void {
-	Windows.saveWindow(editor);
 	const current = editor.buffer.filename === undefined
 		? undefined
 		: resolve(editor.cwd(), editor.buffer.filename);
@@ -286,6 +271,5 @@ export function blankBuffer(editor: Editor): Buffer {
 }
 
 export function changedBuffers(editor: Editor): Buffer[] {
-	Windows.saveWindow(editor);
 	return editor.buffers.filter((buffer) => bufferChanged(buffer));
 }

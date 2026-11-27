@@ -14,8 +14,8 @@ export function confirmNext(editor: Editor): void {
 		const match = state.regexp.exec(editor.buffer.lines[state.line]);
 		if (match && match[0].length) {
 			state.match = match;
-			editor.cursor = {line: state.line, col: match.index};
-			editor.openFoldAtCursor = true;
+			editor.window.cursor = {line: state.line, col: match.index};
+			editor.window.openFoldAtCursor = true;
 			const groups = match.slice(1) as Array<string | undefined>;
 			editor.ui.message = {
 				text: `replace with ${state.expand(match[0], groups).replaceAll("\n", "^M")} (y/n/a/q/l)?`,
@@ -208,7 +208,7 @@ export function substitute(
 	editor.change();
 	editor.buffer.lines.splice(from, to - from + 1, ...result);
 	const line = from + lastChanged;
-	editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
+	editor.window.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
 	if (total > 2) {
 		editor.info(
 			`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`,

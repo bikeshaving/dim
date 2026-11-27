@@ -112,7 +112,7 @@ export function exOne(editor: Editor, input: string): void {
 			base = Number(digits) - 1;
 			i += digits.length;
 		} else if (ch === ".") {
-			base = editor.cursor.line;
+			base = editor.window.cursor.line;
 			i++;
 		} else if (ch === "$") {
 			base = editor.last;
@@ -134,7 +134,10 @@ export function exOne(editor: Editor, input: string): void {
 			const pattern = s.slice(i + 1, end) || editor.search.last?.pattern || "";
 			const found = Objects.findPattern(
 				editor,
-				{line: base ?? editor.cursor.line, col: ch === "/" ? Infinity : 0},
+				{
+					line: base ?? editor.window.cursor.line,
+					col: ch === "/" ? Infinity : 0,
+				},
 				pattern,
 				ch === "/",
 				1,
@@ -154,7 +157,8 @@ export function exOne(editor: Editor, input: string): void {
 				i += digits.length;
 			}
 			base =
-				(base ?? editor.cursor.line) + sign * (digits ? Number(digits) : 1);
+				(base ?? editor.window.cursor.line) +
+				sign * (digits ? Number(digits) : 1);
 		}
 		return base;
 	};
@@ -174,7 +178,10 @@ export function exOne(editor: Editor, input: string): void {
 			if (invalid) {
 				return;
 			}
-			range = [first ?? editor.cursor.line, second ?? editor.cursor.line];
+			range = [
+				first ?? editor.window.cursor.line,
+				second ?? editor.window.cursor.line,
+			];
 		} else if (first !== undefined) {
 			range = [first, first];
 		}
@@ -238,7 +245,10 @@ export function exOne(editor: Editor, input: string): void {
 				editor.buffer.lines.push("");
 			}
 			const line = Math.min(range[0], editor.last);
-			editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
+			editor.window.cursor = {
+				line,
+				col: firstNonBlank(editor.buffer.lines[line]),
+			};
 			editor.info(`${range[1] - range[0] + 1} lines filtered`);
 		}
 		return;
@@ -250,7 +260,7 @@ export function exOne(editor: Editor, input: string): void {
 		}
 		if (range) {
 			editor.setJump();
-			editor.cursor = {
+			editor.window.cursor = {
 				line: range[1],
 				col: firstNonBlank(editor.buffer.lines[range[1]]),
 			};
@@ -258,7 +268,8 @@ export function exOne(editor: Editor, input: string): void {
 		return;
 	}
 
-	const [from, to] = range ?? [editor.cursor.line, editor.cursor.line];
+	const [from, to] =
+		range ?? [editor.window.cursor.line, editor.window.cursor.line];
 	if (/^[<>]+$/.test(name)) {
 		Operators.shiftLines(
 			editor,
@@ -266,7 +277,10 @@ export function exOne(editor: Editor, input: string): void {
 			to,
 			(name[0] === ">" ? 1 : -1) * name.length,
 		);
-		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
+		editor.window.cursor = {
+			line: to,
+			col: firstNonBlank(editor.buffer.lines[to]),
+		};
 		return;
 	}
 	if (name === "&" || name === "~") {
@@ -439,18 +453,15 @@ export function changeDirectory(editor: Editor, arg: string): void {
 	const now = editor.cwd();
 	const moved = (path: string): string =>
 		(isAbsolute(path) ? path : relative(now, resolve(old, path)));
-	Windows.saveWindow(editor);
 	for (const buffer of editor.buffers) {
 		if (typeof buffer.filename === "string") {
 			buffer.filename = moved(buffer.filename);
 		}
 	}
 	for (const window of Windows.allWindows(editor)) {
-		const jumps = window.state.jumps as Array<{path: string | undefined}>;
-		window.state.jumps = jumps.map((jump) =>
+		window.jumps = window.jumps.map((jump) =>
 			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
 	}
-	Windows.loadWindow(editor, editor.layout.shown);
 	editor.ex.lastDir = old;
 	Plugging.tell(editor, "refresh");
 	editor.info(now);
@@ -597,7 +608,7 @@ export function lineAddress(editor: Editor, text: string): number | undefined {
 		return undefined;
 	}
 	const line = base === undefined || base === "."
-		? editor.cursor.line
+		? editor.window.cursor.line
 		: base === "$" ? editor.last : mark ? mark.line : Number(base) - 1;
 	const by = shift
 		? (shift.length === 1 ? 1 : Number(shift.slice(1))) *
@@ -656,7 +667,7 @@ export function global(
 			continue;
 		}
 		const size = editor.buffer.lines.length;
-		editor.cursor = {line: line + offset, col: 0};
+		editor.window.cursor = {line: line + offset, col: 0};
 		ex(editor, command);
 		offset += editor.buffer.lines.length - size;
 	}

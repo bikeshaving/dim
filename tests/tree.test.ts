@@ -309,7 +309,7 @@ test("* finds the next row with the same name, and the pattern carries to the ed
 	editor.feedKeys("/README<CR>");
 	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("/Hi<CR>");
-	assert.deepEqual(editor.cursor, {line: 0, col: 2});
+	assert.deepEqual(editor.window.cursor, {line: 0, col: 2});
 	assert.equal(editor.search.last?.pattern, "Hi");
 });
 

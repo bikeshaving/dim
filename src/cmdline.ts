@@ -44,9 +44,9 @@ export function startCmdline(
 		editor.options.incsearch &&
 		!editor.treeFocused
 			? {
-				cursor: {...editor.cursor},
-				top: editor.top,
-				skip: editor.skip,
+				cursor: {...editor.window.cursor},
+				top: editor.window.top,
+				skip: editor.window.skip,
 				highlight: editor.search.highlight,
 			}
 			: undefined;
@@ -64,7 +64,7 @@ export function startCmdline(
 export function cmdlineKey(editor: Editor, key: string): void {
 	const origin = editor.command.searchOrigin;
 	if (origin) {
-		editor.cursor = {...origin.cursor};
+		editor.window.cursor = {...origin.cursor};
 		editor.command.incPattern = undefined;
 	}
 	if (key !== "<Tab>" && key !== "<S-Tab>") {
@@ -77,8 +77,8 @@ export function cmdlineKey(editor: Editor, key: string): void {
 	if (editor.mode !== "cmdline") {
 		editor.command.searchOrigin = undefined;
 		if (key !== "<CR>" && key !== "<C-m>" && key !== "<C-j>") {
-			editor.top = origin.top;
-			editor.skip = origin.skip;
+			editor.window.top = origin.top;
+			editor.window.skip = origin.skip;
 			editor.search.highlight = origin.highlight;
 		}
 		return;
@@ -96,12 +96,12 @@ export function cmdlineKey(editor: Editor, key: string): void {
 		: null;
 	editor.ui.message = said;
 	if (to) {
-		editor.cursor = to;
+		editor.window.cursor = to;
 		editor.command.incPattern = text;
 		editor.search.highlight = true;
 	} else {
-		editor.top = origin.top;
-		editor.skip = origin.skip;
+		editor.window.top = origin.top;
+		editor.window.skip = origin.skip;
 		editor.search.highlight = origin.highlight;
 	}
 }
@@ -201,10 +201,12 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 	if (editor.command.register) {
 		editor.command.register = false;
 		const text = key === "<C-w>"
-			? Objects.wordUnderCursor(editor, editor.cursor)?.text
+			? Objects.wordUnderCursor(editor, editor.window.cursor)?.text
 			: key === "<C-a>"
 			? /\S+/.exec(
-				editor.buffer.lines[editor.cursor.line].slice(editor.cursor.col),
+				editor.buffer.lines[editor.window.cursor.line].slice(
+					editor.window.cursor.col,
+				),
 			)?.[0]
 			: editor.getRegister(key)?.text.split("\n")[0];
 		if (text) {
@@ -232,9 +234,9 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			} else {
 				search(editor, text, cmd.type === "/", editor.command.count ?? 1);
 			}
-			editor.want = displayCol(
-				editor.buffer.lines[editor.cursor.line],
-				editor.cursor.col,
+			editor.window.want = displayCol(
+				editor.buffer.lines[editor.window.cursor.line],
+				editor.window.cursor.col,
 				editor.options.tabstop,
 			);
 			return;
@@ -328,21 +330,21 @@ export function search(
 		pattern = editor.search.last.pattern;
 	}
 	editor.search.last = {pattern, forward};
-	if (editor.treeFocused && editor.layout.shown !== TREE) {
+	if (editor.treeFocused && editor.window.id !== TREE) {
 		Sidebar.inTree(editor, () => search(editor, pattern, forward, count));
 		return;
 	}
 	editor.search.highlight = true;
 	const to = Objects.findPattern(
 		editor,
-		editor.cursor,
+		editor.window.cursor,
 		pattern,
 		forward,
 		count,
 	);
 	if (to) {
 		editor.setJump();
-		editor.cursor = to;
-		editor.openFoldAtCursor = true;
+		editor.window.cursor = to;
+		editor.window.openFoldAtCursor = true;
 	}
 }

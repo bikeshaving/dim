@@ -8,8 +8,9 @@
 //
 // The class holds the editor's state and the heart of it: taking a key,
 // reading normal mode, changing text and undoing, registers, jumps and
-// opening files. Everything else is functions that take the editor, a
-// chapter to a file:
+// opening files. It works on one window at a time, `editor.window`, and
+// on that window's buffer, `editor.buffer`. Everything else is functions
+// that take the editor, a chapter to a file:
 //
 //   buffer.ts      a buffer: text, and what's known of it whichever pane
 //                  shows it
@@ -109,7 +110,7 @@ import {
 import type {Entry} from "./tree.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
-import type {TerminalState} from "./windows.ts";
+import type {EditorWindow, TerminalState} from "./windows.ts";
 import type {LayoutState} from "./windows.ts";
 
 export type Mode =
@@ -473,27 +474,6 @@ export function globRegExp(glob: string): RegExp {
 	return new RegExp(`(?:^|/)(?:${parts.join("|")})$`);
 }
 
-export const WINDOW_FIELDS = [
-	"cursor",
-	"anchor",
-	"top",
-	"left",
-	"width",
-	"height",
-	"want",
-	"keepWant",
-	"scrolled",
-	"skip",
-	"jumps",
-	"jumpIndex",
-	"expanded",
-	"lastVisual",
-	"openFoldAtCursor",
-	"alternate",
-	"lead",
-	"paneHeight",
-] as const;
-
 // Part of another file of a series, as a pane shows it above or below the
 // file in hand: so many rows from a line down, under its name or not.
 export interface Glimpse {
@@ -611,12 +591,6 @@ export interface WindowRect {
 	y: number;
 	width: number;
 	height: number;
-}
-
-export interface EditorWindow {
-	id: number;
-	state: Record<string, unknown>;
-	buffer: Buffer;
 }
 
 export interface Tab {
@@ -845,45 +819,13 @@ export interface ClipboardState {
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
-	// The buffer in hand, and the others.
-	buffer: Buffer;
+	// The buffers there are. The one in hand is the window's.
 	buffers: Buffer[];
 	bufferCounter: number;
 	versionCounter: number;
 	repeat: RepeatState;
-	// The pane in hand: where its cursor is and what part of the buffer it shows.
-	// These are kept for each pane, and swapped as the pane in hand changes.
-	cursor: Pos;
-	anchor: Pos;
-	top: number;
-	left: number;
-	skip: number;
-	width: number;
-	// The rows the file in hand has, which is the pane's rows less the
-	// lead: the rows at the top given to the files before it in a series
-	// and to its own name. There's a lead only while its first line shows.
-	height: number;
-	lead: number;
-	paneHeight: number;
-	want: number;
-	keepWant: boolean;
-	scrolled: boolean;
-	jumps: Array<{
-		path: string | undefined;
-		page?: string;
-		line: number;
-		col: number;
-	}>;
-
-	jumpIndex: number;
-	expanded: Array<{
-		from: {mode: Mode; anchor: Pos; cursor: Pos};
-		to: {anchor: Pos; cursor: Pos};
-	}>;
-
-	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
-	openFoldAtCursor: boolean;
-	alternate: number | undefined;
+	// The window in hand: every command works on its buffer, at its cursor.
+	window: EditorWindow;
 	layout: LayoutState;
 	screen: ScreenState;
 	// The mode, and the keys read so far towards a command.
@@ -911,8 +853,8 @@ export class Editor {
 	files: FileChanges;
 
 	constructor(host: Host) {
-		this.buffer = new Buffer(1);
-		this.buffers = [this.buffer];
+		const buffer = new Buffer(1);
+		this.buffers = [buffer];
 		this.bufferCounter = 1;
 		this.versionCounter = 0;
 		this.repeat = {
@@ -926,30 +868,35 @@ export class Editor {
 			recording: undefined,
 			lastMacro: undefined,
 		};
-		this.cursor = {line: 0, col: 0};
-		this.anchor = {line: 0, col: 0};
-		this.top = 0;
-		this.left = 0;
-		this.skip = 0;
-		this.width = 80;
-		this.height = 23;
-		this.lead = 0;
-		this.paneHeight = 23;
-		this.want = 0;
-		this.keepWant = false;
-		this.scrolled = false;
-		this.jumps = [];
-		this.jumpIndex = 0;
-		this.expanded = [];
-		this.openFoldAtCursor = false;
+		this.window = {
+			id: 1,
+			buffer,
+			cursor: {line: 0, col: 0},
+			anchor: {line: 0, col: 0},
+			top: 0,
+			left: 0,
+			skip: 0,
+			width: 80,
+			height: 23,
+			lead: 0,
+			paneHeight: 23,
+			want: 0,
+			keepWant: false,
+			scrolled: false,
+			jumps: [],
+			jumpIndex: 0,
+			expanded: [],
+			openFoldAtCursor: false,
+			lastVisual: undefined,
+			alternate: undefined,
+		};
 		// One window in one tab, to start with.
 		const previous: Place = {focus: "editor", window: 1};
-		const windows: EditorWindow[] = [{id: 1, state: {}, buffer: this.buffer}];
+		const windows: EditorWindow[] = [this.window];
 		const tree: Layout = {window: 1};
 		this.layout = {
 			previous,
 			current: 1,
-			shown: 1,
 			counter: 1,
 			windows,
 			tree,
@@ -1142,6 +1089,10 @@ export class Editor {
 		return this.layout.focus === "terminal" && this.term.pane?.open === true;
 	}
 
+	get buffer(): Buffer {
+		return this.window.buffer;
+	}
+
 	get windowCount(): number {
 		return this.layout.windows.length;
 	}
@@ -1221,10 +1172,9 @@ export class Editor {
 		if (!state) {
 			return;
 		}
-		Windows.saveWindow(this);
 		for (const window of Windows.allWindows(this)) {
 			const name = window.buffer.filename;
-			const cursor = window.state.cursor as Pos;
+			const {cursor} = window;
 			if (typeof name === "string") {
 				const path = resolve(this.cwd(), name);
 				this.session.lastPlaces.delete(path);
@@ -1381,7 +1331,10 @@ export class Editor {
 				}
 				const name = sign === "%"
 					? this.buffer.filename
-					: Buffers.bufferByNumber(this, this.alternate)?.filename as string |
+					: Buffers.bufferByNumber(
+						this,
+						this.window.alternate,
+					)?.filename as string |
 						undefined;
 				if (name === undefined) {
 					this.error(
@@ -1494,9 +1447,9 @@ export class Editor {
 			}
 		}
 		this.buffer.filename = path;
-		this.top = 0;
-		this.left = 0;
-		this.cursor = {line: 0, col: 0};
+		this.window.top = 0;
+		this.window.left = 0;
+		this.window.cursor = {line: 0, col: 0};
 		this.buffer.marks.clear();
 		if (content === undefined) {
 			this.load("");
@@ -1512,8 +1465,8 @@ export class Editor {
 			this.loadUndo(path);
 			const place = this.session.lastPlaces.get(resolve(this.cwd(), path));
 			if (place && place[0] <= this.last) {
-				this.cursor = {line: place[0], col: place[1]};
-				this.openFoldAtCursor = true;
+				this.window.cursor = {line: place[0], col: place[1]};
+				this.window.openFoldAtCursor = true;
 			}
 		}
 		const indent = detectIndent(this.buffer.lines);
@@ -1849,7 +1802,6 @@ export class Editor {
 		if (!buffer) {
 			return;
 		}
-		Windows.saveWindow(this);
 		Buffers.withBuffer(this, buffer, () => {
 			const text = content.replaceAll("\r\n", "\n");
 			const eol = text.endsWith("\n");
@@ -1882,13 +1834,12 @@ export class Editor {
 
 	// The files open in buffers, for whoever watches them.
 	openFiles(): string[] {
-		Windows.saveWindow(this);
 		return this.buffers.map((buffer) => buffer.filename)
 			.filter((name): name is string => typeof name === "string");
 	}
 
 	dispatch(key: string): void {
-		this.scrolled = false;
+		this.window.scrolled = false;
 		if (this.ui.viewing !== undefined) {
 			this.ui.viewing = undefined;
 			return;
@@ -1988,24 +1939,24 @@ export class Editor {
 		// Outside insert mode a paste goes after the cursor, as p does, so
 		// that pasting again carries on from the end of the last.
 		const typing = this.mode === "insert" || this.mode === "replace";
-		const line = this.buffer.lines[this.cursor.line];
+		const line = this.buffer.lines[this.window.cursor.line];
 		const at = typing || !line
-			? this.cursor
-			: {line: this.cursor.line, col: this.cursor.col + 1};
+			? this.window.cursor
+			: {line: this.window.cursor.line, col: this.window.cursor.col + 1};
 		const end = this.insertText(at, text);
 		if (typing) {
-			this.cursor = end;
+			this.window.cursor = end;
 		} else {
-			this.cursor = {line: end.line, col: Math.max(0, end.col - 1)};
+			this.window.cursor = {line: end.line, col: Math.max(0, end.col - 1)};
 		}
 		if (this.mode === "insert" || this.mode === "replace") {
 			this.commitStep();
 		} else {
 			this.closeChange();
 		}
-		this.want = displayCol(
-			this.buffer.lines[this.cursor.line],
-			this.cursor.col,
+		this.window.want = displayCol(
+			this.buffer.lines[this.window.cursor.line],
+			this.window.cursor.col,
 			this.options.tabstop,
 		);
 		Folding.settleFolds(this);
@@ -2028,13 +1979,13 @@ export class Editor {
 			column,
 			this.options.tabstop,
 		);
-		this.cursor = {line, col};
+		this.window.cursor = {line, col};
 		Screen.clampCursor(this);
-		this.want = Folding.isFoldMarker(this, line)
+		this.window.want = Folding.isFoldMarker(this, line)
 			? Math.min(column, Folding.foldIndent(this, line))
 			: displayCol(
-				this.buffer.lines[this.cursor.line],
-				this.cursor.col,
+				this.buffer.lines[this.window.cursor.line],
+				this.window.cursor.col,
 				this.options.tabstop,
 			);
 		Screen.fixView(this);
@@ -2051,16 +2002,16 @@ export class Editor {
 			this.options.tabstop,
 		);
 		if (this.mode === "normal") {
-			if (line === this.cursor.line && col === this.cursor.col) {
+			if (line === this.window.cursor.line && col === this.window.cursor.col) {
 				return;
 			}
 			Visual.startVisual(this, "visual");
 		}
-		this.cursor = {line, col};
+		this.window.cursor = {line, col};
 		Screen.clampCursor(this);
-		this.want = displayCol(
-			this.buffer.lines[this.cursor.line],
-			this.cursor.col,
+		this.window.want = displayCol(
+			this.buffer.lines[this.window.cursor.line],
+			this.window.cursor.col,
 			this.options.tabstop,
 		);
 		Screen.fixView(this);
@@ -2080,8 +2031,8 @@ export class Editor {
 			return;
 		}
 		Visual.startVisual(this, "visual");
-		this.anchor = {...range.start};
-		this.cursor = {
+		this.window.anchor = {...range.start};
+		this.window.cursor = {
 			line: range.end.line,
 			col: Math.max(range.start.col, range.end.col - 1),
 		};
@@ -2118,13 +2069,13 @@ export class Editor {
 	}
 
 	afterCommand(): void {
-		if (this.keepWant) {
-			this.keepWant = false;
+		if (this.window.keepWant) {
+			this.window.keepWant = false;
 		} else {
 			Screen.clampCursor(this);
-			this.want = displayCol(
-				this.buffer.lines[this.cursor.line],
-				this.cursor.col,
+			this.window.want = displayCol(
+				this.buffer.lines[this.window.cursor.line],
+				this.window.cursor.col,
 				this.options.tabstop,
 			);
 		}
@@ -2138,7 +2089,7 @@ export class Editor {
 		this.buffer.revisionCounter = nextRevision();
 		if (!this.buffer.stepBase) {
 			this.buffer.stepBase = this.buffer.lines.slice();
-			this.buffer.stepCursor = {...this.cursor};
+			this.buffer.stepCursor = {...this.window.cursor};
 		}
 		if (this.buffer.changeOpen) {
 			return;
@@ -2146,14 +2097,17 @@ export class Editor {
 		this.buffer.changeOpen = true;
 		this.buffer.groupBefore = this.buffer.version;
 		this.buffer.version = ++this.versionCounter;
-		this.buffer.marks.set(".", {...this.cursor});
+		this.buffer.marks.set(".", {...this.window.cursor});
 		const last = this.repeat.changeList.at(-1);
 		if (
 			!last ||
 			last.path !== this.buffer.filename ||
-			last.line !== this.cursor.line
+			last.line !== this.window.cursor.line
 		) {
-			this.repeat.changeList.push({path: this.buffer.filename, ...this.cursor});
+			this.repeat.changeList.push({
+				path: this.buffer.filename,
+				...this.window.cursor,
+			});
 			if (this.repeat.changeList.length > 100) {
 				this.repeat.changeList.shift();
 			}
@@ -2259,7 +2213,7 @@ export class Editor {
 				offset -= this.buffer.lines[line].length + 1;
 				line++;
 			}
-			this.cursor = {line, col: offset};
+			this.window.cursor = {line, col: offset};
 		}
 		Plugging.tell(this, "changed", edit);
 	}
@@ -2401,7 +2355,8 @@ export class Editor {
 		const fixed = name === "%"
 			? this.buffer.filename
 			: name === "#"
-? Buffers.bufferByNumber(this, this.alternate)?.filename as string | undefined
+? Buffers.bufferByNumber(this, this.window.alternate)?.filename as string |
+	undefined
 			: name === ":"
 ? this.command.history[":"].at(-1)
 			: name === "/"
@@ -2426,31 +2381,31 @@ export class Editor {
 	}
 
 	setJump(): void {
-		const {line, col} = this.cursor;
+		const {line, col} = this.window.cursor;
 		const path = this.buffer.filename;
 		const {page} = this.buffer;
 		this.buffer.marks.set("'", {line, col});
-		this.jumps = this.jumps.filter(
+		this.window.jumps = this.window.jumps.filter(
 			(jump) => jump.path !== path || jump.page !== page || jump.line !== line,
 		);
-		this.jumps.push({path, page, line, col});
-		if (this.jumps.length > 100) {
-			this.jumps.shift();
+		this.window.jumps.push({path, page, line, col});
+		if (this.window.jumps.length > 100) {
+			this.window.jumps.shift();
 		}
-		this.jumpIndex = this.jumps.length;
+		this.window.jumpIndex = this.window.jumps.length;
 	}
 
 	stepJumps(step: number): void {
-		const atEnd = this.jumpIndex >= this.jumps.length;
-		if (step < 0 && atEnd && this.jumps.length) {
+		const atEnd = this.window.jumpIndex >= this.window.jumps.length;
+		if (step < 0 && atEnd && this.window.jumps.length) {
 			this.setJump();
-			this.jumpIndex = this.jumps.length - 1;
+			this.window.jumpIndex = this.window.jumps.length - 1;
 		}
-		const index = this.jumpIndex + step;
-		const jump = this.jumps[index];
+		const index = this.window.jumpIndex + step;
+		const jump = this.window.jumps[index];
 		if (!jump) {
 			if (step < 0 && atEnd) {
-				this.jumpIndex = this.jumps.length;
+				this.window.jumpIndex = this.window.jumps.length;
 			}
 			return;
 		}
@@ -2460,19 +2415,19 @@ export class Editor {
 				? undefined
 				: this.buffers.find((buffer) => buffer.page === jump.page);
 			if (!page) {
-				this.jumps.splice(index, 1);
-				this.jumpIndex = Math.min(
-					this.jumps.length,
-					step < 0 ? index : this.jumpIndex,
+				this.window.jumps.splice(index, 1);
+				this.window.jumpIndex = Math.min(
+					this.window.jumps.length,
+					step < 0 ? index : this.window.jumpIndex,
 				);
 				return;
 			}
 			Buffers.useBuffer(this, page);
 		}
 		if (this.goTo(jump.path, jump.line, jump.col)) {
-			this.jumpIndex = index;
+			this.window.jumpIndex = index;
 		} else if (atEnd) {
-			this.jumpIndex = this.jumps.length;
+			this.window.jumpIndex = this.window.jumps.length;
 		}
 	}
 
@@ -2490,8 +2445,8 @@ export class Editor {
 			}
 			this.open(path);
 		}
-		this.cursor = {line: Math.max(0, Math.min(this.last, line)), col};
-		this.openFoldAtCursor = true;
+		this.window.cursor = {line: Math.max(0, Math.min(this.last, line)), col};
+		this.window.openFoldAtCursor = true;
 		return true;
 	}
 
@@ -2541,9 +2496,9 @@ export class Editor {
 			}
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
-				this.want = displayCol(
-					this.buffer.lines[this.cursor.line],
-					this.cursor.col,
+				this.window.want = displayCol(
+					this.buffer.lines[this.window.cursor.line],
+					this.window.cursor.col,
 					this.options.tabstop,
 				);
 			}
@@ -2566,25 +2521,29 @@ export class Editor {
 		this.buffer.parsed.setFiletype(this.buffer.filetype);
 		this.buffer.parsed.update(this.buffer.lines, this.buffer.revisionCounter);
 		const visual = this.selecting;
-		const [low, high] = visual && before(this.cursor, this.anchor)
-			? [this.cursor, this.anchor]
-			: [this.anchor, this.cursor];
-		const start = visual ? low : this.cursor;
+		const [low, high] = visual && before(this.window.cursor, this.window.anchor)
+			? [this.window.cursor, this.window.anchor]
+			: [this.window.anchor, this.window.cursor];
+		const start = visual ? low : this.window.cursor;
 		const end = visual
 			? {line: high.line, col: charEnd(this.buffer.lines[high.line], high.col)}
-			: this.cursor;
+			: this.window.cursor;
 		const found = this.buffer.parsed.enclosing(start, end);
 		if (!found) {
 			return;
 		}
 		const now = {
 			mode: this.mode,
-			anchor: {...this.anchor},
-			cursor: {...this.cursor},
+			anchor: {...this.window.anchor},
+			cursor: {...this.window.cursor},
 		};
-		const last = this.expanded[this.expanded.length - 1];
-		if (!visual || !last || !samePlace(last.to, this.anchor, this.cursor)) {
-			this.expanded = [];
+		const last = this.window.expanded[this.window.expanded.length - 1];
+		if (
+			!visual ||
+			!last ||
+			!samePlace(last.to, this.window.anchor, this.window.cursor)
+		) {
+			this.window.expanded = [];
 		}
 		const to = found.end.col > 0
 			? {line: found.end.line, col: found.end.col - 1}
@@ -2596,11 +2555,11 @@ export class Editor {
 			Visual.startVisual(this, "visual");
 		}
 		this.mode = "visual";
-		this.anchor = {...found.start};
-		this.cursor = {...to};
-		this.expanded.push({
+		this.window.anchor = {...found.start};
+		this.window.cursor = {...to};
+		this.window.expanded.push({
 			from: now,
-			to: {anchor: {...this.anchor}, cursor: {...this.cursor}},
+			to: {anchor: {...this.window.anchor}, cursor: {...this.window.cursor}},
 		});
 	}
 
@@ -2618,7 +2577,7 @@ export class Editor {
 		}
 		Windows.withWindow(this, old, () => {
 			Buffers.useBuffer(this, buffer);
-			this.cursor = {line: this.last, col: 0};
+			this.window.cursor = {line: this.last, col: 0};
 		});
 	}
 
@@ -2629,7 +2588,7 @@ export class Editor {
 
 	bufferAt(path: string): Buffer | undefined {
 		return Language.isCurrentFile(this, path)
-			? Windows.windowById(this, this.layout.shown).buffer
+			? this.buffer
 			: Buffers.bufferFor(this, path);
 	}
 
@@ -2690,13 +2649,13 @@ export class Editor {
 		this.afterCommand();
 		if (once && this.mode === "normal") {
 			// The cursor was pulled back off the end of the line; put it there again.
-			const end = this.buffer.lines[this.cursor.line].length;
+			const end = this.buffer.lines[this.window.cursor.line].length;
 			if (
-				(this.cursor.line === once.line &&
-					this.cursor.col === once.col - 1 &&
+				(this.window.cursor.line === once.line &&
+					this.window.cursor.col === once.col - 1 &&
 					once.col === end) || keys.at(-1) === "$" || keys.at(-1) === "<End>"
 			) {
-				this.cursor.col = end;
+				this.window.cursor.col = end;
 			}
 			this.mode = "insert";
 			return;
@@ -2717,23 +2676,31 @@ export class Editor {
 			case "<C-u>":
 				return {
 					run: () => {
-						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
+						const amount =
+							count ?? Math.max(1, Math.floor(this.window.height / 2));
 						const sign = key === "<C-d>" ? 1 : -1;
 						if (
 							sign > 0
-								? Folding.rowEnd(this, this.cursor.line) >= this.last
-								: Folding.rowStart(this, this.cursor.line) <= 0
+								? Folding.rowEnd(this, this.window.cursor.line) >= this.last
+								: Folding.rowStart(this, this.window.cursor.line) <= 0
 						) {
 							return;
 						}
-					this.top = Math.min(
+					this.window.top = Math.min(
 						Screen.lastTop(this),
-						Folding.moveRows(this, this.top, sign * amount),
+						Folding.moveRows(this, this.window.top, sign * amount),
 					);
-					this.skip = 0;
-					const line = Folding.moveRows(this, this.cursor.line, sign * amount);
-					this.cursor = {line, col: firstNonBlank(this.buffer.lines[line])};
-					this.scrolled = true;
+					this.window.skip = 0;
+					const line = Folding.moveRows(
+						this,
+						this.window.cursor.line,
+						sign * amount,
+					);
+					this.window.cursor = {
+						line,
+						col: firstNonBlank(this.buffer.lines[line]),
+					};
+					this.window.scrolled = true;
 					},
 				};
 			case "<C-f>":
@@ -2743,14 +2710,14 @@ export class Editor {
 				return {
 					run: () => {
 						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
-						const page = Math.max(1, this.height - 2) * n;
-					this.top = Math.min(
+						const page = Math.max(1, this.window.height - 2) * n;
+					this.window.top = Math.min(
 						Screen.lastTop(this),
-						Folding.moveRows(this, this.top, sign * page),
+						Folding.moveRows(this, this.window.top, sign * page),
 					);
-					this.skip = 0;
-					this.scrolled = true;
-					this.keepWant = false;
+					this.window.skip = 0;
+					this.window.scrolled = true;
+					this.window.keepWant = false;
 					},
 				};
 			case "<C-e>":
@@ -2765,22 +2732,22 @@ export class Editor {
 			case "z-":
 				return {
 					run: () => {
-						const line = this.cursor.line;
+						const line = this.window.cursor.line;
 						const scrolloff = Math.min(
 							this.options.scrolloff,
-							Math.floor((this.height - 1) / 2),
+							Math.floor((this.window.height - 1) / 2),
 						);
 						const size = Screen.lineHeight(this, Folding.rowStart(this, line));
 						if (key === "zz" || key === "z.") {
-						this.top = Screen.topAbove(
+						this.window.top = Screen.topAbove(
 							this,
 							line,
 							0,
-							Math.floor((this.height - size) / 2),
+							Math.floor((this.window.height - size) / 2),
 							true,
 						);
 						} else if (key === "zt" || key === "z<CR>") {
-						this.top = Screen.topAbove(
+						this.window.top = Screen.topAbove(
 							this,
 							line,
 							0,
@@ -2788,20 +2755,20 @@ export class Editor {
 							false,
 						);
 						} else {
-						this.top = Screen.topAbove(
+						this.window.top = Screen.topAbove(
 							this,
 							line,
 							0,
-							Math.max(0, this.height - size - scrolloff),
+							Math.max(0, this.window.height - size - scrolloff),
 							true,
 						);
 						}
-					this.skip = 0;
+					this.window.skip = 0;
 					if (key.length > 2 || key === "z." || key === "z-") {
-						this.cursor.col = firstNonBlank(this.buffer.lines[line]);
+						this.window.cursor.col = firstNonBlank(this.buffer.lines[line]);
 					}
-					this.scrolled = true;
-					this.keepWant = false;
+					this.window.scrolled = true;
+					this.window.keepWant = false;
 					},
 				};
 		}
@@ -2840,7 +2807,7 @@ export class Editor {
 		) {
 			key += k.next();
 		}
-		if (this.layout.shown === TREE) {
+		if (this.window.id === TREE) {
 			return Sidebar.parseTree(this, key, k, count, register);
 		}
 		const heading = count === undefined && register === undefined
@@ -2928,27 +2895,33 @@ export class Editor {
 			return {run: () => Sidebar.findInTree(this)};
 		}
 
-		if (MARKER_KEYS.has(key) && Folding.isFoldMarker(this, this.cursor.line)) {
+		if (
+			MARKER_KEYS.has(key) &&
+			Folding.isFoldMarker(this, this.window.cursor.line)
+		) {
 			return {
 				run: () => {
-					const indent = Folding.foldIndent(this, this.cursor.line);
-					const at = Math.min(this.want, indent);
-					this.keepWant = true;
+					const indent = Folding.foldIndent(this, this.window.cursor.line);
+					const at = Math.min(this.window.want, indent);
+					this.window.keepWant = true;
 					if (key === "0" || key === "<Home>") {
-						this.want = 0;
+						this.window.want = 0;
 					} else if (key === "^") {
-						this.want = indent;
+						this.window.want = indent;
 					} else if (key === "l" || key === "<Right>") {
 						if (at < indent) {
-							this.want = Math.min(indent, at + n);
+							this.window.want = Math.min(indent, at + n);
 						} else {
-							const line = Folding.foldPreview(this, this.cursor.line);
-							this.cursor = {line, col: firstNonBlank(this.buffer.lines[line])};
-							this.openFoldAtCursor = true;
-							this.keepWant = false;
+							const line = Folding.foldPreview(this, this.window.cursor.line);
+							this.window.cursor = {
+								line,
+								col: firstNonBlank(this.buffer.lines[line]),
+							};
+							this.window.openFoldAtCursor = true;
+							this.window.keepWant = false;
 						}
 					} else {
-						this.want = Math.max(0, at - n);
+						this.window.want = Math.max(0, at - n);
 					}
 				},
 			};
@@ -2967,7 +2940,7 @@ export class Editor {
 			return {
 				run: () => {
 					this.moveBy(motion, count);
-					this.openFoldAtCursor ||= FOLD_OPENING_MOTIONS.has(key);
+					this.window.openFoldAtCursor ||= FOLD_OPENING_MOTIONS.has(key);
 				},
 			};
 		}
@@ -3013,7 +2986,7 @@ export class Editor {
 				kind: "exclusive",
 				jump: true,
 				move: (from, count) => {
-					const record = Windows.windowById(this, this.layout.shown).buffer;
+					const record = this.buffer;
 					const to = Plugging.ask(this,
 						bound.from,
 						undefined,
@@ -3045,7 +3018,7 @@ export class Editor {
 	}
 
 	moveBy(motion: Motion, count: number | undefined): void {
-		const from = {...this.cursor};
+		const from = {...this.window.cursor};
 		const to = motion.move(from, count, false);
 		if (!to) {
 			return;
@@ -3053,14 +3026,14 @@ export class Editor {
 		if (motion.jump) {
 			this.setJump();
 		}
-		this.cursor = motion.vertical
+		this.window.cursor = motion.vertical
 			? {line: to.line, col: Screen.wantCol(this, to.line)}
 			: to;
 		if (motion.vertical) {
-			this.keepWant = true;
+			this.window.keepWant = true;
 		} else if (motion.toEnd) {
-			this.want = Infinity;
-			this.keepWant = true;
+			this.window.want = Infinity;
+			this.window.keepWant = true;
 		}
 	}
 }

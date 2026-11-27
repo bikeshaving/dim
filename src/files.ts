@@ -5,7 +5,6 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import type {Editor} from "./editor.ts";
 import * as Sidebar from "./sidebar.ts";
-import * as Windows from "./windows.ts";
 
 export interface FileChanges {
 	// The changes made to files on disk from the tree, each as the moves
@@ -40,7 +39,6 @@ export function rename(editor: Editor, from: string, to: string): void {
 		return;
 	}
 	// Buffers on what moved follow it.
-	Windows.saveWindow(editor);
 	for (const buffer of editor.buffers) {
 		const name = buffer.filename;
 		if (
@@ -49,7 +47,6 @@ export function rename(editor: Editor, from: string, to: string): void {
 			buffer.filename = to + name.slice(from.length);
 		}
 	}
-	Windows.loadWindow(editor, editor.layout.shown);
 }
 
 // A place in the trash for a file or folder.

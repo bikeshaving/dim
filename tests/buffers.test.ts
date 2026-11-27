@@ -40,10 +40,10 @@ test("opening another file keeps the first in the buffer list, with its cursor",
 	const {dim} = editor();
 	dim.feedKeys("jj:e b.txt<CR>");
 	assert.deepEqual(names(dim), ["a.txt", "b.txt"]);
-	assert.equal(dim.cursor.line, 0);
+	assert.equal(dim.window.cursor.line, 0);
 	dim.feedKeys(":b1<CR>");
 	assert.equal(dim.buffer.filename, "a.txt");
-	assert.equal(dim.cursor.line, 2);
+	assert.equal(dim.window.cursor.line, 2);
 });
 
 test("<C-^> and :e # go back and forth between the last two buffers", () => {

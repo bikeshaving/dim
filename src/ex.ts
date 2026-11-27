@@ -273,7 +273,7 @@ export const commands: Record<string, Command> = {
 			editor.buffer.filetype = detectFiletype(arg, editor.buffer.lines[0]);
 		}
 		editor.info(
-			`"${editor.buffer.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.buffer.lines.length)}%--`,
+			`"${editor.buffer.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} lines --${Math.floor(((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length)}%--`,
 		);
 	},
 
@@ -426,7 +426,8 @@ export const commands: Record<string, Command> = {
 
 	startinsert(editor, {bang}) {
 		if (bang) {
-			editor.cursor.col = editor.buffer.lines[editor.cursor.line].length;
+			editor.window.cursor.col =
+				editor.buffer.lines[editor.window.cursor.line].length;
 		}
 		Insert.startInsert(editor, 1);
 	},
@@ -460,8 +461,9 @@ export const commands: Record<string, Command> = {
 	},
 
 	ascii(editor) {
-		const code =
-			editor.buffer.lines[editor.cursor.line].codePointAt(editor.cursor.col);
+		const code = editor.buffer.lines[editor.window.cursor.line].codePointAt(
+			editor.window.cursor.col,
+		);
 		editor.info(
 			code === undefined
 				? "NUL"
@@ -493,7 +495,10 @@ export const commands: Record<string, Command> = {
 				? " ".repeat(width) + text
 				: " ".repeat(command === "center" ? Math.floor(room / 2) : room) + text;
 		}
-		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
+		editor.window.cursor = {
+			line: to,
+			col: firstNonBlank(editor.buffer.lines[to]),
+		};
 	},
 
 	print(editor, {command, from, to}) {
@@ -506,7 +511,10 @@ export const commands: Record<string, Command> = {
 		} else {
 			editor.ui.popup = ["```", ...rows, "```"].join("\n");
 		}
-		editor.cursor = {line: to, col: firstNonBlank(editor.buffer.lines[to])};
+		editor.window.cursor = {
+			line: to,
+			col: firstNonBlank(editor.buffer.lines[to]),
+		};
 	},
 
 	setlocal(editor, {arg}) {
@@ -677,7 +685,7 @@ export const commands: Record<string, Command> = {
 				1,
 			);
 			if (found) {
-				editor.cursor = found;
+				editor.window.cursor = found;
 			}
 		}
 	},
@@ -982,7 +990,10 @@ export const commands: Record<string, Command> = {
 			editor.setRegister(register, editor.rangeText(r), true, "delete");
 			editor.deleteRange(r);
 			const line = Math.min(start, editor.last);
-			editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
+			editor.window.cursor = {
+				line,
+				col: firstNonBlank(editor.buffer.lines[line]),
+			};
 		} else {
 			editor.setRegister(register, editor.rangeText(r), true, "yank");
 		}
@@ -993,7 +1004,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	read(editor, {arg, bang, range, line}) {
-		const at = range ? range[1] : editor.cursor.line;
+		const at = range ? range[1] : editor.window.cursor.line;
 		let lines: string[] | undefined;
 		if (bang || arg.startsWith("!")) {
 			const command = Commands.shellCommand(editor, arg.replace(/^!/, ""));
@@ -1011,7 +1022,7 @@ export const commands: Record<string, Command> = {
 		if (lines?.length) {
 			const first = line.trim().startsWith("0") ? 0 : at + 1;
 			Visual.insertLines(editor, first, lines);
-			editor.cursor = {
+			editor.window.cursor = {
 				line: first,
 				col: firstNonBlank(editor.buffer.lines[first]),
 			};
@@ -1026,7 +1037,10 @@ export const commands: Record<string, Command> = {
 		}
 		Visual.insertLines(editor, to + 1, register.text.split("\n"));
 		const line = to + register.text.split("\n").length;
-		editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
+		editor.window.cursor = {
+			line,
+			col: firstNonBlank(editor.buffer.lines[line]),
+		};
 	},
 
 	retab(editor, {arg, bang, range}) {
@@ -1077,7 +1091,7 @@ export const commands: Record<string, Command> = {
 		}
 		editor.change();
 		editor.buffer.lines.splice(first, final - first + 1, ...sorted);
-		editor.cursor = {line: first, col: 0};
+		editor.window.cursor = {line: first, col: 0};
 	},
 
 	move(editor, {command, arg, from, to}) {
@@ -1093,7 +1107,7 @@ export const commands: Record<string, Command> = {
 				target + 1,
 				editor.buffer.lines.slice(from, to + 1),
 			);
-			editor.cursor = {
+			editor.window.cursor = {
 				line: target + count,
 				col: firstNonBlank(editor.buffer.lines[target + count]),
 			};
@@ -1107,7 +1121,7 @@ export const commands: Record<string, Command> = {
 		const moved = editor.buffer.lines.splice(from, count);
 		const at = target < from ? target + 1 : target + 1 - count;
 		editor.buffer.lines.splice(at, 0, ...moved);
-		editor.cursor = {
+		editor.window.cursor = {
 			line: at + count - 1,
 			col: firstNonBlank(editor.buffer.lines[at + count - 1]),
 		};
@@ -1137,7 +1151,7 @@ export const commands: Record<string, Command> = {
 		let offset = 0;
 		for (let line = from; line <= to && line + offset <= editor.last; line++) {
 			const size = editor.buffer.lines.length;
-			editor.cursor = {line: line + offset, col: 0};
+			editor.window.cursor = {line: line + offset, col: 0};
 			run();
 			offset += editor.buffer.lines.length - size;
 		}
@@ -1167,14 +1181,14 @@ export const commands: Record<string, Command> = {
 	},
 
 	jumps(editor) {
-		const rows = editor.jumps.map((jump, index) =>
-			`${index === editor.jumpIndex ? ">" : " "}${String(Math.abs(editor.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`,
+		const rows = editor.window.jumps.map((jump, index) =>
+			`${index === editor.window.jumpIndex ? ">" : " "}${String(Math.abs(editor.window.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`,
 		);
 		editor.ui.popup = [
 			"```",
 			"jump   line  col file",
 			...rows,
-			editor.jumpIndex >= editor.jumps.length ? ">" : "",
+			editor.window.jumpIndex >= editor.window.jumps.length ? ">" : "",
 			"```",
 		].join("\n");
 	},
@@ -1330,7 +1344,7 @@ export const own: Record<string, Command> = {
 	rename(editor, {arg}) {
 		const name = arg.trim();
 		const {host} = editor;
-		const {line, col} = editor.cursor;
+		const {line, col} = editor.window.cursor;
 		if (!name) {
 			editor.error("E471: Argument required");
 			return;

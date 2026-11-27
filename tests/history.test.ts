@@ -43,10 +43,10 @@ test("an insert that changes nothing leaves the buffer unmodified", () => {
 test("undo returns to where the change was", () => {
 	const editor = edit("one\ntwo\nthree\nfour", "jjdwgg");
 	editor.feedKeys("u");
-	assert.deepEqual(editor.cursor, {line: 2, col: 0});
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 0});
 	editor.feedKeys("G$<C-r>");
 	assert.deepEqual(editor.buffer.lines, ["one", "two", "", "four"]);
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 });
 
 test("modified follows undo and redo across a write", () => {

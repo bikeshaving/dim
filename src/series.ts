@@ -16,8 +16,11 @@ import * as Screen from "./screen.ts";
 import {firstNonBlank} from "./text.ts";
 
 export function setLead(editor: Editor, rows: number): void {
-	editor.lead = Math.max(0, Math.min(rows, editor.paneHeight - 1));
-	editor.height = editor.paneHeight - editor.lead;
+	editor.window.lead = Math.max(
+		0,
+		Math.min(rows, editor.window.paneHeight - 1),
+	);
+	editor.window.height = editor.window.paneHeight - editor.window.lead;
 }
 
 // Where the file in hand comes in the series, if it's in it.
@@ -44,11 +47,11 @@ export function glimpse(
 		return undefined;
 	}
 	return Buffers.withBuffer(editor, buffer, () => {
-		editor.lead = 0;
-		editor.height = room;
-		editor.skip = 0;
+		editor.window.lead = 0;
+		editor.window.height = room;
+		editor.window.skip = 0;
 		Folding.refold(editor);
-		editor.top = end ? Screen.lastTop(editor) : 0;
+		editor.window.top = end ? Screen.lastTop(editor) : 0;
 		const rows = Screen.screenRows(editor)
 			.filter((row) => row.line <= editor.last)
 			.length;
@@ -56,9 +59,9 @@ export function glimpse(
 		return {
 			path,
 			buffer,
-			top: editor.top,
+			top: editor.window.top,
 			rows,
-			named: !end || (editor.top === 0 && rows < room),
+			named: !end || (editor.window.top === 0 && rows < room),
 		};
 	});
 }
@@ -78,7 +81,7 @@ export function neighbours(editor: Editor): {
 		return {above, below, spare: 0};
 	}
 	// The last row of the lead is this file's own name.
-	let room = (editor.lead || 0) - 1;
+	let room = (editor.window.lead || 0) - 1;
 	for (let i = at - 1; i >= 0 && room > 0; i--) {
 		const part = glimpse(editor, editor.seriesHere[i], room, true);
 		if (part) {
@@ -88,7 +91,7 @@ export function neighbours(editor: Editor): {
 	}
 	const spare = Math.max(0, room);
 	room =
-		editor.height -
+		editor.window.height -
 		Screen.screenRows(editor).filter((row) => row.line <= editor.last).length;
 	for (let i = at + 1; i < editor.seriesHere.length && room > 1; i++) {
 		const part = glimpse(editor, editor.seriesHere[i], room - 1, false);
@@ -103,11 +106,11 @@ export function neighbours(editor: Editor): {
 // Shows a glimpsed part as the pane in hand while something is drawn.
 export function withGlimpse<T>(editor: Editor, part: Glimpse, run: () => T): T {
 	return Buffers.withBuffer(editor, part.buffer, () => {
-		editor.lead = 0;
-		editor.height = part.rows;
-		editor.top = part.top;
-		editor.skip = 0;
-		editor.left = 0;
+		editor.window.lead = 0;
+		editor.window.height = part.rows;
+		editor.window.top = part.top;
+		editor.window.skip = 0;
+		editor.window.left = 0;
 		return run();
 	});
 }
@@ -120,7 +123,7 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 	if (seriesAt(editor) < 0 || path === undefined) {
 		return;
 	}
-	const lead = editor.lead || 0;
+	const lead = editor.window.lead || 0;
 	const used = Screen.screenRows(editor)
 		.filter((row) => row.line <= editor.last)
 		.length;
@@ -135,34 +138,37 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 		return;
 	}
 	Folding.refold(editor);
-	editor.skip = 0;
-	editor.scrolled = false;
+	editor.window.skip = 0;
+	editor.window.scrolled = false;
 	if (forward || jump) {
-		editor.cursor = {line: 0, col: 0};
-		editor.top = 0;
+		editor.window.cursor = {line: 0, col: 0};
+		editor.window.top = 0;
 		// Its name goes under the last row of the file left.
 		setLead(editor, jump ? 1 : lead + used + 1);
 	} else {
 		const last = Folding.rowStart(editor, editor.last);
-		editor.cursor = {line: last, col: firstNonBlank(editor.buffer.lines[last])};
+		editor.window.cursor = {
+			line: last,
+			col: firstNonBlank(editor.buffer.lines[last]),
+		};
 		// Its last row goes over the name of the file left.
 		const room = Math.max(0, lead - 1);
 		setLead(editor, 0);
-		editor.top = Screen.topAbove(
+		editor.window.top = Screen.topAbove(
 			editor,
 			last,
 			0,
 			Math.max(0, room - Screen.lineHeight(editor, last)),
 			true,
 		);
-		if (editor.top === 0) {
+		if (editor.window.top === 0) {
 			setLead(
 				editor,
 				Math.max(0, room - Screen.rowsBetween(editor, 0, editor.last + 1)),
 			);
 		}
 	}
-	editor.want = 0;
+	editor.window.want = 0;
 	Screen.fixView(editor);
 	// The message line says which file this is now.
 	const series = editor.seriesHere;
@@ -184,10 +190,11 @@ export function acrossSeries(
 	const down =
 		key === "]f" ||
 		(DOWN_KEYS.has(key) &&
-			Folding.rowEnd(editor, editor.cursor.line) >= editor.last);
+			Folding.rowEnd(editor, editor.window.cursor.line) >= editor.last);
 	const up =
 		key === "[f" ||
-		(UP_KEYS.has(key) && Folding.rowStart(editor, editor.cursor.line) <= 0);
+		(UP_KEYS.has(key) &&
+			Folding.rowStart(editor, editor.window.cursor.line) <= 0);
 	if (down && at + 1 < editor.seriesHere.length) {
 		return () => cross(editor, true, key === "]f");
 	}
@@ -201,15 +208,17 @@ export function acrossSeries(
 // and come before its text moves, and past either end the next file
 // becomes the one in hand.
 export function scrollRows(editor: Editor, count: number): void {
-	editor.scrolled = true;
+	editor.window.scrolled = true;
 	const at = seriesAt(editor);
-	if (at >= 0 && count > 0 && editor.lead) {
-		const gone = Math.min(count, editor.lead);
-		setLead(editor, editor.lead - gone);
+	if (at >= 0 && count > 0 && editor.window.lead) {
+		const gone = Math.min(count, editor.window.lead);
+		setLead(editor, editor.window.lead - gone);
 		count -= gone;
-	} else if (at >= 0 && count < 0 && editor.top === 0 && editor.skip === 0) {
-		const most = at > 0 ? editor.paneHeight - 1 : 1;
-		const lead = editor.lead || 0;
+	} else if (
+		at >= 0 && count < 0 && editor.window.top === 0 && editor.window.skip === 0
+	) {
+		const most = at > 0 ? editor.window.paneHeight - 1 : 1;
+		const lead = editor.window.lead || 0;
 		if (lead < most) {
 			setLead(editor, Math.min(most, lead - count));
 		} else {
@@ -220,11 +229,11 @@ export function scrollRows(editor: Editor, count: number): void {
 		at >= 0 &&
 		count > 0 &&
 		at + 1 < editor.seriesHere.length &&
-		editor.top >= Folding.rowStart(editor, editor.last)
+		editor.window.top >= Folding.rowStart(editor, editor.last)
 	) {
 		cross(editor, true);
 		return;
 	}
-	editor.top = Folding.moveRows(editor, editor.top, count);
-	editor.skip = 0;
+	editor.window.top = Folding.moveRows(editor, editor.window.top, count);
+	editor.window.skip = 0;
 }

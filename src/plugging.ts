@@ -132,7 +132,7 @@ export function tell(
 	}
 	editor.plugins.telling = true;
 	try {
-		const record = Windows.windowById(editor, editor.layout.shown).buffer;
+		const record = editor.buffer;
 		for (const {name, plugged} of editor.plugins.plugged) {
 			ask(editor,
 				name,
@@ -186,15 +186,15 @@ export function pluginCommand(
 // coming or going above the cursor would move its line; the view
 // scrolls by as much, so the line stays on the row it had.
 export function held<T>(editor: Editor, run: () => T): T {
-	const record = Windows.windowById(editor, editor.layout.shown).buffer;
-	const {line, col} = editor.cursor;
+	const record = editor.buffer;
+	const {line, col} = editor.window.cursor;
 	const want = Screen.cursorRow(editor);
 	const done = run();
 	editor.plugins.generation++;
 	if (
-		record !== Windows.windowById(editor, editor.layout.shown).buffer ||
-		line !== editor.cursor.line ||
-		col !== editor.cursor.col ||
+		record !== editor.buffer ||
+		line !== editor.window.cursor.line ||
+		col !== editor.window.cursor.col ||
 		Screen.cursorRow(editor) === want
 	) {
 		return done;
@@ -205,8 +205,8 @@ export function held<T>(editor: Editor, run: () => T): T {
 		top = Folding.rowStart(editor, top - 1);
 		rows += Screen.lineHeight(editor, top);
 	}
-	editor.top = top;
-	editor.skip = Math.max(0, rows - want);
+	editor.window.top = top;
+	editor.window.skip = Math.max(0, rows - want);
 	return done;
 }
 
@@ -252,7 +252,7 @@ export function gather<T>(
 	editor: Editor,
 	what: "rows" | "folds" | "signs" | "marks" | "status",
 ): T[] {
-	const record = Windows.windowById(editor, editor.layout.shown).buffer;
+	const record = editor.buffer;
 	const all: T[] = [];
 	for (const {name, plugged} of editor.plugins.plugged) {
 		const said =
@@ -292,7 +292,7 @@ export function marksOn(
 	editor: Editor,
 	line: number,
 ): Array<[group: string, from: number, to: number]> {
-	if (editor.layout.shown === TREE) {
+	if (editor.window.id === TREE) {
 		return Sidebar.treeMarks(editor, line);
 	}
 	if (!editor.plugins.plugged.some(({plugged}) => plugged.marks)) {
@@ -434,7 +434,6 @@ export function pluginBuffer(
 		}),
 		apply: (edit) => {
 			// A pane at the end of a page stays at its end as it grows.
-			Windows.saveWindow(dim);
 			const following = record.page === undefined
 				? []
 				: dim.layout.windows
@@ -443,7 +442,7 @@ export function pluginBuffer(
 						Windows.withWindow(
 							dim,
 							window.id,
-							() => dim.cursor.line >= dim.last - 1,
+							() => dim.window.cursor.line >= dim.last - 1,
 						))
 					.map((window) => window.id);
 			on((editor) => {
@@ -462,7 +461,7 @@ export function pluginBuffer(
 			});
 			for (const id of following) {
 				Windows.withWindow(dim, id, () => {
-					dim.cursor = {line: dim.last, col: 0};
+					dim.window.cursor = {line: dim.last, col: 0};
 					Screen.fixView(dim);
 				});
 			}
@@ -483,15 +482,9 @@ export function pluginBuffer(
 export function dimFor(editor: Editor, name: string): Dim {
 	return {
 		buffers: () => {
-			Windows.saveWindow(editor);
 			return editor.buffers.map((record) => pluginBuffer(editor, record, name));
 		},
-		current: () =>
-			pluginBuffer(
-				editor,
-				Windows.windowById(editor, editor.layout.shown).buffer,
-				name,
-			),
+		current: () => pluginBuffer(editor, editor.buffer, name),
 		cwd: () => editor.cwd(),
 		// What the plugin knows may have changed since it was last asked.
 		run: (command) => {
@@ -503,13 +496,12 @@ export function dimFor(editor: Editor, name: string): Dim {
 		show: (text) => {
 			editor.ui.popup = text;
 		},
-		cursor: () => ({...editor.cursor}),
+		cursor: () => ({...editor.window.cursor}),
 		go: ({path, line, col}) => {
 			editor.setJump();
 			editor.goTo(path, line, col ?? 0);
 		},
 		page: (title, text, options) => {
-			Windows.saveWindow(editor);
 			const had = editor.buffers.find((each) => each.page === title);
 			const buffer = had ?? Buffers.blankBuffer(editor);
 			buffer.page = title;
@@ -531,17 +523,17 @@ export function dimFor(editor: Editor, name: string): Dim {
 				editor.showBeside(buffer);
 				return pluginBuffer(editor, buffer, name);
 			}
-			if (buffer !== Windows.windowById(editor, editor.layout.shown).buffer) {
+			if (buffer !== editor.buffer) {
 				editor.setJump();
 				Buffers.useBuffer(editor, buffer);
 			}
-			const at = {...editor.cursor};
+			const at = {...editor.window.cursor};
 			fill();
-			editor.cursor = options?.line !== undefined
+			editor.window.cursor = options?.line !== undefined
 				? {line: options.line, col: 0}
 				: had ? at : {line: 0, col: 0};
 			if (options?.line !== undefined) {
-				editor.top = 0;
+				editor.window.top = 0;
 			}
 			Screen.clampCursor(editor);
 			return pluginBuffer(editor, buffer, name);
@@ -558,7 +550,6 @@ export function dimFor(editor: Editor, name: string): Dim {
 			);
 		},
 		file: (path) => {
-			Windows.saveWindow(editor);
 			const shown = editor.shownName(resolve(editor.cwd(), path));
 			const buffer = editor.bufferAt(shown) ?? editor.loadBuffer(shown);
 			if (!buffer) {
@@ -575,7 +566,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 			editor.host.redraw?.();
 		}),
 		feed: (keys) => editor.feedKeys(keys),
-		width: () => editor.width,
+		width: () => editor.window.width,
 		series: (paths, series = "") => {
 			editor.plugins.series.set(
 				`${name}\u0000${series}`,

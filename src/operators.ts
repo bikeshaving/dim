@@ -57,18 +57,18 @@ export function parseOperator(
 	if (operator === "c" && key === "r") {
 		return {
 			run: () => {
-				const word = Objects.wordUnderCursor(editor, editor.cursor);
+				const word = Objects.wordUnderCursor(editor, editor.window.cursor);
 				if (!word || charClass(word.text[0], false) !== 2) {
 					editor.error("E348: No string under cursor");
 					return;
 				}
-				const text = editor.buffer.lines[editor.cursor.line];
+				const text = editor.buffer.lines[editor.window.cursor.line];
 				if (
-					editor.cursor.col < word.start ||
-					editor.cursor.col >= word.start + word.text.length ||
-					charClass(text[editor.cursor.col], false) !== 2
+					editor.window.cursor.col < word.start ||
+					editor.window.cursor.col >= word.start + word.text.length ||
+					charClass(text[editor.window.cursor.col], false) !== 2
 				) {
-					editor.cursor.col = word.start;
+					editor.window.cursor.col = word.start;
 				}
 				CommandLine.startCmdline(editor, ":", `rename ${word.text}`);
 			},
@@ -106,7 +106,7 @@ export function parseOperator(
 		return {
 			repeatable,
 			run: () => {
-				const from = editor.cursor.line;
+				const from = editor.window.cursor.line;
 				apply({
 					linewise: true,
 					from,
@@ -177,7 +177,7 @@ export function matchNear(
 	} catch (_err) {
 		return null;
 	}
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const on = (
 		at: number,
 		where: (from: number, to: number) => boolean,
@@ -198,7 +198,13 @@ export function matchNear(
 	if (here) {
 		return here;
 	}
-	const found = Objects.findPattern(editor, editor.cursor, pattern, forward, 1);
+	const found = Objects.findPattern(
+		editor,
+		editor.window.cursor,
+		pattern,
+		forward,
+		1,
+	);
 	return (found && on(found.line, (from) => from === found.col)) ?? null;
 }
 
@@ -206,11 +212,11 @@ export function matchNear(
 export function fileUnderCursor(
 	editor: Editor,
 ): {name: string; line?: number} | undefined {
-	const text = editor.buffer.lines[editor.cursor.line];
+	const text = editor.buffer.lines[editor.window.cursor.line];
 	for (const match of text.matchAll(/([\w./~@+$-]+)(?::(\d+))?/g)) {
 		if (
-			match.index <= editor.cursor.col &&
-			editor.cursor.col < match.index + match[0].length
+			match.index <= editor.window.cursor.col &&
+			editor.window.cursor.col < match.index + match[0].length
 		) {
 			return {
 				name: match[1].replace(/[.:]+$/, ""),
@@ -251,7 +257,10 @@ export function reindent(editor: Editor, from: number, to: number): void {
 		editor.buffer.lines[line] = makeIndent(editor, own) + text;
 		width = Math.max(0, own + Math.sign(net(text)) * step);
 	}
-	editor.cursor = {line: from, col: firstNonBlank(editor.buffer.lines[from])};
+	editor.window.cursor = {
+		line: from,
+		col: firstNonBlank(editor.buffer.lines[from]),
+	};
 }
 
 // The pair a key asks for; < or t starts a tag, typed up to its >.
@@ -285,7 +294,7 @@ export function parseSurround(
 		let range: () => Range | null;
 		if (key === "s") {
 			range = () => {
-				const {line} = editor.cursor;
+				const {line} = editor.window.cursor;
 				const text = editor.buffer.lines[line];
 				return {
 					linewise: false,
@@ -336,7 +345,7 @@ export function parseSurround(
 				editor.buffer.lines[end.line] =
 					line.slice(0, end.from) + text.trim() + line.slice(end.to);
 			}
-			editor.cursor = {line: ends.open.line, col: ends.open.from};
+			editor.window.cursor = {line: ends.open.line, col: ends.open.from};
 		},
 	};
 }
@@ -350,7 +359,7 @@ export function surround(editor: Editor, range: Range, [open, close]: [
 		const indent = leading(editor.buffer.lines[range.from]);
 		editor.buffer.lines.splice(range.to + 1, 0, indent + close.trim());
 		editor.buffer.lines.splice(range.from, 0, indent + open.trim());
-		editor.cursor = {line: range.from, col: indent.length};
+		editor.window.cursor = {line: range.from, col: indent.length};
 		return;
 	}
 	let {end} = range;
@@ -359,7 +368,7 @@ export function surround(editor: Editor, range: Range, [open, close]: [
 	}
 	editor.insertText(end, close);
 	editor.insertText(range.start, open);
-	editor.cursor = {...range.start};
+	editor.window.cursor = {...range.start};
 }
 
 // Where the pair around the cursor opens and closes, each on one line.
@@ -443,7 +452,7 @@ export function changeWordRange(
 	big: boolean,
 	count: number,
 ): Range | null {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	if (col >= text.length || /\s/.test(text[col])) {
 		return motionRange(editor, editor.simpleMotion(big ? "W" : "w"), count);
@@ -469,7 +478,7 @@ export function motionRange(
 	motion: Motion,
 	count: number | undefined,
 ): Range | null {
-	const from = {...editor.cursor};
+	const from = {...editor.window.cursor};
 	const to = motion.move(from, count, true);
 	if (!to) {
 		return null;
@@ -558,7 +567,7 @@ export function applyOperator(
 	register?: string,
 ): void {
 	// What's copied from the tree is the paths of its rows.
-	if (editor.layout.shown === TREE && operator === "y" && editor.sidebar.tree) {
+	if (editor.window.id === TREE && operator === "y" && editor.sidebar.tree) {
 		const [from, to] = whole.linewise
 			? [whole.from, whole.to]
 			: [whole.start.line, whole.end.line];
@@ -566,7 +575,7 @@ export function applyOperator(
 			.map((path) => editor.displayPath(path));
 		if (paths.length) {
 			editor.setRegister(register, `${paths.join("\n")}\n`, true, "yank");
-			editor.cursor = {line: from, col: editor.cursor.col};
+			editor.window.cursor = {line: from, col: editor.window.cursor.col};
 			editor.info(
 				paths.length === 1
 					? `Copied ${paths[0]}`
@@ -636,7 +645,7 @@ export function applyOperator(
 						i] = `${line.slice(0, indent)}${open} ${line.slice(indent)}${close && ` ${close}`}`;
 				}
 			}
-			editor.cursor = {
+			editor.window.cursor = {
 				line: from,
 				col: firstNonBlank(editor.buffer.lines[from]),
 			};
@@ -659,17 +668,17 @@ export function applyOperator(
 				CommandLine.startCmdline(
 					editor,
 					":",
-					`${from === editor.cursor.line ? "." : from + 1}${to === from ? "" : to === editor.last ? ",$" : `,${from === editor.cursor.line ? `.+${to - from}` : to + 1}`}!`,
+					`${from === editor.window.cursor.line ? "." : from + 1}${to === from ? "" : to === editor.last ? ",$" : `,${from === editor.window.cursor.line ? `.+${to - from}` : to + 1}`}!`,
 				);
 			} else {
-				const at = {...editor.cursor};
+				const at = {...editor.window.cursor};
 				const wrapped = wrapParagraphs(
 					editor.buffer.lines.slice(from, to + 1),
 					editor.options.textwidth || 79,
 				);
 				editor.change();
 				editor.buffer.lines.splice(from, to - from + 1, ...wrapped);
-				editor.cursor = at;
+				editor.window.cursor = at;
 			}
 			return;
 		}
@@ -680,8 +689,8 @@ export function applyOperator(
 					((ch.charCodeAt(0) - base + 13) % 26) + base,
 				);
 			}));
-			editor.cursor = range.linewise
-				? {line: range.from, col: editor.cursor.col}
+			editor.window.cursor = range.linewise
+				? {line: range.from, col: editor.window.cursor.col}
 				: {...range.start};
 			return;
 		}
@@ -707,8 +716,8 @@ export function applyOperator(
 				range.linewise,
 				"yank",
 			);
-			editor.cursor = range.linewise
-				? {line: range.from, col: editor.cursor.col}
+			editor.window.cursor = range.linewise
+				? {line: range.from, col: editor.window.cursor.col}
 				: {...range.start};
 			return;
 		}
@@ -725,9 +734,12 @@ export function applyOperator(
 			editor.deleteRange(range);
 			if (range.linewise) {
 				const line = Math.min(range.from, editor.last);
-				editor.cursor = {line, col: firstNonBlank(editor.buffer.lines[line])};
+				editor.window.cursor = {
+					line,
+					col: firstNonBlank(editor.buffer.lines[line]),
+				};
 			} else {
-				editor.cursor = {...range.start};
+				editor.window.cursor = {...range.start};
 			}
 			return;
 		}
@@ -750,10 +762,10 @@ export function applyOperator(
 					range.to - range.from + 1,
 					indent,
 				);
-				editor.cursor = {line: range.from, col: indent.length};
+				editor.window.cursor = {line: range.from, col: indent.length};
 			} else {
 				editor.deleteRange(range);
-				editor.cursor = {...range.start};
+				editor.window.cursor = {...range.start};
 			}
 			Insert.startInsert(editor, 1);
 			return;
@@ -764,7 +776,7 @@ export function applyOperator(
 				? [range.from, range.to]
 				: [range.start.line, range.end.line];
 			shiftLines(editor, from, to, operator === ">" ? 1 : -1);
-			editor.cursor = {
+			editor.window.cursor = {
 				line: from,
 				col: firstNonBlank(editor.buffer.lines[from]),
 			};
@@ -779,8 +791,8 @@ export function applyOperator(
 					? (text: string) => text.toLowerCase()
 					: (text: string) => text.toUpperCase();
 			mapRange(editor, range, map);
-			editor.cursor = range.linewise
-				? {line: range.from, col: editor.cursor.col}
+			editor.window.cursor = range.linewise
+				? {line: range.from, col: editor.window.cursor.col}
 				: {...range.start};
 			return;
 		}
@@ -905,7 +917,7 @@ export function put(
 		return;
 	}
 	editor.change();
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	if (reg.block) {
 		const {tabstop} = editor.options;
 		const rows = reg.text.split("\n");
@@ -935,7 +947,7 @@ export function put(
 			editor.buffer.lines[at] =
 				text.slice(0, from) + (row + pad).repeat(count) + text.slice(from);
 		});
-		editor.cursor = {
+		editor.window.cursor = {
 			line,
 			col: colFromDisplay(editor.buffer.lines[line], column, tabstop),
 		};
@@ -949,13 +961,16 @@ export function put(
 		}
 		const at = before ? line : Folding.foldEnd(editor, line) + 1;
 		editor.buffer.lines.splice(at, 0, ...all);
-		editor.cursor = {line: at, col: firstNonBlank(editor.buffer.lines[at])};
+		editor.window.cursor = {
+			line: at,
+			col: firstNonBlank(editor.buffer.lines[at]),
+		};
 		return;
 	}
 	const text = reg.text.repeat(count);
 	const at = before ? col : charEnd(editor.buffer.lines[line], col);
 	editor.insertText({line, col: at}, text);
-	editor.cursor = text.includes("\n")
+	editor.window.cursor = text.includes("\n")
 		? {line, col: at}
 		: {line, col: at + text.length - 1};
 }
@@ -989,12 +1004,12 @@ export function join(
 		text += next;
 	}
 	editor.buffer.lines.splice(line, last - line + 1, text);
-	editor.cursor = {line, col};
+	editor.window.cursor = {line, col};
 	return true;
 }
 
 export function increment(editor: Editor, amount: number): void {
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const text = editor.buffer.lines[line];
 	for (const match of text.matchAll(/-?\d+/g)) {
 		const start = match.index;
@@ -1011,14 +1026,14 @@ export function increment(editor: Editor, amount: number): void {
 		const value = String(Number(digits) + amount);
 		editor.change();
 		editor.buffer.lines[line] = text.slice(0, offset) + value + text.slice(end);
-		editor.cursor = {line, col: offset + value.length - 1};
+		editor.window.cursor = {line, col: offset + value.length - 1};
 		return;
 	}
 }
 
 export function openLine(editor: Editor, below: boolean): void {
 	editor.change();
-	const {line} = editor.cursor;
+	const {line} = editor.window.cursor;
 	let indent = editor.options.autoindent
 		? leading(editor.buffer.lines[line])
 		: "";
@@ -1035,5 +1050,5 @@ export function openLine(editor: Editor, below: boolean): void {
 	}
 	const at = below ? Folding.foldEnd(editor, line) + 1 : line;
 	editor.buffer.lines.splice(at, 0, indent);
-	editor.cursor = {line: at, col: indent.length};
+	editor.window.cursor = {line: at, col: indent.length};
 }

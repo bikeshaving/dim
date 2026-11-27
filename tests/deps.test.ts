@@ -127,7 +127,7 @@ test(":deps shows what a file imports, and each row opens to names, then to the 
 	]);
 	editor.feedKeys("jj<CR>");
 	assert.equal(editor.layout.focus, "editor");
-	assert.deepEqual(editor.cursor, {line: 3, col: 27});
+	assert.deepEqual(editor.window.cursor, {line: 3, col: 27});
 	// The list is still there, and x closes the row above.
 	editor.feedKeys("<C-w>hx");
 	assert.equal(shown(editor)[2], "    ▸ Editor  2");

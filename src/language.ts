@@ -49,15 +49,15 @@ export function askServer<T>(
 		editor.error("E32: No file name");
 		return;
 	}
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const waiting = {text, error: false};
 	editor.ui.message = waiting;
 	const stillHere = (): boolean =>
 		editor.buffer.filename === filename &&
 		editor.revision === revision &&
 		editor.mode === "normal" &&
-		editor.cursor.line === line &&
-		editor.cursor.col === col;
+		editor.window.cursor.line === line &&
+		editor.window.cursor.col === col;
 	const finish = (action: () => void): void => {
 		if (editor.ui.message === waiting) {
 			editor.ui.message = undefined;
@@ -66,9 +66,9 @@ export function askServer<T>(
 			action();
 			Folding.settleFolds(editor);
 			Screen.clampCursor(editor);
-			editor.want = displayCol(
-				editor.buffer.lines[editor.cursor.line],
-				editor.cursor.col,
+			editor.window.want = displayCol(
+				editor.buffer.lines[editor.window.cursor.line],
+				editor.window.cursor.col,
 				editor.options.tabstop,
 			);
 			Screen.fixView(editor);
@@ -86,7 +86,7 @@ export function goToDefinition(
 	kind: LocationKind = "definition",
 ): void {
 	const {host} = editor;
-	const {line, col} = editor.cursor;
+	const {line, col} = editor.window.cursor;
 	const name = {
 		definition: "definition",
 		declaration: "declaration",
@@ -104,10 +104,10 @@ export function goToDefinition(
 				editor.error(`No ${name} found`);
 				return;
 			}
-			const from = {...editor.cursor};
+			const from = {...editor.window.cursor};
 			editor.setJump();
 			if (!editor.goTo(target.path, target.line, target.col)) {
-				editor.cursor = from;
+				editor.window.cursor = from;
 				return;
 			}
 			if (locations.length > 1) {
@@ -121,7 +121,7 @@ export function goToDefinition(
 
 export function findReferences(editor: Editor, name = ""): void {
 	const {host} = editor;
-	let at: Pos | undefined = editor.cursor;
+	let at: Pos | undefined = editor.window.cursor;
 	if (name) {
 		const word = new RegExp(
 			`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
@@ -131,7 +131,7 @@ export function findReferences(editor: Editor, name = ""): void {
 			? undefined
 			: {line: found, col: editor.buffer.lines[found].search(word)};
 	} else {
-		name = Objects.wordUnderCursor(editor, editor.cursor)?.text ?? "";
+		name = Objects.wordUnderCursor(editor, editor.window.cursor)?.text ?? "";
 	}
 	if (!at) {
 		editor.error(`${name} isn't in this file`);
@@ -218,11 +218,12 @@ export function formatLines(
 		);
 		editor.change();
 		editor.buffer.lines.splice(from, to - from + 1, ...wrapped);
-		editor.cursor = {
+		editor.window.cursor = {
 			line: Math.min(editor.last, from + wrapped.length - 1),
 			col: 0,
 		};
-		editor.cursor.col = firstNonBlank(editor.buffer.lines[editor.cursor.line]);
+		editor.window.cursor.col =
+			firstNonBlank(editor.buffer.lines[editor.window.cursor.line]);
 		return;
 	}
 	const options = {

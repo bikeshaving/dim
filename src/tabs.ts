@@ -2,12 +2,12 @@
 // in the editor's own fields and the rest stashed.
 import * as Buffers from "./buffers.ts";
 import * as Commands from "./commands.ts";
-import type {Editor, EditorWindow, TabLabel} from "./editor.ts";
+import type {Editor, TabLabel} from "./editor.ts";
 import {equalize, removeWindow} from "./layout.ts";
 import * as Windows from "./windows.ts";
+import type {EditorWindow} from "./windows.ts";
 
 export function tabLabels(editor: Editor): TabLabel[] {
-	Windows.saveWindow(editor);
 	return editor.layout.tabs.map((tab, index) => {
 		const windows = index === editor.layout.tabIndex
 			? editor.layout.windows
@@ -29,7 +29,6 @@ export function tabLabels(editor: Editor): TabLabel[] {
 }
 
 export function stashTab(editor: Editor): void {
-	Windows.saveWindow(editor);
 	editor.layout.tabs[editor.layout.tabIndex] = {
 		windows: editor.layout.windows,
 		layout: editor.layout.tree,
@@ -44,7 +43,7 @@ export function loadTab(editor: Editor, index: number): void {
 	editor.layout.windows = tab.windows;
 	editor.layout.tree = tab.layout;
 	editor.layout.previous = tab.previous;
-	Windows.loadWindow(editor, tab.current);
+	Windows.show(editor, tab.current);
 	editor.layout.current = tab.current;
 	editor.layout.focus = "editor";
 	if (editor.buffer.filename !== undefined) {
@@ -76,18 +75,16 @@ export function newTab(
 		const id = ++editor.layout.counter;
 		const start = {line: 0, col: 0};
 		window = {
+			...from,
 			id,
-			state: {
-				...from.state,
-				cursor: start,
-				anchor: start,
-				top: 0,
-				left: 0,
-				jumps: [],
-				expanded: [],
-				alternate: undefined,
-			},
 			buffer: Buffers.blankBuffer(editor),
+			cursor: start,
+			anchor: {...start},
+			top: 0,
+			left: 0,
+			jumps: [],
+			expanded: [],
+			alternate: undefined,
 		};
 	}
 	editor.layout.tabs.splice(editor.layout.tabIndex + 1, 0, {
@@ -108,7 +105,6 @@ export function windowToTab(editor: Editor): void {
 		return;
 	}
 	Windows.show(editor, editor.layout.current);
-	Windows.saveWindow(editor);
 	const window = Windows.windowById(editor, editor.layout.current);
 	const order = Windows.windowIds(editor);
 	const at = order.indexOf(window.id);
@@ -118,14 +114,13 @@ export function windowToTab(editor: Editor): void {
 	);
 	editor.layout.tree = removeWindow(editor.layout.tree, window.id)!;
 	equalize(editor.layout.tree);
-	Windows.loadWindow(editor, next);
+	Windows.show(editor, next);
 	editor.layout.current = next;
 	editor.layout.previous = {focus: "editor", window: next};
 	newTab(editor, undefined, window);
 }
 
 export function tabUnsaved(editor: Editor, index: number): boolean {
-	Windows.saveWindow(editor);
 	const windows = index === editor.layout.tabIndex
 		? editor.layout.windows
 		: editor.layout.tabs[index].windows;

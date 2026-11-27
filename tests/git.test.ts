@@ -218,11 +218,11 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 	assert.equal(Plugging.sign(editor, 4), "add");
 	assert.equal(Plugging.sign(editor, 0), undefined);
 	editor.feedKeys("]c");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("]c");
-	assert.equal(editor.cursor.line, 4);
+	assert.equal(editor.window.cursor.line, 4);
 	editor.feedKeys("[c");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("ggd]c");
 	assert.deepEqual(editor.buffer.lines, ["c", "d", "new", "e"]);
 	editor.feedKeys("u");
@@ -260,11 +260,20 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c", "-d", "-e"]);
 	assert.equal(editor.ui.message?.text, "2 changes since what's staged");
 	editor.feedKeys("j");
-	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [1, 2]);
+	assert.deepEqual(
+		[editor.window.cursor.line, Screen.cursorRow(editor)],
+		[1, 2],
+	);
 	editor.feedKeys("j");
-	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [2, 3]);
+	assert.deepEqual(
+		[editor.window.cursor.line, Screen.cursorRow(editor)],
+		[2, 3],
+	);
 	editor.feedKeys("gk");
-	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [1, 2]);
+	assert.deepEqual(
+		[editor.window.cursor.line, Screen.cursorRow(editor)],
+		[1, 2],
+	);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(shown(editor), ["a", "b", "c", "-d", "-e"]);
 	editor.feedKeys(":diff off<CR>");
@@ -354,7 +363,9 @@ test("the cursor stays on its own row while deleted lines show, however the view
 			editor.feedKeys(key);
 			const row = Screen.screenRows(editor)[Screen.cursorRow(editor)];
 			assert.ok(
-				row && row.between === undefined && row.line === editor.cursor.line,
+				row &&
+				row.between === undefined &&
+				row.line === editor.window.cursor.line,
 				`${wrap} seed ${start} step ${i} after ${key}`,
 			);
 		}
@@ -388,7 +399,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	assert.deepEqual(editor.sidebar.tree!.selected()?.positions, [9, 10, 11]);
 	editor.feedKeys("<CR>");
 	assert.equal(editor.buffer.filename, "b.ts");
-	assert.deepEqual(editor.cursor, {line: 1, col: 6});
+	assert.deepEqual(editor.window.cursor, {line: 1, col: 6});
 });
 
 test("two versions of a line are compared by words, unless they share too little", () => {
@@ -511,11 +522,11 @@ test("the log is an outline told from the branch in hand, with every other branc
 		);
 		// ]] and [[ go from heading to heading.
 		editor.feedKeys("]]");
-		assert.equal(editor.cursor.line, 4);
+		assert.equal(editor.window.cursor.line, 4);
 		editor.feedKeys("]]]]");
-		assert.equal(editor.cursor.line, 10);
+		assert.equal(editor.window.cursor.line, 10);
 		editor.feedKeys("[[[[[[");
-		assert.equal(editor.cursor.line, 0);
+		assert.equal(editor.window.cursor.line, 0);
 		// Enter on a bar opens the branch.
 		editor.feedKeys("4j<CR>");
 		assert.equal(editor.displayName, "[Log]");
@@ -528,7 +539,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.deepEqual(shut(), [false, true, true, true, true]);
 		editor.feedKeys("<CR>jh");
 		assert.deepEqual(shut(), [false, true, true, true, true]);
-		assert.equal(editor.cursor.line, 4);
+		assert.equal(editor.window.cursor.line, 4);
 		editor.feedKeys("ggjh");
 		assert.deepEqual(shut(), [true, true, true, true, true]);
 		assert.equal(

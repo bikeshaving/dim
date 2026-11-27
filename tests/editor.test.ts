@@ -46,34 +46,52 @@ function check(
 	const editor = edit(text, keys);
 	assert.equal(editor.buffer.lines.join("\n"), expected);
 	if (cursor) {
-		assert.deepEqual([editor.cursor.line, editor.cursor.col], cursor);
+		assert.deepEqual([
+			editor.window.cursor.line,
+			editor.window.cursor.col,
+		], cursor);
 	}
 }
 
 test("motions", () => {
-	assert.deepEqual(edit("foo bar.baz qux", "w").cursor, {line: 0, col: 4});
-	assert.deepEqual(edit("foo bar.baz qux", "ww").cursor, {line: 0, col: 7});
-	assert.deepEqual(edit("foo bar.baz qux", "W").cursor, {line: 0, col: 4});
-	assert.deepEqual(edit("foo bar.baz qux", "WW").cursor, {line: 0, col: 12});
-	assert.deepEqual(edit("foo bar", "e").cursor, {line: 0, col: 2});
-	assert.deepEqual(edit("foo bar", "$b").cursor, {line: 0, col: 4});
-	assert.deepEqual(edit("foo bar", "$ge").cursor, {line: 0, col: 2});
-	assert.deepEqual(edit("foo\n\nbar", "w").cursor, {line: 1, col: 0});
-	assert.deepEqual(edit("  foo", "$^").cursor, {line: 0, col: 2});
-	assert.deepEqual(edit("a\nb\nc\nd", "G").cursor, {line: 3, col: 0});
-	assert.deepEqual(edit("a\nb\nc\nd", "G2gg").cursor, {line: 1, col: 0});
-	assert.deepEqual(edit("a\nb\nc\nd", "3G").cursor, {line: 2, col: 0});
-	assert.deepEqual(edit("a,b,c,d", "f,;").cursor, {line: 0, col: 3});
-	assert.deepEqual(edit("a,b,c,d", "t,;").cursor, {line: 0, col: 2});
-	assert.deepEqual(edit("a,b,c,d", "$F,,").cursor, {line: 0, col: 5});
-	assert.deepEqual(edit("if (a(b)) {", "%").cursor, {line: 0, col: 8});
-	assert.deepEqual(edit("one\ntwo\n\nthree", "}").cursor, {line: 2, col: 0});
+	assert.deepEqual(edit("foo bar.baz qux", "w").window.cursor, {
+		line: 0,
+		col: 4,
+	});
+	assert.deepEqual(edit("foo bar.baz qux", "ww").window.cursor, {
+		line: 0,
+		col: 7,
+	});
+	assert.deepEqual(edit("foo bar.baz qux", "W").window.cursor, {
+		line: 0,
+		col: 4,
+	});
+	assert.deepEqual(edit("foo bar.baz qux", "WW").window.cursor, {
+		line: 0,
+		col: 12,
+	});
+	assert.deepEqual(edit("foo bar", "e").window.cursor, {line: 0, col: 2});
+	assert.deepEqual(edit("foo bar", "$b").window.cursor, {line: 0, col: 4});
+	assert.deepEqual(edit("foo bar", "$ge").window.cursor, {line: 0, col: 2});
+	assert.deepEqual(edit("foo\n\nbar", "w").window.cursor, {line: 1, col: 0});
+	assert.deepEqual(edit("  foo", "$^").window.cursor, {line: 0, col: 2});
+	assert.deepEqual(edit("a\nb\nc\nd", "G").window.cursor, {line: 3, col: 0});
+	assert.deepEqual(edit("a\nb\nc\nd", "G2gg").window.cursor, {line: 1, col: 0});
+	assert.deepEqual(edit("a\nb\nc\nd", "3G").window.cursor, {line: 2, col: 0});
+	assert.deepEqual(edit("a,b,c,d", "f,;").window.cursor, {line: 0, col: 3});
+	assert.deepEqual(edit("a,b,c,d", "t,;").window.cursor, {line: 0, col: 2});
+	assert.deepEqual(edit("a,b,c,d", "$F,,").window.cursor, {line: 0, col: 5});
+	assert.deepEqual(edit("if (a(b)) {", "%").window.cursor, {line: 0, col: 8});
+	assert.deepEqual(edit("one\ntwo\n\nthree", "}").window.cursor, {
+		line: 2,
+		col: 0,
+	});
 });
 
 test("j and k remember the column", () => {
 	const editor = edit("long line\nab\nlong line", "$jj");
-	assert.deepEqual(editor.cursor, {line: 2, col: 8});
-	assert.deepEqual(edit("long line\nab\nlong line", "5ljj").cursor, {
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 8});
+	assert.deepEqual(edit("long line\nab\nlong line", "5ljj").window.cursor, {
 		line: 2,
 		col: 5,
 	});
@@ -201,7 +219,7 @@ test("scrolling keys work in visual mode and grow the selection", () => {
 	editor.load(Array.from({length: 50}, (_, i) => `line ${i}`).join("\n"));
 	editor.feedKeys("V<C-d>");
 	assert.equal(editor.mode, "visual-line");
-	assert.equal(editor.cursor.line, 9);
+	assert.equal(editor.window.cursor.line, 9);
 	editor.feedKeys("d");
 	assert.equal(editor.buffer.lines[0], "line 10");
 	editor.feedKeys("v<C-f><C-b><C-e>zz");
@@ -225,20 +243,38 @@ test("visual mode", () => {
 });
 
 test("search", () => {
-	assert.deepEqual(edit("foo bar foo", "/foo<CR>").cursor, {line: 0, col: 8});
-	assert.deepEqual(edit("foo\nbar\nfoo", "/foo<CR>").cursor, {line: 2, col: 0});
-	assert.deepEqual(edit(
-		"foo\nbar\nfoo",
-		"/foo<CR>n",
-	).cursor, {line: 0, col: 0});
-	assert.deepEqual(edit("foo\nbar\nfoo", "?bar<CR>").cursor, {line: 1, col: 0});
-	assert.deepEqual(edit(
-		"foo\nbar\nfoo",
-		"/foo<CR>N",
-	).cursor, {line: 0, col: 0});
-	assert.deepEqual(edit("foo foobar foo", "*").cursor, {line: 0, col: 11});
-	assert.deepEqual(edit("a(b) a(c)", "/a(c<CR>").cursor, {line: 0, col: 5});
-	assert.deepEqual(edit("ab abc", "/\\<abc\\><CR>").cursor, {line: 0, col: 3});
+	assert.deepEqual(edit("foo bar foo", "/foo<CR>").window.cursor, {
+		line: 0,
+		col: 8,
+	});
+	assert.deepEqual(edit("foo\nbar\nfoo", "/foo<CR>").window.cursor, {
+		line: 2,
+		col: 0,
+	});
+	assert.deepEqual(edit("foo\nbar\nfoo", "/foo<CR>n").window.cursor, {
+		line: 0,
+		col: 0,
+	});
+	assert.deepEqual(edit("foo\nbar\nfoo", "?bar<CR>").window.cursor, {
+		line: 1,
+		col: 0,
+	});
+	assert.deepEqual(edit("foo\nbar\nfoo", "/foo<CR>N").window.cursor, {
+		line: 0,
+		col: 0,
+	});
+	assert.deepEqual(edit("foo foobar foo", "*").window.cursor, {
+		line: 0,
+		col: 11,
+	});
+	assert.deepEqual(edit("a(b) a(c)", "/a(c<CR>").window.cursor, {
+		line: 0,
+		col: 5,
+	});
+	assert.deepEqual(edit("ab abc", "/\\<abc\\><CR>").window.cursor, {
+		line: 0,
+		col: 3,
+	});
 	const missing = edit("foo", "/zzz<CR>");
 	assert.equal(missing.ui.message?.text, "E486: Pattern not found: zzz");
 });
@@ -261,8 +297,8 @@ test("substitute", () => {
 });
 
 test("ex commands", () => {
-	assert.deepEqual(edit("a\nb\nc", ":3<CR>").cursor, {line: 2, col: 0});
-	assert.deepEqual(edit("a\nb\nc", ":$<CR>").cursor, {line: 2, col: 0});
+	assert.deepEqual(edit("a\nb\nc", ":3<CR>").window.cursor, {line: 2, col: 0});
+	assert.deepEqual(edit("a\nb\nc", ":$<CR>").window.cursor, {line: 2, col: 0});
 	check("a\nb\nc", ":2d<CR>", "a\nc");
 	check("a\nb\nc", ":%d<CR>", "");
 	check("a\nb\nc", ":1,2y<CR>Gp", "a\nb\nc\na\nb");
@@ -353,8 +389,11 @@ test("registers and macros", () => {
 });
 
 test("marks and jumps", () => {
-	assert.deepEqual(edit("a\nb\nc", "majjmb'a").cursor, {line: 0, col: 0});
-	assert.deepEqual(edit("a\nb\nc", "G''").cursor, {line: 0, col: 0});
+	assert.deepEqual(edit(
+		"a\nb\nc",
+		"majjmb'a",
+	).window.cursor, {line: 0, col: 0});
+	assert.deepEqual(edit("a\nb\nc", "G''").window.cursor, {line: 0, col: 0});
 	check("a\nb\nc\nd", "majjd'a", "d");
 });
 
@@ -364,19 +403,20 @@ test("scrolling keeps the cursor in view", () => {
 	Screen.setSize(editor, 80, 20);
 	editor.feedKeys("50G");
 	assert.ok(
-		editor.cursor.line >= editor.top && editor.cursor.line < editor.top + 20,
+		editor.window.cursor.line >= editor.window.top &&
+		editor.window.cursor.line < editor.window.top + 20,
 	);
 	editor.feedKeys("zt");
-	assert.equal(editor.top, 49 - 5);
+	assert.equal(editor.window.top, 49 - 5);
 	editor.feedKeys("<C-d>");
-	assert.equal(editor.cursor.line, 59);
+	assert.equal(editor.window.cursor.line, 59);
 	editor.feedKeys("gg");
-	assert.equal(editor.top, 0);
+	assert.equal(editor.window.top, 0);
 	editor.feedKeys("<C-e><C-e><C-e><C-e><C-e><C-e>");
-	assert.equal(editor.top, 6);
-	assert.equal(editor.cursor.line, 11);
+	assert.equal(editor.window.top, 6);
+	assert.equal(editor.window.cursor.line, 11);
 	editor.feedKeys("G");
-	assert.equal(editor.top, 80);
+	assert.equal(editor.window.top, 80);
 	assert.equal(Screen.ruler(editor).percent, "Bot");
 });
 
@@ -390,19 +430,19 @@ test("ruler", () => {
 });
 
 test("j and k keep the display column across tabs", () => {
-	assert.deepEqual(edit("function f\n\treturn x", ":set ts=8<CR>wj").cursor, {
-		line: 1,
-		col: 2,
-	});
+	assert.deepEqual(
+		edit("function f\n\treturn x", ":set ts=8<CR>wj").window.cursor,
+		{line: 1, col: 2},
+	);
 });
 
 test("a short file never scrolls above the first line", () => {
 	const editor = edit("a\nb\nc\nd\ne", "");
 	Screen.setSize(editor, 80, 7);
 	editor.feedKeys("G");
-	assert.equal(editor.top, 0);
+	assert.equal(editor.window.top, 0);
 	editor.feedKeys("ox<Esc>");
-	assert.equal(editor.top, 0);
+	assert.equal(editor.window.top, 0);
 });
 
 function openFile(text: string, keys: string): Editor {
@@ -468,7 +508,7 @@ test("scrolling back to a tab shows the whole tab", () => {
 	const editor = edit(`\t${"x".repeat(100)}`, "");
 	Screen.setSize(editor, 40, 10);
 	editor.feedKeys("$0");
-	assert.equal(editor.left, 0);
+	assert.equal(editor.window.left, 0);
 });
 
 test("dragging the mouse selects text", () => {
@@ -519,19 +559,19 @@ test("insert and replace keep an emoji whole", () => {
 });
 
 test("the cursor never rests inside an emoji", () => {
-	assert.equal(edit("😀😀", "l").cursor.col, 2);
-	assert.equal(edit("😀😀", "ll").cursor.col, 2);
-	assert.equal(edit("😀😀", "lh").cursor.col, 0);
-	assert.equal(edit("😀😀", "$").cursor.col, 2);
-	assert.equal(edit("😀😀b", "2l").cursor.col, 4);
-	assert.equal(edit("a😀b", "tb").cursor.col, 1);
-	assert.equal(edit("a😀b", "$T😀").cursor.col, 3);
+	assert.equal(edit("😀😀", "l").window.cursor.col, 2);
+	assert.equal(edit("😀😀", "ll").window.cursor.col, 2);
+	assert.equal(edit("😀😀", "lh").window.cursor.col, 0);
+	assert.equal(edit("😀😀", "$").window.cursor.col, 2);
+	assert.equal(edit("😀😀b", "2l").window.cursor.col, 4);
+	assert.equal(edit("a😀b", "tb").window.cursor.col, 1);
+	assert.equal(edit("a😀b", "$T😀").window.cursor.col, 3);
 	assert.deepEqual(Visual.visualRange(edit("a😀b", "lv")), {
 		linewise: false,
 		start: {line: 0, col: 1},
 		end: {line: 0, col: 3},
 	});
-	assert.equal(edit("😀", "").cursor.col, 0);
+	assert.equal(edit("😀", "").window.cursor.col, 0);
 });
 
 test("an existing lone surrogate is still one character", () => {
@@ -568,13 +608,13 @@ test("gd goes to the definition in the same file and <C-o> comes back", async ()
 	editor.feedKeys("jgd");
 	assert.equal(editor.ui.message?.text, "Looking for the definition...");
 	await new Promise((done) => setImmediate(done));
-	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 1});
 	assert.equal(editor.ui.message, undefined);
 	assert.equal(redraws(), 1);
 	editor.feedKeys("<C-o>");
-	assert.deepEqual(editor.cursor, {line: 1, col: 0});
+	assert.deepEqual(editor.window.cursor, {line: 1, col: 0});
 	editor.feedKeys("<C-i>");
-	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 1});
 });
 
 test("gd opens another file and <C-o> returns to the first", async () => {
@@ -585,10 +625,10 @@ test("gd opens another file and <C-o> returns to the first", async () => {
 	editor.feedKeys("j<C-]>");
 	await new Promise((done) => setImmediate(done));
 	assert.equal(editor.buffer.filename, "b.ts");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.buffer.filename, "a.ts");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 });
 
 test("with nohidden, gd will not leave a file with unsaved changes", async () => {
@@ -611,7 +651,7 @@ test("gd ignores an answer after the cursor has moved", async () => {
 	);
 	editor.feedKeys("gdj");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	assert.equal(editor.ui.message, undefined);
 });
 
@@ -638,23 +678,23 @@ test("gd opens a closed fold it lands in", async () => {
 	assert.equal(editor.buffer.folds.hasClosed, true);
 	editor.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
 test("wrap keeps the view at the left edge and nowrap scrolls sideways", () => {
 	const long = "x".repeat(200);
 	const wrapped = edit(long, "$");
-	assert.equal(wrapped.left, 0);
+	assert.equal(wrapped.window.left, 0);
 	const sideways = edit(long, ":set nowrap<CR>$");
-	assert.ok(sideways.left > 0);
+	assert.ok(sideways.window.left > 0);
 	sideways.feedKeys(":set wrap<CR>");
-	assert.equal(sideways.left, 0);
+	assert.equal(sideways.window.left, 0);
 });
 
 test("gj and gk move by line when there is no screen to ask", () => {
-	assert.equal(edit("a\nb\nc", "gjgj").cursor.line, 2);
-	assert.equal(edit("a\nb\nc", "Ggk").cursor.line, 1);
+	assert.equal(edit("a\nb\nc", "gjgj").window.cursor.line, 2);
+	assert.equal(edit("a\nb\nc", "Ggk").window.cursor.line, 1);
 });
 
 test("K opens a popup with the docs and any key closes it", async () => {
@@ -702,7 +742,7 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
 	editor.sidebar.tree!.cursor = at;
 	editor.feedKeys("<CR>");
-	assert.deepEqual(editor.cursor, {line: 2, col: 1});
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 1});
 	assert.equal(editor.layout.focus, "editor");
 	assert.equal(editor.sidebar.tree?.field, ":refs one");
 });
@@ -814,7 +854,7 @@ test("gO lists symbols", async () => {
 	editor.feedKeys("gO");
 	await new Promise((done) => setImmediate(done));
 	editor.feedKeys("<CR>");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 });
 
 test("]d and [d go through errors and wrap", () => {
@@ -824,13 +864,13 @@ test("]d and [d go through errors and wrap", () => {
 		{line: 1, col: 0, endLine: 1, endCol: 1, severity: "warning", message: "y"},
 	]);
 	editor.feedKeys("]d");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("]d");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("]d");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("[d");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(Language.lineDiagnostics(editor, 1).length, 1);
 	Language.setDiagnostics(editor, "a.ts", []);
 	assert.equal(editor.fileDiagnostics.length, 0);
@@ -872,13 +912,13 @@ test("<M-o> grows a selection by syntax and <M-i> steps back", () => {
 	dim.feedKeys("fb".replace("b", "1"));
 	dim.feedKeys("<M-o>");
 	assert.equal(dim.mode, "visual");
-	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 14]);
+	assert.deepEqual([dim.window.anchor.col, dim.window.cursor.col], [14, 14]);
 	dim.feedKeys("<M-o>");
-	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 18]);
+	assert.deepEqual([dim.window.anchor.col, dim.window.cursor.col], [14, 18]);
 	dim.feedKeys("<M-o>");
-	assert.deepEqual([dim.anchor.col, dim.cursor.col], [13, 19]);
+	assert.deepEqual([dim.window.anchor.col, dim.window.cursor.col], [13, 19]);
 	dim.feedKeys("<M-i>");
-	assert.deepEqual([dim.anchor.col, dim.cursor.col], [14, 18]);
+	assert.deepEqual([dim.window.anchor.col, dim.window.cursor.col], [14, 18]);
 	dim.feedKeys("d");
 	assert.equal(dim.buffer.lines[0], "const a = foo();");
 });
@@ -886,7 +926,7 @@ test("<M-o> grows a selection by syntax and <M-i> steps back", () => {
 test("<M-i> back past the first step returns to normal mode", () => {
 	const dim = edit("foo(1);", ":set ft=typescript<CR>f1<M-o><M-i>");
 	assert.equal(dim.mode, "normal");
-	assert.equal(dim.cursor.col, 4);
+	assert.equal(dim.window.cursor.col, 4);
 });
 
 test("<M-o> says when a file has no tree", () => {
@@ -920,7 +960,7 @@ test(":! runs a shell command, filters lines through one, and :r reads its outpu
 	assert.deepEqual(editor.buffer.lines, ["c", "b", "a"]);
 	editor.feedKeys(":r !date<CR>");
 	assert.deepEqual(editor.buffer.lines, ["c", "today", "b", "a"]);
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys(":$r more.txt<CR>:0r!date<CR>");
 	assert.deepEqual(editor.buffer.lines, [
 		"today",
@@ -1354,11 +1394,11 @@ test("more motions and objects: sentences, brackets, arguments, indent, gn", () 
 test("g; and g, walk the places that changed", () => {
 	const editor = edit("a\nb\nc\nd", "xGx");
 	editor.feedKeys("ggg;");
-	assert.equal(editor.cursor.line, 3);
+	assert.equal(editor.window.cursor.line, 3);
 	editor.feedKeys("g;");
-	assert.equal(editor.cursor.line, 0);
+	assert.equal(editor.window.cursor.line, 0);
 	editor.feedKeys("g,");
-	assert.equal(editor.cursor.line, 3);
+	assert.equal(editor.window.cursor.line, 3);
 });
 
 test("gf opens the file under the cursor", () => {
@@ -1374,7 +1414,7 @@ test("gf opens the file under the cursor", () => {
 	assert.equal(editor.buffer.filename, "src/b.ts");
 	editor.feedKeys("<C-o>jfngf");
 	assert.equal(editor.buffer.filename, "notes.md");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 });
 
 test("insert mode: <C-o>, <C-v>, <C-e>, brackets indent, pairs and textwidth", () => {
@@ -1394,13 +1434,13 @@ test("insert mode: <C-o>, <C-v>, <C-e>, brackets indent, pairs and textwidth", (
 
 test("the command line: incremental search, <Tab>, and <C-r><C-w>", () => {
 	const editor = edit("one\ntwo\nthree", "/t");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("h");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	editor.feedKeys("<Esc>");
-	assert.equal(editor.cursor.line, 0);
+	assert.equal(editor.window.cursor.line, 0);
 	editor.feedKeys("/th<CR>");
-	assert.equal(editor.cursor.line, 2);
+	assert.equal(editor.window.cursor.line, 2);
 	assert.equal(edit("", ":sor<Tab>").command.line.text, "sort");
 	assert.equal(
 		edit("", ":set relat<Tab>").command.line.text,
@@ -1440,11 +1480,11 @@ test("mappings wait only so long for a longer one", async () => {
 test("marks stay on their text as lines are added and removed around them", () => {
 	const editor = edit("a\nb\nc\nd", "jjmxggOnew<Esc>");
 	editor.feedKeys("'x");
-	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.window.cursor.line], "c");
 	editor.feedKeys("ggdd'x");
-	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.window.cursor.line], "c");
 	editor.feedKeys("uu'x");
-	assert.equal(editor.buffer.lines[editor.cursor.line], "c");
+	assert.equal(editor.buffer.lines[editor.window.cursor.line], "c");
 	check("one two three", "wmxgg0iab <Esc>`xD", "ab one ");
 });
 
@@ -1455,7 +1495,7 @@ test("capital marks name a file, and registers % : / . hold what they should", (
 	editor.open("a.txt");
 	editor.feedKeys("jmA:e b.txt<CR>'A");
 	assert.equal(editor.buffer.filename, "a.txt");
-	assert.equal(editor.cursor.line, 1);
+	assert.equal(editor.window.cursor.line, 1);
 	editor.feedKeys("\"%p");
 	assert.equal(editor.buffer.lines[1], "ta.txtwo");
 	editor.feedKeys("ohello<Esc>o<C-r>.<Esc>");
@@ -1498,7 +1538,7 @@ test("history, places and undo come back in the next run", () => {
 	const second = make();
 	second.feedKeys(":set undofile<CR>");
 	second.open("a.txt");
-	assert.equal(second.cursor.line, 1);
+	assert.equal(second.window.cursor.line, 1);
 	second.feedKeys("u");
 	assert.deepEqual(second.buffer.lines, ["one", "two", "three"]);
 	second.feedKeys(":<Up>");

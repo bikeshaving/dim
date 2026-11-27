@@ -73,8 +73,8 @@ function op(
 function lineRange(editor: Editor, n: number): Range {
 	return {
 		linewise: true,
-		from: editor.cursor.line,
-		to: Folding.moveRows(editor, editor.cursor.line, n - 1),
+		from: editor.window.cursor.line,
+		to: Folding.moveRows(editor, editor.window.cursor.line, n - 1),
 	};
 }
 
@@ -85,7 +85,7 @@ function toEnd(editor: Editor, count: number | undefined): Range | null {
 export const normal: Record<string, Key> = {
 	"x"(editor, {n, register}) {
 		return op(editor, register, "d", () => {
-			const {line, col} = editor.cursor;
+			const {line, col} = editor.window.cursor;
 			const text = editor.buffer.lines[line];
 			if (text.length === 0) {
 				return null;
@@ -100,7 +100,7 @@ export const normal: Record<string, Key> = {
 
 	"X"(editor, {n, register}) {
 		return op(editor, register, "d", () => {
-			const {line, col} = editor.cursor;
+			const {line, col} = editor.window.cursor;
 			if (col === 0) {
 				return null;
 			}
@@ -122,7 +122,7 @@ export const normal: Record<string, Key> = {
 
 	"s"(editor, {n, register}) {
 		return op(editor, register, "c", () => {
-			const {line, col} = editor.cursor;
+			const {line, col} = editor.window.cursor;
 			return {
 				linewise: false,
 				start: {line, col},
@@ -150,7 +150,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				Operators.join(editor, editor.cursor.line, n, key === "J");
+				Operators.join(editor, editor.window.cursor.line, n, key === "J");
 			},
 		};
 	},
@@ -166,7 +166,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const {line, col} = editor.cursor;
+				const {line, col} = editor.window.cursor;
 				const text = editor.buffer.lines[line];
 				const end = charEnd(text, col, n);
 				if ([...text.slice(col, end)].length < n) {
@@ -180,12 +180,12 @@ export const normal: Record<string, Key> = {
 						text.slice(0, col),
 						text.slice(end),
 					);
-					editor.cursor = {line: line + 1, col: 0};
+					editor.window.cursor = {line: line + 1, col: 0};
 					return;
 				}
 				editor.buffer.lines[line] =
 					text.slice(0, col) + ch.repeat(n) + text.slice(end);
-				editor.cursor = {line, col: col + ch.length * (n - 1)};
+				editor.window.cursor = {line, col: col + ch.length * (n - 1)};
 			},
 		};
 	},
@@ -194,7 +194,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const {line, col} = editor.cursor;
+				const {line, col} = editor.window.cursor;
 				const text = editor.buffer.lines[line];
 				if (!text.length) {
 					return;
@@ -205,7 +205,7 @@ export const normal: Record<string, Key> = {
 					text.slice(0, col) +
 					toggleCase(text.slice(col, end)) +
 					text.slice(end);
-				editor.cursor = {line, col: end};
+				editor.window.cursor = {line, col: end};
 			},
 		};
 	},
@@ -214,7 +214,7 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				editor.undo(n);
-				editor.openFoldAtCursor = true;
+				editor.window.openFoldAtCursor = true;
 			},
 		};
 	},
@@ -223,7 +223,7 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				editor.redo(n);
-				editor.openFoldAtCursor = true;
+				editor.window.openFoldAtCursor = true;
 			},
 		};
 	},
@@ -241,16 +241,19 @@ export const normal: Record<string, Key> = {
 				const repeat = select ? undefined : editor.repeat.dot.count;
 				if (select) {
 					const shape = select;
-					const line = Math.min(editor.last, editor.cursor.line + shape.lines);
+					const line = Math.min(
+						editor.last,
+						editor.window.cursor.line + shape.lines,
+					);
 					editor.mode = shape.linewise
 						? "visual-line"
 						: shape.block ? "visual-block" : "visual";
 					editor.blockToEnd = false;
-					editor.anchor = {...editor.cursor};
+					editor.window.anchor = {...editor.window.cursor};
 					const col = (shape.lines || shape.linewise) && !shape.block
 						? shape.col
-						: editor.cursor.col + shape.col;
-					editor.cursor = {
+						: editor.window.cursor.col + shape.col;
+					editor.window.cursor = {
 						line,
 						col: Math.max(
 							0,
@@ -285,8 +288,8 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const {line, col} = editor.cursor;
-				editor.cursor.col = charEnd(editor.buffer.lines[line], col);
+				const {line, col} = editor.window.cursor;
+				editor.window.cursor.col = charEnd(editor.buffer.lines[line], col);
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -296,8 +299,8 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.cursor.col =
-					leading(editor.buffer.lines[editor.cursor.line]).length;
+				editor.window.cursor.col =
+					leading(editor.buffer.lines[editor.window.cursor.line]).length;
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -307,7 +310,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.cursor.col = 0;
+				editor.window.cursor.col = 0;
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -317,7 +320,8 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				editor.cursor.col = editor.buffer.lines[editor.cursor.line].length;
+				editor.window.cursor.col =
+					editor.buffer.lines[editor.window.cursor.line].length;
 				Insert.startInsert(editor, n);
 			},
 		};
@@ -356,13 +360,13 @@ export const normal: Record<string, Key> = {
 	"gv"(editor) {
 		return {
 			run: () => {
-				const last = editor.lastVisual;
+				const last = editor.window.lastVisual;
 				if (!last) {
 					return;
 				}
 				editor.mode = last.mode;
-				editor.anchor = {...last.anchor};
-				editor.cursor = {...last.cursor};
+				editor.window.anchor = {...last.anchor};
+				editor.window.cursor = {...last.cursor};
 				editor.ui.message = undefined;
 			},
 		};
@@ -399,11 +403,11 @@ export const normal: Record<string, Key> = {
 		}
 		return {
 			run: () => {
-				editor.buffer.marks.set(name, {...editor.cursor});
+				editor.buffer.marks.set(name, {...editor.window.cursor});
 				if (name < "a" && editor.buffer.filename !== undefined) {
 					editor.session.fileMarks.set(name, {
 						path: resolve(editor.cwd(), editor.buffer.filename),
-						...editor.cursor,
+						...editor.window.cursor,
 					});
 				}
 			},
@@ -535,7 +539,7 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				const {host} = editor;
-				const {line, col} = editor.cursor;
+				const {line, col} = editor.window.cursor;
 				const notes = Language.lineDiagnostics(editor, line)
 					.map((note) => `**${note.severity}:** ${note.message}`);
 				Language.askServer(editor,
@@ -576,7 +580,7 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				const {host} = editor;
-				const {line, col} = editor.cursor;
+				const {line, col} = editor.window.cursor;
 				Language.askServer(editor,
 					"Looking for fixes...",
 					host.codeActions &&
@@ -639,20 +643,20 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const reg = editor.getRegister(register ?? '"');
 				const size = editor.buffer.lines.length;
-				const {line} = editor.cursor;
+				const {line} = editor.window.cursor;
 				Operators.put(editor, register, key === "gP", n);
 				if (reg?.linewise) {
 					const after = Math.min(
 						editor.last,
-						(key === "gP" ? line : editor.cursor.line) +
+						(key === "gP" ? line : editor.window.cursor.line) +
 						editor.buffer.lines.length -
 						size,
 					);
-					editor.cursor = {line: after, col: 0};
+					editor.window.cursor = {line: after, col: 0};
 				} else if (reg) {
-					editor.cursor.col = Math.min(
-						editor.buffer.lines[editor.cursor.line].length,
-						editor.cursor.col + 1,
+					editor.window.cursor.col = Math.min(
+						editor.buffer.lines[editor.window.cursor.line].length,
+						editor.window.cursor.col + 1,
 					);
 				}
 			},
@@ -675,7 +679,7 @@ export const normal: Record<string, Key> = {
 				const shift =
 					Operators.indentWidth(
 						editor,
-						leading(editor.buffer.lines[editor.cursor.line]),
+						leading(editor.buffer.lines[editor.window.cursor.line]),
 					) - Math.min(...widths, Infinity);
 				const text = rows
 					.map((row) =>
@@ -702,8 +706,8 @@ export const normal: Record<string, Key> = {
 				const match = Operators.matchNear(editor, key === "gn");
 				if (match) {
 					Visual.startVisual(editor, "visual");
-					editor.anchor = match.start;
-					editor.cursor = {
+					editor.window.anchor = match.start;
+					editor.window.cursor = {
 						line: match.end.line,
 						col: Math.max(match.start.col, match.end.col - 1),
 					};
@@ -757,11 +761,11 @@ export const normal: Record<string, Key> = {
 						if (editor.host.exists(path) && !editor.host.isDirectory?.(path)) {
 							editor.setJump();
 							if (
-								editor.goTo(path, found.line ?? editor.cursor.line, 0) &&
+								editor.goTo(path, found.line ?? editor.window.cursor.line, 0) &&
 								found.line === undefined &&
 								path !== editor.buffer.filename
 							) {
-								editor.cursor = {line: 0, col: 0};
+								editor.window.cursor = {line: 0, col: 0};
 							}
 							return;
 						}
@@ -775,11 +779,11 @@ export const normal: Record<string, Key> = {
 	"gx"(editor) {
 		return {
 			run: () => {
-				const text = editor.buffer.lines[editor.cursor.line];
+				const text = editor.buffer.lines[editor.window.cursor.line];
 				const url = [...text.matchAll(/https?:\/\/[^\s<>"'`)\]]+/g)].find(
 					(match) =>
-						match.index <= editor.cursor.col &&
-					editor.cursor.col < match.index + match[0].length,
+						match.index <= editor.window.cursor.col &&
+					editor.window.cursor.col < match.index + match[0].length,
 				)?.[0];
 				const target = url ?? Operators.fileUnderCursor(editor)?.name;
 				if (!target || !editor.host.openExternal) {
@@ -849,20 +853,20 @@ export const normal: Record<string, Key> = {
 				}
 				const width = Screen.textWidth(editor);
 				const column = displayCol(
-					editor.buffer.lines[editor.cursor.line],
-					editor.cursor.col,
+					editor.buffer.lines[editor.window.cursor.line],
+					editor.window.cursor.col,
 					editor.options.tabstop,
 				);
 				const by = key[1].toLowerCase() === key[1]
 					? n
 					: n * Math.floor(width / 2);
-				editor.left = Math.max(
+				editor.window.left = Math.max(
 					0,
 					key === "zs"
 						? column
 						: key === "ze"
 					? column - width + 1
-					: editor.left + (key[1].toLowerCase() === "l" ? by : -by),
+					: editor.window.left + (key[1].toLowerCase() === "l" ? by : -by),
 				);
 			},
 		};
@@ -899,13 +903,13 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				const {line, col} = editor.cursor;
+				const {line, col} = editor.window.cursor;
 				Visual.insertLines(
 					editor,
 					key === "] " ? Folding.foldEnd(editor, line) + 1 : line,
 					new Array<string>(n).fill(""),
 				);
-				editor.cursor = {line: key === "] " ? line : line + n, col};
+				editor.window.cursor = {line: key === "] " ? line : line + n, col};
 			},
 		};
 	},
@@ -921,7 +925,7 @@ export const normal: Record<string, Key> = {
 	"zF"(editor, {n}) {
 		return {
 			run: () => {
-				const from = editor.cursor.line;
+				const from = editor.window.cursor.line;
 				Folding.createFold(
 					editor,
 					from,
@@ -949,7 +953,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const name = editor.buffer.filename ?? "[No Name]";
 				const percent = Math.floor(
-					((editor.cursor.line + 1) * 100) / editor.buffer.lines.length,
+					((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length,
 				);
 				editor.info(
 					`"${name}"${editor.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} line${
@@ -977,8 +981,8 @@ export const normal: Record<string, Key> = {
 				}
 				Substitute.substitute(
 					editor,
-					editor.cursor.line,
-					editor.cursor.line,
+					editor.window.cursor.line,
+					editor.window.cursor.line,
 					editor.search.lastSub.pattern,
 					editor.search.lastSub.replacement,
 					"",
@@ -1122,7 +1126,7 @@ export const visual: Record<string, Key> = {
 					: [range.start.line, range.end.line];
 				const sign = key.endsWith("<C-a>") ? n : -n;
 				for (let line = from; line <= to; line++) {
-					editor.cursor = {
+					editor.window.cursor = {
 						line,
 						col: !range.linewise && line === from ? range.start.col : 0,
 					};
@@ -1131,7 +1135,10 @@ export const visual: Record<string, Key> = {
 						key[0] === "g" ? sign * (line - from + 1) : sign,
 					);
 				}
-				editor.cursor = {line: from, col: range.linewise ? 0 : range.start.col};
+				editor.window.cursor = {
+					line: from,
+					col: range.linewise ? 0 : range.start.col,
+				};
 			},
 		};
 	},
@@ -1154,7 +1161,7 @@ export const visual: Record<string, Key> = {
 				);
 				if (to) {
 					editor.setJump();
-					editor.cursor = to;
+					editor.window.cursor = to;
 				}
 			},
 		};
@@ -1167,19 +1174,22 @@ export const visual: Record<string, Key> = {
 	"<M-i>"(editor) {
 		return {
 			run: () => {
-				const last = editor.expanded.pop();
-				if (!last || !samePlace(last.to, editor.anchor, editor.cursor)) {
-					editor.expanded = [];
+				const last = editor.window.expanded.pop();
+				if (
+					!last ||
+					!samePlace(last.to, editor.window.anchor, editor.window.cursor)
+				) {
+					editor.window.expanded = [];
 					return;
 				}
 				if (last.from.mode === "visual" || last.from.mode === "visual-line") {
 					editor.mode = last.from.mode;
-					editor.anchor = last.from.anchor;
-					editor.cursor = last.from.cursor;
+					editor.window.anchor = last.from.anchor;
+					editor.window.cursor = last.from.cursor;
 				} else {
-					editor.cursor = last.from.cursor;
+					editor.window.cursor = last.from.cursor;
 					Visual.exitVisual(editor);
-					editor.cursor = last.from.cursor;
+					editor.window.cursor = last.from.cursor;
 				}
 			},
 		};
@@ -1216,7 +1226,10 @@ export const visual: Record<string, Key> = {
 	"o"(editor) {
 		return {
 			run: () => {
-				[editor.anchor, editor.cursor] = [editor.cursor, editor.anchor];
+				[editor.window.anchor, editor.window.cursor] = [
+					editor.window.cursor,
+					editor.window.anchor,
+				];
 			},
 		};
 	},
@@ -1231,11 +1244,11 @@ export const visual: Record<string, Key> = {
 				}
 				if (range.linewise) {
 					editor.mode = "visual-line";
-					editor.anchor = {line: range.from, col: 0};
-					editor.cursor = {line: range.to, col: 0};
+					editor.window.anchor = {line: range.from, col: 0};
+					editor.window.cursor = {line: range.to, col: 0};
 				} else {
-					editor.anchor = {...range.start};
-					editor.cursor = range.end.col > 0
+					editor.window.anchor = {...range.start};
+					editor.window.cursor = range.end.col > 0
 						? {line: range.end.line, col: range.end.col - 1}
 						: {...range.end};
 				}
@@ -1291,7 +1304,7 @@ export const visual: Record<string, Key> = {
 				for (let i = 0; i < n; i++) {
 					Operators.shiftLines(editor, from, to, key === ">" ? 1 : -1);
 				}
-				editor.cursor = {
+				editor.window.cursor = {
 					line: from,
 					col: firstNonBlank(editor.buffer.lines[from]),
 				};
@@ -1327,7 +1340,7 @@ export const visual: Record<string, Key> = {
 				const range = Visual.visualRange(editor);
 				Visual.exitVisual(editor);
 				Operators.mapRange(editor, range, (text) => text.replace(/[^\n]/g, ch));
-				editor.cursor = range.linewise
+				editor.window.cursor = range.linewise
 					? {line: range.from, col: 0}
 					: {...range.start};
 			},
@@ -1350,14 +1363,14 @@ export const visual: Record<string, Key> = {
 				if (range.linewise) {
 					const text = reg.text;
 					Visual.insertLines(editor, range.from, text.split("\n"));
-					editor.cursor = {
+					editor.window.cursor = {
 						line: range.from,
 						col: firstNonBlank(editor.buffer.lines[range.from]),
 					};
 				} else {
 					const text = reg.linewise ? `\n${reg.text}\n` : reg.text;
 					const end = editor.insertText(range.start, text);
-					editor.cursor = reg.linewise
+					editor.window.cursor = reg.linewise
 						? {line: range.start.line + 1, col: 0}
 						: {line: end.line, col: Math.max(0, end.col - 1)};
 				}
@@ -1442,7 +1455,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 				deeper + (closes ? "" : tail.trimStart()),
 				...(closes ? [indent + tail.trimStart()] : []),
 			);
-			editor.cursor = {line: line + 1, col: deeper.length};
+			editor.window.cursor = {line: line + 1, col: deeper.length};
 			return;
 		}
 		editor.buffer.lines.splice(
@@ -1451,7 +1464,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			head.trim() === "" ? "" : head,
 			indent + tail,
 		);
-		editor.cursor = {line: line + 1, col: indent.length};
+		editor.window.cursor = {line: line + 1, col: indent.length};
 	},
 
 	"<C-v>"(editor) {
@@ -1479,7 +1492,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			editor.change();
 			editor.buffer.lines[line] =
 				text.slice(0, previous) + original + text.slice(col);
-			editor.cursor.col = previous;
+			editor.window.cursor.col = previous;
 			return;
 		}
 		if (
@@ -1487,7 +1500,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 		) {
 			editor.change();
 			editor.buffer.lines[line] = text.slice(0, col - 1) + text.slice(col + 1);
-			editor.cursor.col = col - 1;
+			editor.window.cursor.col = col - 1;
 			return;
 		}
 		if (col > 0) {
@@ -1508,12 +1521,12 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			}
 			editor.change();
 			editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
-			editor.cursor.col = start;
+			editor.window.cursor.col = start;
 		} else if (line > 0) {
 			editor.change();
 			const previous = editor.buffer.lines[line - 1];
 			editor.buffer.lines.splice(line - 1, 2, previous + text);
-			editor.cursor = {line: line - 1, col: previous.length};
+			editor.window.cursor = {line: line - 1, col: previous.length};
 		}
 	},
 
@@ -1551,7 +1564,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 		) start--;
 		editor.change();
 		editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
-		editor.cursor.col = start;
+		editor.window.cursor.col = start;
 	},
 
 	"<C-u>"(editor, {line, col, text}) {
@@ -1563,13 +1576,13 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 		const start = col > indent ? indent : 0;
 		editor.change();
 		editor.buffer.lines[line] = text.slice(0, start) + text.slice(col);
-		editor.cursor.col = start;
+		editor.window.cursor.col = start;
 	},
 
 	"<C-t>"(editor, {key, line, col, text}) {
 		const before = text.length;
 		Operators.shiftLines(editor, line, line, key === "<C-t>" ? 1 : -1);
-		editor.cursor.col = Math.max(
+		editor.window.cursor.col = Math.max(
 			0,
 			col + editor.buffer.lines[line].length - before,
 		);
@@ -1580,21 +1593,21 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	},
 
 	"<Left>"(editor, {col, text}) {
-		editor.cursor.col = charStart(text, col);
+		editor.window.cursor.col = charStart(text, col);
 	},
 
 	"<Right>"(editor, {col, text}) {
-		editor.cursor.col = charEnd(text, col);
+		editor.window.cursor.col = charEnd(text, col);
 	},
 
 	"<Up>"(editor, {key, line}) {
 		const target = line + (key === "<Up>" ? -1 : 1);
 		if (target >= 0 && target <= editor.last) {
-			editor.cursor = {
+			editor.window.cursor = {
 				line: target,
 				col: colFromDisplay(
 					editor.buffer.lines[target],
-					editor.want,
+					editor.window.want,
 					editor.options.tabstop,
 				),
 			};
@@ -1602,11 +1615,11 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	},
 
 	"<Home>"(editor) {
-		editor.cursor.col = 0;
+		editor.window.cursor.col = 0;
 	},
 
 	"<End>"(editor, {text}) {
-		editor.cursor.col = text.length;
+		editor.window.cursor.col = text.length;
 	},
 };
 

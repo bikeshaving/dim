@@ -41,11 +41,11 @@ export function blockSpan(editor: Editor): BlockSpan {
 				: 1),
 		];
 	};
-	const a = edges(editor.anchor);
-	const b = edges(editor.cursor);
+	const a = edges(editor.window.anchor);
+	const b = edges(editor.window.cursor);
 	return {
-		from: Math.min(editor.anchor.line, editor.cursor.line),
-		to: Math.max(editor.anchor.line, editor.cursor.line),
+		from: Math.min(editor.window.anchor.line, editor.window.cursor.line),
+		to: Math.max(editor.window.anchor.line, editor.window.cursor.line),
 		left: Math.min(a[0], b[0]),
 		right: editor.blockToEnd ? Infinity : Math.max(a[1], b[1]),
 	};
@@ -79,7 +79,7 @@ export function shownSelection(
 	if (editor.selecting) {
 		return read();
 	}
-	const last = editor.lastVisual;
+	const last = editor.window.lastVisual;
 	if (
 		editor.mode !== "cmdline" ||
 		!editor.command.selected ||
@@ -89,7 +89,8 @@ export function shownSelection(
 	) {
 		return undefined;
 	}
-	const {mode, anchor, cursor} = editor;
+	const {mode} = editor;
+	const {anchor, cursor} = editor.window;
 	Object.assign(editor, last);
 	try {
 		return read();
@@ -99,9 +100,9 @@ export function shownSelection(
 }
 
 export function visualRange(editor: Editor): Range {
-	const [start, end] = before(editor.cursor, editor.anchor)
-		? [editor.cursor, editor.anchor]
-		: [editor.anchor, editor.cursor];
+	const [start, end] = before(editor.window.cursor, editor.window.anchor)
+		? [editor.window.cursor, editor.window.anchor]
+		: [editor.window.anchor, editor.window.cursor];
 	if (editor.mode === "visual-line") {
 		return {
 			linewise: true,
@@ -130,16 +131,16 @@ export function startVisual(
 ): void {
 	editor.mode = mode;
 	editor.blockToEnd = false;
-	editor.anchor = {...editor.cursor};
+	editor.window.anchor = {...editor.window.cursor};
 	editor.ui.message = undefined;
 }
 
 export function exitVisual(editor: Editor): void {
 	const range = visualRange(editor);
-	editor.lastVisual = {
+	editor.window.lastVisual = {
 		mode: editor.mode,
-		anchor: {...editor.anchor},
-		cursor: {...editor.cursor},
+		anchor: {...editor.window.anchor},
+		cursor: {...editor.window.cursor},
 	};
 	if (range.linewise) {
 		editor.buffer.marks.set("<", {line: range.from, col: 0});
@@ -191,9 +192,9 @@ export function visualKey(editor: Editor, key: string): void {
 }
 
 export function visualShape(editor: Editor): VisualShape {
-	const [start, end] = before(editor.anchor, editor.cursor)
-		? [editor.anchor, editor.cursor]
-		: [editor.cursor, editor.anchor];
+	const [start, end] = before(editor.window.anchor, editor.window.cursor)
+		? [editor.window.anchor, editor.window.cursor]
+		: [editor.window.cursor, editor.window.anchor];
 	const lines = end.line - start.line;
 	if (editor.mode === "visual-line") {
 		return {linewise: true, lines, col: 0};
@@ -203,7 +204,7 @@ export function visualShape(editor: Editor): VisualShape {
 			linewise: false,
 			block: true,
 			lines,
-			col: Math.abs(editor.cursor.col - editor.anchor.col),
+			col: Math.abs(editor.window.cursor.col - editor.window.anchor.col),
 		};
 	}
 	return {linewise: false, lines, col: lines ? end.col : end.col - start.col};
@@ -226,7 +227,7 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 	} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 		key += k.next();
 	}
-	const tree = editor.layout.shown === TREE;
+	const tree = editor.window.id === TREE;
 	// In the tree Enter opens every file selected, and d, or m and then
 	// m, c or d, asks to delete, move or copy what's selected.
 	if (tree && (key === "<CR>" || key === "d" || key === "x" || key === "m")) {
@@ -236,9 +237,10 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 		}
 		return {
 			run: () => {
-				const [from, to] = [editor.anchor.line, editor.cursor.line].sort(
-					(one, other) => one - other,
-				);
+				const [from, to] = [
+					editor.window.anchor.line,
+					editor.window.cursor.line,
+				].sort((one, other) => one - other);
 				exitVisual(editor);
 				editor.sidebar.did = menu
 					? {
@@ -307,7 +309,7 @@ export function parseBlock(
 			editor.buffer.lines[i] =
 				line.slice(0, from) + change(line.slice(from, to)) + line.slice(to);
 		}
-		editor.cursor = {
+		editor.window.cursor = {
 			line: span.from,
 			col: colFromDisplay(editor.buffer.lines[span.from], span.left, tabstop),
 		};
@@ -325,7 +327,7 @@ export function parseBlock(
 				? line.length
 				: colFromDisplay(line, column, tabstop),
 		};
-		editor.cursor = {...start};
+		editor.window.cursor = {...start};
 		Insert.startInsert(editor, 1);
 		editor.insert.block = {
 			from: span.from + 1,
@@ -339,9 +341,9 @@ export function parseBlock(
 		case "$":
 			return {
 				run: () => {
-					editor.cursor.col = Math.max(
+					editor.window.cursor.col = Math.max(
 						0,
-						editor.buffer.lines[editor.cursor.line].length - 1,
+						editor.buffer.lines[editor.window.cursor.line].length - 1,
 					);
 					editor.blockToEnd = true;
 				},
@@ -349,9 +351,9 @@ export function parseBlock(
 		case "O":
 			return {
 				run: () => {
-					[editor.anchor.col, editor.cursor.col] = [
-						editor.cursor.col,
-						editor.anchor.col,
+					[editor.window.anchor.col, editor.window.cursor.col] = [
+						editor.window.cursor.col,
+						editor.window.anchor.col,
 					];
 				},
 			};
@@ -360,7 +362,7 @@ export function parseBlock(
 				run: () => {
 					const span = take();
 					editor.setRegister(register, text(span), false, "yank", true);
-					editor.cursor = {
+					editor.window.cursor = {
 						line: span.from,
 						col: colFromDisplay(
 							editor.buffer.lines[span.from],

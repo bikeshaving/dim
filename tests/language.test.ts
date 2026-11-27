@@ -94,7 +94,7 @@ test("gD, gy, and gi ask for the declaration, the type, and the implementation",
 	for (const keys of ["gd", "gD", "gy", "gi"]) {
 		dim.feedKeys(`gg${keys}`);
 		await settle();
-		assert.equal(dim.cursor.line, 1);
+		assert.equal(dim.window.cursor.line, 1);
 	}
 	assert.deepEqual(kinds, [
 		"definition",
