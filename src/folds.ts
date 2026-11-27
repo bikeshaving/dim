@@ -9,13 +9,6 @@ export interface Fold {
 	given?: boolean;
 	// What its bar says, where that isn't how many lines it hides.
 	label?: string;
-	// Shut, nothing of it shows but its bar: not its first line either.
-	whole?: boolean;
-}
-
-// How many of a fold's lines still show above its bar while it's shut.
-export function kept(fold: Fold): number {
-	return fold.whole ? 0 : 1;
 }
 
 export interface LineChange {
@@ -144,7 +137,7 @@ export class Folds {
 			fold.depth = stack.length;
 			if (this.enabled && fold.closed && fold.from > end) {
 				this.closed.push(fold);
-				this.hidden += fold.to - fold.from - kept(fold);
+				this.hidden += fold.to - fold.from - 1;
 				end = fold.to;
 			}
 		}
@@ -171,10 +164,10 @@ export class Folds {
 	hiddenBetween(from: number, to: number): number {
 		let hidden = 0;
 		for (const fold of this.closed) {
-			if (fold.from + kept(fold) + 1 >= to) {
+			if (fold.from + 2 >= to) {
 				break;
 			}
-			hidden += Math.max(0, Math.min(fold.to, to - 1) - Math.max(fold.from + kept(fold) + 1, from) + 1);
+			hidden += Math.max(0, Math.min(fold.to, to - 1) - Math.max(fold.from + 2, from) + 1);
 		}
 		return hidden;
 	}

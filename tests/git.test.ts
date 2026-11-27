@@ -366,39 +366,47 @@ test("the log is an outline told from the branch in hand, with every other branc
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
 		const page = (): string[] => editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
-		assert.deepEqual(page(), [
+		const shut = [
 			"▾ work      2 ahead of main, 1 behind",
 			"    Nov 24  Work two",
 			"    Nov 24  Work one",
 			"",
-			"▾ main      1 commit work doesn't have",
-			"    Nov 24  Main moves",
-			"  ▾ earlier   the main branch's history",
-			"      Nov 24  first",
-			"▾ aside     1 ahead of main, 1 behind",
-			"    Nov 24  Aside",
-			"▾ upon      1 ahead of work",
-			"    Nov 24  Upon work",
-		].map((line) => line.replace("Nov 24  first", `${editor.lines[7].trim().slice(0, 6)}  first`)));
-		// All but the branch in hand are shut, each under a bar that says
-		// what its heading does.
-		assert.deepEqual(editor.folds.list.filter((fold) => fold.closed).map((fold) => [fold.from, fold.to]), [[4, 7], [6, 7], [8, 9], [10, 11]]);
-		assert.equal(editor.foldBar(4)?.count, "▸ main      1 commit work doesn't have");
-		assert.equal(editor.foldBar(8)?.count, "▸ aside     1 ahead of main, 1 behind");
-		// A shut branch is one row: this branch's heading and two commits,
-		// an empty line, and a bar each for the main branch and the other two.
-		assert.equal(editor.screenRows().filter((row) => row.line <= editor.last).length, 7);
+			"▸ main      1 commit work doesn't have",
+			"▸ aside     1 ahead of main, 1 behind",
+			"▸ upon      1 ahead of work",
+		];
+		// All but the branch in hand are shut, each a row.
+		assert.deepEqual(page(), shut);
 		// ]] and [[ go from heading to heading.
 		editor.feedKeys("]]");
 		assert.equal(editor.cursor.line, 4);
 		editor.feedKeys("]]]]");
-		assert.equal(editor.cursor.line, 10);
+		assert.equal(editor.cursor.line, 6);
 		editor.feedKeys("[[[[[[");
 		assert.equal(editor.cursor.line, 0);
-		// Enter on a bar opens the branch, and on a commit shows it.
+		// Enter on a heading opens it, and the one inside it is shut still.
 		editor.feedKeys("4j<CR>");
+		assert.deepEqual(page().slice(4, 8), [
+			"▾ main      1 commit work doesn't have",
+			"    Nov 24  Main moves",
+			"  ▸ earlier   the main branch's history",
+			"▸ aside     1 ahead of main, 1 behind",
+		]);
+		assert.equal(editor.cursor.line, 4);
+		// l opens a heading too, and h shuts the one the cursor is under,
+		// and leaves the cursor on it.
+		editor.feedKeys("2jl");
+		assert.match(page()[7], /^      \S+ \d+  first$/);
+		editor.feedKeys("jh");
+		assert.equal(page()[6], "  ▸ earlier   the main branch's history");
+		assert.equal(editor.cursor.line, 6);
+		editor.feedKeys("h");
+		assert.deepEqual(page(), shut);
+		assert.equal(editor.cursor.line, 4);
+		// Enter shuts an open heading as it opens a shut one.
+		editor.feedKeys("<CR><CR><CR>");
+		assert.equal(page()[5], "    Nov 24  Main moves");
 		assert.equal(editor.displayName, "[Log]");
-		assert.deepEqual(editor.folds.list.map((fold) => fold.closed), [false, true, true, true]);
 		// A commit is shown as a review is: what it says of itself, then
 		// each file as it left it, compared with the file as it found it.
 		editor.feedKeys("j<CR>");

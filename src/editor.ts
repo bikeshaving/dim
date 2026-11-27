@@ -20,7 +20,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 
 import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import {commandNamed, commands as vimCommands, FILE_COMMANDS, own as ownCommands} from "./ex.ts";
-import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
+import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
 import type {SearchHit} from "./git.ts";
 import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
 import {
@@ -7661,17 +7661,17 @@ export class Editor {
 
 	rowStart(line: number): number {
 		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.from + kept(fold);
+		return !fold || line === fold.from ? line : fold.from + 1;
 	}
 
 	rowEnd(line: number): number {
 		const fold = this.folds.closedAt(line);
-		return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
+		return !fold || line === fold.from ? line : fold.to;
 	}
 
 	isFoldMarker(line: number): boolean {
 		const fold = this.folds.closedAt(line);
-		return fold !== undefined && line === fold.from + kept(fold);
+		return fold !== undefined && line === fold.from + 1;
 	}
 
 	nextRow(line: number): number {
@@ -7707,7 +7707,7 @@ export class Editor {
 			return line;
 		}
 		if (fold.given) {
-			return fold.from + kept(fold);
+			return fold.from + 1;
 		}
 		for (let at = fold.from + 1; at <= fold.to; at++) {
 			if (this.lines[at].trim()) {
@@ -7735,7 +7735,7 @@ export class Editor {
 		if (!fold?.given) {
 			return undefined;
 		}
-		const hidden = fold.to - fold.from + 1 - kept(fold);
+		const hidden = fold.to - fold.from;
 		let scope = "";
 		if (this.syntax && this.filetype && fold.to < this.last) {
 			this.parsed.setFiletype(this.filetype);
@@ -7773,8 +7773,8 @@ export class Editor {
 	}
 
 	// The folds a plugin gives this buffer. Folds made by hand outrank them.
-	private givenFolds(): Array<[number, number, string?, boolean?]> | undefined {
-		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number, string?, boolean?]>>("folds")[0];
+	private givenFolds(): Array<[number, number, string?]> | undefined {
+		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number, string?]>>("folds")[0];
 	}
 
 	ensureFolds(): void {
@@ -7809,11 +7809,10 @@ export class Editor {
 			// A plugin's folds start shut. What was opened stays open, however
 			// a change to the text has since divided it.
 			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
-			this.folds.set(given.map(([from, to, label, whole]) => ({
+			this.folds.set(given.map(([from, to, label]) => ({
 				from,
 				to,
 				label,
-				whole,
 				depth: 0,
 				given: true,
 				closed: !opened.some((fold) => fold.from <= from && to <= fold.to),
@@ -7940,8 +7939,8 @@ export class Editor {
 
 	cursorToClosedFold(): void {
 		const fold = this.folds.closedAt(this.cursor.line);
-		if (fold && this.cursor.line > fold.from + kept(fold)) {
-			this.cursor = {line: fold.from + kept(fold), col: this.wantCol(fold.from + kept(fold))};
+		if (fold && this.cursor.line > fold.from + 1) {
+			this.cursor = {line: fold.from + 1, col: this.wantCol(fold.from + 1)};
 		}
 	}
 

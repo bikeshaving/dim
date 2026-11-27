@@ -361,9 +361,7 @@ branch is a heading that says in words where it stands, over its commits:
     Nov 26  End a GIF whose codes name entries its table does not…  4f0f2636
 
 ▸ origin/main                    3 commits maintenance doesn't have
-
 ▸ input-hold-timeouts            22 ahead of origin/main
-
 ▸ fix/clipboard-reply-keys       1 ahead of origin/main, 4 behind
 ```
 
@@ -374,9 +372,10 @@ branch is a heading that says in words where it stands, over its commits:
 - Then your other branches, most recently worked on first, each shut. A
   branch built on another is measured against that one: `1 ahead of work`.
 
-Enter, `zo` or `l` on a shut heading opens it, `zc` inside shuts it again,
-and `zR` opens everything, and `]]` and `[[` go from heading to heading.
-Enter on a commit shows it with `:show`, and `<C-o>` steps back to the log. On the main branch
+The keys are the sidebar's. Enter on a heading opens it or shuts it, `l`
+opens it, and `h` shuts the heading the cursor is on or under. `]]` and
+`[[` go from heading to heading. Enter on a commit shows it with `:show`,
+and `<C-o>` steps back to the log. On the main branch
 itself, with nothing of your own, its history is what's open.
 
 A commit's row has its day and subject, and at the pane's right edge,
