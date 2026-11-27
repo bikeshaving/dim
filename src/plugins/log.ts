@@ -1,9 +1,9 @@
 // The commits this branch has that the main branch doesn't, newest first,
-// with a line down the page for each line of history and long runs folded
-// away.
+// then the main branch, then what your other branches have, each folded
+// under its newest commit. A line runs down the page for each line of
+// history, and long runs are folded away.
 //
-//   :log          this branch's
-//   :log!         those of all your branches, each branch's together
+//   :log          that
 //   :log [args]   what git log would list for the args:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
@@ -164,20 +164,34 @@ export interface Source {
 
 export function log(source: Source): Plugin {
 	return (dim) => {
-		const show = (arg: string, bang = false): void => {
+		const show = (arg: string): void => {
 			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
 			const read = (args: string[]): {records: string[][]; failed?: string} => {
 				const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
 				return ok ? {records: output.split("\n").filter(Boolean).map((line) => line.split("\0"))} : {records: [], failed: output.trim().split("\n")[0] || "git log failed"};
 			};
-			// Unasked, the log is what this branch has that the main branch
-			// doesn't, and with a bang what any of your branches has. Where
-			// that's nothing, or there's no main branch, it's the history.
+			// Unasked, the log is told from the branch in hand: what it has
+			// that the main branch doesn't, then the main branch where it
+			// stands, then what each of your other branches has, folded under
+			// its newest commit. Where there's none of that, or no main
+			// branch, it's this branch's history.
 			const main = source.main?.();
-			const mine = bang ? ["HEAD", "--branches"] : ["HEAD"];
-			let {records, failed} = asked ? read(asked) : main ? read([...mine, "--not", main]) : {records: []};
-			if (!asked && !records.length) {
-				({records, failed} = read(mine));
+			let {records, failed} = asked ? read(asked) : {records: [] as string[][]};
+			// Where the main branch's row is, and how far ahead it is.
+			let mainAt = -1;
+			let ahead = 0;
+			if (!asked && main) {
+				const mine = read(["HEAD", "--not", main]);
+				const others = read(["--branches", "--not", main, "HEAD"]);
+				failed = mine.failed ?? others.failed;
+				if (mine.records.length + others.records.length) {
+					mainAt = mine.records.length;
+					records = [...mine.records, ...read(["-n1", main]).records, ...others.records];
+					ahead = Number(source.run(["rev-list", "--count", `HEAD..${main}`]).output) || 0;
+				}
+			}
+			if (!asked && !records.length && !failed) {
+				({records, failed} = read(["HEAD"]));
 			}
 			if (failed) {
 				dim.fail(failed);
@@ -187,15 +201,12 @@ export function log(source: Source): Plugin {
 				dim.say("No commits");
 				return;
 			}
-			// A parent that isn't listed has no row for a line to run down to.
-			const listed = new Set(records.map(([hash]) => hash));
+			// A line runs down to a parent only if it has a row further on.
+			const listed = new Map(records.map(([hash], index) => [hash, index]));
 			const pushed = main ? new Set(source.run(["rev-list", `-n${5 * MOST}`, main]).output.split("\n")) : new Set<string>();
-			// Unasked, a branch's line stops at its oldest commit that isn't
-			// pushed: run on down to where it left the main branch, the lines
-			// of every branch would stand side by side to the foot of the page.
-			const commits = records.map(([hash, parents]) => ({
+			const commits = records.map(([hash, parents], index) => ({
 				hash,
-				parents: parents.split(" ").filter((parent) => listed.has(parent) && (asked !== undefined || pushed.has(hash) || !pushed.has(parent))),
+				parents: parents.split(" ").filter((parent) => (listed.get(parent) ?? -1) > index),
 			}));
 			// What's on the remote's main branch already has a mark of its own.
 			const rows = graph(commits).map((row, line) => (pushed.has(records[line][0]) ? row.replace("●", "◆") : row));
@@ -222,10 +233,17 @@ export function log(source: Source): Plugin {
 			const lines: string[] = [];
 			const hashes: string[] = [];
 			const waiting = new Set<string>();
+			// Where each of the other branches starts, after the main one.
+			const starts: number[] = [];
 			let next = 0;
 			commits.forEach(({hash, parents}, index) => {
-				next += index > 0 && !waiting.size ? 1 : 0;
-				const names = named(records[index][3]);
+				if (index > 0 && !waiting.size) {
+					next++;
+					if (mainAt >= 0 && index > mainAt) {
+						starts.push(index);
+					}
+				}
+				const names = named(records[index][3]) || (index === mainAt ? main ?? "" : "");
 				if (names) {
 					// Over the commit, a line goes on up only if it came from above.
 					const lanes = [...rows[index]].map((each) => ("│├┤┼╯╰┴".includes(each) || (waiting.has(hash) && "●◆".includes(each)) ? "│" : " ")).join("");
@@ -237,7 +255,12 @@ export function log(source: Source): Plugin {
 					}
 					marks.push([next, "match", lead.length, lead.length + names.length]);
 					hashes[next] = hash;
-					lines[next++] = lead + names;
+					// The main branch says how much it has that this one doesn't.
+					const more = index === mainAt && ahead ? `  ${ahead} commit${ahead === 1 ? "" : "s"} ahead of this branch` : "";
+					if (more) {
+						marks.push([next, "faint", lead.length + names.length, lead.length + names.length + more.length]);
+					}
+					lines[next++] = lead + names + more;
 				}
 				at.push(next++);
 				waiting.delete(hash);
@@ -275,7 +298,15 @@ export function log(source: Source): Plugin {
 				version: buffer.version,
 				marks,
 				hashes,
-				folds: runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])).map(([from, to]) => {
+				// Long runs are folded, and each of the other branches whole,
+				// under its newest commit.
+				folds: [
+					...starts.flatMap((from, i): Array<[number, number]> => {
+						const to = (starts[i + 1] ?? commits.length) - 1;
+						return to > from ? [[from, to]] : [];
+					}),
+					...runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])),
+				].map(([from, to]) => {
 					const hidden = to - from;
 					return [at[from], at[to], `${rows[from + 1].replace("●", "┆").padEnd(wide)} ⋯ ${hidden} more commit${hidden === 1 ? "" : "s"}`];
 				}),
@@ -300,7 +331,7 @@ export function log(source: Source): Plugin {
 
 		return {
 			commands: {
-				log: (arg, {bang}) => show(arg, bang),
+				log: show,
 			},
 
 			keys: {

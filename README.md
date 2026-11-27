@@ -341,30 +341,34 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` shows what the branch you're on has that the main branch doesn't,
-newest first, and `:log!` shows that for all your branches, each branch's
-commits together. Each commit is a row: its
+`:log` is told from the branch you're on. First comes what it has that the
+main branch doesn't, newest first; then the main branch where it stands,
+with how many commits it has that yours doesn't; then each of your other
+branches, folded under its newest commit. Each commit is a row: its
 day and its subject, and at the pane's right edge, faint, its author, where
 that isn't whoever made most of the commits, and its hash. A subject too
 long to fit before them is cut short; the commit's own page has it whole. Any branches and tags on a
-commit have the line above it to themselves. A branch's commits stay
-together, a line runs down the left for each line of history, and an empty
-line sets one branch off from the next:
+commit have the line above it to themselves. A line runs down the left for
+each line of history, and an empty line sets one branch off from the next:
 
 ```
     maintenance, origin/maintenance
-●   Nov 26  Read string openers that follow one another once  4986c12e
-┆   ⋯ 6 more commits
-●   Nov 26  Bound what a program in a pty embed can make the emulator do  61e17882
-│   input-hold-timeouts
-│ ● Nov 26  fixup! Bound what a program in a pty embed can make the emulator…  15009cf9
-│ ┆ ⋯ 19 more commits
-│ ● Nov 26  Bound what a program in a pty embed can make the emulator do  d13a8b02
-●─╯ Nov 26  End a GIF whose codes name entries its table does not hold yet  4f0f2636
+●   Nov 26  Read string openers that follow one another once             4986c12e
+┆   ⋯ 7 more commits
+●   Nov 26  End a GIF whose codes name entries its table does not hold   4f0f2636
+│   origin/main, main  3 commits ahead of this branch
+◆   Nov 24  Discard a clipboard reply that is not kept, to its end       99fbec00
+
+    input-hold-timeouts
+●   Nov 26  fixup! Bound what a program in a pty embed can make the em…  04efc65e
+┆   ⋯ 20 more commits
 
     fix/clipboard-reply-keys
-●   Nov 24  Discard a clipboard reply that is not kept, to its end  fa7e5d74
+●   Nov 24  Discard a clipboard reply that is not kept, to its end       fa7e5d74
 ```
+
+Your branch's line joins the main branch's row if that's the commit it
+left from, and stops short if the main branch has moved on since.
 
 A run of four or more commits with nothing to mark them out is folded
 between its first and its last, under a bar that says how many it hides;
@@ -376,9 +380,9 @@ when the log was made: run `:log` again after resizing it.
 and then to your file. What follows `:log` goes to `git log` in place of
 that: `:log --all` for every branch, `:log HEAD` for this branch's whole
 history, `:log main..`, `:log -- src/view.ts`. There, commits that are on
-the main branch are drawn `◆` and the rest `●`. Where the branch has
-nothing the main branch doesn't, as on the main branch itself, `:log` alone
-is its history. It shows the newest 2000 commits at most.
+the main branch are drawn `◆` and the rest `●`. On the main branch itself
+`:log` alone starts at its row and goes on to your other branches, and where
+there are none of those either it's the branch's history. It shows the newest 2000 commits at most.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other
