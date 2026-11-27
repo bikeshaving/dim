@@ -169,7 +169,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 				`${from + index === state.index ? ">" : " "} ${item}`),
 			"```",
 		].join("\n");
-		editor.menuShown = true;
+		editor.insert.menuShown = true;
 	}
 }
 

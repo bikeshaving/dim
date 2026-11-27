@@ -16,9 +16,47 @@ import {
 	isChar,
 	leading,
 	PAIRS,
+	type Pos,
 } from "./text.ts";
 import type {Entry} from "./tree.ts";
 import * as Windows from "./windows.ts";
+
+export interface InsertState {
+	// Inserting: what's been typed since it began, and the words on offer.
+	// <C-o> in insert mode: one normal command, then back to inserting.
+	once: Pos | undefined;
+	literal: boolean;
+	register: boolean;
+	ctrlX: boolean;
+	keys: string[];
+	count: number;
+	prelude: (() => void) | undefined;
+	repeating: boolean;
+	lastInserted: string;
+	replaced: Array<string | undefined>;
+	// Text typed at the top of a block is repeated down these lines.
+	block: {
+		from: number;
+		to: number;
+		column: number;
+		append: boolean;
+		start: Pos;
+	} |
+		undefined;
+	// The words on offer for what is being typed; index is which one is in
+	// the text, and one past the last means what was typed.
+	completion: {
+		line: number;
+		start: number;
+		end: number;
+		prefix: string;
+		items: Completion[];
+		index: number;
+	} | undefined;
+	menuShown: boolean;
+	completeTimer: ReturnType<typeof setTimeout> | undefined;
+	abbreviations: Map<string, string>;
+}
 
 export function startInsert(
 	editor: Editor,
@@ -26,10 +64,10 @@ export function startInsert(
 	prelude?: () => void,
 ): void {
 	editor.mode = "insert";
-	editor.insertKeys = [];
-	editor.insertCount = count;
-	editor.insertPrelude = prelude;
-	editor.blockInsert = undefined;
+	editor.insert.keys = [];
+	editor.insert.count = count;
+	editor.insert.prelude = prelude;
+	editor.insert.block = undefined;
 	editor.message = undefined;
 }
 
@@ -43,19 +81,19 @@ export function insertKey(editor: Editor, key: string): void {
 	}
 	if (
 		key === "<C-o>" &&
-		!editor.insertLiteral &&
-		!editor.insertRegister &&
-		!editor.insertCtrlX
+		!editor.insert.literal &&
+		!editor.insert.register &&
+		!editor.insert.ctrlX
 	) {
-		editor.insertOnce = {...editor.cursor};
+		editor.insert.once = {...editor.cursor};
 		editor.mode = "normal";
 		return;
 	}
-	if (!editor.repeatingInsert) {
-		editor.insertKeys.push(key);
+	if (!editor.insert.repeating) {
+		editor.insert.keys.push(key);
 	}
 	if (
-		editor.abbreviations.size &&
+		editor.insert.abbreviations.size &&
 		(key === "<CR>" ||
 			key === "<Tab>" ||
 			(isChar(key) && !/[\p{L}\p{N}_]/u.test(key)))
@@ -64,7 +102,7 @@ export function insertKey(editor: Editor, key: string): void {
 		const word = /[\p{L}\p{N}_]+$/u.exec(text.slice(0, editor.cursor.col))?.[0];
 		const full = word === undefined
 			? undefined
-			: editor.abbreviations.get(word);
+			: editor.insert.abbreviations.get(word);
 		if (word !== undefined && full !== undefined) {
 			editor.change();
 			const start = editor.cursor.col - word.length;
@@ -110,26 +148,26 @@ export function wrapTyped(editor: Editor, key: string): void {
 
 export function finishInsert(editor: Editor, repeat: boolean): void {
 	editor.dotRecording = undefined;
-	editor.lastInserted = editor.insertKeys.map((key) =>
+	editor.insert.lastInserted = editor.insert.keys.map((key) =>
 		(key === "<CR>" ? "\n" : key === "<Tab>" ? "\t" : isChar(key) ? key : ""))
 		.join("");
-	const times = editor.insertCount - 1;
-	editor.insertCount = 1;
+	const times = editor.insert.count - 1;
+	editor.insert.count = 1;
 	if (repeat && times > 0) {
-		editor.repeatingInsert = true;
+		editor.insert.repeating = true;
 		try {
 			for (let i = 0; i < times; i++) {
-				editor.insertPrelude?.();
-				for (const key of editor.insertKeys) {
+				editor.insert.prelude?.();
+				for (const key of editor.insert.keys) {
 					insertEdit(editor, key);
 				}
 			}
 		} finally {
-			editor.repeatingInsert = false;
+			editor.insert.repeating = false;
 		}
 	}
-	const block = editor.blockInsert;
-	editor.blockInsert = undefined;
+	const block = editor.insert.block;
+	editor.insert.block = undefined;
 	if (
 		block &&
 		editor.cursor.line === block.start.line &&
@@ -209,7 +247,7 @@ export function wordItems(editor: Editor, prefix: string): Completion[] {
 }
 
 export function completing(editor: Editor): boolean {
-	const state = editor.completion;
+	const state = editor.insert.completion;
 	return state !== undefined &&
 		state.line === editor.cursor.line &&
 		state.end === editor.cursor.col;
@@ -221,7 +259,7 @@ export function startCompletion(
 	prefix: string,
 ): void {
 	const {line, col} = editor.cursor;
-	editor.completion = {
+	editor.insert.completion = {
 		line,
 		start: col - prefix.length,
 		end: col,
@@ -234,7 +272,7 @@ export function startCompletion(
 // Puts the next or previous word on offer into the text; going past
 // either end brings back what was typed.
 export function stepCompletion(editor: Editor, step: number): void {
-	const state = editor.completion!;
+	const state = editor.insert.completion!;
 	const {line} = state;
 	const text = editor.lines[line];
 	const size = state.items.length + 1;
@@ -249,7 +287,7 @@ export function stepCompletion(editor: Editor, step: number): void {
 }
 
 export function showMenu(editor: Editor): void {
-	const state = editor.completion;
+	const state = editor.insert.completion;
 	if (!state?.items.length) {
 		return;
 	}
@@ -264,7 +302,7 @@ export function showMenu(editor: Editor): void {
 			),
 		);
 	editor.popup = ["```menu", ...rows, "```"].join("\n");
-	editor.menuShown = true;
+	editor.insert.menuShown = true;
 }
 
 // <C-n> and <C-p> finish the word being typed with one from the open
@@ -421,7 +459,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 			)
 			.slice(0, 200);
 		if (typing) {
-			const state = editor.completion;
+			const state = editor.insert.completion;
 			if (state && state.index !== state.items.length) {
 				return;
 			}
@@ -455,12 +493,12 @@ export function completeFromServer(editor: Editor, typing = false): void {
 // With autocomplete set, the menu follows the typing: words at once,
 // and the language server's answers a moment later.
 export function completeTyped(editor: Editor, key: string): void {
-	clearTimeout(editor.completeTimer);
+	clearTimeout(editor.insert.completeTimer);
 	if (
 		!editor.options.autocomplete ||
 		editor.mode !== "insert" ||
 		editor.replaying ||
-		editor.repeatingInsert ||
+		editor.insert.repeating ||
 		!/^[\p{L}\p{N}_.]$/u.test(key)
 	) {
 		return;
@@ -475,16 +513,16 @@ export function completeTyped(editor: Editor, key: string): void {
 		prefix,
 	);
 	showMenu(editor);
-	editor.completeTimer =
-		setTimeout(() => completeFromServer(editor, true), 120);
-	editor.completeTimer.unref?.();
+	editor.insert.completeTimer = setTimeout(() =>
+		completeFromServer(editor, true), 120);
+	editor.insert.completeTimer.unref?.();
 }
 
 export function insertEdit(editor: Editor, key: string): void {
 	const {line, col} = editor.cursor;
 	const text = editor.lines[line];
-	if (editor.insertRegister) {
-		editor.insertRegister = false;
+	if (editor.insert.register) {
+		editor.insert.register = false;
 		const register = editor.getRegister(key);
 		if (register) {
 			editor.cursor = editor.insertText(
@@ -494,15 +532,15 @@ export function insertEdit(editor: Editor, key: string): void {
 		}
 		return;
 	}
-	if (editor.insertLiteral) {
-		editor.insertLiteral = false;
+	if (editor.insert.literal) {
+		editor.insert.literal = false;
 		if (key === "<Tab>" || isChar(key)) {
 			typeText(editor, key === "<Tab>" ? "\t" : key);
 		}
 		return;
 	}
-	if (editor.insertCtrlX) {
-		editor.insertCtrlX = false;
+	if (editor.insert.ctrlX) {
+		editor.insert.ctrlX = false;
 		if (key === "<C-o>") {
 			completeFromServer(editor);
 		} else if (key === "<C-n>" || key === "<C-p>") {
@@ -518,26 +556,26 @@ export function insertEdit(editor: Editor, key: string): void {
 		completeWord(editor, key === "<C-n>" ? 1 : -1);
 		return;
 	}
-	if (completing(editor) && editor.completion!.items.length) {
-		const state = editor.completion!;
+	if (completing(editor) && editor.insert.completion!.items.length) {
+		const state = editor.insert.completion!;
 		if (key === "<Down>" || key === "<Up>") {
 			stepCompletion(editor, key === "<Down>" ? 1 : -1);
 			return;
 		}
 		if (key === "<C-y>") {
-			editor.completion = undefined;
+			editor.insert.completion = undefined;
 			return;
 		}
 		if (key === "<C-e>") {
 			stepCompletion(editor, state.items.length - state.index);
-			editor.completion = undefined;
+			editor.insert.completion = undefined;
 			editor.popup = undefined;
 			return;
 		}
 	}
-	editor.completion = undefined;
+	editor.insert.completion = undefined;
 	if (key === "<C-x>") {
-		editor.insertCtrlX = true;
+		editor.insert.ctrlX = true;
 		return;
 	}
 	if (key === "<C-s>") {
@@ -564,7 +602,7 @@ export function insertEdit(editor: Editor, key: string): void {
 				}
 				if (text) {
 					editor.popup = text;
-					editor.menuShown = true;
+					editor.insert.menuShown = true;
 				} else {
 					editor.info("Not inside a call the server knows");
 				}
@@ -634,7 +672,7 @@ export function typeText(editor: Editor, chars: string): void {
 		let end = col;
 		for (const _ of chars) {
 			const next = charEnd(text, end);
-			editor.replaced.push(
+			editor.insert.replaced.push(
 				end < text.length ? text.slice(end, next) : undefined,
 			);
 			end = next;

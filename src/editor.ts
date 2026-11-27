@@ -57,6 +57,7 @@ import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
 import * as Insert from "./insert.ts";
+import type {InsertState} from "./insert.ts";
 import {normal as normalKeys} from "./keys.ts";
 import * as Language from "./language.ts";
 import type {LanguageState} from "./language.ts";
@@ -896,40 +897,7 @@ export class Editor {
 	fileMarks: Map<string, {path: string; line: number; col: number}>;
 	// Where the cursor last was in each file, to go back there on opening it.
 	lastPlaces: Map<string, [number, number]>;
-	// Inserting: what's been typed since it began, and the words on offer.
-	// <C-o> in insert mode: one normal command, then back to inserting.
-	insertOnce: Pos | undefined;
-	insertLiteral: boolean;
-	insertRegister: boolean;
-	insertCtrlX: boolean;
-	insertKeys: string[];
-	insertCount: number;
-	insertPrelude: (() => void) | undefined;
-	repeatingInsert: boolean;
-	lastInserted: string;
-	replaced: Array<string | undefined>;
-	// Text typed at the top of a block is repeated down these lines.
-	blockInsert: {
-		from: number;
-		to: number;
-		column: number;
-		append: boolean;
-		start: Pos;
-	} | undefined;
-
-	// The words on offer for what is being typed; index is which one is in
-	// the text, and one past the last means what was typed.
-	completion: {
-		line: number;
-		start: number;
-		end: number;
-		prefix: string;
-		items: Completion[];
-		index: number;
-	} | undefined;
-
-	menuShown: boolean;
-	completeTimer: ReturnType<typeof setTimeout> | undefined;
+	insert: InsertState;
 	// The command line, and what's said on it.
 	cmdline: Cmdline;
 	cmdlineSelected: boolean;
@@ -966,7 +934,6 @@ export class Editor {
 	mapDepth: number;
 	mapsOff: number;
 	mapTimer: ReturnType<typeof setTimeout> | undefined;
-	abbreviations: Map<string, string>;
 	userCommands: Map<string, string>;
 	autocmds: Array<{events: string[]; pattern: string; command: string}>;
 	firing: number;
@@ -1050,15 +1017,23 @@ export class Editor {
 		this.fileMarks =
 			new Map<string, {path: string; line: number; col: number}>();
 		this.lastPlaces = new Map<string, [number, number]>();
-		this.insertLiteral = false;
-		this.insertRegister = false;
-		this.insertCtrlX = false;
-		this.insertKeys = [];
-		this.insertCount = 1;
-		this.repeatingInsert = false;
-		this.lastInserted = "";
-		this.replaced = [];
-		this.menuShown = false;
+		this.insert = {
+			literal: false,
+			register: false,
+			ctrlX: false,
+			keys: [],
+			count: 1,
+			repeating: false,
+			lastInserted: "",
+			replaced: [],
+			menuShown: false,
+			abbreviations: new Map<string, string>(),
+			once: undefined,
+			prelude: undefined,
+			block: undefined,
+			completion: undefined,
+			completeTimer: undefined,
+		};
 		this.cmdline = {type: ":", text: "", cursor: 0};
 		this.cmdlineSelected = false;
 		this.cmdlineRegister = false;
@@ -1103,7 +1078,6 @@ export class Editor {
 		this.mapKeys = [];
 		this.mapDepth = 0;
 		this.mapsOff = 0;
-		this.abbreviations = new Map<string, string>();
 		this.userCommands = new Map<string, string>();
 		this.autocmds = [];
 		this.firing = 0;
@@ -1753,7 +1727,7 @@ export class Editor {
 			this.mapsOff ||
 			!idle ||
 			this.picker ||
-			(this.popup !== undefined && !this.menuShown)
+			(this.popup !== undefined && !this.insert.menuShown)
 		) {
 			return false;
 		}
@@ -1917,9 +1891,9 @@ export class Editor {
 			this.viewing = undefined;
 			return;
 		}
-		const hadPopup = this.popup !== undefined && !this.menuShown;
+		const hadPopup = this.popup !== undefined && !this.insert.menuShown;
 		this.popup = undefined;
-		this.menuShown = false;
+		this.insert.menuShown = false;
 		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
 			return;
 		}
@@ -2409,7 +2383,7 @@ export class Editor {
 ? this.history[":"].at(-1)
 			: name === "/"
 ? this.lastSearch?.pattern
-			: name === "." ? this.lastInserted || undefined : undefined;
+			: name === "." ? this.insert.lastInserted || undefined : undefined;
 		if (fixed !== undefined) {
 			return {text: fixed, linewise: false};
 		}
@@ -2663,8 +2637,8 @@ export class Editor {
 				);
 			}
 			this.pending = [];
-			if (this.insertOnce) {
-				this.insertOnce = undefined;
+			if (this.insert.once) {
+				this.insert.once = undefined;
 				this.mode = "insert";
 			}
 			return;
@@ -2682,8 +2656,8 @@ export class Editor {
 		}
 		const keys = this.pending;
 		this.pending = [];
-		const once = this.insertOnce;
-		this.insertOnce = undefined;
+		const once = this.insert.once;
+		this.insert.once = undefined;
 		if (!parsed) {
 			if (once) {
 				this.mode = "insert";

@@ -325,7 +325,7 @@ export function parseBlock(
 		};
 		editor.cursor = {...start};
 		Insert.startInsert(editor, 1);
-		editor.blockInsert = {
+		editor.insert.block = {
 			from: span.from + 1,
 			to: span.to,
 			column,

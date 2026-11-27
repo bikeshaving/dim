@@ -444,18 +444,20 @@ export function abbreviate(editor: Editor, name: string, arg: string): boolean {
 		return false;
 	}
 	if (name.includes("abc")) {
-		editor.abbreviations.clear();
+		editor.insert.abbreviations.clear();
 		return true;
 	}
 	const [, from = "", to = ""] = /^(\S+)\s*(.*)$/.exec(arg) ?? [];
 	if (parts[3]) {
-		editor.abbreviations.delete(from);
+		editor.insert.abbreviations.delete(from);
 	} else if (from && to) {
-		editor.abbreviations.set(from, to);
+		editor.insert.abbreviations.set(from, to);
 	} else {
 		editor.popup = [
 			"```",
-			...[...editor.abbreviations].map(([key, value]) => `${key}  ${value}`),
+			...[...editor.insert.abbreviations].map(([key, value]) =>
+				`${key}  ${value}`,
+			),
 			"```",
 		].join("\n");
 	}

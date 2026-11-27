@@ -331,7 +331,7 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				Insert.startInsert(editor, n);
 				editor.mode = "replace";
-				editor.replaced = [];
+				editor.insert.replaced = [];
 			},
 		};
 	},
@@ -1434,7 +1434,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	},
 
 	"<C-v>"(editor) {
-		editor.insertLiteral = true;
+		editor.insert.literal = true;
 	},
 
 	"<C-e>"(editor, {key, line, col, text}) {
@@ -1453,7 +1453,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 			if (col === 0) {
 				return;
 			}
-			const original = editor.replaced.pop() ?? "";
+			const original = editor.insert.replaced.pop() ?? "";
 			const previous = charStart(text, col);
 			editor.change();
 			editor.lines[line] = text.slice(0, previous) + original + text.slice(col);
@@ -1550,7 +1550,7 @@ export const insert: Record<string, (editor: Editor, at: Inserting) => void> = {
 	},
 
 	"<C-r>"(editor) {
-		editor.insertRegister = true;
+		editor.insert.register = true;
 	},
 
 	"<Left>"(editor, {col, text}) {
