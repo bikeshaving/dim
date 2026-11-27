@@ -419,7 +419,11 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	// The run's first and last commits show, and a bar stands for the rest.
 	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[1, 5, true]]);
 	assert.deepEqual(editor.foldBar(2), {count: "┆ ⋯ 4 more commits", scope: ""});
-	editor.feedKeys("jjzo");
+	// On the bar, Enter opens the run, as zo and l do.
+	editor.feedKeys("jj<CR>");
+	assert.equal(editor.displayName, "[Log]");
+	assert.equal(editor.folds.hasClosed, false);
+	editor.feedKeys("zcl");
 	assert.equal(editor.folds.hasClosed, false);
 	// Asked for more, the log has what's pushed too, under a mark of its own.
 	editor.feedKeys(":log --all<CR>");

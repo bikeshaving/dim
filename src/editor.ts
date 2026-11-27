@@ -4591,6 +4591,10 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
 		}
+		// Enter on the bar over a plugin's fold opens what it hides.
+		if (key === "<CR>" && this.isFoldMarker(this.cursor.line) && this.foldBar(this.cursor.line)) {
+			return {run: () => this.runFoldCommand("zo", 1)};
+		}
 		const across = count === undefined && register === undefined ? this.acrossSeries(key) : undefined;
 		if (across) {
 			return {run: across};

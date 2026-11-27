@@ -318,7 +318,7 @@ three lines left on each side of every change, as a pull request's page
 shows it. A tinted bar stands for each hidden stretch, with how many lines
 it hides and the class and function the next change is in, like
 `⋯ 83 lines  class Folds › closedAt(line: number)`. The rest is still
-there: `zo` or `l` on a bar opens it, `zR` opens them all, and the language
+there: Enter, `zo` or `l` on a bar opens it, `zR` opens them all, and the language
 server reads the whole file either way. `<C-g>f` shows
 every line, or folds them again, in a review or out of one. A file the
 branch didn't change is shown whole.
@@ -366,7 +366,7 @@ line sets one branch off from the next:
 
 A run of four or more commits with nothing to mark them out is folded
 between its first and its last, under a bar that says how many it hides;
-`zo` or `l` on the bar opens it, and `zR` opens them all. Rows aren't
+Enter, `zo` or `l` on the bar opens it, and `zR` opens them all. Rows aren't
 wrapped or numbered; a long subject runs off the side.
 
 `<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
