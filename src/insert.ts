@@ -72,8 +72,8 @@ export function startInsert(
 }
 
 export function insertKey(editor: Editor, key: string): void {
-	if (editor.dotRecording && !editor.dotReplaying) {
-		editor.dotRecording.push(key);
+	if (editor.repeat.dotRecording && !editor.repeat.dotReplaying) {
+		editor.repeat.dotRecording.push(key);
 	}
 	if (key === "<Esc>" || key === "<C-c>") {
 		finishInsert(editor, key === "<Esc>");
@@ -147,7 +147,7 @@ export function wrapTyped(editor: Editor, key: string): void {
 }
 
 export function finishInsert(editor: Editor, repeat: boolean): void {
-	editor.dotRecording = undefined;
+	editor.repeat.dotRecording = undefined;
 	editor.insert.lastInserted = editor.insert.keys.map((key) =>
 		(key === "<CR>" ? "\n" : key === "<Tab>" ? "\t" : isChar(key) ? key : ""))
 		.join("");
@@ -497,7 +497,7 @@ export function completeTyped(editor: Editor, key: string): void {
 	if (
 		!editor.options.autocomplete ||
 		editor.mode !== "insert" ||
-		editor.replaying ||
+		editor.repeat.replaying ||
 		editor.insert.repeating ||
 		!/^[\p{L}\p{N}_.]$/u.test(key)
 	) {

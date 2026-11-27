@@ -226,14 +226,14 @@ export const normal: Record<string, Key> = {
 	"."(editor, {count}) {
 		return {
 			run: () => {
-				if (!editor.dot) {
+				if (!editor.repeat.dot) {
 					return;
 				}
 				if (count !== undefined) {
-					editor.dot.count = count;
+					editor.repeat.dot.count = count;
 				}
-				const {register, body, select} = editor.dot;
-				const repeat = select ? undefined : editor.dot.count;
+				const {register, body, select} = editor.repeat.dot;
+				const repeat = select ? undefined : editor.repeat.dot.count;
 				if (select) {
 					const shape = select;
 					const line = Math.min(editor.last, editor.cursor.line + shape.lines);
@@ -255,15 +255,15 @@ export const normal: Record<string, Key> = {
 					...(repeat !== undefined ? [...String(repeat)] : []),
 					...body,
 				];
-				editor.dotReplaying++;
-				editor.replaying++;
+				editor.repeat.dotReplaying++;
+				editor.repeat.replaying++;
 				try {
 					for (const key of keys) {
 						editor.feed(key);
 					}
 				} finally {
-					editor.dotReplaying--;
-					editor.replaying--;
+					editor.repeat.dotReplaying--;
+					editor.repeat.replaying--;
 				}
 			},
 		};
@@ -402,11 +402,11 @@ export const normal: Record<string, Key> = {
 	},
 
 	"q"(editor, {k}) {
-		if (editor.recording) {
+		if (editor.repeat.recording) {
 			return {
 				run: () => {
-					const recording = editor.recording!;
-					editor.recording = undefined;
+					const recording = editor.repeat.recording!;
+					editor.repeat.recording = undefined;
 					recording.keys.pop();
 					const text = keysToText(recording.keys);
 					let name = recording.register;
@@ -427,14 +427,17 @@ export const normal: Record<string, Key> = {
 			if (!/^[a-zA-Z0-9"]$/.test(name)) {
 				return null;
 			}
-			return {run: () => (editor.recording = {register: name, keys: []})};
+			return {
+				run: () => (editor.repeat.recording = {register: name, keys: []}),
+			};
 		}
 	},
 
 	"@"(editor, {k, n}) {
 		const name = k.next();
 		return {
-			run: () => editor.playMacro(name === "@" ? editor.lastMacro : name, n),
+			run: () =>
+				editor.playMacro(name === "@" ? editor.repeat.lastMacro : name, n),
 		};
 	},
 
@@ -786,8 +789,8 @@ export const normal: Record<string, Key> = {
 	"g;"(editor, {key, n}) {
 		return {
 			run: () => {
-				const index = editor.changeAt + (key === "g;" ? -n : n);
-				const change = editor.changeList[index];
+				const index = editor.repeat.changeAt + (key === "g;" ? -n : n);
+				const change = editor.repeat.changeList[index];
 				if (!change) {
 					editor.error(
 						key === "g;"
@@ -798,7 +801,7 @@ export const normal: Record<string, Key> = {
 				}
 				editor.setJump();
 				if (editor.goTo(change.path, change.line, change.col)) {
-					editor.changeAt = index;
+					editor.repeat.changeAt = index;
 				}
 			},
 		};
@@ -865,7 +868,7 @@ export const normal: Record<string, Key> = {
 	},
 
 	"Q"(editor, {n}) {
-		return {run: () => editor.playMacro(editor.lastMacro, n)};
+		return {run: () => editor.playMacro(editor.repeat.lastMacro, n)};
 	},
 
 	"]q"(editor, {key, n}) {

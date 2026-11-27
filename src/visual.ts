@@ -181,10 +181,10 @@ export function visualKey(editor: Editor, key: string): void {
 		const select = visualShape(editor);
 		parsed.run();
 		editor.afterCommand();
-		if (parsed.repeatable && !editor.dotReplaying) {
-			editor.dot = {body: keys, select};
+		if (parsed.repeatable && !editor.repeat.dotReplaying) {
+			editor.repeat.dot = {body: keys, select};
 			if (editor.mode === "insert" || editor.mode === "replace") {
-				editor.dotRecording = editor.dot.body;
+				editor.repeat.dotRecording = editor.repeat.dot.body;
 			}
 		}
 	}

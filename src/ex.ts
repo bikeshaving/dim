@@ -335,9 +335,9 @@ export const commands: Record<string, Command> = {
 				d: 86400000,
 			} as Record<string, number>)[parts[2]];
 		const travel =
-			editor.travel?.log === log &&
-			editor.travel.length === log.length
-				? editor.travel
+			editor.repeat.travel?.log === log &&
+			editor.repeat.travel.length === log.length
+				? editor.repeat.travel
 				: undefined;
 		const end = travel?.end ?? log.length;
 		const time = (travel?.time ?? Date.now()) + (back ? -span : span);
@@ -359,7 +359,7 @@ export const commands: Record<string, Command> = {
 		editor.lines = text.split("\n");
 		editor.closeChange();
 		Screen.clampCursor(editor);
-		editor.travel = index === end
+		editor.repeat.travel = index === end
 			? undefined
 			: {log, length: log.length, index, end, time};
 		editor.info(
@@ -1101,7 +1101,7 @@ export const commands: Record<string, Command> = {
 		const keys = parseKeys(arg);
 		const run = (): void => {
 			editor.keys.pending = [];
-			editor.replaying++;
+			editor.repeat.replaying++;
 			try {
 				for (const key of keys) {
 					editor.feed(key);
@@ -1111,7 +1111,7 @@ export const commands: Record<string, Command> = {
 				}
 				editor.keys.pending = [];
 			} finally {
-				editor.replaying--;
+				editor.repeat.replaying--;
 			}
 		};
 		if (!range) {

@@ -793,6 +793,31 @@ export interface KeyState {
 	mapTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
+export interface RepeatState {
+	// Where :earlier and :later last left the text in its history.
+	travel: {
+		log: LoggedEdit[];
+		length: number;
+		index: number;
+		end: number;
+		time: number;
+	} | undefined;
+	changeList: Array<{path: string | undefined; line: number; col: number}>;
+	changeAt: number;
+	dot: {
+		register?: string;
+		count?: number;
+		body: string[];
+		select?: VisualShape;
+	} |
+		undefined;
+	dotRecording: string[] | undefined;
+	dotReplaying: number;
+	replaying: number;
+	recording: {register: string; keys: string[]} | undefined;
+	lastMacro: string | undefined;
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -832,18 +857,7 @@ export class Editor {
 	declare groupBefore: Buffer["groupBefore"];
 	declare groupVersions: Buffer["groupVersions"];
 	declare changeOpen: Buffer["changeOpen"];
-	// Where :earlier and :later last left the text in its history.
-	travel: {
-		log: LoggedEdit[];
-		length: number;
-		index: number;
-		end: number;
-		time: number;
-	} | undefined;
-
-	changeList: Array<{path: string | undefined; line: number; col: number}>;
-
-	changeAt: number;
+	repeat: RepeatState;
 	// The pane in hand: where its cursor is and what part of the buffer it shows.
 	// These are kept for each pane, and swapped as the pane in hand changes.
 	cursor: Pos;
@@ -902,15 +916,6 @@ export class Editor {
 	// The clipboard as last written or read, to tell when another program
 	// has put something new there.
 	copied: string | undefined;
-	dot:
-		{register?: string; count?: number; body: string[]; select?: VisualShape} |
-		undefined;
-
-	dotRecording: string[] | undefined;
-	dotReplaying: number;
-	replaying: number;
-	recording: {register: string; keys: string[]} | undefined;
-	lastMacro: string | undefined;
 	search: SearchState;
 	fileMarks: Map<string, {path: string; line: number; col: number}>;
 	// Where the cursor last was in each file, to go back there on opening it.
@@ -939,8 +944,17 @@ export class Editor {
 		this.buffers = [this.buffer];
 		this.bufferCounter = 1;
 		this.versionCounter = 0;
-		this.changeList = [];
-		this.changeAt = 0;
+		this.repeat = {
+			changeList: [],
+			changeAt: 0,
+			dotReplaying: 0,
+			replaying: 0,
+			travel: undefined,
+			dot: undefined,
+			dotRecording: undefined,
+			recording: undefined,
+			lastMacro: undefined,
+		};
 		this.cursor = {line: 0, col: 0};
 		this.anchor = {line: 0, col: 0};
 		this.top = 0;
@@ -1001,8 +1015,6 @@ export class Editor {
 		this.registers = new Map<string, Register>();
 		this.clipboard = "unnamedplus";
 		this.copied = undefined;
-		this.dotReplaying = 0;
-		this.replaying = 0;
 		this.search = {
 			highlight: true,
 			lastFind: undefined,
@@ -1692,8 +1704,8 @@ export class Editor {
 	}
 
 	feed(key: string): void {
-		if (this.recording && !this.replaying) {
-			this.recording.keys.push(key);
+		if (this.repeat.recording && !this.repeat.replaying) {
+			this.repeat.recording.keys.push(key);
 		}
 		try {
 			if (!this.mapped(key)) {
@@ -1742,7 +1754,7 @@ export class Editor {
 		clearTimeout(this.keys.mapTimer);
 		if (longer) {
 			this.keys.mapKeys = keys;
-			if (this.options.timeoutlen > 0 && !this.replaying) {
+			if (this.options.timeoutlen > 0 && !this.repeat.replaying) {
 				// Nothing more came: the keys run as they stand.
 				this.keys.mapTimer = setTimeout(() => {
 					this.keys.mapKeys = [];
@@ -1789,7 +1801,7 @@ export class Editor {
 			return;
 		}
 		this.keys.mapDepth++;
-		this.replaying++;
+		this.repeat.replaying++;
 		if (!mapping.remap) {
 			this.keys.mapsOff++;
 		}
@@ -1799,7 +1811,7 @@ export class Editor {
 			}
 		} finally {
 			this.keys.mapDepth--;
-			this.replaying--;
+			this.repeat.replaying--;
 			if (!mapping.remap) {
 				this.keys.mapsOff--;
 			}
@@ -2140,16 +2152,16 @@ export class Editor {
 		this.groupBefore = this.version;
 		this.version = ++this.versionCounter;
 		this.marks.set(".", {...this.cursor});
-		const last = this.changeList.at(-1);
+		const last = this.repeat.changeList.at(-1);
 		if (
 			!last || last.path !== this.filename || last.line !== this.cursor.line
 		) {
-			this.changeList.push({path: this.filename, ...this.cursor});
-			if (this.changeList.length > 100) {
-				this.changeList.shift();
+			this.repeat.changeList.push({path: this.filename, ...this.cursor});
+			if (this.repeat.changeList.length > 100) {
+				this.repeat.changeList.shift();
 			}
 		}
-		this.changeAt = this.changeList.length;
+		this.repeat.changeAt = this.repeat.changeList.length;
 	}
 
 	commitStep(): void {
@@ -2682,11 +2694,11 @@ export class Editor {
 			this.mode = "insert";
 			return;
 		}
-		if (parsed.repeatable && !this.dotReplaying) {
+		if (parsed.repeatable && !this.repeat.dotReplaying) {
 			const {register, count, bodyStart} = this.keys.lastParse;
-			this.dot = {register, count, body: keys.slice(bodyStart)};
+			this.repeat.dot = {register, count, body: keys.slice(bodyStart)};
 			if (this.mode === "insert" || this.mode === "replace") {
-				this.dotRecording = this.dot.body;
+				this.repeat.dotRecording = this.repeat.dot.body;
 			}
 		}
 	}
@@ -2963,16 +2975,16 @@ export class Editor {
 	}
 
 	playMacro(name: string | undefined, count: number): void {
-		if (!name || this.replaying > 100) {
+		if (!name || this.repeat.replaying > 100) {
 			return;
 		}
 		const register = this.getRegister(name);
 		if (!register) {
 			return;
 		}
-		this.lastMacro = name;
+		this.repeat.lastMacro = name;
 		const keys = parseKeys(register.text);
-		this.replaying++;
+		this.repeat.replaying++;
 		try {
 			for (let i = 0; i < count; i++) {
 				for (const key of keys) {
@@ -2980,7 +2992,7 @@ export class Editor {
 				}
 			}
 		} finally {
-			this.replaying--;
+			this.repeat.replaying--;
 		}
 	}
 

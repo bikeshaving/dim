@@ -1809,9 +1809,9 @@ export function mountView(
 				key = `?${note.severity}${text}`;
 			}
 		}
-		if (editor.recording) {
-			nodes.push(span(`recording @${editor.recording.register}`, ""));
-			key += `@${editor.recording.register}`;
+		if (editor.repeat.recording) {
+			nodes.push(span(`recording @${editor.repeat.recording.register}`, ""));
+			key += `@${editor.repeat.recording.register}`;
 		}
 		if (leftKey !== key) {
 			left.replaceChildren(...nodes);
