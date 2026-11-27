@@ -158,23 +158,25 @@ export function exitVisual(editor: Editor): void {
 }
 
 export function visualKey(editor: Editor, key: string): void {
-	if ((key === "<Esc>" || key === "<C-c>") && editor.pending.length === 0) {
+	if (
+		(key === "<Esc>" || key === "<C-c>") && editor.keys.pending.length === 0
+	) {
 		exitVisual(editor);
 		return;
 	}
-	editor.pending.push(key);
+	editor.keys.pending.push(key);
 	let parsed: Parsed | null;
 	try {
-		parsed = parseVisual(editor, new KeyReader(editor.pending));
+		parsed = parseVisual(editor, new KeyReader(editor.keys.pending));
 	} catch (error) {
 		if (error === INCOMPLETE) {
 			return;
 		}
-		editor.pending = [];
+		editor.keys.pending = [];
 		throw error;
 	}
-	const keys = editor.pending;
-	editor.pending = [];
+	const keys = editor.keys.pending;
+	editor.keys.pending = [];
 	if (parsed) {
 		const select = visualShape(editor);
 		parsed.run();

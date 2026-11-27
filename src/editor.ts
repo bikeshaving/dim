@@ -780,6 +780,19 @@ export interface SearchState {
 	stop: (() => void) | undefined;
 }
 
+export interface KeyState {
+	pending: string[];
+	lastParse: {register?: string; count?: number; bodyStart: number};
+	// Whether a key is being read as Dim's own, a plugin having left it.
+	own: boolean;
+	leader: string;
+	maps: Map<string, Map<string, {keys: string[]; remap: boolean}>>;
+	mapKeys: string[];
+	mapDepth: number;
+	mapsOff: number;
+	mapTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -879,10 +892,7 @@ export class Editor {
 	screenGoal: {line: number; col: number; offset: number} | undefined;
 	// The mode, and the keys read so far towards a command.
 	mode: Mode;
-	pending: string[];
-	lastParse: {register?: string; count?: number; bodyStart: number};
-	// Whether a key is being read as Dim's own, a plugin having left it.
-	own: boolean;
+	keys: KeyState;
 	plugins: PluginState;
 	blockToEnd: boolean;
 	// What's remembered between commands: registers, the last change for a dot,
@@ -914,12 +924,6 @@ export class Editor {
 	// What the user has set: options, mappings, abbreviations and commands.
 	options: Options;
 	syntax: boolean;
-	leader: string;
-	maps: Map<string, Map<string, {keys: string[]; remap: boolean}>>;
-	mapKeys: string[];
-	mapDepth: number;
-	mapsOff: number;
-	mapTimer: ReturnType<typeof setTimeout> | undefined;
 	sidebar: SidebarState;
 	picker: Picker | undefined;
 	popup: string | undefined;
@@ -972,9 +976,17 @@ export class Editor {
 		this.focus = "editor";
 		this.wrapCache = new Map<string, number[]>();
 		this.mode = "normal";
-		this.pending = [];
-		this.lastParse = {bodyStart: 0};
-		this.own = false;
+		this.keys = {
+			pending: [],
+			lastParse: {bodyStart: 0},
+			own: false,
+			leader: "\\",
+			maps: new Map<string, Map<string, {keys: string[]; remap: boolean}>>(),
+			mapKeys: [],
+			mapDepth: 0,
+			mapsOff: 0,
+			mapTimer: undefined,
+		};
 		this.plugins = {
 			writing: false,
 			plugged: [],
@@ -1063,12 +1075,6 @@ export class Editor {
 			autocomplete: false,
 		};
 		this.syntax = true;
-		this.leader = "\\";
-		this.maps =
-			new Map<string, Map<string, {keys: string[]; remap: boolean}>>();
-		this.mapKeys = [];
-		this.mapDepth = 0;
-		this.mapsOff = 0;
 		this.ex = {
 			userCommands: new Map<string, string>(),
 			autocmds: [],
@@ -1698,7 +1704,7 @@ export class Editor {
 				throw error;
 			}
 			// Whatever was under way is dropped, and the text is as it was.
-			this.pending = [];
+			this.keys.pending = [];
 			if (this.mode !== "normal") {
 				this.mode = "normal";
 				Screen.clampCursor(this);
@@ -1715,30 +1721,31 @@ export class Editor {
 			: this.mode === "insert"
 			? "i"
 			: this.mode.startsWith("visual") ? "v" : "";
-		const table = this.maps.get(mode);
+		const table = this.keys.maps.get(mode);
 		const idle =
-			mode !== "n" || (this.pending.length === 0 && this.focus === "editor");
+			mode !== "n" ||
+			(this.keys.pending.length === 0 && this.focus === "editor");
 		if (
 			!table?.size ||
-			this.mapsOff ||
+			this.keys.mapsOff ||
 			!idle ||
 			this.picker ||
 			(this.popup !== undefined && !this.insert.menuShown)
 		) {
 			return false;
 		}
-		const keys = [...this.mapKeys, key];
+		const keys = [...this.keys.mapKeys, key];
 		const typed = keys.join("\u0000");
 		const longer = [...table.keys()].some((other) =>
 			other.startsWith(`${typed}\u0000`));
 		const exact = table.get(typed);
-		clearTimeout(this.mapTimer);
+		clearTimeout(this.keys.mapTimer);
 		if (longer) {
-			this.mapKeys = keys;
+			this.keys.mapKeys = keys;
 			if (this.options.timeoutlen > 0 && !this.replaying) {
 				// Nothing more came: the keys run as they stand.
-				this.mapTimer = setTimeout(() => {
-					this.mapKeys = [];
+				this.keys.mapTimer = setTimeout(() => {
+					this.keys.mapKeys = [];
 					if (exact) {
 						this.runMapping(exact);
 					} else {
@@ -1748,11 +1755,11 @@ export class Editor {
 					}
 					this.host.redraw?.();
 				}, this.options.timeoutlen);
-				this.mapTimer.unref?.();
+				this.keys.mapTimer.unref?.();
 			}
 			return true;
 		}
-		this.mapKeys = [];
+		this.keys.mapKeys = [];
 		if (exact) {
 			this.runMapping(exact);
 			return true;
@@ -1777,24 +1784,24 @@ export class Editor {
 	}
 
 	runMapping(mapping: {keys: string[]; remap: boolean}): void {
-		if (this.mapDepth > 50) {
+		if (this.keys.mapDepth > 50) {
 			this.error("E223: Recursive mapping");
 			return;
 		}
-		this.mapDepth++;
+		this.keys.mapDepth++;
 		this.replaying++;
 		if (!mapping.remap) {
-			this.mapsOff++;
+			this.keys.mapsOff++;
 		}
 		try {
 			for (const key of mapping.keys) {
 				this.feed(key);
 			}
 		} finally {
-			this.mapDepth--;
+			this.keys.mapDepth--;
 			this.replaying--;
 			if (!mapping.remap) {
-				this.mapsOff--;
+				this.keys.mapsOff--;
 			}
 		}
 	}
@@ -1809,7 +1816,7 @@ export class Editor {
 			(/^<space>$/i.test(key)
 				? " "
 				: /^<leader>$/i.test(key)
-					? this.leader
+					? this.keys.leader
 					: /^<bar>$/i.test(key) ? "|" : key));
 		const [, from = "", to = ""] = /^(\S+)\s*(.*)$/.exec(arg.trim()) ?? [];
 		if (!from || (parts[2] !== "un" && !to)) {
@@ -1820,9 +1827,9 @@ export class Editor {
 		}
 		for (const mode of modes) {
 			const table =
-				this.maps.get(mode) ??
+				this.keys.maps.get(mode) ??
 				new Map<string, {keys: string[]; remap: boolean}>();
-			this.maps.set(mode, table);
+			this.keys.maps.set(mode, table);
 			if (parts[2] === "un") {
 				table.delete(keys(from).join("\u0000"));
 			} else {
@@ -1968,7 +1975,7 @@ export class Editor {
 		}
 		if (this.selecting) {
 			// Pasting over a selection replaces it, as P does from a register.
-			this.pending = [];
+			this.keys.pending = [];
 			this.registers.set("\u0000", {
 				text: this.mode === "visual-line" ? text.replace(/\n$/, "") : text,
 				linewise: false,
@@ -2014,7 +2021,7 @@ export class Editor {
 		if (this.selecting) {
 			Visual.exitVisual(this);
 		}
-		this.pending = [];
+		this.keys.pending = [];
 		Windows.focusPane(this, "editor");
 		line = Folding.rowStart(this, Math.max(0, Math.min(this.last, line)));
 		const col = colFromDisplay(this.lines[line], column, this.options.tabstop);
@@ -2469,7 +2476,7 @@ export class Editor {
 	}
 
 	openPicker(title: string, items: PickerItem[]): void {
-		this.pending = [];
+		this.keys.pending = [];
 		this.picker = new Picker(title, items);
 	}
 
@@ -2627,31 +2634,31 @@ export class Editor {
 
 	normalKey(key: string): void {
 		if (key === "<Esc>" || key === "<C-c>") {
-			if (this.pending.length === 0 && key === "<C-c>") {
+			if (this.keys.pending.length === 0 && key === "<C-c>") {
 				this.info(
 					"Type  :qa!  and press <Enter> to abandon all changes and exit Dim",
 				);
 			}
-			this.pending = [];
+			this.keys.pending = [];
 			if (this.insert.once) {
 				this.insert.once = undefined;
 				this.mode = "insert";
 			}
 			return;
 		}
-		this.pending.push(key);
+		this.keys.pending.push(key);
 		let parsed: Parsed | null;
 		try {
-			parsed = this.parseNormal(new KeyReader(this.pending));
+			parsed = this.parseNormal(new KeyReader(this.keys.pending));
 		} catch (error) {
 			if (error === INCOMPLETE) {
 				return;
 			}
-			this.pending = [];
+			this.keys.pending = [];
 			throw error;
 		}
-		const keys = this.pending;
-		this.pending = [];
+		const keys = this.keys.pending;
+		this.keys.pending = [];
 		const once = this.insert.once;
 		this.insert.once = undefined;
 		if (!parsed) {
@@ -2676,7 +2683,7 @@ export class Editor {
 			return;
 		}
 		if (parsed.repeatable && !this.dotReplaying) {
-			const {register, count, bodyStart} = this.lastParse;
+			const {register, count, bodyStart} = this.keys.lastParse;
 			this.dot = {register, count, body: keys.slice(bodyStart)};
 			if (this.mode === "insert" || this.mode === "replace") {
 				this.dotRecording = this.dot.body;
@@ -2804,7 +2811,7 @@ export class Editor {
 		const parsedCount = this.parseCount(k, key);
 		key = parsedCount.key;
 		const count = parsedCount.count;
-		this.lastParse = {register, count, bodyStart: k.i - 1};
+		this.keys.lastParse = {register, count, bodyStart: k.i - 1};
 		const n = count ?? 1;
 		const keys = Plugging.boundKeys(this, key, k);
 		if (keys.length > 1) {
@@ -2829,7 +2836,7 @@ export class Editor {
 		if (across) {
 			return {run: across};
 		}
-		const bound = this.own
+		const bound = this.keys.own
 			? []
 			: this.plugins.bound.filter(
 				(each) => each.run && each.keys.join("") === key,
@@ -2853,7 +2860,7 @@ export class Editor {
 						)
 					) {
 						// They all left it, so it's read again as Dim's own.
-						this.own = true;
+						this.keys.own = true;
 						try {
 							const ours = this.parseNormal(new KeyReader(typed));
 							ours?.run();
@@ -2863,7 +2870,7 @@ export class Editor {
 								throw error;
 							}
 						} finally {
-							this.own = false;
+							this.keys.own = false;
 						}
 						return;
 					}

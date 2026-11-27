@@ -259,7 +259,7 @@ export function clickTree(
 	if (editor.selecting) {
 		Visual.exitVisual(editor);
 	}
-	editor.pending = [];
+	editor.keys.pending = [];
 	Windows.focusPane(editor, "tree");
 	treeAction(
 		editor,
@@ -282,7 +282,7 @@ export function takeTreeError(editor: Editor): void {
 
 export function treeKey(editor: Editor, key: string): void {
 	const tree = editor.sidebar.tree!;
-	const waiting = editor.pending.length > 0;
+	const waiting = editor.keys.pending.length > 0;
 	// A key that goes to another pane ends a selection first.
 	if (!waiting && key === "<C-w>") {
 		Windows.dropSelection(editor);

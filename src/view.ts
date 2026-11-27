@@ -1817,7 +1817,7 @@ export function mountView(
 			left.replaceChildren(...nodes);
 			leftKey = key;
 		}
-		const pending = editor.pending;
+		const pending = editor.keys.pending;
 		setText(showcmd, pending.join("").slice(-10));
 		setText(cmdBranch, showBranch ? branch : "");
 		setStyle(showcmd, "display", showKeys ? "block" : "none");
@@ -2153,7 +2153,7 @@ export function mountView(
 			editor.mode === "insert" ||
 			editor.mode === "replace" ||
 			editor.mode === "cmdline";
-		const prefix = blocked ? undefined : hintPrefix(editor.pending);
+		const prefix = blocked ? undefined : hintPrefix(editor.keys.pending);
 		if (prefix !== hintWaiting) {
 			hintWaiting = prefix;
 			clearTimeout(hintTimer);
@@ -2425,7 +2425,7 @@ export function mountView(
 			editor.terminalFocused &&
 			editor.mode !== "cmdline" &&
 			key !== "<C-w>" &&
-			!editor.pending.length &&
+			!editor.keys.pending.length &&
 			editor.term.pane?.exited === undefined
 		) {
 			return;

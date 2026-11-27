@@ -215,7 +215,7 @@ export function held<T>(editor: Editor, run: () => T): T {
 export function boundKeys(editor: Editor, key: string, k: KeyReader): string[] {
 	const keys = [key];
 	while (
-		!editor.own &&
+		!editor.keys.own &&
 		editor.plugins.bound.some(
 			(each) => each.keys.length > keys.length &&
 				keys.every((typed, i) => typed === each.keys[i]),

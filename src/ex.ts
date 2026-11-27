@@ -643,7 +643,7 @@ export const commands: Record<string, Command> = {
 			editor.error("Dim has no variables; :let sets only mapleader");
 			return;
 		}
-		editor.leader = leader[2] === "\\<Space>" || leader[2] === " "
+		editor.keys.leader = leader[2] === "\\<Space>" || leader[2] === " "
 			? " "
 			: leader[2].replace(/^\\\\$/, "\\");
 	},
@@ -1100,7 +1100,7 @@ export const commands: Record<string, Command> = {
 	normal(editor, {arg, range, from, to}) {
 		const keys = parseKeys(arg);
 		const run = (): void => {
-			editor.pending = [];
+			editor.keys.pending = [];
 			editor.replaying++;
 			try {
 				for (const key of keys) {
@@ -1109,7 +1109,7 @@ export const commands: Record<string, Command> = {
 				if (editor.mode !== "normal") {
 					editor.feed("<Esc>");
 				}
-				editor.pending = [];
+				editor.keys.pending = [];
 			} finally {
 				editor.replaying--;
 			}

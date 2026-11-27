@@ -570,15 +570,15 @@ export function moveFocus(editor: Editor, dx: number, dy: number): void {
 }
 
 export function terminalKey(editor: Editor, key: string): void {
-	if (editor.pending[0] !== "<C-w>") {
+	if (editor.keys.pending[0] !== "<C-w>") {
 		if (key === "<C-w>") {
-			editor.pending = ["<C-w>"];
+			editor.keys.pending = ["<C-w>"];
 		} else if (editor.term.pane?.exited !== undefined) {
 			closeTerminal(editor);
 		}
 		return;
 	}
-	editor.pending = [];
+	editor.keys.pending = [];
 	switch (key) {
 		case ".":
 			editor.term.input.push("\x17");
