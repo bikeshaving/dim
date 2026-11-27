@@ -1,8 +1,10 @@
-// The commits that aren't on the remote's main branch yet, newest first
-// and each branch's together, with a line down the page for each line of
-// history and long runs folded away.
+// The commits this branch has that the main branch doesn't, newest first,
+// with a line down the page for each line of history and long runs folded
+// away.
 //
-//   :log [args]   that, or what git log would list for the args:
+//   :log          this branch's
+//   :log!         those of all your branches, each branch's together
+//   :log [args]   what git log would list for the args:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
@@ -156,23 +158,26 @@ export function runs(commits: Commit[], marked: (line: number) => boolean): Arra
 // Git, as much of it as the log asks.
 export interface Source {
 	run(args: string[]): {output: string; ok: boolean};
+	// The branch work is measured against, if there is one.
+	main?(): string | undefined;
 }
 
 export function log(source: Source): Plugin {
 	return (dim) => {
-		const show = (arg: string): void => {
+		const show = (arg: string, bang = false): void => {
 			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
 			const read = (args: string[]): {records: string[][]; failed?: string} => {
 				const {output, ok} = source.run(["log", "--topo-order", "--parents", `-n${MOST}`, "--format=%H%x00%P%x00%h%x00%D%x00%an%x00%as%x00%s", ...args]);
 				return ok ? {records: output.split("\n").filter(Boolean).map((line) => line.split("\0"))} : {records: [], failed: output.trim().split("\n")[0] || "git log failed"};
 			};
-			// Unasked, the log is the work that isn't on the remote's main
-			// branch yet. Where
-			// there's none, or no such branch, it's this branch's history.
-			const main = trunk();
-			let {records, failed} = asked ? read(asked) : main ? read(["HEAD", "--branches", "--not", main]) : {records: []};
+			// Unasked, the log is what this branch has that the main branch
+			// doesn't, and with a bang what any of your branches has. Where
+			// that's nothing, or there's no main branch, it's the history.
+			const main = source.main?.();
+			const mine = bang ? ["HEAD", "--branches"] : ["HEAD"];
+			let {records, failed} = asked ? read(asked) : main ? read([...mine, "--not", main]) : {records: []};
 			if (!asked && !records.length) {
-				({records, failed} = read(["HEAD", "--branches"]));
+				({records, failed} = read(mine));
 			}
 			if (failed) {
 				dim.fail(failed);
@@ -278,13 +283,6 @@ export function log(source: Source): Plugin {
 			dim.say(`${records.length}${records.length === MOST ? " newest" : ""} commit${records.length === 1 ? "" : "s"}`);
 		};
 
-		// The remote's main branch, if there's a remote and it has one.
-		const trunk = (): string | undefined => {
-			const head = source.run(["rev-parse", "--abbrev-ref", "origin/HEAD"]);
-			const names = [head.ok ? head.output.trim() : "", "origin/main", "origin/master"];
-			return names.find((name) => name && name !== "origin/HEAD" && source.run(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).ok);
-		};
-
 		const commit = (buffer: Buffer): void => {
 			const hash = (buffer.data as {log?: Logged}).log?.hashes[dim.cursor().line];
 			if (!hash) {
@@ -302,7 +300,7 @@ export function log(source: Source): Plugin {
 
 		return {
 			commands: {
-				log: show,
+				log: (arg, {bang}) => show(arg, bang),
 			},
 
 			keys: {

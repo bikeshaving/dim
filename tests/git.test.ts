@@ -316,3 +316,25 @@ test("two versions of a line are compared by words, unless they share too little
 	assert.equal(diffWords("return undefined;", "for (const each of list) {"), undefined);
 	assert.equal(diffWords("", "anything"), undefined);
 });
+
+test("the main branch is the one the remote says it has, whatever either is called", () => {
+	const {dir, git, run} = repo();
+	const away = realpathSync(mkdtempSync(join(tmpdir(), "dim-git-")));
+	try {
+		// With no remote, it's the local branch of a usual name.
+		assert.equal(git.main(), "main");
+		// A remote called upstream whose main branch is master.
+		run("branch", "-m", "master");
+		execFileSync("git", ["clone", "-q", "-o", "upstream", dir, away]);
+		const there = new Git(() => away);
+		assert.equal(there.main(), "upstream/master");
+		assert.equal(there.review(), "upstream/master");
+		// A name git is set to give first branches is tried before the usual ones.
+		run("branch", "trunk");
+		run("config", "init.defaultBranch", "trunk");
+		assert.equal(git.main(), "trunk");
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+		rmSync(away, {recursive: true, force: true});
+	}
+});

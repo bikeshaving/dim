@@ -341,8 +341,9 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` shows the work that isn't on the remote's main branch yet, on the
-branch you're on and your others, newest first. Each commit is a row: its
+`:log` shows what the branch you're on has that the main branch doesn't,
+newest first, and `:log!` shows that for all your branches, each branch's
+commits together. Each commit is a row: its
 day and its subject, and at the pane's right edge, faint, its author, where
 that isn't whoever made most of the commits, and its hash. A subject too
 long to fit before them is cut short; the commit's own page has it whole. Any branches and tags on a
@@ -375,9 +376,15 @@ when the log was made: run `:log` again after resizing it.
 and then to your file. What follows `:log` goes to `git log` in place of
 that: `:log --all` for every branch, `:log HEAD` for this branch's whole
 history, `:log main..`, `:log -- src/view.ts`. There, commits that are on
-the remote's main branch are drawn `◆` and the rest `●`. With no remote, or
-nothing unpushed, `:log` alone is the history of your branches. It shows the
-newest 2000 commits at most.
+the main branch are drawn `◆` and the rest `●`. Where the branch has
+nothing the main branch doesn't, as on the main branch itself, `:log` alone
+is its history. It shows the newest 2000 commits at most.
+
+The main branch isn't assumed to be `origin/main`. It's the branch the
+remote says is its main one, on the remote your branch follows or any other
+there is; failing that a branch there called what `init.defaultBranch` says,
+`main` or `master`; and with no remote, a local branch of one of those
+names. `:review` with no name compares with the same branch.
 
 ## GitHub
 

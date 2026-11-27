@@ -354,10 +354,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	const ran: string[][] = [];
 	const source = {
 		run(args: string[]) {
-			// There's no remote here, so the log is the branch's history.
-			if (args[0].startsWith("rev-")) {
-				return {ok: false, output: ""};
-			}
+			// With no main branch to measure against, the log is the branch's history.
 			ran.push(args);
 			return args[0] === "log"
 				? {ok: true, output: ["bbbbbbbb\x00aaaaaaaa\x00bbbbbbb\x00HEAD -> main\x00Ann\x002026-11-24\x00Second", "aaaaaaaa\x00\x00aaaaaaa\x00\x00Bo\x002026-11-23\x00First"].join("\n")}
@@ -368,7 +365,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	editor.feedKeys("j<CR>");
 	assert.equal(editor.cursor.line, 2);
 	editor.feedKeys(":log<CR>");
-	assert.deepEqual(ran[0].slice(-2), ["HEAD", "--branches"]);
+	assert.deepEqual(ran[0].slice(-1), ["HEAD"]);
 	assert.equal(editor.displayName, "[Log]");
 	// Who made a commit is said only where it isn't who made most of them.
 	// A branch's name has the line over its commit.
@@ -407,16 +404,18 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	const rows = names.map((name, i) => [name, names[i + 1] ?? "gone", name, i === 0 ? "HEAD -> work" : name === "base" ? "origin/main" : "", "Ann", "2026-11-24", `Subject ${name}`].join("\x00"));
 	const asked: string[][] = [];
 	const source = {
+		// The main branch here is master, on a remote that isn't origin.
+		main: () => "upstream/master",
 		run(args: string[]) {
 			asked.push(args);
-			return args[0] === "rev-parse" ? {ok: true, output: "origin/main\n"}
-				: args[0] === "rev-list" ? {ok: true, output: "base\ngone\n"}
+			return args[0] === "rev-list" ? {ok: true, output: "base\ngone\n"}
 				: {ok: true, output: (args.includes("--not") ? rows.slice(0, -1) : rows).join("\n")};
 		},
 	};
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log<CR>");
-	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-4), ["HEAD", "--branches", "--not", "origin/main"]);
+	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-3), ["HEAD", "--not", "upstream/master"]);
+	assert.deepEqual(asked.find((args) => args[0] === "rev-list")?.slice(-1), ["upstream/master"]);
 	assert.deepEqual(editor.lines.slice(0, 2), ["  work", logged("● Nov 24  ", "Subject tip", "tip")]);
 	assert.equal(editor.lines.length, 7);
 	// The run's first and last commits show, and a bar stands for the rest.
@@ -433,14 +432,18 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	assert.deepEqual(editor.lines.slice(-2), ["│ origin/main", logged("◆ Nov 24  ", "Subject base", "base")]);
 });
 
-test("separate branches in the log are set apart by an empty line", () => {
+test(":log! shows every branch of yours, each set apart by an empty line", () => {
 	const rows = [["a2", "a1", "a2", "HEAD -> one"], ["a1", "gone", "a1", ""], ["b1", "gone", "b1", "two"]]
 		.map((row) => [...row, "Ann", "2026-11-24", `Subject ${row[0]}`].join("\x00"));
 	const source = {
-		run: (args: string[]) => (args[0] === "rev-parse" ? {ok: true, output: "origin/main\n"} : args[0] === "rev-list" ? {ok: true, output: "gone\n"} : {ok: true, output: rows.join("\n")}),
+		main: () => "origin/main",
+		run: (args: string[]) => (asked.push(args), args[0] === "rev-list" ? {ok: true, output: "gone\n"} : {ok: true, output: rows.join("\n")}),
 	};
+	const asked: string[][] = [];
 	const editor = editorWith({log: logPlugin(source)});
-	editor.feedKeys(":log<CR>");
+	// With a bang the log is every branch of yours, not only the one you're on.
+	editor.feedKeys(":log!<CR>");
+	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-4), ["HEAD", "--branches", "--not", "origin/main"]);
 	assert.deepEqual(editor.lines, ["  one", logged("● Nov 24  ", "Subject a2", "a2"), logged("● Nov 24  ", "Subject a1", "a1"), "", "  two", logged("● Nov 24  ", "Subject b1", "b1")]);
 	assert.deepEqual(editor.marksOn(5)[0], ["lane-0", 0, 2]);
 });

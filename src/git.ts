@@ -146,14 +146,40 @@ export class Git {
 		}
 	}
 
+	// The branches work may be measured against, likeliest first. None is
+	// taken for granted: the remote is the one this branch follows, or any
+	// there is, and its main branch is the one it says it has. Only where it
+	// doesn't say are names tried, starting with the one git is set to give
+	// a new repository's first branch.
 	private mainBranches(root: string): string[] {
-		const refs: string[] = [];
-		try {
-			refs.push(git(root, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).trim());
-		} catch {
-			// No remote head is recorded.
-		}
-		return [...refs, "origin/main", "origin/master", "main", "master"];
+		const said = (args: string[]): string[] => {
+			try {
+				return git(root, args).split("\n").map((line) => line.trim()).filter(Boolean);
+			} catch {
+				return [];
+			}
+		};
+		const branch = said(["symbolic-ref", "--short", "-q", "HEAD"])[0];
+		const remotes = [...new Set([...(branch ? said(["config", "--get", `branch.${branch}.remote`]) : []), ...said(["remote"])])].filter((remote) => remote !== ".");
+		const names = [...new Set([...said(["config", "--get", "init.defaultBranch"]), "main", "master"])];
+		return [
+			...remotes.flatMap((remote) => said(["symbolic-ref", "--short", "-q", `refs/remotes/${remote}/HEAD`])),
+			...remotes.flatMap((remote) => names.map((name) => `${remote}/${name}`)),
+			...names,
+		];
+	}
+
+	// The branch work is measured against: the first of those that exists.
+	main(): string | undefined {
+		const root = this.root();
+		return root && this.mainBranches(root).find((ref) => {
+			try {
+				git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+				return true;
+			} catch {
+				return false;
+			}
+		});
 	}
 
 	branch(): string | undefined {
