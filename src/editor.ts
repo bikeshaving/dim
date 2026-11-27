@@ -463,8 +463,11 @@ const TREE = 0;
 // that's shut.
 const TREE_OPENERS: Record<string, string> = {"l": "zo", "<Right>": "zo", "zo": "zo", "za": "zo", "zA": "O", "zO": "O"};
 
-// The fold keys that work in the tree: those that open and shut.
-const TREE_FOLDS = new Set(["zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zm", "zM", "zr", "zR"]);
+// The editor's keys that work in the tree besides those that move the
+// cursor and scroll: the fold keys that open and shut, and those that
+// select and copy.
+const TREE_NORMAL = new Set(["zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zm", "zM", "zr", "zR", "v", "V", "<C-v>", "gv", "Y"]);
+const TREE_VISUAL = new Set(["v", "V", "<C-v>", "gv", "o", "O", "y", "Y", "i", "a"]);
 
 const INCOMPLETE = Symbol("incomplete");
 // Thrown by a change to text that can't be changed, and caught where the
@@ -1046,7 +1049,12 @@ export class Editor {
 	private treeKey(key: string): void {
 		const tree = this.tree!;
 		const waiting = this.pending.length > 0;
-		if (!waiting && !tree.typing && (key === "<C-s>" || key === "<C-t>" || key === "<C-q>")) {
+		// A key that goes to another pane ends a selection first.
+		if (!waiting && key === "<C-w>") {
+			this.dropSelection();
+		}
+		const selecting = this.selecting;
+		if (!waiting && !selecting && !tree.typing && (key === "<C-s>" || key === "<C-t>" || key === "<C-q>")) {
 			this.focusPane("editor");
 			this.feed(key);
 			return;
@@ -1055,14 +1063,18 @@ export class Editor {
 		let action: TreeAction | undefined;
 		if (tree.typing) {
 			action = tree.findKey(key);
-		} else if (!waiting && (key === "<Esc>" || key === "<C-c>") && tree.finder) {
+		} else if (!waiting && !selecting && (key === "<Esc>" || key === "<C-c>") && tree.finder) {
 			tree.stopFind();
 			action = {type: "stop-find"};
 		} else {
 			// Any other key is read as the buffer's.
 			action = this.inTree(() => {
 				this.treeDid = undefined;
-				this.normalKey(key);
+				if (selecting) {
+					this.visualKey(key);
+				} else {
+					this.normalKey(key);
+				}
 				this.settleFolds();
 				// A fold that was shut is a folder shut: its rows go, and are
 				// read again when it's next opened.
@@ -1082,7 +1094,7 @@ export class Editor {
 		if (tree.finder?.live && tree.finder.query !== query) {
 			this.runSearch();
 		}
-		if (!waiting && (key === "r" || key === "R")) {
+		if (!waiting && !selecting && (key === "r" || key === "R")) {
 			this.tell("refresh");
 		}
 	}
@@ -1248,6 +1260,7 @@ export class Editor {
 		if (pane === this.focus) {
 			return;
 		}
+		this.dropSelection();
 		this.previous = {focus: this.focus, window: this.currentWindow};
 		this.focus = pane;
 		if (pane !== "tree" && this.tree) {
@@ -1428,6 +1441,7 @@ export class Editor {
 		if (!this.windows.some((window) => window.id === id)) {
 			return;
 		}
+		this.dropSelection();
 		this.leaveMode();
 		if (id !== this.currentWindow || this.focus !== "editor") {
 			this.previous = {focus: this.focus, window: this.currentWindow};
@@ -1440,6 +1454,15 @@ export class Editor {
 		}
 		if (this.tree) {
 			this.tree.zoomed = false;
+		}
+	}
+
+	// Ends a selection where it was made, in the tree or in a pane.
+	private dropSelection(): void {
+		if (this.selecting && this.treeFocused && this.shown !== TREE) {
+			this.inTree(() => this.exitVisual());
+		} else if (this.selecting) {
+			this.exitVisual();
 		}
 	}
 
@@ -3158,7 +3181,7 @@ export class Editor {
 			this.terminalKey(key);
 			return;
 		}
-		if (this.mode === "normal" && this.treeFocused) {
+		if (this.treeFocused && (this.mode === "normal" || this.selecting)) {
 			this.treeKey(key);
 			this.settleFolds();
 			this.clampCursor();
@@ -4693,7 +4716,7 @@ export class Editor {
 
 	// The keys of the tree's buffer: the tree's own commands, and of the
 	// editor's, those that move the cursor and scroll.
-	private parseTree(key: string, k: KeyReader, count: number | undefined): Parsed | null {
+	private parseTree(key: string, k: KeyReader, count: number | undefined, register: string | undefined): Parsed | null {
 		const tree = this.tree!;
 		if (key === "m" || key === "c" || key === "<C-w>") {
 			key += k.next();
@@ -4723,7 +4746,11 @@ export class Editor {
 		if (motion) {
 			return {run: () => this.moveBy(motion, count)};
 		}
-		return TREE_FOLDS.has(key) ? normalKeys[key](this, {key, k, count, n: count ?? 1, register: undefined}) : null;
+		// Rows are selected and copied as text is. Nothing changes them.
+		if (key === "y") {
+			return this.parseOperator(key, k, register, count);
+		}
+		return TREE_NORMAL.has(key) ? normalKeys[key](this, {key, k, count, n: count ?? 1, register}) : null;
 	}
 
 	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
@@ -4757,7 +4784,7 @@ export class Editor {
 			key += k.next();
 		}
 		if (this.shown === TREE) {
-			return this.parseTree(key, k, count);
+			return this.parseTree(key, k, count, register);
 		}
 		const heading = count === undefined && register === undefined ? this.headingKey(key) : undefined;
 		if (heading) {
@@ -6715,13 +6742,14 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		if (this.mode === "visual-block") {
+		const tree = this.shown === TREE;
+		if (this.mode === "visual-block" && !tree) {
 			const block = this.parseBlock(key, k, register);
 			if (block) {
 				return block;
 			}
 		}
-		if (Object.hasOwn(visualKeys, key)) {
+		if (Object.hasOwn(visualKeys, key) && (!tree || TREE_VISUAL.has(key))) {
 			return visualKeys[key](this, {key, k, count, n, register});
 		}
 		const scroll = this.parseScroll(key, count);

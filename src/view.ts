@@ -1039,7 +1039,8 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 
 		const active = main && (pane === side ? editor.treeFocused : pane.id === editor.currentWindow);
-		const selection = active ? editor.shownSelection() : undefined;
+		// A selection made in the tree is no pane's.
+		const selection = active && (pane === side || !editor.treeFocused) ? editor.shownSelection() : undefined;
 		if (selection) {
 			const {range, block} = selection;
 			for (const line of rows.keys()) {

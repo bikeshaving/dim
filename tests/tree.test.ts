@@ -402,3 +402,25 @@ test("an open folder is a fold: Enter, h, l and the fold keys open and shut it",
 	editor.feedKeys("3Gljj<CR>");
 	assert.equal(editor.filename, "src/main.ts");
 });
+
+test("rows of the tree are selected and copied as text is, and nothing changes them", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>3GVj");
+	assert.equal(editor.mode, "visual-line");
+	assert.equal(editor.treeFocused, true);
+	// d changes nothing; y copies the rows.
+	editor.feedKeys("d");
+	assert.equal(editor.mode, "visual-line");
+	editor.feedKeys("y");
+	assert.equal(editor.mode, "normal");
+	assert.equal(editor.tree!.selected()?.name, "src");
+	editor.feedKeys("<C-w>l\"0p");
+	assert.deepEqual(editor.lines.slice(1, 3), ["▸ src/", "  package.json"]);
+	// A selection left in the tree ends there, and the pane has none.
+	editor.feedKeys("u<C-w>hvj<C-w>l");
+	assert.equal(editor.mode, "normal");
+	assert.equal(editor.focus, "editor");
+	// yy copies a row.
+	editor.feedKeys("<C-w>hGyy<C-w>lp");
+	assert.equal(editor.lines[1], "  README.md");
+});

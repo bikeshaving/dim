@@ -553,7 +553,8 @@ and the panes.
 
 The tree's rows are a buffer's lines, so the keys that move the cursor,
 count, scroll and search are the editor's: `5j`, `gg`, `G`, `<C-d>`, `}`,
-`n`. An open folder is a fold over what's in it, as a branch is in the
+`n`. Rows are selected and copied as text is (`V`, `y`, `yy`), and nothing
+typed there changes them. An open folder is a fold over what's in it, as a branch is in the
 log. Enter opens a folder or shuts it, `l` opens it, and `h` shuts the
 folder the cursor is in. The fold keys do the same: `zo`, `zc`, `za`,
 `zO` for a folder and all below it, `zM` for every folder shut. A folder
