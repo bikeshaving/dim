@@ -43,10 +43,10 @@ interface State {
 	// Goes up each time git is read again; what was read before is stale.
 	looked?: number;
 	since?: Since;
-	// Whether deleted lines show in place, above where they were.
+	// Whether deleted lines show in place, above where they were, and
+	// whether what hasn't changed is folded away. Until either is said, it's
+	// so in a review and not otherwise.
 	shown?: boolean;
-	// Whether what hasn't changed is folded away. Until it's said, it is
-	// in a review and isn't otherwise.
 	folded?: boolean;
 }
 
@@ -191,6 +191,7 @@ export function git(source: Source): Plugin {
 		};
 
 		const folded = (): boolean => state.folded ?? state.review !== undefined;
+		const shown = (): boolean => state.shown ?? state.review !== undefined;
 
 		const folds = (buffer: Buffer): Array<[number, number]> | undefined => {
 			const found = diff(buffer);
@@ -327,8 +328,9 @@ export function git(source: Source): Plugin {
 						dim.run(`pr ${arg.replace("#", "")}`);
 						return;
 					}
-					// Each review starts with what hasn't changed folded away.
-					state.folded = undefined;
+					// Each review starts with deleted lines in place and what
+					// hasn't changed folded away.
+					state.folded = state.shown = undefined;
 					if (arg === "off") {
 						source.stopReview();
 					} else {
@@ -369,7 +371,7 @@ export function git(source: Source): Plugin {
 				"<C-g>s": () => changes(),
 				"<C-g>b": blame,
 				"<C-g>d": () => {
-					state.shown = !state.shown;
+					state.shown = !shown();
 				},
 				"<C-g>f": () => {
 					state.folded = !folded();
@@ -384,16 +386,16 @@ export function git(source: Source): Plugin {
 				"[c": (buffer, from, count) => step(buffer, from, false, count),
 			},
 
-			rows: (buffer) => (state.shown ? inline(buffer).rows : undefined),
+			rows: (buffer) => (shown() ? inline(buffer).rows : undefined),
 
 			folds,
 
-			marks: (buffer) => (state.shown ? inline(buffer).marks : undefined),
+			marks: (buffer) => (shown() ? inline(buffer).marks : undefined),
 
 			// A deleted line that shows in place needs no sign as well.
 			signs(buffer) {
 				const all = diff(buffer).signs;
-				return state.shown ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
+				return shown() ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
 			},
 
 			// The branch, and what the buffer is compared with when that isn't

@@ -312,7 +312,8 @@ sees it. With no name it picks the remote's main branch. Staging is off
 while it's on, and `:review off` ends it. A review stays on for its branch
 the next time Dim opens there.
 
-In a review, a changed file opens with what hasn't changed folded away,
+In a review, deleted lines show in place without `:diff` being asked for
+(`<C-g>d` hides them), and a changed file opens with what hasn't changed folded away,
 three lines left on each side of every change, as a pull request's page
 shows it. A tinted bar stands for each hidden stretch, with how many lines
 it hides and the class and function the next change is in, like

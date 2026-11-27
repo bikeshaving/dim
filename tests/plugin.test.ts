@@ -411,6 +411,10 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	editor.feedKeys("<Esc>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	assert.deepEqual(editor.foldBar(1), {count: "11 lines", scope: ""});
+	// What the branch deleted shows in place, without :diff being asked for.
+	editor.feedKeys("16G");
+	assert.equal(shown(editor).includes("| as it was"), true);
+	editor.feedKeys("gg");
 
 	// A change inside an opened fold divides it, and the parts stay open.
 	editor.feedKeys("zo5Gx");
