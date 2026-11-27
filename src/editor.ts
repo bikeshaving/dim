@@ -459,6 +459,13 @@ export interface Cmdline {
 // The window the tree's rows are shown in.
 const TREE = 0;
 
+// The keys that open a fold, and what each is to the tree on a folder
+// that's shut.
+const TREE_OPENERS: Record<string, string> = {"l": "o", "<Right>": "o", "zo": "o", "za": "o", "zA": "O", "zO": "O"};
+
+// The fold keys that work in the tree: those that open and shut.
+const TREE_FOLDS = new Set(["zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zm", "zM", "zr", "zR"]);
+
 const INCOMPLETE = Symbol("incomplete");
 // Thrown by a change to text that can't be changed, and caught where the
 // key that asked for it was fed.
@@ -902,7 +909,6 @@ export class Editor {
 			const buffer = new Buffer(0);
 			buffer.page = "Tree";
 			buffer.tabular = true;
-			buffer.foldmethod = "manual";
 			const at = {line: 0, col: 0};
 			this.treeWindow = {id: TREE, buffer, state: {
 				cursor: at, anchor: at, top: 0, left: 0, width: 30, height: 20, paneHeight: 20, lead: 0, want: 0, keepWant: false,
@@ -934,6 +940,7 @@ export class Editor {
 		const tree = this.tree!;
 		return this.withWindow(TREE, () => {
 			this.drawTree();
+			this.settleFolds();
 			const result = run();
 			tree.cursor = Math.max(0, Math.min(tree.rows.length - 1, this.cursor.line));
 			return result;
@@ -1006,6 +1013,15 @@ export class Editor {
 				this.treeDid = undefined;
 				this.normalKey(key);
 				this.settleFolds();
+				// A fold that was shut is a folder shut: its rows go, and are
+				// read again when it's next opened.
+				const shut = this.folds.list.filter((fold) => fold.closed).map((fold) => fold.from);
+				if (shut.length) {
+					tree.cursor = this.cursor.line;
+					tree.close(shut);
+					this.drawTree();
+					this.settleFolds();
+				}
 				this.clampCursor();
 				this.fixView();
 				return this.treeDid;
@@ -4628,6 +4644,17 @@ export class Editor {
 		if (key === "m" || key === "c" || key === "<C-w>") {
 			key += k.next();
 		}
+		// A folder is a fold once it's open, and the fold keys shut it. One
+		// that's shut has nothing under it yet, so the keys that would open
+		// a fold open the folder.
+		const heading = count === undefined ? this.headingKey(key === "o" ? "<CR>" : key) : undefined;
+		if (heading) {
+			return {run: () => this.runFoldCommand(heading, 1)};
+		}
+		const opens = TREE_OPENERS[key];
+		if (opens && tree.shut(this.cursor.line)) {
+			key = opens;
+		}
 		if (TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
 			return {run: () => {
 				tree.cursor = this.cursor.line;
@@ -4640,7 +4667,10 @@ export class Editor {
 			return scroll;
 		}
 		const motion = this.parseMotion(key, k);
-		return motion ? {run: () => this.moveBy(motion, count)} : null;
+		if (motion) {
+			return {run: () => this.moveBy(motion, count)};
+		}
+		return TREE_FOLDS.has(key) ? normalKeys[key](this, {key, k, count, n: count ?? 1, register: undefined}) : null;
 	}
 
 	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
@@ -7858,6 +7888,9 @@ export class Editor {
 
 	// The folds a plugin gives this buffer. Folds made by hand outrank them.
 	private givenFolds(): Folded[] | undefined {
+		if (this.shown === TREE) {
+			return this.tree?.folds();
+		}
 		return this.foldmethod === "manual" ? undefined : this.gather<Folded[]>("folds")[0];
 	}
 
@@ -7901,7 +7934,7 @@ export class Editor {
 				whole,
 				depth: 0,
 				given: true,
-				closed: had ? !opened.some((fold) => fold.from <= from && to <= fold.to) : !open,
+				closed: open === undefined && had ? !opened.some((fold) => fold.from <= from && to <= fold.to) : !open,
 			})));
 			return;
 		}

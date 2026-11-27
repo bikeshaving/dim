@@ -364,3 +364,41 @@ test("the tree's rows are a buffer: counts, motions, search and scrolling are th
 	assert.equal(editor.mode, "normal");
 	assert.equal(editor.treeFocused, true);
 });
+
+test("an open folder is a fold: Enter, h, l and the fold keys open and shut it", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>");
+	const tree = editor.tree!;
+	const name = (): string | undefined => tree.selected()?.name;
+	// l opens a folder that's shut, as zo and Enter do.
+	editor.feedKeys("3Gl");
+	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(tree.folds(), [{from: 2, to: 4, whole: true, open: true}]);
+	editor.feedKeys("jzo");
+	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "package.json", "README.md"]);
+	// h shuts the folder the cursor is in, and leaves the cursor on it.
+	editor.feedKeys("jh");
+	assert.equal(name(), "util");
+	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	// On a file it's the folder the file is in.
+	editor.feedKeys("jh");
+	assert.equal(name(), "src");
+	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+	// Enter opens it and shuts it, as za does.
+	editor.feedKeys("<CR>");
+	assert.equal(labels(editor).length, 5);
+	editor.feedKeys("<CR>");
+	assert.equal(labels(editor).length, 3);
+	editor.feedKeys("zajza");
+	assert.equal(labels(editor).length, 6);
+	// zc shuts the one the cursor is in, and zM all of them.
+	editor.feedKeys("jzc");
+	assert.equal(name(), "util");
+	assert.equal(labels(editor).length, 5);
+	editor.feedKeys("lGzM");
+	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+	assert.equal(name(), "README.md");
+	// Enter on a file still opens it.
+	editor.feedKeys("3Gljj<CR>");
+	assert.equal(editor.filename, "src/main.ts");
+});

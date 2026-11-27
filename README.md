@@ -551,7 +551,15 @@ it. `:treetoggle`, `:treefocus`, `:treeclose`, `:treefind` (show the current
 file), `:treecwd`, and `:treerefresh` work too. `<C-w>w` (or `h`, `l`, `p`) moves between the tree
 and the panes.
 
-In the tree: `o` or Enter opens a file or folder, `go` opens a file but stays
+The tree's rows are a buffer's lines, so the keys that move the cursor,
+count, scroll and search are the editor's: `5j`, `gg`, `G`, `<C-d>`, `}`,
+`n`. An open folder is a fold over what's in it, as a branch is in the
+log. Enter opens a folder or shuts it, `l` opens it, and `h` shuts the
+folder the cursor is in. The fold keys do the same: `zo`, `zc`, `za`,
+`zO` for a folder and all below it, `zM` for every folder shut. A folder
+is read when it's opened, so one that's shut has nothing under it to find.
+
+Besides those: `o` or Enter opens a file or folder, `go` opens a file but stays
 in the tree, `s` opens a file in a new pane beside the current one and `i`
 opens it below (`gs` and `gi` stay in the tree), `O` opens a folder and every folder in it, `x` closes the parent
 folder, `X` closes every folder below. `p` goes to the parent, `P` to the
@@ -562,8 +570,8 @@ root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 Drag the border to resize the sidebar.
 
 `/` searches for a file (see "Finding files"). `n` and `N` repeat the
-file's last search in the tree's names, `*` and `#` find the next row with
-the same name, and counts work as usual.
+file's last search in the tree's rows, and `*` and `#` find the next row
+with the same name.
 
 `ma` adds a file under the row's folder (a name ending in `/` makes a
 folder), `mm` moves or renames, `mc` copies, and `md` deletes. Each puts its

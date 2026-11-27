@@ -1,6 +1,7 @@
 import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
 
 import {Picker, editText, type PickerItem} from "./picker.ts";
+import type {Folded} from "./plugin.ts";
 
 export interface Entry {
 	name: string;
@@ -85,6 +86,8 @@ const HELP = [
 	'go: open file, stay here',
 	's, i: open beside, open below',
 	'O: open folder and all below',
+	'l h: open, close the folder',
+	'zo zc za zM: as folds are',
 	'x: close parent folder',
 	'X: close all folders below',
 	'p: parent    P: root',
@@ -151,6 +154,7 @@ export class FileTree {
 	private list: (path: string) => Entry[];
 	private shown = "";
 	private listed: PickerItem[] = [];
+	private folded: Folded[] | undefined;
 	private placedRoot: string | undefined;
 	private cache = new Map<string, Entry[]>();
 	private outline: OutlineNode | undefined;
@@ -463,6 +467,7 @@ export class FileTree {
 			this.walk(this.root, 0, rows);
 		}
 		this.rows = rows;
+		this.folded = undefined;
 		if (selectedPath !== undefined) {
 			const index = rest ? rows.findIndex((row) => row.kind === "node" && row.node.rest && row.node.path === selectedPath) : -1;
 			this.cursor = index >= 0 ? index : Math.max(this.indexOf(selectedPath), this.rootIndex());
@@ -471,6 +476,54 @@ export class FileTree {
 			this.cursor = index >= 0 ? index : this.rootIndex();
 		}
 		this.fixView();
+	}
+
+	// Whether the row is open over the rows below it.
+	private open(row: TreeRow | undefined): boolean {
+		if (row?.kind !== "node") {
+			return false;
+		}
+		const {node} = row;
+		return node.key !== undefined ? node.expandable === true && this.opened.has(node.key)
+			: node.directory && !node.more && (!this.finding || node.rest === true) && this.expanded.has(node.path);
+	}
+
+	// Whether the row has rows below it that it isn't showing.
+	shut(index: number): boolean {
+		const row = this.rows[index];
+		if (row?.kind !== "node" || this.open(row)) {
+			return false;
+		}
+		const {node} = row;
+		return node.key !== undefined ? node.expandable === true : node.directory && !node.more && (!this.finding || node.rest === true);
+	}
+
+	// Each open row and the rows below it, as a fold: its buffer shuts
+	// them as it does any fold.
+	folds(): Folded[] {
+		return (this.folded ??= this.rows.flatMap((row, from) => {
+			if (row.kind !== "node" || !this.open(row)) {
+				return [];
+			}
+			let to = from;
+			for (let next = this.rows[to + 1]; next?.kind === "node" && next.node.depth > row.node.depth; next = this.rows[to + 1]) {
+				to++;
+			}
+			return to > from ? [{from, to, whole: true, open: true}] : [];
+		}));
+	}
+
+	// Shuts the rows whose folds were shut. What was below them is found
+	// again when they're next opened.
+	close(indexes: number[]): void {
+		for (const index of indexes) {
+			const row = this.rows[index];
+			if (row?.kind === "node") {
+				this.expanded.delete(row.node.path);
+				this.opened.delete(row.node.key ?? "");
+			}
+		}
+		this.rebuild();
 	}
 
 	private outlined(node: OutlineNode, key: string, depth: number, rows: TreeRow[]): void {
