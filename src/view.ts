@@ -9,6 +9,7 @@ import {
 import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
+import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
@@ -1449,7 +1450,7 @@ export function mountView(
 	// Draws the pane: the file in hand, and in a series the ends of the
 	// files before it above and the starts of those after it below.
 	function renderPane(): void {
-		const {above, below} = editor.neighbours();
+		const {above, below} = Series.neighbours(editor);
 		const lead = editor.lead || 0;
 		const all = pane.rowElements;
 		pane.lead = lead;
@@ -1460,7 +1461,7 @@ export function mountView(
 			if (part.named) {
 				nameRow(all[row++], part.path);
 			}
-			editor.withGlimpse(part, () =>
+			Series.withGlimpse(editor, part, () =>
 				renderBuffer(all.slice(row, row + part.rows), false));
 			return row + part.rows;
 		};

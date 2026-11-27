@@ -10,6 +10,7 @@ import check, {read} from "../src/plugins/check.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import github from "../src/plugins/github.ts";
 import {graph, log as logPlugin} from "../src/plugins/log.ts";
+import * as Series from "../src/series.ts";
 
 function editorWith(
 	plugins: Record<string, Plugin>,
@@ -742,7 +743,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	// The first file is 11 rows folded, and the next starts under its name.
 	editor.feedKeys("<Esc>");
 	const glimpsed = (): unknown => {
-		const {above, below} = editor.neighbours();
+		const {above, below} = Series.neighbours(editor);
 		return [above, below].map((parts) =>
 			parts.map(({path, top, rows, named}) => [path, top, rows, named]));
 	};
