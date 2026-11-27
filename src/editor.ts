@@ -83,6 +83,7 @@ import * as Plugging from "./plugging.ts";
 import type {PluginState} from "./plugging.ts";
 import type {Between, Plugged, Row} from "./plugin.ts";
 import * as Screen from "./screen.ts";
+import type {ScreenState} from "./screen.ts";
 import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import type {SidebarState} from "./sidebar.ts";
@@ -924,8 +925,7 @@ export class Editor {
 	tabIndex: number;
 	area: {width: number; height: number};
 	focus: Focus;
-	wrapCache: Map<string, number[]>;
-	screenGoal: {line: number; col: number; offset: number} | undefined;
+	screen: ScreenState;
 	// The mode, and the keys read so far towards a command.
 	mode: Mode;
 	keys: KeyState;
@@ -999,7 +999,7 @@ export class Editor {
 		this.tabIndex = 0;
 		this.area = {width: 80, height: 24};
 		this.focus = "editor";
-		this.wrapCache = new Map<string, number[]>();
+		this.screen = {wrapCache: new Map<string, number[]>(), goal: undefined};
 		this.mode = "normal";
 		this.keys = {
 			pending: [],

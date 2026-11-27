@@ -14,6 +14,11 @@ import {
 	wrapText,
 } from "./text.ts";
 
+export interface ScreenState {
+	wrapCache: Map<string, number[]>;
+	goal: {line: number; col: number; offset: number} | undefined;
+}
+
 export function gutterWidth(editor: Editor): number {
 	if (
 		editor.tabular || (!editor.options.number && !editor.options.relativenumber)
@@ -272,13 +277,13 @@ export function wrapStarts(editor: Editor, line: number): number[] {
 	const width = textWidth(editor);
 	const {tabstop} = editor.options;
 	const key = `${width}\u0000${tabstop}\u0000${text}`;
-	let starts = editor.wrapCache.get(key);
+	let starts = editor.screen.wrapCache.get(key);
 	if (!starts) {
 		starts = wrapText(text, width, tabstop);
-		if (editor.wrapCache.size > 4096) {
-			editor.wrapCache.clear();
+		if (editor.screen.wrapCache.size > 4096) {
+			editor.screen.wrapCache.clear();
 		}
-		editor.wrapCache.set(key, starts);
+		editor.screen.wrapCache.set(key, starts);
 	}
 	return starts;
 }
@@ -464,7 +469,7 @@ export function screenStep(
 	let line = p.line;
 	let part = partOf(editor, line, p.col);
 	const here = editor.lines[line];
-	const goal = editor.screenGoal;
+	const goal = editor.screen.goal;
 	const offset = goal && goal.line === p.line && goal.col === p.col
 		? goal.offset
 		: displayCol(here, p.col, tabstop) -
@@ -503,7 +508,7 @@ export function screenStep(
 		starts[part],
 		Math.min(end, colFromDisplay(text, base + offset, tabstop)),
 	);
-	editor.screenGoal = {line, col, offset};
+	editor.screen.goal = {line, col, offset};
 	return {line, col};
 }
 
