@@ -2466,6 +2466,9 @@ export class Editor {
 		}
 		this.want = 0;
 		this.fixView();
+		// The message line says which file this is now.
+		const series = this.seriesHere;
+		this.info(`"${path}" ${this.lines.length} line${this.lines.length === 1 ? "" : "s"}, ${series.indexOf(path) + 1} of ${series.length}`);
 	}
 
 	// A key that would stop at the end of a file in a series goes on into

@@ -35,7 +35,8 @@ const STYLE = `
 	.row { white-space: pre; height: 1lh; overflow: hidden; }
 	.row.folded { font-weight: lighter; }
 	.row.bar { background-color: #1c2b41; color: #8b949e; }
-	.row.filename { background-color: #3a3a3a; font-weight: bold; }
+	.row.filename { background-color: #264f78; color: #ffffff; font-weight: bold; }
+	.row.filename .count { color: #c6d8ea; font-weight: normal; }
 	.row.cursorline { background-color: #303030; }
 	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
@@ -181,7 +182,8 @@ const STYLE = `
 		.row.ghost, .row.ghost .nr { color: #b04a50; }
 		.row.cursorline { background-color: #e4e4e4; }
 		.row.bar { background-color: #ddf4ff; color: #57606a; }
-		.row.filename { background-color: #d0d0d0; }
+		.row.filename { background-color: #b6d6f5; color: #000000; }
+		.row.filename .count { color: #3b5670; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
 		::highlight(dim-git-changed) { color: #875f00; }
@@ -1104,13 +1106,16 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 		}
 	}
 
-	// A row that names the file under it, where a pane shows several.
+	// A row that names the file under it, where a pane shows several, and
+	// says which of them it is. With no name it's an empty row.
 	function nameRow(rowElement: HTMLElement | undefined, path: string): void {
-		const key = `name\u0000${path}`;
+		const series = editor.seriesHere;
+		const place = path ? `${series.indexOf(path) + 1} of ${series.length}` : "";
+		const key = `name\u0000${path}\u0000${place}`;
 		if (rowElement && pane.rowState.get(rowElement)?.key !== key) {
 			setMarks(rowElement, undefined, []);
-			setClass(rowElement, "row filename");
-			rowElement.replaceChildren(span(path || " ", ""));
+			setClass(rowElement, path ? "row filename" : "row");
+			rowElement.replaceChildren(span(path ? ` ${path}  ` : " ", ""), ...(path ? [span(place, "count")] : []));
 			pane.rowState.set(rowElement, {key, row: undefined});
 		}
 	}
@@ -1138,7 +1143,7 @@ export function mountView(term: TermDOM, editor: Editor, signal?: AbortSignal): 
 			for (const part of above) {
 				row = glimpse(Math.max(0, row), part);
 			}
-			nameRow(all[lead - 1], editor.displayName);
+			nameRow(all[lead - 1], editor.filename ?? editor.page ?? "");
 		}
 		let row = lead + pane.screen.filter((each) => each.line <= editor.last).length;
 		for (const part of below) {

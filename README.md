@@ -338,7 +338,9 @@ Under the last line of each comes the name of the next and then its text,
 and above the first line of each, as you scroll up, the end of the one
 before. `j`, `k`, `<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one
 into the next without the pane jumping, and `]f` and `[f` go straight to the
-next file and the last. The cursor is always in a real file, so everything
+next file and the last. Each name is a bar across the pane that says which
+of the files it is (`3 of 7`), and the message line says the same of the
+file the cursor goes into. The cursor is always in a real file, so everything
 that works in a file works here; `gg`, `G`, and a search stay inside it.
 
 Beside the file's name, the status line says what the buffer is compared

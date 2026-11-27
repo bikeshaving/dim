@@ -497,6 +497,8 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	assert.equal(editor.filename, "b.txt");
 	assert.deepEqual(editor.cursor, {line: 0, col: 0});
 	assert.equal(editor.lead, 12);
+	// The message line says which file it is now.
+	assert.equal(editor.message?.text, '"b.txt" 3 lines, 2 of 2');
 	assert.equal(editor.height, 11);
 	assert.deepEqual(glimpsed(), [[["a.txt", 0, 11, false]], []]);
 
@@ -504,6 +506,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	editor.feedKeys("k");
 	assert.equal(editor.filename, "a.txt");
 	assert.equal(editor.cursor.line, 19);
+	assert.equal(editor.message?.text, '"a.txt" 30 lines, 1 of 2');
 	assert.equal(editor.lead, 0);
 	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
 
