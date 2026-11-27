@@ -240,7 +240,7 @@ test("search", () => {
 	assert.deepEqual(edit("a(b) a(c)", "/a(c<CR>").cursor, {line: 0, col: 5});
 	assert.deepEqual(edit("ab abc", "/\\<abc\\><CR>").cursor, {line: 0, col: 3});
 	const missing = edit("foo", "/zzz<CR>");
-	assert.equal(missing.message?.text, "E486: Pattern not found: zzz");
+	assert.equal(missing.ui.message?.text, "E486: Pattern not found: zzz");
 });
 
 test("substitute", () => {
@@ -272,11 +272,11 @@ test("ex commands", () => {
 	assert.equal(editor.options.number, true);
 	assert.equal(editor.options.tabstop, 4);
 	assert.equal(
-		edit("a", ":set bogus<CR>").message?.text,
+		edit("a", ":set bogus<CR>").ui.message?.text,
 		"E518: Unknown option: bogus",
 	);
 	assert.equal(
-		edit("a", ":frob<CR>").message?.text,
+		edit("a", ":frob<CR>").ui.message?.text,
 		"E492: Not an editor command: frob",
 	);
 });
@@ -286,12 +286,12 @@ test("files: write, quit and edit", () => {
 	const editor = new Editor(host);
 	editor.open("a.txt");
 	assert.deepEqual(editor.lines, ["one", "two"]);
-	assert.equal(editor.message?.text, '"a.txt" 2L, 8B');
+	assert.equal(editor.ui.message?.text, '"a.txt" 2L, 8B');
 
 	editor.feedKeys("x:q<CR>");
 	assert.equal(host.quitCount, 0);
 	assert.equal(
-		editor.message?.text,
+		editor.ui.message?.text,
 		"E37: No write since last change (add ! to override)",
 	);
 
@@ -318,14 +318,14 @@ test("files: write, quit and edit", () => {
 	editor.feedKeys(":w a.txt.bak<CR>");
 	assert.equal(host.files.get("a.txt.bak"), "e\ntwo\n");
 	editor.feedKeys(":w a.txt.bak<CR>");
-	assert.equal(editor.message?.text, "E13: File exists (add ! to override)");
+	assert.equal(editor.ui.message?.text, "E13: File exists (add ! to override)");
 });
 
 test("files: new files, no name and line endings", () => {
 	const host = fakeHost({"dos.txt": "a\r\nb\r\n", "noeol.txt": "a\nb"});
 	const editor = new Editor(host);
 	editor.feedKeys(":w<CR>");
-	assert.equal(editor.message?.text, "E32: No file name");
+	assert.equal(editor.ui.message?.text, "E32: No file name");
 	editor.feedKeys("ihi<Esc>:w new.txt<CR>");
 	assert.equal(host.files.get("new.txt"), "hi\n");
 	assert.equal(editor.filename, "new.txt");
@@ -340,7 +340,7 @@ test("files: new files, no name and line endings", () => {
 	assert.equal(host.files.get("noeol.txt"), "ax\nb");
 
 	editor.open("missing.txt");
-	assert.equal(editor.message?.text, '"missing.txt" [New]');
+	assert.equal(editor.ui.message?.text, '"missing.txt" [New]');
 });
 
 test("registers and macros", () => {
@@ -569,10 +569,10 @@ test("gd goes to the definition in the same file and <C-o> comes back", async ()
 		async () => [{path: "a.ts", line: 2, col: 1}],
 	);
 	editor.feedKeys("jgd");
-	assert.equal(editor.message?.text, "Looking for the definition...");
+	assert.equal(editor.ui.message?.text, "Looking for the definition...");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
-	assert.equal(editor.message, undefined);
+	assert.equal(editor.ui.message, undefined);
 	assert.equal(redraws(), 1);
 	editor.feedKeys("<C-o>");
 	assert.deepEqual(editor.cursor, {line: 1, col: 0});
@@ -603,8 +603,8 @@ test("with nohidden, gd will not leave a file with unsaved changes", async () =>
 	editor.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
 	assert.equal(editor.filename, "a.ts");
-	assert.equal(editor.message?.error, true);
-	assert.equal(editor.message?.text.startsWith("E37"), true);
+	assert.equal(editor.ui.message?.error, true);
+	assert.equal(editor.ui.message?.text.startsWith("E37"), true);
 });
 
 test("gd ignores an answer after the cursor has moved", async () => {
@@ -615,21 +615,21 @@ test("gd ignores an answer after the cursor has moved", async () => {
 	editor.feedKeys("gdj");
 	await new Promise((done) => setImmediate(done));
 	assert.equal(editor.cursor.line, 1);
-	assert.equal(editor.message, undefined);
+	assert.equal(editor.ui.message, undefined);
 });
 
 test("gd reports no definition, a failure, and a missing host", async () => {
 	const none = lspEditor({"a.ts": "one\n"}, async () => []).editor;
 	none.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(none.message?.text, "No definition found");
+	assert.equal(none.ui.message?.text, "No definition found");
 	const failed = lspEditor({"a.ts": "one\n"}, async () => {
 		throw new Error("Language server not found");
 	}).editor;
 	failed.feedKeys("gd");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(failed.message?.text, "Language server not found");
-	assert.equal(edit("one", "gd").message?.error, true);
+	assert.equal(failed.ui.message?.text, "Language server not found");
+	assert.equal(edit("one", "gd").ui.message?.error, true);
 });
 
 test("gd opens a closed fold it lands in", async () => {
@@ -665,10 +665,10 @@ test("K opens a popup with the docs and any key closes it", async () => {
 	editor.host.hover = async () => "docs";
 	editor.feedKeys("K");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.popup, "docs");
+	assert.equal(editor.ui.popup, "docs");
 	editor.feedKeys("<Esc>");
-	assert.equal(editor.popup, undefined);
-	assert.equal(editor.message, undefined);
+	assert.equal(editor.ui.popup, undefined);
+	assert.equal(editor.ui.message, undefined);
 });
 
 test("K includes the errors on the line", async () => {
@@ -679,7 +679,7 @@ test("K includes the errors on the line", async () => {
 	]);
 	editor.feedKeys("K");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.popup, "**error:** bad");
+	assert.equal(editor.ui.popup, "**error:** bad");
 });
 
 const shown = (dim: Editor): string[] => dim.sidebar.tree!.rows.flatMap((row) =>
@@ -741,7 +741,7 @@ test(":refs shows imports faint, and files that only import after those that use
 			"faint 3  one,",
 		],
 	);
-	assert.equal(editor.message?.text, "2 uses, 2 imports");
+	assert.equal(editor.ui.message?.text, "2 uses, 2 imports");
 });
 
 test(":refs with a name asks about that word, and :refs alone about the cursor's", async () => {
@@ -760,7 +760,7 @@ test(":refs with a name asks about that word, and :refs alone about the cursor's
 	assert.deepEqual(asked, [[1, 0], [0, 0]]);
 	assert.equal(editor.sidebar.tree?.field, ":refs one");
 	editor.feedKeys("<Esc><C-w>l:Refs three<CR>");
-	assert.equal(editor.message?.text, "three isn't in this file");
+	assert.equal(editor.ui.message?.text, "three isn't in this file");
 });
 
 test("a list in the tree follows the root up and down", async () => {
@@ -893,7 +893,7 @@ test("<M-i> back past the first step returns to normal mode", () => {
 });
 
 test("<M-o> says when a file has no tree", () => {
-	assert.equal(edit("a", "<M-o>").message?.error, true);
+	assert.equal(edit("a", "<M-o>").ui.message?.error, true);
 });
 
 test(":! runs a shell command, filters lines through one, and :r reads its output", () => {
@@ -918,7 +918,7 @@ test(":! runs a shell command, filters lines through one, and :r reads its outpu
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
 	editor.feedKeys(":2,3!nope<CR>");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
-	assert.equal(editor.message?.text, "sh: nope: not found");
+	assert.equal(editor.ui.message?.text, "sh: nope: not found");
 	editor.feedKeys("u");
 	assert.deepEqual(editor.lines, ["c", "b", "a"]);
 	editor.feedKeys(":r !date<CR>");
@@ -953,7 +953,7 @@ test(":g and :v run a command on matching lines", () => {
 	]);
 	const editor = edit("a1\nb\na2", ":g/a/d<CR>u");
 	assert.deepEqual(editor.lines, ["a1", "b", "a2"]);
-	assert.match(edit("a", ":g/zzz/d<CR>").message?.text ?? "", /E486/);
+	assert.match(edit("a", ":g/zzz/d<CR>").ui.message?.text ?? "", /E486/);
 });
 
 test(":sort, :m, :t and :normal work on line ranges", () => {
@@ -988,9 +988,9 @@ test(":sort, :m, :t and :normal work on line ranges", () => {
 	).lines, ["ax", "bx", "cx"]);
 	assert.deepEqual(edit("a\nb\nc", ":2,3normal dd<CR>").lines, ["a"]);
 	const editor = edit("a\nb", "yyma:registers<CR>");
-	assert.match(editor.popup ?? "", /"0 {3}a$/m);
+	assert.match(editor.ui.popup ?? "", /"0 {3}a$/m);
 	editor.feedKeys("<Esc>:marks<CR>");
-	assert.match(editor.popup ?? "", / a {6}1 {4}0 a/);
+	assert.match(editor.ui.popup ?? "", / a {6}1 {4}0 a/);
 });
 
 test("gc comments lines out and back in, in the file's own style", () => {
@@ -1041,7 +1041,7 @@ test("it and at select a tag pair, and d/ deletes up to a match", () => {
 test("<C-n> and <C-p> complete the word being typed from the buffer, nearest first", () => {
 	const editor = edit("format formula\nx\nfortune", "jA fo<C-n>");
 	assert.equal(editor.lines[1], "x format");
-	assert.equal(editor.popup, "```menu\n> format\n  formula\n  fortune\n```");
+	assert.equal(editor.ui.popup, "```menu\n> format\n  formula\n  fortune\n```");
 	editor.feedKeys("<C-n>");
 	assert.equal(editor.lines[1], "x formula");
 	editor.feedKeys("<C-n><C-n>");
@@ -1053,7 +1053,7 @@ test("<C-n> and <C-p> complete the word being typed from the buffer, nearest fir
 	editor.feedKeys("u");
 	assert.equal(editor.lines[1], "x");
 	assert.equal(
-		edit("abc", "Azz<C-n>").message?.text,
+		edit("abc", "Azz<C-n>").ui.message?.text,
 		"No word to complete with",
 	);
 });
@@ -1100,7 +1100,7 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	editor.fileChanged("a.txt", "other\n");
 	assert.deepEqual(editor.lines, ["one", "two"]);
 	assert.match(
-		editor.message?.text ?? "",
+		editor.ui.message?.text ?? "",
 		/changed on disk and has unsaved changes/,
 	);
 });
@@ -1140,8 +1140,8 @@ test("| runs commands one after another, and stops at the first that fails", () 
 test("ex addresses take a search, and more commands run on lines", () => {
 	assert.deepEqual(edit("a\nb\nc\nd", ":/c/d<CR>").lines, ["a", "b", "d"]);
 	assert.deepEqual(edit("a\nb\nc\nd", ":/b/,/c/d<CR>").lines, ["a", "d"]);
-	assert.equal(edit("a\nb\nc", ":=<CR>").message?.text, "3");
-	assert.equal(edit("a\nb\nc", ":2p<CR>").message?.text, "b");
+	assert.equal(edit("a\nb\nc", ":=<CR>").ui.message?.text, "3");
+	assert.equal(edit("a\nb\nc", ":2p<CR>").ui.message?.text, "b");
 	assert.deepEqual(edit("  a", ":center 9<CR>").lines, ["    a"]);
 	assert.deepEqual(edit("a", ":right 4<CR>").lines, ["   a"]);
 	assert.deepEqual(edit("   a", ":left<CR>").lines, ["a"]);
@@ -1172,7 +1172,7 @@ test("ex addresses take a search, and more commands run on lines", () => {
 		edit("a\nb", ":set nocompatible mouse=a tw=40<CR>:2d<CR>").lines,
 		["a"],
 	);
-	assert.deepEqual(edit("a\nb", "yy:@\"<CR>").message?.error, true);
+	assert.deepEqual(edit("a\nb", "yy:@\"<CR>").ui.message?.error, true);
 	assert.deepEqual(edit("2d\nb\nc", "yy:@\"<CR>").lines, ["2d", "c"]);
 });
 
@@ -1232,7 +1232,7 @@ test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find",
 	editor.feedKeys(":cd<CR>");
 	assert.equal(cwd, "/home/me");
 	editor.feedKeys(":cd /work<CR>:source init<CR>");
-	assert.match(editor.message?.text ?? "", /init line 3: E492/);
+	assert.match(editor.ui.message?.text ?? "", /init line 3: E492/);
 	assert.equal(editor.options.textwidth, 30);
 	editor.feedKeys(":autocmd BufWritePre *.txt %s/one/1/e<CR>:w<CR>");
 	assert.equal(host.files.get("b.txt"), "1\ntwo\n");
@@ -1455,7 +1455,10 @@ test("history, places and undo come back in the next run", () => {
 	second.feedKeys(":<Up>");
 	assert.equal(second.command.line.text, "set undofile");
 	second.feedKeys("<Esc><C-r>:diff opened<CR>");
-	assert.equal(second.message?.text, "0 changes since the file as it opened");
+	assert.equal(
+		second.ui.message?.text,
+		"0 changes since the file as it opened",
+	);
 	files.set("a.txt", "changed\n");
 	const third = make();
 	third.feedKeys(":set undofile<CR>");
@@ -1484,7 +1487,7 @@ test("the completion menu: language server, lines, files, and following the typi
 	await new Promise((done) => setTimeout(done, 0));
 	assert.equal(editor.lines[1], "valueOf");
 	assert.match(
-		editor.popup ?? "",
+		editor.ui.popup ?? "",
 		/> valueOf {2}method\n {2}value {2}variable/,
 	);
 	editor.feedKeys("<C-n>");
@@ -1499,13 +1502,13 @@ test("the completion menu: language server, lines, files, and following the typi
 	editor.feedKeys("o./a<C-x><C-f><C-n><Esc>");
 	assert.equal(editor.lines[3], "./about/");
 	editor.feedKeys(":set autocomplete<CR>ova");
-	assert.match(editor.popup ?? "", / {2}value/);
+	assert.match(editor.ui.popup ?? "", / {2}value/);
 	assert.equal(editor.lines[4], "va");
 	editor.feedKeys("<C-n><Esc>");
 	assert.equal(editor.lines[4], "value");
 	editor.feedKeys("of(<C-s>");
 	await new Promise((done) => setTimeout(done, 0));
-	assert.match(editor.popup ?? "", /f\(a: number\)/);
+	assert.match(editor.ui.popup ?? "", /f\(a: number\)/);
 	editor.feedKeys("<Esc>");
 	assert.equal(editor.mode, "normal");
 });
@@ -1526,7 +1529,7 @@ test("patterns: very magic, \\zs and \\ze, counts, look-arounds and classes", ()
 
 test(":s flags: c asks at each match, n counts, e keeps quiet; \\u and \\U change case", () => {
 	const editor = edit("a a a\na", ":%s/a/b/gc<CR>");
-	assert.match(editor.message?.text ?? "", /replace with b/);
+	assert.match(editor.ui.message?.text ?? "", /replace with b/);
 	editor.feedKeys("yny");
 	assert.deepEqual(editor.lines, ["b a b", "a"]);
 	editor.feedKeys("q");
@@ -1536,10 +1539,10 @@ test(":s flags: c asks at each match, n counts, e keeps quiet; \\u and \\U chang
 	editor.feedKeys(":%s/a/b/gc<CR>na");
 	assert.deepEqual(editor.lines, ["a b b", "b"]);
 	assert.equal(
-		edit("a a\na", ":%s/a//gn<CR>").message?.text,
+		edit("a a\na", ":%s/a//gn<CR>").ui.message?.text,
 		"3 matches on 2 lines",
 	);
-	assert.equal(edit("a", ":s/x/y/e<CR>").message, undefined);
+	assert.equal(edit("a", ":s/x/y/e<CR>").ui.message, undefined);
 	check("hello world", ":s/\\w\\+/\\u&/g<CR>", "Hello World");
 	check(
 		"hello world",

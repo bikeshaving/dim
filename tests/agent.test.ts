@@ -58,14 +58,14 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 	const {dim, written} = editor(t);
 	dim.feedKeys("x:Agent make it loud<CR>");
 	assert.equal(dim.windowCount, 2);
-	await until(() => dim.picker !== undefined);
-	assert.equal(dim.picker?.title, "Allow? Edit a.txt");
-	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), [
+	await until(() => dim.ui.picker !== undefined);
+	assert.equal(dim.ui.picker?.title, "Allow? Edit a.txt");
+	assert.deepEqual(dim.ui.picker?.matches.map((match) => match.item.label), [
 		"Allow",
 		"Reject",
 	]);
 	dim.feedKeys("<CR>");
-	await until(() => dim.message?.text === "The agent is done");
+	await until(() => dim.ui.message?.text === "The agent is done");
 	assert.deepEqual(dim.lines, ["UIET WORDS"]);
 	assert.equal(written["a.txt"], "UIET WORDS\n");
 	assert.equal(dim.modified, false);
@@ -87,15 +87,15 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 		"Bye.",
 	]);
 	dim.feedKeys(":w<CR>");
-	assert.match(dim.message?.text ?? "", /E382/);
+	assert.match(dim.ui.message?.text ?? "", /E382/);
 });
 
 test("closing the permission list refuses, and the agent reports the step as failed", async (t) => {
 	const {dim, written} = editor(t);
 	dim.feedKeys(":agent make it loud<CR>");
-	await until(() => dim.picker !== undefined);
+	await until(() => dim.ui.picker !== undefined);
 	dim.feedKeys("<Esc>");
-	await until(() => dim.message?.text === "The agent is done");
+	await until(() => dim.ui.message?.text === "The agent is done");
 	assert.deepEqual(dim.lines, ["quiet words"]);
 	assert.deepEqual(written, {});
 	dim.feedKeys("<C-w>l");

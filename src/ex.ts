@@ -225,7 +225,7 @@ export const commands: Record<string, Command> = {
 				lines.join("\n") + "\n",
 			);
 			if (out?.length) {
-				editor.popup = ["```", ...out, "```"].join("\n");
+				editor.ui.popup = ["```", ...out, "```"].join("\n");
 			}
 			return;
 		}
@@ -436,13 +436,13 @@ export const commands: Record<string, Command> = {
 	},
 
 	messages(editor) {
-		editor.popup = editor.messageLog.length
-			? ["```", ...editor.messageLog, "```"].join("\n")
+		editor.ui.popup = editor.ui.messageLog.length
+			? ["```", ...editor.ui.messageLog, "```"].join("\n")
 			: "No messages yet";
 	},
 
 	history(editor, {arg}) {
-		editor.popup = [
+		editor.ui.popup = [
 			"```",
 			...editor.command.history[arg.startsWith("/") || arg.startsWith("s")
 				? "/"
@@ -502,7 +502,7 @@ export const commands: Record<string, Command> = {
 		if (rows.length === 1) {
 			editor.info(rows[0]);
 		} else {
-			editor.popup = ["```", ...rows, "```"].join("\n");
+			editor.ui.popup = ["```", ...rows, "```"].join("\n");
 		}
 		editor.cursor = {line: to, col: firstNonBlank(editor.lines[to])};
 	},
@@ -594,7 +594,7 @@ export const commands: Record<string, Command> = {
 					"E183: User defined commands must start with an uppercase letter",
 				);
 			} else {
-				editor.popup = [
+				editor.ui.popup = [
 					"```",
 					...[...editor.ex.userCommands].map(([key, value]) =>
 						`${key}  ${value}`,
@@ -891,7 +891,7 @@ export const commands: Record<string, Command> = {
 				);
 			}
 		});
-		editor.popup = ["```", ...rows, "```"].join("\n");
+		editor.ui.popup = ["```", ...rows, "```"].join("\n");
 	},
 
 	set(editor, {arg}) {
@@ -1140,7 +1140,7 @@ export const commands: Record<string, Command> = {
 			.map(([name, register]) =>
 				`${register.linewise ? "l" : "c"}  "${name}   ${register.text.replaceAll("\n", "^J").slice(0, 60)}`,
 			);
-		editor.popup = ["```", "Type Name Content", ...rows, "```"].join("\n");
+		editor.ui.popup = ["```", "Type Name Content", ...rows, "```"].join("\n");
 	},
 
 	marks(editor) {
@@ -1149,14 +1149,15 @@ export const commands: Record<string, Command> = {
 			.map(([name, mark]) =>
 				` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.lines[mark.line] ?? "").trim().slice(0, 50)}`,
 			);
-		editor.popup = ["```", "mark   line  col text", ...rows, "```"].join("\n");
+		editor.ui.popup =
+			["```", "mark   line  col text", ...rows, "```"].join("\n");
 	},
 
 	jumps(editor) {
 		const rows = editor.jumps.map((jump, index) =>
 			`${index === editor.jumpIndex ? ">" : " "}${String(Math.abs(editor.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`,
 		);
-		editor.popup = [
+		editor.ui.popup = [
 			"```",
 			"jump   line  col file",
 			...rows,

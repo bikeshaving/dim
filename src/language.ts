@@ -50,7 +50,7 @@ export function askServer<T>(
 	}
 	const {line, col} = editor.cursor;
 	const waiting = {text, error: false};
-	editor.message = waiting;
+	editor.ui.message = waiting;
 	const stillHere = (): boolean =>
 		editor.filename === filename &&
 		editor.revision === revision &&
@@ -58,8 +58,8 @@ export function askServer<T>(
 		editor.cursor.line === line &&
 		editor.cursor.col === col;
 	const finish = (action: () => void): void => {
-		if (editor.message === waiting) {
-			editor.message = undefined;
+		if (editor.ui.message === waiting) {
+			editor.ui.message = undefined;
 		}
 		if (stillHere()) {
 			action();

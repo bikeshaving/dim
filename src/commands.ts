@@ -61,9 +61,9 @@ export function ex(editor: Editor, input: string): void {
 	}
 	const parts = input.split(/(?<!\\)\|/);
 	for (const part of parts) {
-		editor.message = undefined;
+		editor.ui.message = undefined;
 		exOne(editor, part);
-		if ((editor.message as Message | undefined)?.error) {
+		if ((editor.ui.message as Message | undefined)?.error) {
 			return;
 		}
 	}
@@ -81,14 +81,14 @@ export function source(editor: Editor, path: string): string | undefined {
 		if (!line.trim() || line.trimStart().startsWith('"')) {
 			return;
 		}
-		editor.message = undefined;
+		editor.ui.message = undefined;
 		ex(editor, line);
-		const said = editor.message as Message | undefined;
+		const said = editor.ui.message as Message | undefined;
 		if (said?.error) {
 			failed ??= `${path} line ${index + 1}: ${said.text}`;
 		}
 	});
-	editor.message = undefined;
+	editor.ui.message = undefined;
 	return failed;
 }
 
@@ -384,9 +384,9 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 	editor.info(
 		`"${path}" ${isNew ? "[New] " : ""}${editor.lines.length}L, ${byteLength(text)}B written`,
 	);
-	const said = editor.message;
+	const said = editor.ui.message;
 	fire(editor, "BufWritePost", path);
-	editor.message = said;
+	editor.ui.message = said;
 	return true;
 }
 
@@ -473,7 +473,7 @@ export function abbreviate(editor: Editor, name: string, arg: string): boolean {
 	} else if (from && to) {
 		editor.insert.abbreviations.set(from, to);
 	} else {
-		editor.popup = [
+		editor.ui.popup = [
 			"```",
 			...[...editor.insert.abbreviations].map(([key, value]) =>
 				`${key}  ${value}`,
@@ -528,7 +528,7 @@ export function listCommand(
 		Sidebar.closeTree(editor);
 		return true;
 	} else if (is("list", name[0] === "c" ? 1 : 2)) {
-		editor.popup = [
+		editor.ui.popup = [
 			"```",
 			...places.map((item, index) =>
 				`${index === editor.ex.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${editor.displayPath(item.path!)}:${item.label}`,

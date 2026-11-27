@@ -67,9 +67,9 @@ test(":bn and :bp go around the list, and :b finds a buffer by part of its name"
 	dim.feedKeys(":b b.t<CR>");
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys(":b txt<CR>");
-	assert.match(dim.message?.text ?? "", /E93/);
+	assert.match(dim.ui.message?.text ?? "", /E93/);
 	dim.feedKeys(":b zzz<CR>");
-	assert.match(dim.message?.text ?? "", /E94/);
+	assert.match(dim.ui.message?.text ?? "", /E94/);
 });
 
 test("unsaved changes stay in their buffer when you leave it, and quitting asks about them", () => {
@@ -82,12 +82,12 @@ test("unsaved changes stay in their buffer when you leave it, and quitting asks 
 	]);
 	dim.feedKeys(":q<CR>");
 	assert.equal(quits.length, 0);
-	assert.match(dim.message?.text ?? "", /E162.*a\.txt/);
+	assert.match(dim.ui.message?.text ?? "", /E162.*a\.txt/);
 	// The buffer that stopped it is the one in hand now.
 	assert.equal(dim.filename, "a.txt");
 	dim.feedKeys(":ls<CR>");
-	assert.match(dim.popup ?? "", /1 %a \+ "a\.txt"/);
-	assert.match(dim.popup ?? "", /2 #h {3}"b\.txt"/);
+	assert.match(dim.ui.popup ?? "", /1 %a \+ "a\.txt"/);
+	assert.match(dim.ui.popup ?? "", /2 #h {3}"b\.txt"/);
 	dim.feedKeys(":wqa<CR>");
 	assert.deepEqual(written, ["a.txt"]);
 	assert.equal(dim.filename, "a.txt");
@@ -97,7 +97,7 @@ test("unsaved changes stay in their buffer when you leave it, and quitting asks 
 test(":bd removes a buffer and shows another, but not when it has unsaved changes", () => {
 	const {dim} = editor();
 	dim.feedKeys(":e b.txt<CR>x:bd<CR>");
-	assert.match(dim.message?.text ?? "", /E89/);
+	assert.match(dim.ui.message?.text ?? "", /E89/);
 	dim.feedKeys(":bd!<CR>");
 	assert.deepEqual(names(dim), ["a.txt"]);
 	assert.equal(dim.filename, "a.txt");
@@ -147,10 +147,10 @@ test(":q in a tab's last pane closes the tab, and :tabclose won't close the last
 	assert.equal(dim.filename, "a.txt");
 	assert.equal(Tabs.tabLabels(dim)[0].modified, false);
 	dim.feedKeys(":tabclose<CR>");
-	assert.match(dim.message?.text ?? "", /E784/);
+	assert.match(dim.ui.message?.text ?? "", /E784/);
 	dim.feedKeys(":q<CR>");
 	assert.equal(quits.length, 0);
-	assert.match(dim.message?.text ?? "", /E162.*b\.txt/);
+	assert.match(dim.ui.message?.text ?? "", /E162.*b\.txt/);
 });
 
 test("<C-w>T moves a pane to a new tab, and :tabmove and :tabonly rearrange tabs", () => {
@@ -188,13 +188,13 @@ test("% and # in a file name stand for the current and previous file, with :h, :
 	dim.feedKeys(":vsplit #<CR>");
 	assert.equal(dim.filename, "src/c.txt");
 	dim.feedKeys("x:e %<CR>");
-	assert.match(dim.message?.text ?? "", /E37/);
+	assert.match(dim.ui.message?.text ?? "", /E37/);
 	dim.feedKeys(":e! %<CR>");
 	assert.deepEqual(dim.lines, ["c1"]);
 	dim.feedKeys(":w \\%<CR>");
 	assert.equal(written.at(-1), "%");
 	dim.feedKeys(":tabnew<CR>:e %<CR>");
-	assert.match(dim.message?.text ?? "", /E499/);
+	assert.match(dim.ui.message?.text ?? "", /E499/);
 });
 
 test("each buffer keeps its own text, history and marks, whichever is in hand", () => {

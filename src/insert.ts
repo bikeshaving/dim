@@ -68,7 +68,7 @@ export function startInsert(
 	editor.insert.count = count;
 	editor.insert.prelude = prelude;
 	editor.insert.block = undefined;
-	editor.message = undefined;
+	editor.ui.message = undefined;
 }
 
 export function insertKey(editor: Editor, key: string): void {
@@ -301,7 +301,7 @@ export function showMenu(editor: Editor): void {
 				70,
 			),
 		);
-	editor.popup = ["```menu", ...rows, "```"].join("\n");
+	editor.ui.popup = ["```menu", ...rows, "```"].join("\n");
 	editor.insert.menuShown = true;
 }
 
@@ -474,7 +474,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 			);
 			showMenu(editor);
 		} else if (items.length) {
-			editor.message = undefined;
+			editor.ui.message = undefined;
 			startCompletion(editor, items, prefix);
 			stepCompletion(editor, 1);
 			editor.commitStep();
@@ -569,7 +569,7 @@ export function insertEdit(editor: Editor, key: string): void {
 		if (key === "<C-e>") {
 			stepCompletion(editor, state.items.length - state.index);
 			editor.insert.completion = undefined;
-			editor.popup = undefined;
+			editor.ui.popup = undefined;
 			return;
 		}
 	}
@@ -601,7 +601,7 @@ export function insertEdit(editor: Editor, key: string): void {
 					return;
 				}
 				if (text) {
-					editor.popup = text;
+					editor.ui.popup = text;
 					editor.insert.menuShown = true;
 				} else {
 					editor.info("Not inside a call the server knows");

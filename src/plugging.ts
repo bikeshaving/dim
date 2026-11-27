@@ -491,7 +491,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 		say: (text) => editor.info(text),
 		fail: (text) => editor.error(text),
 		show: (text) => {
-			editor.popup = text;
+			editor.ui.popup = text;
 		},
 		cursor: () => ({...editor.cursor}),
 		go: ({path, line, col}) => {

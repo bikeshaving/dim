@@ -57,7 +57,7 @@ export function startCmdline(
 	editor.command.count = undefined;
 	editor.command.historyIndex =
 		editor.command.history[type === ":" ? ":" : "/"].length;
-	editor.message = undefined;
+	editor.ui.message = undefined;
 }
 
 // A search shows where it will land while it is typed.
@@ -84,7 +84,7 @@ export function cmdlineKey(editor: Editor, key: string): void {
 		return;
 	}
 	const {text, type} = editor.command.line;
-	const said = editor.message;
+	const said = editor.ui.message;
 	const to = text
 		? Objects.findPattern(
 			editor,
@@ -94,7 +94,7 @@ export function cmdlineKey(editor: Editor, key: string): void {
 			editor.command.count ?? 1,
 		)
 		: null;
-	editor.message = said;
+	editor.ui.message = said;
 	if (to) {
 		editor.cursor = to;
 		editor.command.incPattern = text;
@@ -185,7 +185,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 	cmd.cursor = cmd.text.length - state.tail.length;
 	if (count > 1) {
 		const from = Math.max(0, Math.min(state.index - 5, count - 12));
-		editor.popup = [
+		editor.ui.popup = [
 			"```menu",
 			...state.items.slice(from, from + 12).map((item, index) =>
 				`${from + index === state.index ? ">" : " "} ${item}`),

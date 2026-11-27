@@ -67,9 +67,9 @@ test("a plugin's commands run by name, complete, and can't take a name Dim has",
 	});
 	assert.deepEqual(wrong, ["greeter: :grep is Dim's own, and stays so"]);
 	editor.feedKeys(":hello there<CR>");
-	assert.equal(editor.message?.text, "Hello, there");
+	assert.equal(editor.ui.message?.text, "Hello, there");
 	editor.feedKeys(":hel<Tab><CR>");
-	assert.equal(editor.message?.text, "Hello, world");
+	assert.equal(editor.ui.message?.text, "Hello, world");
 	assert.deepEqual(said, []);
 });
 
@@ -206,7 +206,7 @@ test("a plugin that throws says so once and is left out, and the rest carry on",
 	const editor = editorWith({});
 	assert.deepEqual(Plugging.plug(editor, plugins), ["worse: won't start"]);
 	assert.deepEqual(shown(editor), ["one", "| fine", "two", "three"]);
-	assert.equal(editor.message?.text, "broken: no rows today");
+	assert.equal(editor.ui.message?.text, "broken: no rows today");
 	editor.feedKeys("x");
 	shown(editor);
 	assert.equal(asked, 1);
@@ -352,7 +352,7 @@ test(":review with a number checks out that pull request and compares with its b
 	);
 	editor.feedKeys("x:review #12<CR>");
 	await settled();
-	assert.match(editor.message?.text ?? "", /Write or drop your changes/);
+	assert.match(editor.ui.message?.text ?? "", /Write or drop your changes/);
 	assert.deepEqual(ran, []);
 
 	editor.feedKeys("u:review #12<CR>");
@@ -395,7 +395,7 @@ test("a plugin's keys and motions run, a key that changes text repeats, and a mo
 		}),
 	});
 	editor.feedKeys("3<C-g>x");
-	assert.equal(editor.message?.text, "x 3");
+	assert.equal(editor.ui.message?.text, "x 3");
 	editor.feedKeys("gz.");
 	assert.equal(editor.lines[0], "!!one");
 	editor.feedKeys("uu]q");
@@ -470,7 +470,7 @@ test("a plugin's notes show as a language server's do, and :check reads them fro
 	editor.feedKeys(":check lint .<CR>");
 	await settled();
 	assert.deepEqual(ran, ["sh -c lint . 2>&1"]);
-	assert.equal(editor.message?.text, "2 found by lint .");
+	assert.equal(editor.ui.message?.text, "2 found by lint .");
 	assert.deepEqual(editor.fileDiagnostics.map((note) => note.message), [
 		"from the server",
 		"no twos",
@@ -593,7 +593,7 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.wraps, false);
 	// A page is read, not written: nothing typed changes it.
 	editor.feedKeys("xddiz<Esc>:s/Second/Third/<CR>u");
-	assert.equal(editor.message?.text, "E21: [Log] can't be changed");
+	assert.equal(editor.ui.message?.text, "E21: [Log] can't be changed");
 	assert.equal(editor.lines[0], "  main");
 	assert.equal(editor.mode, "normal");
 	assert.deepEqual(Plugging.marksOn(editor, 0).length, 1);
@@ -761,7 +761,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	assert.deepEqual(editor.cursor, {line: 0, col: 0});
 	assert.equal(editor.lead, 12);
 	// The message line says which file it is now.
-	assert.equal(editor.message?.text, '"b.txt" 3 lines, 2 of 2');
+	assert.equal(editor.ui.message?.text, '"b.txt" 3 lines, 2 of 2');
 	assert.equal(editor.height, 11);
 	assert.deepEqual(glimpsed(), [[["a.txt", 0, 11, false]], []]);
 
@@ -769,7 +769,7 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	editor.feedKeys("k");
 	assert.equal(editor.filename, "a.txt");
 	assert.equal(editor.cursor.line, 19);
-	assert.equal(editor.message?.text, '"a.txt" 30 lines, 1 of 2');
+	assert.equal(editor.ui.message?.text, '"a.txt" 30 lines, 1 of 2');
 	assert.equal(editor.lead, 0);
 	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
 

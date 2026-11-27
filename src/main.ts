@@ -453,7 +453,7 @@ if (kept) {
 	}
 	fillFields(editor, new Editor(host));
 	pluginErrors.push(...Plugging.plug(editor, plugins));
-	editor.message = pluginErrors[0]
+	editor.ui.message = pluginErrors[0]
 		? {text: pluginErrors[0], error: true}
 		: {text: "Reloaded", error: false};
 } else if (args[0] && isDirectory(args[0])) {
@@ -590,7 +590,7 @@ term.window.addEventListener(
 );
 
 if (configError) {
-	editor.message = {text: configError, error: true};
+	editor.ui.message = {text: configError, error: true};
 }
 
 const watch = setInterval(() => {

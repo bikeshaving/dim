@@ -103,11 +103,11 @@ test("an image never replaces the file, and any key closes it", () => {
 	const dim = editor();
 	dim.host.imageData = () => "data:image/png;base64,";
 	dim.feedKeys("x:e pic.png<CR>");
-	assert.equal(dim.viewing, "pic.png");
+	assert.equal(dim.ui.viewing, "pic.png");
 	assert.equal(dim.filename, "a.ts");
 	assert.equal(dim.lines[0], "ne");
 	dim.feedKeys("x");
-	assert.equal(dim.viewing, undefined);
+	assert.equal(dim.ui.viewing, undefined);
 	assert.equal(dim.lines[0], "ne");
 });
 

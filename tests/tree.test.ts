@@ -130,7 +130,7 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 	editor.feedKeys(":set nohidden<CR>x:Tree<CR>jo");
 	assert.equal(editor.filename, "README.md");
 	assert.equal(
-		editor.message?.text,
+		editor.ui.message?.text,
 		"E37: No write since last change (add ! to override)",
 	);
 });
@@ -299,7 +299,7 @@ test("with nohidden, the search keeps unsaved changes safe", () => {
 	editor.open("README.md");
 	editor.feedKeys(":set nohidden<CR>x<C-p>main<CR>");
 	assert.equal(editor.filename, "README.md");
-	assert.equal(editor.message?.text.startsWith("E37"), true);
+	assert.equal(editor.ui.message?.text.startsWith("E37"), true);
 });
 
 test("* finds the next row with the same name, and the pattern carries to the editor", () => {
@@ -376,7 +376,7 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 	editor.feedKeys("<CR>");
 	assert.equal(fake.files.has("/p/copy.md"), false);
 	editor.feedKeys(":treemove README.md package.json<CR>");
-	assert.match(editor.message?.text ?? "", /exists/);
+	assert.match(editor.ui.message?.text ?? "", /exists/);
 });
 
 test("each folder of a list ends with a row that opens to what the list leaves out", () => {
@@ -609,7 +609,7 @@ test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r un
 	// Esc at the question changes nothing.
 	editor.feedKeys("Gdd<Esc>u");
 	assert.deepEqual(here(), all);
-	assert.match(editor.message?.text ?? "", /Nothing to undo/);
+	assert.match(editor.ui.message?.text ?? "", /Nothing to undo/);
 });
 
 test("a selection is moved or copied into a folder, and what's written over comes back", () => {
@@ -626,7 +626,7 @@ test("a selection is moved or copied into a folder, and what's written over come
 	assert.equal([...fake.files.entries()].sort().join(), all);
 	// A copy over a file needs !, and undoing brings the old file back.
 	editor.feedKeys(":treecopy README.md package.json<CR>");
-	assert.match(editor.message?.text ?? "", /exists/);
+	assert.match(editor.ui.message?.text ?? "", /exists/);
 	editor.feedKeys(":treecopy! README.md package.json<CR>");
 	assert.equal(fake.files.get("/p/package.json"), "# Hi\n");
 	editor.feedKeys(":treeundo<CR>");
@@ -654,7 +654,7 @@ test("Enter on a selection in the tree opens every file selected", () => {
 			["README.md", false],
 		],
 	);
-	assert.match(editor.message?.text ?? "", /^4 files opened, each in a tab/);
+	assert.match(editor.ui.message?.text ?? "", /^4 files opened, each in a tab/);
 	// With a file in hand already, every one selected gets a new tab.
 	editor.feedKeys("<C-w>hGV<CR>");
 	assert.equal(Tabs.tabLabels(editor).length, 5);

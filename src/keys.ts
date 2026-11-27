@@ -354,7 +354,7 @@ export const normal: Record<string, Key> = {
 				editor.mode = last.mode;
 				editor.anchor = {...last.anchor};
 				editor.cursor = {...last.cursor};
-				editor.message = undefined;
+				editor.ui.message = undefined;
 			},
 		};
 	},
@@ -536,7 +536,7 @@ export const normal: Record<string, Key> = {
 					(text) => {
 						const parts = [...notes, ...(text ? [text] : [])];
 						if (parts.length) {
-							editor.popup = parts.join("\n\n");
+							editor.ui.popup = parts.join("\n\n");
 						} else {
 							editor.info("No docs for editor");
 						}
@@ -587,10 +587,10 @@ export const normal: Record<string, Key> = {
 								label: action.title,
 								run: () => {
 									const waiting = {text: `${action.title}...`, error: false};
-									editor.message = waiting;
+									editor.ui.message = waiting;
 									const done = (show: () => void): void => {
-										if (editor.message === waiting) {
-											editor.message = undefined;
+										if (editor.ui.message === waiting) {
+											editor.ui.message = undefined;
 										}
 										show();
 										Screen.clampCursor(editor);

@@ -246,7 +246,7 @@ export function listBuffers(editor: Editor): void {
 		const flags = `${buffer.current ? "%" : buffer.alternate ? "#" : " "}${buffer.shown ? "a" : "h"} ${buffer.modified ? "+" : " "}`;
 		return `${String(buffer.number).padStart(3)} ${flags} "${buffer.name}"`;
 	});
-	editor.popup = ["```", ...rows, "```"].join("\n");
+	editor.ui.popup = ["```", ...rows, "```"].join("\n");
 }
 
 export function openBufferPicker(editor: Editor, query = ""): void {

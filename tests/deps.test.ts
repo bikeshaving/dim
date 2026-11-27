@@ -164,7 +164,7 @@ test(":dependents shows who imports a file, and takes a name", () => {
 	]);
 	editor.feedKeys(":deps README.md<CR>");
 	assert.match(
-		editor.message?.text ?? "",
+		editor.ui.message?.text ?? "",
 		/^README.md isn't a JavaScript or TypeScript file/,
 	);
 	editor.feedKeys(":deps %<CR>");

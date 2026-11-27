@@ -105,7 +105,7 @@ test("zc closes the fold and leaves the cursor on its count row", () => {
 
 test("zc on a line in no fold is an error", () => {
 	const editor = edit(CODE, "zc");
-	assert.equal(editor.message?.text, "E490: No fold found");
+	assert.equal(editor.ui.message?.text, "E490: No fold found");
 });
 
 test("zc closes one level at a time and zo opens one", () => {
@@ -319,8 +319,8 @@ test(":set foldmethod and foldlevel apply at once", () => {
 	assert.equal(editor.folds.closedAt(9)?.from, 8);
 	assert.equal(editor.folds.closedAt(2), undefined);
 	const manual = edit(CODE, ":set fdm=manual<CR>jzc");
-	assert.equal(manual.message?.text, "E490: No fold found");
-	assert.equal(edit(CODE, ":set fdm=marker<CR>").message?.error, true);
+	assert.equal(manual.ui.message?.text, "E490: No fold found");
+	assert.equal(edit(CODE, ":set fdm=marker<CR>").ui.message?.error, true);
 });
 
 test("the view scrolls by rows", () => {
@@ -509,7 +509,7 @@ test("zc on a block's closing line closes that block, not the one around it", ()
 
 test("a block with one line inside has no fold", () => {
 	assert.equal(
-		typed("if (x) {\n  a();\n}\n", "zc").message?.text,
+		typed("if (x) {\n  a();\n}\n", "zc").ui.message?.text,
 		"E490: No fold found",
 	);
 });
@@ -521,7 +521,7 @@ test("a file with no syntax folds falls back to indent", () => {
 
 test(":set fdm=indent leaves the opening line out again", () => {
 	assert.equal(
-		typed(CODE, ":set fdm=indent<CR>zc").message?.text,
+		typed(CODE, ":set fdm=indent<CR>zc").ui.message?.text,
 		"E490: No fold found",
 	);
 });

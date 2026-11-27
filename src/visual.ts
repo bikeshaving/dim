@@ -131,7 +131,7 @@ export function startVisual(
 	editor.mode = mode;
 	editor.blockToEnd = false;
 	editor.anchor = {...editor.cursor};
-	editor.message = undefined;
+	editor.ui.message = undefined;
 }
 
 export function exitVisual(editor: Editor): void {

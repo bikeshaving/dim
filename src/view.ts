@@ -548,7 +548,7 @@ export function mountView(
 		handler: (event: MouseEvent) => void,
 	): void {
 		target.addEventListener("mousedown", (event) => {
-			if (editor.picker && !pickerBox.contains(event.target as Node)) {
+			if (editor.ui.picker && !pickerBox.contains(event.target as Node)) {
 				return;
 			}
 			handler(event);
@@ -702,10 +702,10 @@ export function mountView(
 		const width = Math.max(1, Math.floor(window.innerWidth));
 		const height = Math.max(3, Math.floor(window.innerHeight));
 		const tree = editor.sidebar.open ? editor.sidebar.tree : undefined;
-		const {picker} = editor;
+		const {picker} = editor.ui;
 		const covered =
 			picker?.items.some((item) => item.path !== undefined) === true ||
-			editor.viewing !== undefined;
+			editor.ui.viewing !== undefined;
 		const split = tree !== undefined || picker !== undefined;
 		const terminal = editor.term.pane?.open ? editor.term.pane : undefined;
 		const termHeight = terminal
@@ -1615,7 +1615,7 @@ export function mountView(
 			(event) => {
 				if (current()) {
 					Windows.terminalExited(editor, -1);
-					editor.message = {
+					editor.ui.message = {
 						text: (event as ErrorEvent).message || "The terminal didn't start",
 						error: true,
 					};
@@ -1757,7 +1757,7 @@ export function mountView(
 		}
 		const nodes: Array<HTMLElement | Text> = [];
 		let key = "";
-		const message = editor.message;
+		const message = editor.ui.message;
 		const modeName = {
 			insert: "-- INSERT --",
 			replace: "-- REPLACE --",
@@ -1767,7 +1767,9 @@ export function mountView(
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = editor.picker || split ? "" : Plugging.pluginStatus(editor);
+		const branch = editor.ui.picker || split
+			? ""
+			: Plugging.pluginStatus(editor);
 		let showBranch = true;
 		let showRuler = !split;
 		let showKeys = true;
@@ -2078,7 +2080,7 @@ export function mountView(
 				rowsIn(pickerList, 0);
 				setStyle(pickerPreview, "display", "none");
 			}
-			if (!editor.viewing) {
+			if (!editor.ui.viewing) {
 				showImage(undefined);
 			}
 			return;
@@ -2147,7 +2149,7 @@ export function mountView(
 
 	function renderHints(): void {
 		const blocked =
-			editor.picker ||
+			editor.ui.picker ||
 			editor.treeFocused ||
 			editor.terminalFocused ||
 			editor.mode === "insert" ||
@@ -2276,13 +2278,13 @@ export function mountView(
 	}
 
 	function renderPopup(): void {
-		const text = editor.popup;
+		const text = editor.ui.popup;
 		setStyle(
 			popupBox,
 			"display",
-			text === undefined || editor.picker ? "none" : "block",
+			text === undefined || editor.ui.picker ? "none" : "block",
 		);
-		if (text === undefined || editor.picker) {
+		if (text === undefined || editor.ui.picker) {
 			if (popupKey !== undefined) {
 				popupKey = undefined;
 				for (const old of [...popupBox.children] as HTMLElement[]) {
@@ -2336,8 +2338,8 @@ export function mountView(
 		const current = pane;
 		caret = undefined;
 		const shown =
-			editor.picker?.items.some((item) => item.path !== undefined) ||
-			editor.viewing;
+			editor.ui.picker?.items.some((item) => item.path !== undefined) ||
+			editor.ui.viewing;
 		const intro =
 			!shown &&
 			editor.untouched &&
@@ -2346,7 +2348,7 @@ export function mountView(
 			placed.length === 1;
 		setStyle(introArea, "display", intro ? "flex" : "none");
 		if (shown) {
-			showImage(editor.viewing);
+			showImage(editor.ui.viewing);
 		} else if (intro) {
 			renderIntro();
 		} else {
@@ -2367,18 +2369,18 @@ export function mountView(
 			Windows.withWindow(editor, target.id, renderStatus);
 		}
 		pane = current;
-		if (!editor.picker) {
+		if (!editor.ui.picker) {
 			renderTree();
 		}
 		renderTerminal();
 		renderTabs();
 		renderCmd();
-		renderPicker(editor.picker);
+		renderPicker(editor.ui.picker);
 		renderHints();
 		renderPopup();
 		tellServer();
 		const typing =
-			editor.picker || (editor.treeFocused && editor.sidebar.tree?.typing);
+			editor.ui.picker || (editor.treeFocused && editor.sidebar.tree?.typing);
 		setClass(root, typing ? "dim cmdline" : `dim ${editor.mode}`);
 		const target = caret as {node: Node; offset: number} | undefined;
 		if (embed && editor.terminalFocused && editor.mode !== "cmdline") {
@@ -2537,7 +2539,7 @@ export function mountView(
 			return;
 		}
 		event.preventDefault();
-		if (editor.picker) {
+		if (editor.ui.picker) {
 			editor.feed(event.deltaY > 0 ? "<Down>" : "<Up>");
 			render();
 			return;

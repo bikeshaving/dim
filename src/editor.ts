@@ -825,6 +825,14 @@ export interface SessionState {
 	recent: string[];
 }
 
+export interface Shown {
+	message: Message | undefined;
+	messageLog: string[];
+	picker: Picker | undefined;
+	popup: string | undefined;
+	viewing: string | undefined;
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -928,16 +936,11 @@ export class Editor {
 	insert: InsertState;
 	command: CommandLineState;
 	ex: ExState;
-
-	message: Message | undefined;
-	messageLog: string[];
+	ui: Shown;
 	// What the user has set: options, mappings, abbreviations and commands.
 	options: Options;
 	syntax: boolean;
 	sidebar: SidebarState;
-	picker: Picker | undefined;
-	popup: string | undefined;
-	viewing: string | undefined;
 	term: TerminalState;
 	language: LanguageState;
 
@@ -1060,7 +1063,13 @@ export class Editor {
 			searchOrigin: undefined,
 			incPattern: undefined,
 		};
-		this.messageLog = [];
+		this.ui = {
+			messageLog: [],
+			message: undefined,
+			picker: undefined,
+			popup: undefined,
+			viewing: undefined,
+		};
 		this.options = {
 			number: true,
 			relativenumber: false,
@@ -1465,14 +1474,14 @@ export class Editor {
 			if (
 				!Buffers.withBuffer(this, buffer, () => Commands.write(this, "", bang))
 			) {
-				const message = this.message;
+				const message = this.ui.message;
 				const window = this.windows.find((each) => each.buffer === buffer);
 				if (window) {
 					Windows.focusWindow(this, window.id);
 				} else {
 					Buffers.useBuffer(this, buffer);
 				}
-				this.message = message;
+				this.ui.message = message;
 				return false;
 			}
 		}
@@ -1489,7 +1498,7 @@ export class Editor {
 
 	open(path: string): void {
 		if (isImagePath(path) && this.host.imageData) {
-			this.viewing = path;
+			this.ui.viewing = path;
 			return;
 		}
 		let content: string | undefined;
@@ -1544,14 +1553,14 @@ export class Editor {
 		Language.startServer(this);
 		Plugging.tell(this, "opened");
 		if (this.ex.autocmds.length) {
-			const said = this.message;
+			const said = this.ui.message;
 			for (const event of content === undefined
 				? ["BufNewFile", "BufEnter"]
 				: ["BufRead", "BufReadPost", "BufEnter"]) {
 				Commands.fire(this, event, path);
 			}
 			Commands.fire(this, "FileType", this.filetype);
-			this.message = said;
+			this.ui.message = said;
 		}
 	}
 
@@ -1746,8 +1755,8 @@ export class Editor {
 			!table?.size ||
 			this.keys.mapsOff ||
 			!idle ||
-			this.picker ||
-			(this.popup !== undefined && !this.insert.menuShown)
+			this.ui.picker ||
+			(this.ui.popup !== undefined && !this.insert.menuShown)
 		) {
 			return false;
 		}
@@ -1907,17 +1916,17 @@ export class Editor {
 
 	dispatch(key: string): void {
 		this.scrolled = false;
-		if (this.viewing !== undefined) {
-			this.viewing = undefined;
+		if (this.ui.viewing !== undefined) {
+			this.ui.viewing = undefined;
 			return;
 		}
-		const hadPopup = this.popup !== undefined && !this.insert.menuShown;
-		this.popup = undefined;
+		const hadPopup = this.ui.popup !== undefined && !this.insert.menuShown;
+		this.ui.popup = undefined;
 		this.insert.menuShown = false;
 		if (hadPopup && (key === "<Esc>" || key === "<C-c>")) {
 			return;
 		}
-		if (this.picker) {
+		if (this.ui.picker) {
 			this.pickerKey(key);
 			Folding.settleFolds(this);
 			Screen.clampCursor(this);
@@ -1970,8 +1979,8 @@ export class Editor {
 
 	paste(text: string): void {
 		text = text.replace(/\r\n?/g, "\n");
-		if (this.picker) {
-			this.picker.insert(text.split("\n")[0]);
+		if (this.ui.picker) {
+			this.ui.picker.insert(text.split("\n")[0]);
 			return;
 		}
 		if (
@@ -2111,19 +2120,19 @@ export class Editor {
 	}
 
 	info(text: string): void {
-		this.message = {text, error: false};
+		this.ui.message = {text, error: false};
 		this.logMessage(text);
 	}
 
 	error(text: string): void {
-		this.message = {text, error: true};
+		this.ui.message = {text, error: true};
 		this.logMessage(text);
 	}
 
 	logMessage(text: string): void {
-		this.messageLog.push(text);
-		if (this.messageLog.length > 200) {
-			this.messageLog.shift();
+		this.ui.messageLog.push(text);
+		if (this.ui.messageLog.length > 200) {
+			this.ui.messageLog.shift();
 		}
 	}
 
@@ -2475,7 +2484,7 @@ export class Editor {
 
 	goTo(path: string | undefined, line: number, col: number): boolean {
 		if (path !== undefined && isImagePath(path) && this.host.imageData) {
-			this.viewing = path;
+			this.ui.viewing = path;
 			return false;
 		}
 		if (path !== undefined && path !== this.filename) {
@@ -2494,11 +2503,11 @@ export class Editor {
 
 	openPicker(title: string, items: PickerItem[]): void {
 		this.keys.pending = [];
-		this.picker = new Picker(title, items);
+		this.ui.picker = new Picker(title, items);
 	}
 
 	clickPicker(index: number, clicks: number): void {
-		const {picker} = this;
+		const {picker} = this.ui;
 		if (picker && index < picker.matches.length) {
 			picker.selected = index;
 			if (clicks >= 2) {
@@ -2508,7 +2517,7 @@ export class Editor {
 	}
 
 	pickerKey(key: string): void {
-		const picker = this.picker!;
+		const picker = this.ui.picker!;
 		const query = picker.query;
 		const action = picker.key(key);
 		if (picker.live && picker.query !== query && !action) {
@@ -2520,13 +2529,13 @@ export class Editor {
 			this.search.stop = undefined;
 		}
 		if (action === "close") {
-			this.picker = undefined;
+			this.ui.picker = undefined;
 			const closed = this.plugins.pickerClosed;
 			this.plugins.pickerClosed = undefined;
 			closed?.();
 		} else if (action) {
 			const item = picker.current!;
-			this.picker = undefined;
+			this.ui.picker = undefined;
 			this.plugins.pickerClosed = undefined;
 			Windows.focusPane(this, "editor");
 			if (action !== "pick") {

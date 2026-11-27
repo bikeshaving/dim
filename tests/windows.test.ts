@@ -115,7 +115,7 @@ test("with nohidden, :q closes the window, and only refuses when its changes wou
 	const {dim, quits} = editor();
 	dim.feedKeys(":set nohidden<CR>:vsplit b.txt<CR>x:q<CR>");
 	assert.equal(dim.windowCount, 2);
-	assert.match(dim.message?.text ?? "", /E37/);
+	assert.match(dim.ui.message?.text ?? "", /E37/);
 	dim.feedKeys("u<C-w>vx:q<CR>");
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, "b.txt");
@@ -131,7 +131,7 @@ test("with nohidden, :only closes the other windows unless they hold changes", (
 	const {dim} = editor();
 	dim.feedKeys(":set nohidden<CR>:vsplit b.txt<CR>x<C-w>l:split<CR><C-w>o");
 	assert.equal(dim.windowCount, 2);
-	assert.match(dim.message?.text ?? "", /E445/);
+	assert.match(dim.ui.message?.text ?? "", /E445/);
 	dim.feedKeys(":only!<CR>");
 	assert.equal(dim.windowCount, 1);
 	assert.equal(dim.filename, "a.txt");
@@ -141,7 +141,7 @@ test(":qa refuses while any window has changes, and :wqa writes them all", () =>
 	const {dim, written, quits} = editor();
 	dim.feedKeys(":vsplit b.txt<CR>x<C-w>lx:qa<CR>");
 	assert.equal(quits.length, 0);
-	assert.match(dim.message?.text ?? "", /E162/);
+	assert.match(dim.ui.message?.text ?? "", /E162/);
 	dim.feedKeys(":wqa<CR>");
 	assert.deepEqual(written.sort(), ["a.txt", "b.txt"]);
 	assert.equal(quits.length, 1);
@@ -150,7 +150,7 @@ test(":qa refuses while any window has changes, and :wqa writes them all", () =>
 test("<C-w>c can't close the last window, and <C-w>n opens an empty one", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>c");
-	assert.match(dim.message?.text ?? "", /E444/);
+	assert.match(dim.ui.message?.text ?? "", /E444/);
 	dim.feedKeys("<C-w>n");
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, undefined);

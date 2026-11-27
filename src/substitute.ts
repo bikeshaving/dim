@@ -17,7 +17,7 @@ export function confirmNext(editor: Editor): void {
 			editor.cursor = {line: state.line, col: match.index};
 			editor.openFoldAtCursor = true;
 			const groups = match.slice(1) as Array<string | undefined>;
-			editor.message = {
+			editor.ui.message = {
 				text: `replace with ${state.expand(match[0], groups).replaceAll("\n", "^M")} (y/n/a/q/l)?`,
 				error: false,
 			};

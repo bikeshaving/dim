@@ -251,14 +251,14 @@ test("<C-g> shows, undoes and stages one change", () => {
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
 	editor.feedKeys("u");
 	editor.feedKeys("<C-g>b");
-	assert.equal(editor.message?.text, "abc Dim: first");
+	assert.equal(editor.ui.message?.text, "abc Dim: first");
 });
 
 test(":diff shows deleted lines in place, and the cursor steps over them", () => {
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\n");
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c", "-d", "-e"]);
-	assert.equal(editor.message?.text, "2 changes since what's staged");
+	assert.equal(editor.ui.message?.text, "2 changes since what's staged");
 	editor.feedKeys("j");
 	assert.deepEqual([editor.cursor.line, Screen.cursorRow(editor)], [1, 2]);
 	editor.feedKeys("j");
@@ -293,7 +293,7 @@ test(":diff saved and :diff opened compare with the buffer's own history", () =>
 	editor.feedKeys("ddix<Esc>:w<CR>jdd:diff saved<CR>");
 	assert.deepEqual(editor.lines, ["xb"]);
 	assert.deepEqual(shown(editor), ["xb", "-c"]);
-	assert.equal(editor.message?.text, "1 change since the last save");
+	assert.equal(editor.ui.message?.text, "1 change since the last save");
 	assert.equal(Plugging.pluginStatus(editor), "main, since last save");
 	editor.feedKeys(":diff opened<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "xb"]);
@@ -552,7 +552,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.equal(Plugging.sign(editor, 0), "add");
 		// It's a copy to read, and the log is a step back.
 		editor.feedKeys("x");
-		assert.match(editor.message?.text ?? "", /can't be changed/);
+		assert.match(editor.ui.message?.text ?? "", /can't be changed/);
 		for (let i = 0; i < 4 && editor.displayName !== "[Log]"; i++) {
 			editor.feedKeys("<C-o>");
 		}

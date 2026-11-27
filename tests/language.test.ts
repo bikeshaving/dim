@@ -112,7 +112,7 @@ test("cr asks for a new name, then renames in this file and in others, which sta
 	dim.feedKeys("<C-w>fresh<CR>");
 	await settle();
 	assert.deepEqual(dim.lines, ["const fresh = 1;", "fresh;"]);
-	assert.match(dim.message?.text ?? "", /Renamed 3 places in 2 files/);
+	assert.match(dim.ui.message?.text ?? "", /Renamed 3 places in 2 files/);
 	const b = Buffers.bufferList(dim).find((buffer) => buffer.name === "b.ts");
 	assert.equal(b?.modified, true);
 	dim.feedKeys(":b b.ts<CR>");
@@ -127,7 +127,7 @@ test("ga lists fixes, the server's preferred one first, and applies the one you 
 	const {dim} = editor();
 	dim.feedKeys("ga");
 	await settle();
-	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), [
+	assert.deepEqual(dim.ui.picker?.matches.map((match) => match.item.label), [
 		"Fix it",
 		"Add a comment",
 	]);
@@ -153,5 +153,5 @@ test("gq formats with the server when there is one, and wraps text when there is
 		"fourteen fifteen sixteen",
 	]);
 	dim.feedKeys(":format<CR>");
-	assert.match(dim.message?.text ?? "", /No language server/);
+	assert.match(dim.ui.message?.text ?? "", /No language server/);
 });
