@@ -409,17 +409,19 @@ export function treeAction(
 				return;
 			}
 			Windows.focusPane(editor, "editor");
-			Windows.show(editor, editor.currentWindow);
+			Windows.show(editor, editor.layout.current);
 			let first: number | undefined;
 			for (const path of paths) {
 				if (
-					first === undefined && editor.untouched && editor.windows.length === 1
+					first === undefined &&
+					editor.untouched &&
+					editor.layout.windows.length === 1
 				) {
 					Commands.edit(editor, editor.displayPath(path), false);
 				} else {
 					Tabs.newTab(editor, editor.displayPath(path));
 				}
-				first ??= editor.tabIndex;
+				first ??= editor.layout.tabIndex;
 			}
 			Tabs.goTab(editor, first!);
 			foundFile(editor, paths[0]);

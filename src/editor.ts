@@ -110,6 +110,7 @@ import type {Entry} from "./tree.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 import type {TerminalState} from "./windows.ts";
+import type {LayoutState} from "./windows.ts";
 
 export type Mode =
 	"normal" |
@@ -618,7 +619,7 @@ export interface EditorWindow {
 	buffer: Buffer;
 }
 
-interface Tab {
+export interface Tab {
 	windows: EditorWindow[];
 	layout: Layout;
 	current: number;
@@ -914,17 +915,7 @@ export class Editor {
 	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
 	openFoldAtCursor: boolean;
 	alternate: number | undefined;
-	// The panes, how they're laid out, and the tabs that hold them.
-	previous: Place;
-	currentWindow: number;
-	shown: number;
-	windowCounter: number;
-	windows: EditorWindow[];
-	windowLayout: Layout;
-	tabs: Tab[];
-	tabIndex: number;
-	area: {width: number; height: number};
-	focus: Focus;
+	layout: LayoutState;
 	screen: ScreenState;
 	// The mode, and the keys read so far towards a command.
 	mode: Mode;
@@ -982,23 +973,22 @@ export class Editor {
 		this.jumpIndex = 0;
 		this.expanded = [];
 		this.openFoldAtCursor = false;
-		this.previous = {focus: "editor", window: 1};
-		this.currentWindow = 1;
-		this.shown = 1;
-		this.windowCounter = 1;
-		this.windows = [{id: 1, state: {}, buffer: this.buffer}];
-		this.windowLayout = {window: 1};
-		this.tabs = [
-			{
-				windows: this.windows,
-				layout: this.windowLayout,
-				current: 1,
-				previous: this.previous,
-			},
-		];
-		this.tabIndex = 0;
-		this.area = {width: 80, height: 24};
-		this.focus = "editor";
+		// One window in one tab, to start with.
+		const previous: Place = {focus: "editor", window: 1};
+		const windows: EditorWindow[] = [{id: 1, state: {}, buffer: this.buffer}];
+		const tree: Layout = {window: 1};
+		this.layout = {
+			previous,
+			current: 1,
+			shown: 1,
+			counter: 1,
+			windows,
+			tree,
+			tabs: [{windows, layout: tree, current: 1, previous}],
+			tabIndex: 0,
+			area: {width: 80, height: 24},
+			focus: "editor",
+		};
 		this.screen = {wrapCache: new Map<string, number[]>(), goal: undefined};
 		this.mode = "normal";
 		this.keys = {
@@ -1174,16 +1164,16 @@ export class Editor {
 
 	get treeFocused(): boolean {
 		return this.sidebar.open &&
-			this.focus === "tree" &&
+			this.layout.focus === "tree" &&
 			this.sidebar.tree !== undefined;
 	}
 
 	get terminalFocused(): boolean {
-		return this.focus === "terminal" && this.term.pane?.open === true;
+		return this.layout.focus === "terminal" && this.term.pane?.open === true;
 	}
 
 	get windowCount(): number {
-		return this.windows.length;
+		return this.layout.windows.length;
 	}
 
 	// The series the buffer in hand is part of, if it's in one.
@@ -1202,7 +1192,7 @@ export class Editor {
 	}
 
 	get tabCount(): number {
-		return this.tabs.length;
+		return this.layout.tabs.length;
 	}
 
 	get untouched(): boolean {
@@ -1447,11 +1437,11 @@ export class Editor {
 	}
 
 	quit(bang: boolean): void {
-		if (this.windows.length > 1) {
+		if (this.layout.windows.length > 1) {
 			Windows.closeWindow(this, bang);
 			return;
 		}
-		if (this.tabs.length > 1) {
+		if (this.layout.tabs.length > 1) {
 			Tabs.closeTab(this, bang);
 			return;
 		}
@@ -1478,7 +1468,9 @@ export class Editor {
 				!Buffers.withBuffer(this, buffer, () => Commands.write(this, "", bang))
 			) {
 				const message = this.ui.message;
-				const window = this.windows.find((each) => each.buffer === buffer);
+				const window = this.layout.windows.find(
+					(each) => each.buffer === buffer,
+				);
 				if (window) {
 					Windows.focusWindow(this, window.id);
 				} else {
@@ -1753,7 +1745,7 @@ export class Editor {
 		const table = this.keys.maps.get(mode);
 		const idle =
 			mode !== "n" ||
-			(this.keys.pending.length === 0 && this.focus === "editor");
+			(this.keys.pending.length === 0 && this.layout.focus === "editor");
 		if (
 			!table?.size ||
 			this.keys.mapsOff ||
@@ -2616,12 +2608,12 @@ export class Editor {
 	// Shows a buffer in a pane beside the one in hand, which keeps the
 	// cursor, unless a pane shows it already.
 	showBeside(buffer: Buffer): void {
-		if (this.windows.some((window) => window.buffer === buffer)) {
+		if (this.layout.windows.some((window) => window.buffer === buffer)) {
 			return;
 		}
-		const old = this.currentWindow;
+		const old = this.layout.current;
 		Windows.split(this, "row");
-		if (this.currentWindow === old) {
+		if (this.layout.current === old) {
 			Buffers.useBuffer(this, buffer);
 			return;
 		}
@@ -2638,7 +2630,7 @@ export class Editor {
 
 	bufferAt(path: string): Buffer | undefined {
 		return Language.isCurrentFile(this, path)
-			? Windows.windowById(this, this.shown).buffer
+			? Windows.windowById(this, this.layout.shown).buffer
 			: Buffers.bufferFor(this, path);
 	}
 
@@ -2849,7 +2841,7 @@ export class Editor {
 		) {
 			key += k.next();
 		}
-		if (this.shown === TREE) {
+		if (this.layout.shown === TREE) {
 			return Sidebar.parseTree(this, key, k, count, register);
 		}
 		const heading = count === undefined && register === undefined
@@ -3022,7 +3014,7 @@ export class Editor {
 				kind: "exclusive",
 				jump: true,
 				move: (from, count) => {
-					const record = Windows.windowById(this, this.shown).buffer;
+					const record = Windows.windowById(this, this.layout.shown).buffer;
 					const to = Plugging.ask(this,
 						bound.from,
 						undefined,

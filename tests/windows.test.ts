@@ -40,10 +40,10 @@ test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move be
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, "b.txt");
 	const [left, right] = Windows.windowIds(dim);
-	assert.equal(dim.currentWindow, left);
+	assert.equal(dim.layout.current, left);
 	assert.equal(shown(dim, right), "a.txt");
 	dim.feedKeys("jj<C-w>l");
-	assert.equal(dim.currentWindow, right);
+	assert.equal(dim.layout.current, right);
 	assert.equal(dim.filename, "a.txt");
 	assert.equal(dim.cursor.line, 0);
 	dim.feedKeys("<C-w>h");
@@ -65,13 +65,13 @@ test("<C-w>j and <C-w>k move between stacked windows", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>s");
 	const [top, bottom] = Windows.windowIds(dim);
-	assert.equal(dim.currentWindow, top);
+	assert.equal(dim.layout.current, top);
 	dim.feedKeys("<C-w>j");
-	assert.equal(dim.currentWindow, bottom);
+	assert.equal(dim.layout.current, bottom);
 	dim.feedKeys("<C-w>k");
-	assert.equal(dim.currentWindow, top);
+	assert.equal(dim.layout.current, top);
 	dim.feedKeys("<C-w>p");
-	assert.equal(dim.currentWindow, bottom);
+	assert.equal(dim.layout.current, bottom);
 });
 
 test("two windows on one file share its text and undo, but not the cursor", () => {
@@ -84,7 +84,7 @@ test("two windows on one file share its text and undo, but not the cursor", () =
 		"a2",
 	]);
 	dim.feedKeys("<C-w>l");
-	assert.equal(dim.currentWindow, right);
+	assert.equal(dim.layout.current, right);
 	assert.equal(dim.cursor.line, 0);
 	assert.equal(dim.modified, true);
 	dim.feedKeys("u");
@@ -167,11 +167,15 @@ test("<C-w>w goes through the tree, each window, and the terminal", () => {
 	const seen: string[] = [];
 	for (let i = 0; i < 3; i++) {
 		dim.feedKeys("<C-w>w");
-		seen.push(dim.focus === "editor" ? String(dim.currentWindow) : dim.focus);
+		seen.push(
+			dim.layout.focus === "editor"
+				? String(dim.layout.current)
+				: dim.layout.focus,
+		);
 	}
 	assert.deepEqual(seen, [String(left), String(right), "tree"]);
 	dim.feedKeys("<C-w>l");
-	assert.equal(dim.currentWindow, left);
+	assert.equal(dim.layout.current, left);
 });
 
 test("<C-v> in the finder opens the pick beside the current file", () => {

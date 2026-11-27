@@ -464,13 +464,13 @@ export const normal: Record<string, Key> = {
 			run: () =>
 				Tabs.goTab(
 					editor,
-					count === undefined ? editor.tabIndex + 1 : count - 1,
+					count === undefined ? editor.layout.tabIndex + 1 : count - 1,
 				),
 		};
 	},
 
 	"gT"(editor, {n}) {
-		return {run: () => Tabs.goTab(editor, editor.tabIndex - n)};
+		return {run: () => Tabs.goTab(editor, editor.layout.tabIndex - n)};
 	},
 
 	"<C-^>"(editor, {count}) {
@@ -499,7 +499,7 @@ export const normal: Record<string, Key> = {
 					Windows.openTerminal(editor);
 				} else if (terminal.open) {
 					terminal.open = false;
-					if (editor.focus === "terminal") {
+					if (editor.layout.focus === "terminal") {
 						Windows.focusPane(editor, "editor");
 					}
 				} else {

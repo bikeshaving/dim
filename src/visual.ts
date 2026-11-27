@@ -226,7 +226,7 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 	} else if (key === "g" || key === "z" || key === "[" || key === "]") {
 		key += k.next();
 	}
-	const tree = editor.shown === TREE;
+	const tree = editor.layout.shown === TREE;
 	// In the tree Enter opens every file selected, and d, or m and then
 	// m, c or d, asks to delete, move or copy what's selected.
 	if (tree && (key === "<CR>" || key === "d" || key === "x" || key === "m")) {

@@ -416,7 +416,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	tabdo(editor, {arg}) {
-		for (let tab = 0; tab < editor.tabs.length; tab++) {
+		for (let tab = 0; tab < editor.layout.tabs.length; tab++) {
 			Tabs.goTab(editor, tab);
 			Commands.ex(editor, arg);
 		}
@@ -693,7 +693,9 @@ export const commands: Record<string, Command> = {
 	qall(editor, {bang}) {
 		const changed = Buffers.changedBuffers(editor)[0];
 		if (changed && !bang) {
-			const window = editor.windows.find((each) => each.buffer === changed);
+			const window = editor.layout.windows.find(
+				(each) => each.buffer === changed,
+			);
 			if (window) {
 				Windows.focusWindow(editor, window.id);
 			}
@@ -818,14 +820,14 @@ export const commands: Record<string, Command> = {
 
 	tabonly(editor, {bang}) {
 		Tabs.stashTab(editor);
-		const keep = editor.tabs.filter(
+		const keep = editor.layout.tabs.filter(
 			(_, index) =>
-				index === editor.tabIndex ||
+				index === editor.layout.tabIndex ||
 			(!bang && !editor.options.hidden && Tabs.tabUnsaved(editor, index)),
 		);
-		const current = editor.tabs[editor.tabIndex];
-		editor.tabs = keep;
-		editor.tabIndex = keep.indexOf(current);
+		const current = editor.layout.tabs[editor.layout.tabIndex];
+		editor.layout.tabs = keep;
+		editor.layout.tabIndex = keep.indexOf(current);
 		Buffers.prune(editor);
 		if (keep.length > 1) {
 			editor.error("E445: Other window contains changes");
@@ -836,12 +838,12 @@ export const commands: Record<string, Command> = {
 		if (arg) {
 			Tabs.goTab(editor, Number(arg) - 1);
 		} else {
-			Tabs.goTab(editor, editor.tabIndex + 1);
+			Tabs.goTab(editor, editor.layout.tabIndex + 1);
 		}
 	},
 
 	tabprevious(editor, {arg}) {
-		Tabs.goTab(editor, editor.tabIndex - (Number(arg) || 1));
+		Tabs.goTab(editor, editor.layout.tabIndex - (Number(arg) || 1));
 	},
 
 	tabfirst(editor) {
@@ -849,11 +851,11 @@ export const commands: Record<string, Command> = {
 	},
 
 	tablast(editor) {
-		Tabs.goTab(editor, editor.tabs.length - 1);
+		Tabs.goTab(editor, editor.layout.tabs.length - 1);
 	},
 
 	tabmove(editor, {arg}) {
-		const count = editor.tabs.length;
+		const count = editor.layout.tabs.length;
 		const relative = /^[+-]/.test(arg);
 		const number = arg === ""
 			? count
@@ -866,24 +868,26 @@ export const commands: Record<string, Command> = {
 			0,
 			Math.min(
 				count - 1,
-				relative ? editor.tabIndex + number : number === 0 ? 0 : number - 1,
+				relative
+					? editor.layout.tabIndex + number
+					: number === 0 ? 0 : number - 1,
 			),
 		);
 		Tabs.stashTab(editor);
-		const [tab] = editor.tabs.splice(editor.tabIndex, 1);
-		editor.tabs.splice(to, 0, tab);
-		editor.tabIndex = to;
+		const [tab] = editor.layout.tabs.splice(editor.layout.tabIndex, 1);
+		editor.layout.tabs.splice(to, 0, tab);
+		editor.layout.tabIndex = to;
 	},
 
 	tabs(editor) {
 		const rows: string[] = [];
 		Tabs.stashTab(editor);
-		editor.tabs.forEach((tab, index) => {
+		editor.layout.tabs.forEach((tab, index) => {
 			rows.push(`Tab page ${index + 1}`);
 			for (const window of tab.windows) {
 				const mark =
-					index === editor.tabIndex &&
-					window.id === editor.currentWindow
+					index === editor.layout.tabIndex &&
+					window.id === editor.layout.current
 						? ">"
 						: " ";
 				rows.push(

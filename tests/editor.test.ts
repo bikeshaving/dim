@@ -706,7 +706,7 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	editor.sidebar.tree!.cursor = at;
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	assert.equal(editor.sidebar.tree?.field, ":refs one");
 });
 

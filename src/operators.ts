@@ -550,7 +550,7 @@ export function applyOperator(
 	register?: string,
 ): void {
 	// What's copied from the tree is the paths of its rows.
-	if (editor.shown === TREE && operator === "y" && editor.sidebar.tree) {
+	if (editor.layout.shown === TREE && operator === "y" && editor.sidebar.tree) {
 		const [from, to] = whole.linewise
 			? [whole.from, whole.to]
 			: [whole.start.line, whole.end.line];

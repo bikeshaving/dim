@@ -103,7 +103,7 @@ test(":deps shows what a file imports, and each row opens to names, then to the 
 	const editor = new Editor(host());
 	editor.open("src/main.ts");
 	editor.feedKeys(":deps<CR>");
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	assert.equal(editor.sidebar.tree?.field, ":deps src/main.ts");
 	assert.deepEqual(shown(editor), [
 		"▾ src/main.ts",
@@ -126,7 +126,7 @@ test(":deps shows what a file imports, and each row opens to names, then to the 
 		"        4  const editor: Editor = new Editor();",
 	]);
 	editor.feedKeys("jj<CR>");
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	assert.deepEqual(editor.cursor, {line: 3, col: 27});
 	// The list is still there, and x closes the row above.
 	editor.feedKeys("<C-w>hx");
@@ -144,7 +144,7 @@ test("go on a file in :deps opens it, and a cycle goes no further", () => {
 	]);
 	editor.feedKeys("kgo");
 	assert.equal(editor.filename, "src/text.ts");
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 });
 
 test(":dependents shows who imports a file, and takes a name", () => {

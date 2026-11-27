@@ -9,6 +9,7 @@ import {
 	type EditorWindow,
 	type Focus,
 	type Place,
+	type Tab,
 	type Terminal,
 	TREE,
 	WINDOW_FIELDS,
@@ -26,6 +27,22 @@ import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Tabs from "./tabs.ts";
 import * as Visual from "./visual.ts";
+
+// The windows there are and how they're laid out, in the tab in hand and
+// the others, and which pane has the keys.
+export interface LayoutState {
+	// The panes, how they're laid out, and the tabs that hold them.
+	previous: Place;
+	current: number;
+	shown: number;
+	counter: number;
+	windows: EditorWindow[];
+	tree: Layout;
+	tabs: Tab[];
+	tabIndex: number;
+	area: {width: number; height: number};
+	focus: Focus;
+}
 
 export interface TerminalState {
 	pane: Terminal | undefined;
@@ -47,7 +64,7 @@ export function openTerminal(editor: Editor, command?: string): void {
 
 export function closeTerminal(editor: Editor): void {
 	editor.term.pane = undefined;
-	if (editor.focus === "terminal") {
+	if (editor.layout.focus === "terminal") {
 		focusPane(editor, "editor");
 	}
 }
@@ -65,12 +82,15 @@ export function setTerminalTitle(editor: Editor, title: string): void {
 }
 
 export function focusPane(editor: Editor, pane: Focus): void {
-	if (pane === editor.focus) {
+	if (pane === editor.layout.focus) {
 		return;
 	}
 	dropSelection(editor);
-	editor.previous = {focus: editor.focus, window: editor.currentWindow};
-	editor.focus = pane;
+	editor.layout.previous = {
+		focus: editor.layout.focus,
+		window: editor.layout.current,
+	};
+	editor.layout.focus = pane;
 	if (pane !== "tree" && editor.sidebar.tree) {
 		editor.sidebar.tree.zoomed = false;
 	}
@@ -85,7 +105,7 @@ export function windowIds(editor: Editor): number[] {
 			node.children.forEach(walk);
 		}
 	};
-	walk(editor.windowLayout);
+	walk(editor.layout.tree);
 	return out;
 }
 
@@ -94,7 +114,7 @@ export function windowRects(
 	width: number,
 	height: number,
 ): WindowRect[] {
-	editor.area = {width, height};
+	editor.layout.area = {width, height};
 	const out: WindowRect[] = [];
 	const place = (
 		node: Layout,
@@ -133,7 +153,7 @@ export function windowRects(
 			}
 		});
 	};
-	place(editor.windowLayout, 0, 0, width, height);
+	place(editor.layout.tree, 0, 0, width, height);
 	return out;
 }
 
@@ -143,7 +163,7 @@ export function resizeWindow(
 	axis: "width" | "height",
 	size: number,
 ): void {
-	windowRects(editor, editor.area.width, editor.area.height);
+	windowRects(editor, editor.layout.area.width, editor.layout.area.height);
 	const split = axis === "width" ? "row" : "column";
 	let found: {node: Split; index: number} | undefined;
 	const walk = (node: Layout): boolean => {
@@ -160,7 +180,7 @@ export function resizeWindow(
 		}
 		return false;
 	};
-	walk(editor.windowLayout);
+	walk(editor.layout.tree);
 	if (!found) {
 		return;
 	}
@@ -217,7 +237,7 @@ export function edge(
 		}
 		return false;
 	};
-	walk(editor.windowLayout);
+	walk(editor.layout.tree);
 	return found;
 }
 
@@ -235,7 +255,7 @@ export function moveEdge(
 	side: "left" | "bottom",
 	by: number,
 ): void {
-	windowRects(editor, editor.area.width, editor.area.height);
+	windowRects(editor, editor.layout.area.width, editor.layout.area.height);
 	const found = edge(editor, id, side);
 	if (!found) {
 		return;
@@ -264,7 +284,7 @@ export function resizeCurrent(
 	if (editor.terminalFocused && axis === "height") {
 		editor.term.rows = Math.max(1, Math.min(10000, Math.round(size)));
 	} else {
-		resizeWindow(editor, editor.currentWindow, axis, size);
+		resizeWindow(editor, editor.layout.current, axis, size);
 	}
 }
 
@@ -272,13 +292,17 @@ export function windowSize(editor: Editor, axis: "width" | "height"): number {
 	if (editor.terminalFocused && axis === "height") {
 		return editor.term.shownRows;
 	}
-	const rect = windowRects(editor, editor.area.width, editor.area.height)
-		.find((each) => each.id === editor.currentWindow);
+	const rect = windowRects(
+		editor,
+		editor.layout.area.width,
+		editor.layout.area.height,
+	)
+		.find((each) => each.id === editor.layout.current);
 	return rect ? rect[axis] : 0;
 }
 
 export function withWindow<T>(editor: Editor, id: number, run: () => T): T {
-	const back = editor.shown;
+	const back = editor.layout.shown;
 	show(editor, id);
 	try {
 		return run();
@@ -288,17 +312,20 @@ export function withWindow<T>(editor: Editor, id: number, run: () => T): T {
 }
 
 export function focusWindow(editor: Editor, id: number): void {
-	if (!editor.windows.some((window) => window.id === id)) {
+	if (!editor.layout.windows.some((window) => window.id === id)) {
 		return;
 	}
 	dropSelection(editor);
 	leaveMode(editor);
-	if (id !== editor.currentWindow || editor.focus !== "editor") {
-		editor.previous = {focus: editor.focus, window: editor.currentWindow};
+	if (id !== editor.layout.current || editor.layout.focus !== "editor") {
+		editor.layout.previous = {
+			focus: editor.layout.focus,
+			window: editor.layout.current,
+		};
 	}
 	show(editor, id);
-	editor.currentWindow = id;
-	editor.focus = "editor";
+	editor.layout.current = id;
+	editor.layout.focus = "editor";
 	if (editor.filename !== undefined) {
 		editor.remember(editor.filename);
 	}
@@ -309,7 +336,7 @@ export function focusWindow(editor: Editor, id: number): void {
 
 // Ends a selection where it was made, in the tree or in a pane.
 export function dropSelection(editor: Editor): void {
-	if (editor.selecting && editor.treeFocused && editor.shown !== TREE) {
+	if (editor.selecting && editor.treeFocused && editor.layout.shown !== TREE) {
 		Sidebar.inTree(editor, () => Visual.exitVisual(editor));
 	} else if (editor.selecting) {
 		Visual.exitVisual(editor);
@@ -331,11 +358,11 @@ export function fields(editor: Editor): Record<string, unknown> {
 export function windowById(editor: Editor, id: number): EditorWindow {
 	return id === TREE
 		? Sidebar.treePane(editor)
-		: editor.windows.find((window) => window.id === id)!;
+		: editor.layout.windows.find((window) => window.id === id)!;
 }
 
 export function saveWindow(editor: Editor): void {
-	const window = windowById(editor, editor.shown);
+	const window = windowById(editor, editor.layout.shown);
 	const live = fields(editor);
 	for (const name of WINDOW_FIELDS) {
 		window.state[name] = live[name];
@@ -349,20 +376,20 @@ export function loadWindow(editor: Editor, id: number): void {
 	for (const name of WINDOW_FIELDS) {
 		live[name] = window.state[name];
 	}
-	editor.shown = id;
+	editor.layout.shown = id;
 	Screen.clampCursor(editor);
 }
 
 export function show(editor: Editor, id: number): void {
-	if (id !== editor.shown) {
+	if (id !== editor.layout.shown) {
 		saveWindow(editor);
 		loadWindow(editor, id);
 	}
 }
 
 export function allWindows(editor: Editor): EditorWindow[] {
-	return editor.tabs.flatMap((tab, index) =>
-		(index === editor.tabIndex ? editor.windows : tab.windows));
+	return editor.layout.tabs.flatMap((tab, index) =>
+		(index === editor.layout.tabIndex ? editor.layout.windows : tab.windows));
 }
 
 export function split(
@@ -371,16 +398,20 @@ export function split(
 	path?: string,
 	empty = false,
 ): void {
-	const here = windowRects(editor, editor.area.width, editor.area.height)
-		.find((rect) => rect.id === editor.currentWindow);
+	const here = windowRects(
+		editor,
+		editor.layout.area.width,
+		editor.layout.area.height,
+	)
+		.find((rect) => rect.id === editor.layout.current);
 	if (here && (direction === "row" ? here.width < 3 : here.height < 4)) {
 		editor.error("E36: Not enough room");
 		return;
 	}
-	show(editor, editor.currentWindow);
+	show(editor, editor.layout.current);
 	saveWindow(editor);
-	const from = windowById(editor, editor.currentWindow);
-	const id = ++editor.windowCounter;
+	const from = windowById(editor, editor.layout.current);
+	const id = ++editor.layout.counter;
 	const state = empty
 		? {
 			...from.state,
@@ -399,7 +430,7 @@ export function split(
 			jumps: editor.jumps.slice(),
 			expanded: editor.expanded.slice(),
 		};
-	editor.windows.push({
+	editor.layout.windows.push({
 		id,
 		state,
 		buffer: empty ? Buffers.blankBuffer(editor) : from.buffer,
@@ -407,14 +438,14 @@ export function split(
 	const after = direction === "row"
 		? editor.options.splitright
 		: editor.options.splitbelow;
-	editor.windowLayout = insertWindow(
-		editor.windowLayout,
-		editor.currentWindow,
+	editor.layout.tree = insertWindow(
+		editor.layout.tree,
+		editor.layout.current,
 		id,
 		direction,
 		after,
 	);
-	equalize(editor.windowLayout);
+	equalize(editor.layout.tree);
 	focusWindow(editor, id);
 	if (path) {
 		Commands.edit(editor, path, false);
@@ -422,11 +453,11 @@ export function split(
 }
 
 export function closeWindow(editor: Editor, force: boolean): boolean {
-	if (editor.windows.length < 2) {
+	if (editor.layout.windows.length < 2) {
 		editor.error("E444: Cannot close last window");
 		return false;
 	}
-	show(editor, editor.currentWindow);
+	show(editor, editor.layout.current);
 	if (
 		!force &&
 		!editor.options.hidden &&
@@ -436,52 +467,54 @@ export function closeWindow(editor: Editor, force: boolean): boolean {
 		editor.error("E37: No write since last change (add ! to override)");
 		return false;
 	}
-	const id = editor.currentWindow;
+	const id = editor.layout.current;
 	const order = windowIds(editor);
 	const at = order.indexOf(id);
 	const next =
-		editor.previous.window !== id &&
-		order.includes(editor.previous.window)
-			? editor.previous.window
+		editor.layout.previous.window !== id &&
+		order.includes(editor.layout.previous.window)
+			? editor.layout.previous.window
 			: order[at > 0 ? at - 1 : 1];
 	saveWindow(editor);
 	if (force && editor.modified && !Buffers.bufferShared(editor)) {
 		const {buffer} = windowById(editor, id);
 		editor.buffers = editor.buffers.filter((other) => other !== buffer);
 	}
-	editor.windows = editor.windows.filter((window) => window.id !== id);
-	editor.windowLayout = removeWindow(editor.windowLayout, id)!;
-	equalize(editor.windowLayout);
+	editor.layout.windows = editor.layout.windows.filter(
+		(window) => window.id !== id,
+	);
+	editor.layout.tree = removeWindow(editor.layout.tree, id)!;
+	equalize(editor.layout.tree);
 	loadWindow(editor, next);
-	editor.currentWindow = next;
-	editor.focus = "editor";
+	editor.layout.current = next;
+	editor.layout.focus = "editor";
 	Buffers.prune(editor);
 	return true;
 }
 
 export function onlyWindow(editor: Editor, force: boolean): void {
-	show(editor, editor.currentWindow);
+	show(editor, editor.layout.current);
 	saveWindow(editor);
-	const current = windowById(editor, editor.currentWindow);
+	const current = windowById(editor, editor.layout.current);
 	const keep = (window: EditorWindow): boolean =>
 		window === current ||
 		(!force &&
 			!editor.options.hidden &&
 			window.buffer !== current.buffer &&
 			Buffers.bufferChanged(window.buffer));
-	for (const window of editor.windows) {
+	for (const window of editor.layout.windows) {
 		if (!keep(window)) {
-			editor.windowLayout = removeWindow(editor.windowLayout, window.id)!;
+			editor.layout.tree = removeWindow(editor.layout.tree, window.id)!;
 		}
 	}
-	editor.windows = editor.windows.filter(keep);
-	equalize(editor.windowLayout);
+	editor.layout.windows = editor.layout.windows.filter(keep);
+	equalize(editor.layout.tree);
 	if (editor.sidebar.open) {
 		Sidebar.closeTree(editor);
 	}
 	focusWindow(editor, current.id);
 	Buffers.prune(editor);
-	if (editor.windows.length > 1) {
+	if (editor.layout.windows.length > 1) {
 		editor.error("E445: Other window contains changes");
 	}
 }
@@ -489,11 +522,11 @@ export function onlyWindow(editor: Editor, force: boolean): void {
 export function places(editor: Editor): Place[] {
 	return [
 		...(editor.sidebar.open && editor.sidebar.tree
-			? [{focus: "tree" as const, window: editor.currentWindow}]
+			? [{focus: "tree" as const, window: editor.layout.current}]
 			: []),
 		...windowIds(editor).map((window) => ({focus: "editor" as const, window})),
 		...(editor.term.pane?.open
-			? [{focus: "terminal" as const, window: editor.currentWindow}]
+			? [{focus: "terminal" as const, window: editor.layout.current}]
 			: []),
 	];
 }
@@ -510,30 +543,34 @@ export function goPlace(editor: Editor, place: Place | undefined): void {
 }
 
 export function moveFocus(editor: Editor, dx: number, dy: number): void {
-	const rects = windowRects(editor, editor.area.width, editor.area.height);
+	const rects = windowRects(
+		editor,
+		editor.layout.area.width,
+		editor.layout.area.height,
+	);
 	const pick = (edge: (rect: WindowRect) => boolean): void => {
 		const found = rects.filter(edge);
 		const target =
-			found.find((rect) => rect.id === editor.currentWindow) ?? found[0];
+			found.find((rect) => rect.id === editor.layout.current) ?? found[0];
 		if (target) {
 			focusWindow(editor, target.id);
 		}
 	};
-	if (editor.focus === "tree") {
+	if (editor.layout.focus === "tree") {
 		if (dx > 0) {
 			pick((rect) => rect.x === 0);
 		}
 		return;
 	}
-	if (editor.focus === "terminal") {
+	if (editor.layout.focus === "terminal") {
 		if (dy < 0) {
-			pick((rect) => rect.y + rect.height === editor.area.height);
+			pick((rect) => rect.y + rect.height === editor.layout.area.height);
 		} else if (dx < 0 && editor.sidebar.open && editor.sidebar.tree) {
 			focusPane(editor, "tree");
 		}
 		return;
 	}
-	const here = rects.find((rect) => rect.id === editor.currentWindow);
+	const here = rects.find((rect) => rect.id === editor.layout.current);
 	if (!here) {
 		return;
 	}
@@ -603,8 +640,8 @@ export function windowCommand(
 ): void {
 	const all = places(editor);
 	const at = all.findIndex(
-		(place) => place.focus === editor.focus &&
-			(place.focus !== "editor" || place.window === editor.currentWindow),
+		(place) => place.focus === editor.layout.focus &&
+			(place.focus !== "editor" || place.window === editor.layout.current),
 	);
 	const ids = windowIds(editor);
 	switch (key) {
@@ -621,8 +658,9 @@ export function windowCommand(
 				editor,
 				all.find(
 					(place) =>
-						place.focus === editor.previous.focus &&
-					(place.focus !== "editor" || place.window === editor.previous.window),
+						place.focus === editor.layout.previous.focus &&
+					(place.focus !== "editor" ||
+						place.window === editor.layout.previous.window),
 				),
 			);
 			return;
@@ -702,7 +740,7 @@ export function windowCommand(
 			resizeCurrent(editor, "width", count ?? Infinity);
 			return;
 		case "=":
-			equalize(editor.windowLayout);
+			equalize(editor.layout.tree);
 			editor.term.rows = undefined;
 			return;
 		case "q":

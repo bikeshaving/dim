@@ -328,7 +328,7 @@ export function search(
 		pattern = editor.search.last.pattern;
 	}
 	editor.search.last = {pattern, forward};
-	if (editor.treeFocused && editor.shown !== TREE) {
+	if (editor.treeFocused && editor.layout.shown !== TREE) {
 		Sidebar.inTree(editor, () => search(editor, pattern, forward, count));
 		return;
 	}

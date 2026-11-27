@@ -400,7 +400,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 	) {
 		asked.push(host.completion(filename, editor.lines.join("\n"), line, col));
 	}
-	const record = Windows.windowById(editor, editor.shown).buffer;
+	const record = Windows.windowById(editor, editor.layout.shown).buffer;
 	for (const {name, plugged} of editor.plugins.plugged) {
 		const offered =
 			plugged.complete && Plugging.ask(editor,

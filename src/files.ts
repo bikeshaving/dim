@@ -49,7 +49,7 @@ export function rename(editor: Editor, from: string, to: string): void {
 			buffer.filename = to + name.slice(from.length);
 		}
 	}
-	Windows.loadWindow(editor, editor.shown);
+	Windows.loadWindow(editor, editor.layout.shown);
 }
 
 // A place in the trash for a file or folder.

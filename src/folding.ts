@@ -166,7 +166,7 @@ export function dropFolds(editor: Editor): void {
 
 // The folds a plugin gives this buffer. Folds made by hand outrank them.
 export function givenFolds(editor: Editor): Folded[] | undefined {
-	if (editor.shown === TREE) {
+	if (editor.layout.shown === TREE) {
 		return editor.sidebar.tree?.folds();
 	}
 	return editor.foldmethod === "manual"

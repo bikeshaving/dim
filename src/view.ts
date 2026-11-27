@@ -605,7 +605,7 @@ export function mountView(
 			height: 1,
 		};
 		const focus = (): void => {
-			if (id !== editor.currentWindow || editor.focus !== "editor") {
+			if (id !== editor.layout.current || editor.layout.focus !== "editor") {
 				Windows.focusWindow(editor, id);
 			}
 			pane = made;
@@ -668,7 +668,7 @@ export function mountView(
 	}
 
 	const panes = new Map<number, Pane>();
-	pane = makePane(editor.currentWindow);
+	pane = makePane(editor.layout.current);
 	// The tree's rows are drawn as a pane's are, though it's no window of
 	// the layout: the rows are all it has of a pane.
 	const side = {
@@ -818,7 +818,7 @@ export function mountView(
 				split ? treeHeight - 2 : 0,
 			);
 		}
-		pane = panes.get(editor.currentWindow) ?? placed[0];
+		pane = panes.get(editor.layout.current) ?? placed[0];
 		return placed;
 	}
 
@@ -1197,7 +1197,7 @@ export function mountView(
 				main &&
 				editor.options.cursorline &&
 				line === editor.cursor.line &&
-				pane.id === editor.currentWindow
+				pane.id === editor.layout.current
 					? "row cursorline"
 					: "row",
 			);
@@ -1349,7 +1349,7 @@ export function mountView(
 
 		const active =
 			main &&
-			(pane === side ? editor.treeFocused : pane.id === editor.currentWindow);
+			(pane === side ? editor.treeFocused : pane.id === editor.layout.current);
 		// A selection made in the tree is no pane's.
 		const selection = active && (pane === side || !editor.treeFocused)
 			? Visual.shownSelection(editor)
@@ -1407,7 +1407,7 @@ export function mountView(
 			active &&
 			(pane === side
 				? !editor.sidebar.tree?.typing
-				: editor.focus === "editor") &&
+				: editor.layout.focus === "editor") &&
 			editor.mode !== "cmdline"
 		) {
 			const marker = markerRows.get(editor.cursor.line);
@@ -1684,7 +1684,7 @@ export function mountView(
 	function renderStatus(): void {
 		setClass(
 			pane.status,
-			editor.focus === "editor" && pane.id === editor.currentWindow
+			editor.layout.focus === "editor" && pane.id === editor.layout.current
 				? "status current"
 				: "status",
 		);

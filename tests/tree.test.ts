@@ -72,7 +72,7 @@ test("the tree lists folders first and hides dotfiles", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
 	assert.equal(editor.sidebar.open, true);
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("I");
 	assert.deepEqual(labels(editor), [
@@ -98,9 +98,9 @@ test("o opens folders and files", () => {
 	editor.feedKeys("jjo");
 	assert.equal(editor.filename, "src/main.ts");
 	assert.deepEqual(editor.lines, ["main"]);
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("<C-w>w");
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	editor.feedKeys("x");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	assert.equal(editor.sidebar.tree!.selected()?.name, "src");
@@ -119,7 +119,7 @@ test("go previews, O opens everything, X closes everything", () => {
 	]);
 	editor.feedKeys("jjgo");
 	assert.equal(editor.filename, "src/util/a.ts");
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	editor.feedKeys("PjX");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 });
@@ -190,10 +190,10 @@ test("Ctrl-n toggles the tree from the file and from the tree", () => {
 	const editor = new Editor(host());
 	editor.feedKeys("<C-n>");
 	assert.equal(editor.sidebar.open, true);
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	editor.feedKeys("o<C-n>");
 	assert.equal(editor.sidebar.open, false);
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("<C-n>");
 	assert.deepEqual(labels(editor), [
 		"src/",
@@ -284,7 +284,7 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 	editor.feedKeys("/x");
 	assert.equal(editor.sidebar.tree!.finder?.query, "tsx");
 	editor.feedKeys("<BS><C-l>");
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("<C-w>h");
 	assert.equal(editor.sidebar.tree!.typing, true);
 	editor.feedKeys("<Down><CR>");
@@ -307,7 +307,7 @@ test("* finds the next row with the same name, and the pattern carries to the ed
 	editor.feedKeys(":tree<CR>Gk*");
 	assert.equal(editor.sidebar.tree!.selected()?.name, "package.json");
 	editor.feedKeys("/README<CR>");
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	editor.feedKeys("/Hi<CR>");
 	assert.deepEqual(editor.cursor, {line: 0, col: 2});
 	assert.equal(editor.search.last?.pattern, "Hi");
@@ -318,11 +318,11 @@ test("s opens a file beside the current one, and gi opens one below and stays in
 	editor.open("package.json");
 	editor.feedKeys(":tree<CR>ojjgi");
 	assert.equal(editor.windowCount, 2);
-	assert.equal(editor.focus, "tree");
+	assert.equal(editor.layout.focus, "tree");
 	assert.equal(editor.filename, "src/main.ts");
 	editor.feedKeys("Gs");
 	assert.equal(editor.windowCount, 3);
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	assert.equal(editor.filename, "README.md");
 	const files = Windows.windowIds(editor)
 		.map((id) => Windows.withWindow(editor, id, () => editor.filename));
@@ -527,7 +527,7 @@ test("rows of the tree are selected as text is, and y copies their paths", () =>
 	// A selection left in the tree ends there, and the pane has none.
 	editor.feedKeys("u<C-w>hvj<C-w>l");
 	assert.equal(editor.mode, "normal");
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	// yy copies a row's path, and a folder's files aren't named beside it.
 	editor.feedKeys("<C-w>h3GlGyy<C-w>lp");
 	assert.equal(editor.lines[1], "README.md");
@@ -641,7 +641,7 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	editor.feedKeys(":tree<CR>3Gljl");
 	editor.feedKeys("3GVG<CR>");
 	assert.equal(editor.mode, "normal");
-	assert.equal(editor.focus, "editor");
+	assert.equal(editor.layout.focus, "editor");
 	// Each is in a tab of its own, and the first is the one in hand. The
 	// tab there was had nothing in it, so the first file took it.
 	assert.equal(editor.filename, "src/util/a.ts");

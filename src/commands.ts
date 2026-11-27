@@ -448,7 +448,7 @@ export function changeDirectory(editor: Editor, arg: string): void {
 		window.state.jumps = jumps.map((jump) =>
 			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
 	}
-	Windows.loadWindow(editor, editor.shown);
+	Windows.loadWindow(editor, editor.layout.shown);
 	editor.ex.lastDir = old;
 	Plugging.tell(editor, "refresh");
 	editor.info(now);

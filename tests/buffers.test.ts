@@ -122,17 +122,17 @@ test(":tabnew opens a tab with its own panes, and gt and gT move between tabs", 
 	const {dim} = editor();
 	dim.feedKeys("<C-w>v:tabnew b.txt<CR>");
 	assert.equal(dim.tabCount, 2);
-	assert.equal(dim.tabIndex, 1);
+	assert.equal(dim.layout.tabIndex, 1);
 	assert.equal(dim.windowCount, 1);
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys("gt");
-	assert.equal(dim.tabIndex, 0);
+	assert.equal(dim.layout.tabIndex, 0);
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, "a.txt");
 	dim.feedKeys("gT");
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys(":tabnew<CR>1gt");
-	assert.equal(dim.tabIndex, 0);
+	assert.equal(dim.layout.tabIndex, 0);
 	assert.deepEqual(Tabs.tabLabels(dim).map((tab) => tab.name), [
 		"a.txt",
 		"b.txt",
@@ -164,7 +164,7 @@ test("<C-w>T moves a pane to a new tab, and :tabmove and :tabonly rearrange tabs
 		"b.txt",
 		"a.txt",
 	]);
-	assert.equal(dim.tabIndex, 0);
+	assert.equal(dim.layout.tabIndex, 0);
 	dim.feedKeys(":tabonly<CR>");
 	assert.equal(dim.tabCount, 1);
 	assert.equal(dim.filename, "b.txt");

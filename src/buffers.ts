@@ -11,13 +11,15 @@ import * as Sidebar from "./sidebar.ts";
 import * as Windows from "./windows.ts";
 
 export function bufferShared(editor: Editor): boolean {
-	const {buffer} = Windows.windowById(editor, editor.shown);
+	const {buffer} = Windows.windowById(editor, editor.layout.shown);
 	return Windows.allWindows(editor)
-		.some((window) => window.id !== editor.shown && window.buffer === buffer);
+		.some(
+			(window) => window.id !== editor.layout.shown && window.buffer === buffer,
+		);
 }
 
 export function bufferFor(editor: Editor, path: string): Buffer | undefined {
-	const {buffer} = Windows.windowById(editor, editor.shown);
+	const {buffer} = Windows.windowById(editor, editor.layout.shown);
 	const full = resolve(editor.cwd(), path);
 	return editor.buffers.find(
 		(other) =>
@@ -29,7 +31,7 @@ export function bufferFor(editor: Editor, path: string): Buffer | undefined {
 
 export function useBuffer(editor: Editor, buffer: Buffer): void {
 	Windows.saveWindow(editor);
-	const window = Windows.windowById(editor, editor.shown);
+	const window = Windows.windowById(editor, editor.layout.shown);
 	const old = window.buffer;
 	if (old === buffer) {
 		return;
@@ -72,21 +74,21 @@ export function prune(editor: Editor): void {
 
 export function withBuffer<T>(editor: Editor, buffer: Buffer, run: () => T): T {
 	Windows.saveWindow(editor);
-	const window = Windows.windowById(editor, editor.shown);
+	const window = Windows.windowById(editor, editor.layout.shown);
 	if (window.buffer === buffer) {
 		return run();
 	}
 	const {state, buffer: old} = window;
 	window.state = {...state};
 	window.buffer = buffer;
-	Windows.loadWindow(editor, editor.shown);
+	Windows.loadWindow(editor, editor.layout.shown);
 	try {
 		return run();
 	} finally {
 		Windows.saveWindow(editor);
 		window.state = state;
 		window.buffer = old;
-		Windows.loadWindow(editor, editor.shown);
+		Windows.loadWindow(editor, editor.layout.shown);
 	}
 }
 
@@ -123,7 +125,7 @@ export function findBuffer(editor: Editor, arg: string): Buffer | undefined {
 		return found;
 	}
 	if (arg === "%") {
-		return Windows.windowById(editor, editor.shown).buffer;
+		return Windows.windowById(editor, editor.layout.shown).buffer;
 	}
 	const full = resolve(editor.cwd(), arg);
 	const named = editor.buffers.filter(
@@ -151,7 +153,7 @@ export function switchBuffer(
 	bang: boolean,
 ): boolean {
 	Windows.saveWindow(editor);
-	if (buffer === Windows.windowById(editor, editor.shown).buffer) {
+	if (buffer === Windows.windowById(editor, editor.layout.shown).buffer) {
 		return true;
 	}
 	if (
@@ -169,7 +171,7 @@ export function switchBuffer(
 export function stepBuffer(editor: Editor, by: number, bang: boolean): void {
 	Windows.saveWindow(editor);
 	const at = editor.buffers.indexOf(
-		Windows.windowById(editor, editor.shown).buffer,
+		Windows.windowById(editor, editor.layout.shown).buffer,
 	);
 	const count = editor.buffers.length;
 	switchBuffer(
@@ -182,7 +184,7 @@ export function stepBuffer(editor: Editor, by: number, bang: boolean): void {
 export function deleteBuffer(editor: Editor, arg: string, bang: boolean): void {
 	const buffer = arg
 		? findBuffer(editor, arg)
-		: Windows.windowById(editor, editor.shown).buffer;
+		: Windows.windowById(editor, editor.layout.shown).buffer;
 	if (!buffer) {
 		return;
 	}
@@ -201,13 +203,13 @@ export function deleteBuffer(editor: Editor, arg: string, bang: boolean): void {
 		blankBuffer(editor);
 	editor.buffers = editor.buffers.filter((other) => other !== buffer);
 	for (const window of Windows.allWindows(editor)) {
-		if (window.buffer === buffer && window.id !== editor.shown) {
+		if (window.buffer === buffer && window.id !== editor.layout.shown) {
 			window.buffer = replacement;
 			window.state.cursor = {line: 0, col: 0};
 			window.state.top = 0;
 		}
 	}
-	if (Windows.windowById(editor, editor.shown).buffer === buffer) {
+	if (Windows.windowById(editor, editor.layout.shown).buffer === buffer) {
 		useBuffer(editor, replacement);
 		editor.alternate = undefined;
 	}
@@ -227,7 +229,7 @@ export function bufferList(
 	shown: boolean;
 }> {
 	Windows.saveWindow(editor);
-	const current = Windows.windowById(editor, editor.shown).buffer;
+	const current = Windows.windowById(editor, editor.layout.shown).buffer;
 	const shown = new Set(
 		Windows.allWindows(editor).map((window) => window.buffer),
 	);

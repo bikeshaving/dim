@@ -132,7 +132,7 @@ export function tell(
 	}
 	editor.plugins.telling = true;
 	try {
-		const record = Windows.windowById(editor, editor.shown).buffer;
+		const record = Windows.windowById(editor, editor.layout.shown).buffer;
 		for (const {name, plugged} of editor.plugins.plugged) {
 			ask(editor,
 				name,
@@ -186,13 +186,13 @@ export function pluginCommand(
 // coming or going above the cursor would move its line; the view
 // scrolls by as much, so the line stays on the row it had.
 export function held<T>(editor: Editor, run: () => T): T {
-	const record = Windows.windowById(editor, editor.shown).buffer;
+	const record = Windows.windowById(editor, editor.layout.shown).buffer;
 	const {line, col} = editor.cursor;
 	const want = Screen.cursorRow(editor);
 	const done = run();
 	editor.plugins.generation++;
 	if (
-		record !== Windows.windowById(editor, editor.shown).buffer ||
+		record !== Windows.windowById(editor, editor.layout.shown).buffer ||
 		line !== editor.cursor.line ||
 		col !== editor.cursor.col ||
 		Screen.cursorRow(editor) === want
@@ -252,7 +252,7 @@ export function gather<T>(
 	editor: Editor,
 	what: "rows" | "folds" | "signs" | "marks" | "status",
 ): T[] {
-	const record = Windows.windowById(editor, editor.shown).buffer;
+	const record = Windows.windowById(editor, editor.layout.shown).buffer;
 	const all: T[] = [];
 	for (const {name, plugged} of editor.plugins.plugged) {
 		const said =
@@ -292,7 +292,7 @@ export function marksOn(
 	editor: Editor,
 	line: number,
 ): Array<[group: string, from: number, to: number]> {
-	if (editor.shown === TREE) {
+	if (editor.layout.shown === TREE) {
 		return Sidebar.treeMarks(editor, line);
 	}
 	if (!editor.plugins.plugged.some(({plugged}) => plugged.marks)) {
@@ -431,7 +431,7 @@ export function pluginBuffer(
 			Windows.saveWindow(dim);
 			const following = record.page === undefined
 				? []
-				: dim.windows
+				: dim.layout.windows
 					.filter((window) => window.buffer === record)
 					.filter((window) =>
 						Windows.withWindow(
@@ -479,7 +479,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 		current: () =>
 			pluginBuffer(
 				editor,
-				Windows.windowById(editor, editor.shown).buffer,
+				Windows.windowById(editor, editor.layout.shown).buffer,
 				name,
 			),
 		cwd: () => editor.cwd(),
@@ -521,7 +521,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 				editor.showBeside(buffer);
 				return pluginBuffer(editor, buffer, name);
 			}
-			if (buffer !== Windows.windowById(editor, editor.shown).buffer) {
+			if (buffer !== Windows.windowById(editor, editor.layout.shown).buffer) {
 				editor.setJump();
 				Buffers.useBuffer(editor, buffer);
 			}
