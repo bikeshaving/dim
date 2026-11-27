@@ -23,6 +23,16 @@ import {
 	wrapParagraphs,
 } from "./text.ts";
 
+export interface LanguageState {
+	// What the language server has said of each file.
+	diagnostics: Map<string, Diagnostic[]>;
+	noted: {
+		generation: number;
+		all: Map<string, Diagnostic[]>;
+		files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>;
+	} | undefined;
+}
+
 export function askServer<T>(
 	editor: Editor,
 	text: string,
@@ -304,7 +314,7 @@ export function showSymbols(editor: Editor, query = ""): void {
 // What plugins note, by whole path, in the shape a language server's
 // reports have.
 export function pluginNotes(editor: Editor): Map<string, Diagnostic[]> {
-	if (editor.noted?.generation !== editor.plugins.generation) {
+	if (editor.language.noted?.generation !== editor.plugins.generation) {
 		const all = new Map<string, Diagnostic[]>();
 		for (const {name, plugged} of editor.plugins.plugged) {
 			for (const [path, notes] of (plugged.notes &&
@@ -324,13 +334,13 @@ export function pluginNotes(editor: Editor): Map<string, Diagnostic[]> {
 				]);
 			}
 		}
-		editor.noted = {
+		editor.language.noted = {
 			generation: editor.plugins.generation,
 			all,
 			files: new Map(),
 		};
 	}
-	return editor.noted.all;
+	return editor.language.noted.all;
 }
 
 export function showDiagnostics(editor: Editor, query = ""): void {
@@ -338,7 +348,7 @@ export function showDiagnostics(editor: Editor, query = ""): void {
 	const noted = [...pluginNotes(editor)].map(
 		([path, list]): [string, Diagnostic[]] => [editor.displayPath(path), list],
 	);
-	for (const [path, list] of [...editor.diagnostics, ...noted]) {
+	for (const [path, list] of [...editor.language.diagnostics, ...noted]) {
 		for (const note of list) {
 			items.push({
 				label: `${note.line + 1}  ${note.severity}: ${note.message.split("\n")[0]}`,
@@ -366,9 +376,9 @@ export function setDiagnostics(
 	items: Diagnostic[],
 ): void {
 	if (items.length) {
-		editor.diagnostics.set(path, items);
+		editor.language.diagnostics.set(path, items);
 	} else {
-		editor.diagnostics.delete(path);
+		editor.language.diagnostics.delete(path);
 	}
 }
 

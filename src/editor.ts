@@ -59,6 +59,7 @@ import type {SearchHit} from "./git.ts";
 import * as Insert from "./insert.ts";
 import {normal as normalKeys} from "./keys.ts";
 import * as Language from "./language.ts";
+import type {LanguageState} from "./language.ts";
 import type {Layout} from "./layout.ts";
 import type {
 	CodeAction,
@@ -979,13 +980,7 @@ export class Editor {
 	popup: string | undefined;
 	viewing: string | undefined;
 	term: TerminalState;
-	// What the language server has said of each file.
-	diagnostics: Map<string, Diagnostic[]>;
-	noted: {
-		generation: number;
-		all: Map<string, Diagnostic[]>;
-		files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>;
-	} | undefined;
+	language: LanguageState;
 
 	files: FileChanges;
 	recent: string[];
@@ -1128,7 +1123,10 @@ export class Editor {
 			pane: undefined,
 			rows: undefined,
 		};
-		this.diagnostics = new Map<string, Diagnostic[]>();
+		this.language = {
+			diagnostics: new Map<string, Diagnostic[]>(),
+			noted: undefined,
+		};
 		this.files = {undo: [], redo: [], trashed: 0, steps: undefined};
 		this.recent = [];
 		this.host = host;
@@ -1229,7 +1227,8 @@ export class Editor {
 	get fileDiagnostics(): Diagnostic[] {
 		const {filename} = this;
 		const reported =
-			(filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
+			(filename !== undefined && this.language.diagnostics.get(filename)) ||
+			NO_NOTES;
 		if (
 			filename === undefined ||
 			!this.plugins.plugged.some(({plugged}) => plugged.notes)
@@ -1241,7 +1240,7 @@ export class Editor {
 			return reported;
 		}
 		// The two together are worked out once for each time either changes.
-		const files = this.noted!.files;
+		const files = this.language.noted!.files;
 		let both = files.get(filename);
 		if (both?.reported !== reported) {
 			both = {reported, all: [...reported, ...noted]};
