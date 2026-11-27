@@ -10,6 +10,7 @@ import * as Folding from "./folding.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
+import * as Windows from "./windows.ts";
 
 // A command as it was typed.
 export interface Ex {
@@ -380,12 +381,15 @@ export const commands: Record<string, Command> = {
 	},
 
 	wincmd(editor, {arg}) {
-		editor.windowCommand(arg[0] === "^" ? `<C-${arg[1]?.toLowerCase()}>` : arg);
+		Windows.windowCommand(
+			editor,
+			arg[0] === "^" ? `<C-${arg[1]?.toLowerCase()}>` : arg,
+		);
 	},
 
 	windo(editor, {arg}) {
-		for (const id of editor.windowIds()) {
-			editor.focusWindow(id);
+		for (const id of Windows.windowIds(editor)) {
+			Windows.focusWindow(editor, id);
 			editor.ex(arg);
 		}
 	},
@@ -511,12 +515,12 @@ export const commands: Record<string, Command> = {
 	},
 
 	sview(editor, {arg}) {
-		editor.split("column", arg || undefined);
+		Windows.split(editor, "column", arg || undefined);
 	},
 
 	sbuffer(editor, {arg}) {
 		const buffer = arg ? editor.findBuffer(arg) : undefined;
-		editor.split("column");
+		Windows.split(editor, "column");
 		if (buffer) {
 			editor.switchBuffer(buffer, true);
 		}
@@ -545,7 +549,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	make(editor, {arg}) {
-		editor.openTerminal(`make ${arg}`.trim());
+		Windows.openTerminal(editor, `make ${arg}`.trim());
 	},
 
 	vimgrep(editor, {arg}) {
@@ -633,7 +637,7 @@ export const commands: Record<string, Command> = {
 			editor.error("This Dim has no manual to show");
 			return;
 		}
-		editor.split("column", help);
+		Windows.split(editor, "column", help);
 		if (arg && editor.filename === help) {
 			const found = editor.findPattern({line: 0, col: 0}, escapeVim(
 				arg.replace(/^:/, ""),
@@ -659,7 +663,7 @@ export const commands: Record<string, Command> = {
 		if (changed && !bang) {
 			const window = editor.windows.find((each) => each.buffer === changed);
 			if (window) {
-				editor.focusWindow(window.id);
+				Windows.focusWindow(editor, window.id);
 			}
 			editor.error(
 				`E162: No write since last change for buffer "${editor.bufferName(changed)}"`,
@@ -682,7 +686,8 @@ export const commands: Record<string, Command> = {
 	},
 
 	split(editor, {command, arg}) {
-		editor.split(
+		Windows.split(
+			editor,
 			command[0] === "v" ? "row" : "column",
 			arg || undefined,
 			command.endsWith("new"),
@@ -690,7 +695,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	only(editor, {bang}) {
-		editor.onlyWindow(bang);
+		Windows.onlyWindow(editor, bang);
 	},
 
 	resize(editor, {command, arg, line}) {
@@ -709,17 +714,17 @@ export const commands: Record<string, Command> = {
 		}
 		const value = amount[2] ? Number(amount[2]) : undefined;
 		const extra = axis === "height" ? 1 : 0;
-		const now = editor.windowSize(axis);
+		const now = Windows.windowSize(editor, axis);
 		const size = value === undefined
 			? Infinity
 			: amount[1] === "+"
 			? now + value
 			: amount[1] === "-" ? now - value : value + extra;
-		editor.resizeCurrent(axis, size);
+		Windows.resizeCurrent(editor, axis, size);
 	},
 
 	close(editor, {bang}) {
-		editor.closeWindow(bang);
+		Windows.closeWindow(editor, bang);
 	},
 
 	edit(editor, {arg, bang}) {
@@ -1130,7 +1135,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	terminal(editor, {arg}) {
-		editor.openTerminal(arg);
+		Windows.openTerminal(editor, arg);
 	},
 
 	syntax(editor, {arg}) {

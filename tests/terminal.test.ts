@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Windows from "../src/windows.ts";
 
 const host: Host = {
 	read: () => "a\nb\nc\n",
@@ -41,7 +42,7 @@ test(":term runs a command, and any key closes it after it exits", () => {
 	const dim = editor();
 	dim.feedKeys(":term make test<CR>");
 	assert.equal(dim.terminal?.command, "make test");
-	dim.terminalExited(2);
+	Windows.terminalExited(dim, 2);
 	dim.feedKeys("x");
 	assert.equal(dim.terminal, undefined);
 	assert.equal(dim.focus, "editor");

@@ -5,6 +5,7 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import type {Editor} from "./editor.ts";
 import * as Sidebar from "./sidebar.ts";
+import * as Windows from "./windows.ts";
 
 // Makes one change to the files that undoing takes back whole.
 export function changeFiles(editor: Editor, run: () => void): void {
@@ -29,7 +30,7 @@ export function rename(editor: Editor, from: string, to: string): void {
 		return;
 	}
 	// Buffers on what moved follow it.
-	editor.saveWindow();
+	Windows.saveWindow(editor);
 	for (const buffer of editor.buffers) {
 		const name = buffer.filename;
 		if (
@@ -38,7 +39,7 @@ export function rename(editor: Editor, from: string, to: string): void {
 			buffer.filename = to + name.slice(from.length);
 		}
 	}
-	editor.loadWindow(editor.shown);
+	Windows.loadWindow(editor, editor.shown);
 }
 
 // A place in the trash for a file or folder.

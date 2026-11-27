@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Windows from "../src/windows.ts";
 
 const files: Record<string, string> = {
 	"a.txt": "a1\na2\na3\n",
@@ -30,14 +31,14 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 }
 
 const shown = (dim: Editor, id: number): string | undefined =>
-	dim.withWindow(id, () => dim.filename);
+	Windows.withWindow(dim, id, () => dim.filename);
 
 test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move between them", () => {
 	const {dim} = editor();
 	dim.feedKeys(":vsplit b.txt<CR>");
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, "b.txt");
-	const [left, right] = dim.windowIds();
+	const [left, right] = Windows.windowIds(dim);
 	assert.equal(dim.currentWindow, left);
 	assert.equal(shown(dim, right), "a.txt");
 	dim.feedKeys("jj<C-w>l");
@@ -52,7 +53,7 @@ test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move be
 test("windows split the space, with a separator column between side-by-side ones", () => {
 	const {dim} = editor();
 	dim.feedKeys(":vsplit<CR>:split<CR>");
-	const rects = dim.windowRects(81, 24);
+	const rects = Windows.windowRects(dim, 81, 24);
 	assert.deepEqual(
 		rects.map(({x, y, width, height}) => [x, y, width, height]),
 		[[0, 0, 40, 12], [0, 12, 40, 12], [41, 0, 40, 24]],
@@ -62,7 +63,7 @@ test("windows split the space, with a separator column between side-by-side ones
 test("<C-w>j and <C-w>k move between stacked windows", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>s");
-	const [top, bottom] = dim.windowIds();
+	const [top, bottom] = Windows.windowIds(dim);
 	assert.equal(dim.currentWindow, top);
 	dim.feedKeys("<C-w>j");
 	assert.equal(dim.currentWindow, bottom);
@@ -75,25 +76,36 @@ test("<C-w>j and <C-w>k move between stacked windows", () => {
 test("two windows on one file share its text and undo, but not the cursor", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>v");
-	const [left, right] = dim.windowIds();
+	const [left, right] = Windows.windowIds(dim);
 	dim.feedKeys("Gdd");
-	assert.deepEqual(dim.withWindow(right, () => dim.lines), ["a1", "a2"]);
+	assert.deepEqual(Windows.withWindow(dim, right, () => dim.lines), [
+		"a1",
+		"a2",
+	]);
 	dim.feedKeys("<C-w>l");
 	assert.equal(dim.currentWindow, right);
 	assert.equal(dim.cursor.line, 0);
 	assert.equal(dim.modified, true);
 	dim.feedKeys("u");
-	assert.deepEqual(dim.withWindow(left, () => dim.lines), ["a1", "a2", "a3"]);
-	assert.equal(dim.withWindow(left, () => dim.modified), false);
+	assert.deepEqual(Windows.withWindow(dim, left, () => dim.lines), [
+		"a1",
+		"a2",
+		"a3",
+	]);
+	assert.equal(Windows.withWindow(dim, left, () => dim.modified), false);
 });
 
 test("editing another file in one window leaves the other window alone", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>vx:e b.txt<CR>");
-	const [, right] = dim.windowIds();
+	const [, right] = Windows.windowIds(dim);
 	assert.equal(dim.filename, "b.txt");
 	assert.equal(shown(dim, right), "a.txt");
-	assert.deepEqual(dim.withWindow(right, () => dim.lines), ["1", "a2", "a3"]);
+	assert.deepEqual(Windows.withWindow(dim, right, () => dim.lines), [
+		"1",
+		"a2",
+		"a3",
+	]);
 	dim.feedKeys(":e a.txt<CR>");
 	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
 });
@@ -150,7 +162,7 @@ test("<C-w>c can't close the last window, and <C-w>n opens an empty one", () => 
 test("<C-w>w goes through the tree, each window, and the terminal", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>v:Tree<CR>");
-	const [left, right] = dim.windowIds();
+	const [left, right] = Windows.windowIds(dim);
 	const seen: string[] = [];
 	for (let i = 0; i < 3; i++) {
 		dim.feedKeys("<C-w>w");
@@ -167,16 +179,16 @@ test("<C-v> in the finder opens the pick beside the current file", () => {
 	dim.feedKeys("<C-v>");
 	assert.equal(dim.windowCount, 2);
 	assert.equal(dim.filename, "b.txt");
-	assert.equal(shown(dim, dim.windowIds()[1]), "a.txt");
+	assert.equal(shown(dim, Windows.windowIds(dim)[1]), "a.txt");
 });
 
 test("<C-w>> and <C-w>+ grow the window, taking room from its neighbor", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>v<C-w>s");
-	dim.windowRects(81, 24);
+	Windows.windowRects(dim, 81, 24);
 	dim.feedKeys("5<C-w>>3<C-w>+");
 	const sizes = () =>
-		dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+		Windows.windowRects(dim, 81, 24).map(({width, height}) => [width, height]);
 	assert.deepEqual(sizes(), [[45, 15], [45, 9], [35, 24]]);
 	dim.feedKeys("<C-w><<C-w>-");
 	assert.deepEqual(sizes(), [[44, 14], [44, 10], [36, 24]]);
@@ -187,10 +199,10 @@ test("<C-w>> and <C-w>+ grow the window, taking room from its neighbor", () => {
 test(":resize and :vertical resize set a size, and <C-w>_ and <C-w>| take all the room", () => {
 	const {dim} = editor();
 	dim.feedKeys("<C-w>v<C-w>s");
-	dim.windowRects(81, 24);
+	Windows.windowRects(dim, 81, 24);
 	dim.feedKeys(":resize 5<CR>:vertical resize 20<CR>");
 	const sizes = () =>
-		dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+		Windows.windowRects(dim, 81, 24).map(({width, height}) => [width, height]);
 	assert.deepEqual(sizes(), [[20, 6], [20, 18], [60, 24]]);
 	dim.feedKeys(":res +2<CR>:vert res -4<CR>");
 	assert.deepEqual(sizes(), [[16, 8], [16, 16], [64, 24]]);

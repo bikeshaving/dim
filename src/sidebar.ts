@@ -29,6 +29,7 @@ import {
 	TREE_KEYS,
 	type TreeAction,
 } from "./tree.ts";
+import * as Windows from "./windows.ts";
 
 export function openTree(editor: Editor, dir?: string, fresh = false): void {
 	const list = editor.host.list?.bind(editor.host) ?? ((): Entry[] => []);
@@ -43,7 +44,7 @@ export function openTree(editor: Editor, dir?: string, fresh = false): void {
 	}
 	editor.tell("refresh");
 	editor.treeOpen = true;
-	editor.focusPane("tree");
+	Windows.focusPane(editor, "tree");
 	takeTreeError(editor);
 }
 
@@ -53,7 +54,7 @@ export function closeTree(editor: Editor): void {
 	if (editor.tree?.finder) {
 		editor.tree.stopFind();
 	}
-	editor.focusPane("editor");
+	Windows.focusPane(editor, "editor");
 	if (editor.tree) {
 		editor.tree.zoomed = false;
 	}
@@ -131,7 +132,7 @@ export function drawTree(editor: Editor): void {
 // the cursor is left on.
 export function inTree<T>(editor: Editor, run: () => T): T {
 	const tree = editor.tree!;
-	return editor.withWindow(TREE, () => {
+	return Windows.withWindow(editor, TREE, () => {
 		drawTree(editor);
 		Folding.settleFolds(editor);
 		const result = run();
@@ -236,7 +237,7 @@ export function clickTree(
 		editor.exitVisual();
 	}
 	editor.pending = [];
-	editor.focusPane("tree");
+	Windows.focusPane(editor, "tree");
 	treeAction(
 		editor,
 		editor.tree.click(treeView(editor).top + row, column, detail),
@@ -261,7 +262,7 @@ export function treeKey(editor: Editor, key: string): void {
 	const waiting = editor.pending.length > 0;
 	// A key that goes to another pane ends a selection first.
 	if (!waiting && key === "<C-w>") {
-		editor.dropSelection();
+		Windows.dropSelection(editor);
 	}
 	const selecting = editor.selecting;
 	if (
@@ -270,7 +271,7 @@ export function treeKey(editor: Editor, key: string): void {
 		!tree.typing &&
 		(key === "<C-s>" || key === "<C-t>" || key === "<C-q>")
 	) {
-		editor.focusPane("editor");
+		Windows.focusPane(editor, "editor");
 		editor.feed(key);
 		return;
 	}
@@ -331,9 +332,9 @@ export function treeAction(
 	switch (action.type) {
 		case "open":
 			if (action.line !== undefined) {
-				editor.focusPane("editor");
+				Windows.focusPane(editor, "editor");
 				if (action.split) {
-					editor.split(action.split);
+					Windows.split(editor, action.split);
 				}
 				editor.setJump();
 				if (
@@ -351,15 +352,15 @@ export function treeAction(
 				}
 				foundFile(editor, action.path);
 				if (action.stay && editor.treeOpen) {
-					editor.focusPane("tree");
+					Windows.focusPane(editor, "tree");
 				}
 				return;
 			}
 			if (action.split) {
-				editor.split(action.split, editor.displayPath(action.path));
+				Windows.split(editor, action.split, editor.displayPath(action.path));
 				foundFile(editor, action.path);
 				if (action.stay && editor.treeOpen) {
-					editor.focusPane("tree");
+					Windows.focusPane(editor, "tree");
 				}
 				return;
 			}
@@ -369,7 +370,7 @@ export function treeAction(
 			if (editor.openPath(action.path)) {
 				foundFile(editor, action.path);
 				if (!action.stay) {
-					editor.focusPane("editor");
+					Windows.focusPane(editor, "editor");
 					if (editor.tree) {
 						editor.tree.zoomed = false;
 					}
@@ -384,8 +385,8 @@ export function treeAction(
 				editor.error("No files selected");
 				return;
 			}
-			editor.focusPane("editor");
-			editor.show(editor.currentWindow);
+			Windows.focusPane(editor, "editor");
+			Windows.show(editor, editor.currentWindow);
 			let first: number | undefined;
 			for (const path of paths) {
 				if (
@@ -440,7 +441,7 @@ export function treeAction(
 			return;
 		}
 		case "window":
-			editor.windowCommand(action.key);
+			Windows.windowCommand(editor, action.key);
 			return;
 		case "cd":
 			editor.changeDirectory(action.path);
@@ -490,7 +491,7 @@ export function foundFile(editor: Editor, path: string): void {
 export function focusTreeFind(editor: Editor): void {
 	if (editor.tree?.finder) {
 		editor.tree.focusField();
-		editor.focusPane("tree");
+		Windows.focusPane(editor, "tree");
 	} else {
 		findInTree(editor);
 	}
@@ -614,7 +615,7 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			return;
 		case "treefocus":
 			if (editor.treeOpen) {
-				editor.focusPane("tree");
+				Windows.focusPane(editor, "tree");
 			} else {
 				openTree(editor);
 			}

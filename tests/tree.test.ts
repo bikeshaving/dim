@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Sidebar from "../src/sidebar.ts";
 import type {Entry} from "../src/tree.ts";
+import * as Windows from "../src/windows.ts";
 
 const FILES: Record<string, string> = {
 	"/p/README.md": "# Hi\n",
@@ -322,9 +323,8 @@ test("s opens a file beside the current one, and gi opens one below and stays in
 	assert.equal(editor.windowCount, 3);
 	assert.equal(editor.focus, "editor");
 	assert.equal(editor.filename, "README.md");
-	const files = editor
-		.windowIds()
-		.map((id) => editor.withWindow(id, () => editor.filename));
+	const files = Windows.windowIds(editor)
+		.map((id) => Windows.withWindow(editor, id, () => editor.filename));
 	assert.deepEqual(files, ["README.md", "src/main.ts", "package.json"]);
 });
 

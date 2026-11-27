@@ -12,6 +12,7 @@ import type {Picker, PickerItem} from "./picker.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import {charWidth, colFromDisplay, displayCol, type ScreenRow} from "./text.ts";
+import * as Windows from "./windows.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
@@ -599,13 +600,14 @@ export function mountView(
 		};
 		const focus = (): void => {
 			if (id !== editor.currentWindow || editor.focus !== "editor") {
-				editor.focusWindow(id);
+				Windows.focusWindow(editor, id);
 			}
 			pane = made;
 		};
 		press(divider, () => {
 			drag = (event) => {
-				editor.moveEdge(
+				Windows.moveEdge(
+					editor,
 					id,
 					"left",
 					Math.floor(event.clientX - divider.getBoundingClientRect().left),
@@ -615,9 +617,9 @@ export function mountView(
 		press(status, () => {
 			const moved = (event: MouseEvent): number =>
 				Math.floor(event.clientY - status.getBoundingClientRect().top);
-			if (editor.hasEdge(id, "bottom")) {
+			if (Windows.hasEdge(editor, id, "bottom")) {
 				drag = (event) => {
-					editor.moveEdge(id, "bottom", moved(event));
+					Windows.moveEdge(editor, id, "bottom", moved(event));
 				};
 			} else if (editor.terminal?.open) {
 				drag = (event) => {
@@ -733,7 +735,8 @@ export function mountView(
 		setStyle(sideDivider, "display", split ? "block" : "none");
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
 		setStyle(coverStatus, "display", covered && statusShown ? "flex" : "none");
-		const rects = editor.windowRects(
+		const rects = Windows.windowRects(
+			editor,
 			Math.max(1, width - (split ? treeWidth : 0)),
 			areaHeight,
 		);
@@ -768,7 +771,9 @@ export function mountView(
 			setStyle(target.status, "display", statusShown ? "flex" : "none");
 			setClass(
 				target.rows,
-				editor.withWindow(rect.id, () => editor.wraps) ? "rows wrap" : "rows",
+				Windows.withWindow(editor, rect.id, () => editor.wraps)
+					? "rows wrap"
+					: "rows",
 			);
 			const mapWidth =
 				editor.options.minimap &&
@@ -780,7 +785,7 @@ export function mountView(
 			setStyle(target.minimap, "display", mapWidth ? "block" : "none");
 			setStyle(target.context, "right", `${mapWidth}ch`);
 			if (!covered) {
-				editor.withWindow(rect.id, () =>
+				Windows.withWindow(editor, rect.id, () =>
 					editor.setSize(Math.max(1, rect.width - mapWidth), target.height));
 				target.rowElements = rowsOf(
 					target.rows,
@@ -1583,7 +1588,7 @@ export function mountView(
 			"close",
 			(event) => {
 				if (current()) {
-					editor.terminalExited((event as CloseEvent).code);
+					Windows.terminalExited(editor, (event as CloseEvent).code);
 					render();
 				}
 			},
@@ -1593,7 +1598,7 @@ export function mountView(
 			"error",
 			(event) => {
 				if (current()) {
-					editor.terminalExited(-1);
+					Windows.terminalExited(editor, -1);
 					editor.message = {
 						text: (event as ErrorEvent).message || "The terminal didn't start",
 						error: true,
@@ -1607,7 +1612,10 @@ export function mountView(
 			"titlechange",
 			(event) => {
 				if (current()) {
-					editor.setTerminalTitle(String((event as CustomEvent).detail ?? ""));
+					Windows.setTerminalTitle(
+						editor,
+						String((event as CustomEvent).detail ?? ""),
+					);
 					render();
 				}
 			},
@@ -2331,7 +2339,7 @@ export function mountView(
 				current,
 			]) {
 				pane = target;
-				editor.withWindow(target.id, () => {
+				Windows.withWindow(editor, target.id, () => {
 					renderPane();
 					renderContext();
 					renderMinimap(target.height);
@@ -2340,7 +2348,7 @@ export function mountView(
 		}
 		for (const target of placed) {
 			pane = target;
-			editor.withWindow(target.id, renderStatus);
+			Windows.withWindow(editor, target.id, renderStatus);
 		}
 		pane = current;
 		if (!editor.picker) {
@@ -2438,7 +2446,7 @@ export function mountView(
 	});
 
 	termPane.addEventListener("mousedown", () => {
-		editor.focusPane("terminal");
+		Windows.focusPane(editor, "terminal");
 		render();
 	});
 
@@ -2522,7 +2530,7 @@ export function mountView(
 		if (treePane.contains(event.target as Node)) {
 			Sidebar.scrollTree(editor, lines);
 		} else if (target) {
-			editor.withWindow(target.id, () => editor.scrollLines(lines));
+			Windows.withWindow(editor, target.id, () => editor.scrollLines(lines));
 		}
 		render();
 	});

@@ -25,6 +25,7 @@ import {
 	PAIRS,
 	toggleCase,
 } from "./text.ts";
+import * as Windows from "./windows.ts";
 
 // What was typed around a key.
 export interface Typed {
@@ -473,15 +474,15 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				const {terminal} = editor;
 				if (!terminal || terminal.exited !== undefined) {
-					editor.openTerminal();
+					Windows.openTerminal(editor);
 				} else if (terminal.open) {
 					terminal.open = false;
 					if (editor.focus === "terminal") {
-						editor.focusPane("editor");
+						Windows.focusPane(editor, "editor");
 					}
 				} else {
 					terminal.open = true;
-					editor.focusPane("terminal");
+					Windows.focusPane(editor, "terminal");
 				}
 			},
 		};
@@ -892,7 +893,7 @@ export const normal: Record<string, Key> = {
 
 	"<C-w>"(editor, {k, count}) {
 		const next = k.next();
-		return {run: () => editor.windowCommand(next, count)};
+		return {run: () => Windows.windowCommand(editor, next, count)};
 	},
 
 	"ZZ"(editor) {
