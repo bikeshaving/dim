@@ -19,19 +19,30 @@ function git(cwd: string, args: string[], input?: string): string {
 		input,
 		maxBuffer: 1 << 28,
 		stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-		env: {...process.env, GIT_EDITOR: "true", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0"},
+		env: {
+			...process.env,
+			GIT_EDITOR: "true",
+			GIT_PAGER: "cat",
+			GIT_TERMINAL_PROMPT: "0",
+		},
 		timeout: 10000,
 	});
 }
 
-export function searchPattern(query: string): {source: string; ignoreCase: boolean} | undefined {
+export function searchPattern(
+	query: string,
+): {source: string; ignoreCase: boolean} | undefined {
 	const words = query.trim().split(/\s+/).filter(Boolean);
 	if (!words.length) {
 		return undefined;
 	}
-	const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const escape = (text: string): string =>
+		text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const source = words
-		.map((word) => (word.startsWith("'") && word.length > 1 ? escape(word.slice(1)) : [...word].map(escape).join(".*")))
+		.map((word) =>
+			(word.startsWith("'") && word.length > 1
+				? escape(word.slice(1))
+				: [...word].map(escape).join(".*")))
 		.join(".*");
 	return {source, ignoreCase: !/[A-Z]/.test(query)};
 }
@@ -71,7 +82,10 @@ export class Git {
 			return undefined;
 		}
 		try {
-			return git(place.root, ["show", `${this.reviewed?.commit ?? ""}:${place.name}`]);
+			return git(place.root, [
+				"show",
+				`${this.reviewed?.commit ?? ""}:${place.name}`,
+			]);
 		} catch {
 			return undefined;
 		}
@@ -93,7 +107,11 @@ export class Git {
 				continue;
 			}
 		}
-		throw new Error(name ? `Can't compare with ${name}` : "Can't tell which branch to compare with; name one");
+		throw new Error(
+			name
+				? `Can't compare with ${name}`
+				: "Can't tell which branch to compare with; name one",
+		);
 	}
 
 	// A review lasts until it's ended or Dim closes: it's never on unless
@@ -114,16 +132,31 @@ export class Git {
 	private mainBranches(root: string): string[] {
 		const said = (args: string[]): string[] => {
 			try {
-				return git(root, args).split("\n").map((line) => line.trim()).filter(Boolean);
+				return git(root, args)
+					.split("\n")
+					.map((line) => line.trim())
+					.filter(Boolean);
 			} catch {
 				return [];
 			}
 		};
 		const branch = said(["symbolic-ref", "--short", "-q", "HEAD"])[0];
-		const remotes = [...new Set([...(branch ? said(["config", "--get", `branch.${branch}.remote`]) : []), ...said(["remote"])])].filter((remote) => remote !== ".");
-		const names = [...new Set([...said(["config", "--get", "init.defaultBranch"]), "main", "master"])];
+		const remotes = [
+			...new Set([
+				...(branch ? said(["config", "--get", `branch.${branch}.remote`]) : []),
+				...said(["remote"]),
+			]),
+		].filter((remote) => remote !== ".");
+		const names = [
+			...new Set([
+				...said(["config", "--get", "init.defaultBranch"]),
+				"main",
+				"master",
+			]),
+		];
 		return [
-			...remotes.flatMap((remote) => said(["symbolic-ref", "--short", "-q", `refs/remotes/${remote}/HEAD`])),
+			...remotes.flatMap((remote) =>
+				said(["symbolic-ref", "--short", "-q", `refs/remotes/${remote}/HEAD`])),
 			...remotes.flatMap((remote) => names.map((name) => `${remote}/${name}`)),
 			...names,
 		];
@@ -166,22 +199,43 @@ export class Git {
 		}
 		let text: string;
 		try {
-			text = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+			text = git(root, [
+				"status",
+				"--porcelain=v1",
+				"-z",
+				"--untracked-files=all",
+			]);
 			if (this.reviewed) {
 				// The other branch may have moved since it was last looked at,
 				// by a push or a fetch, and where this one left it with it.
 				try {
-					this.reviewed.commit = git(root, ["merge-base", this.reviewed.name, "HEAD"]).trim();
+					this.reviewed.commit = git(root, [
+						"merge-base",
+						this.reviewed.name,
+						"HEAD",
+					]).trim();
 				} catch {
 					// The branch is gone; the comparison stays where it was.
 				}
 				// Everything that differs from the base, committed or not,
 				// in the codes status uses for unstaged changes.
-				const changed = git(root, ["diff", "--name-status", "--no-renames", "-z", this.reviewed.commit]).split("\0");
+				const changed = git(root, [
+					"diff",
+					"--name-status",
+					"--no-renames",
+					"-z",
+					this.reviewed.commit,
+				]).split("\0");
 				for (let i = 0; i + 1 < changed.length; i += 2) {
-					out.set(join(root, changed[i + 1]), changed[i] === "A" ? "??" : ` ${changed[i][0]}`);
+					out.set(
+						join(root, changed[i + 1]),
+						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
+					);
 				}
-				text = text.split("\0").filter((entry) => entry.startsWith("??")).join("\0");
+				text = text
+					.split("\0")
+					.filter((entry) => entry.startsWith("??"))
+					.join("\0");
 			}
 		} catch {
 			return out;
@@ -210,10 +264,16 @@ export class Git {
 			return ":review off first; a change can't be staged against another branch";
 		}
 		try {
-			git(place.root, ["apply", "--cached", "--unidiff-zero", "-"], patch(place.name));
+			git(
+				place.root,
+				["apply", "--cached", "--unidiff-zero", "-"],
+				patch(place.name),
+			);
 			return undefined;
 		} catch (error) {
-			return ((error as {stderr?: string}).stderr || (error as Error).message).trim().split("\n")[0];
+			return ((error as {stderr?: string}).stderr || (error as Error).message)
+				.trim()
+				.split("\n")[0];
 		}
 	}
 
@@ -224,16 +284,30 @@ export class Git {
 		}
 		let text: string;
 		try {
-			text = git(place.root, ["blame", "--porcelain", "-L", `${line + 1},${line + 1}`, "--", place.name]);
+			text = git(place.root, [
+				"blame",
+				"--porcelain",
+				"-L",
+				`${line + 1},${line + 1}`,
+				"--",
+				place.name,
+			]);
 		} catch (error) {
-			return ((error as {stderr?: string}).stderr || (error as Error).message).trim().split("\n")[0];
+			return ((error as {stderr?: string}).stderr || (error as Error).message)
+				.trim()
+				.split("\n")[0];
 		}
-		const field = (name: string): string => new RegExp(`^${name} (.*)$`, "m").exec(text)?.[1] ?? "";
+		const field = (
+			name: string,
+		): string => new RegExp(`^${name} (.*)$`, "m").exec(text)?.[1] ??
+			"";
 		const hash = text.slice(0, 8);
 		if (/^0+$/.test(hash)) {
 			return "Not committed yet";
 		}
-		const when = new Date(Number(field("author-time")) * 1000).toISOString().slice(0, 10);
+		const when = new Date(Number(field("author-time")) * 1000)
+			.toISOString()
+			.slice(0, 10);
 		return `${hash} ${field("author")}, ${when}: ${field("summary")}`;
 	}
 
@@ -242,12 +316,23 @@ export class Git {
 		try {
 			return {output: git(root, args), ok: true};
 		} catch (error) {
-			const failed = error as {stdout?: string; stderr?: string; message: string};
-			return {output: `${failed.stdout ?? ""}${failed.stderr ?? failed.message}`, ok: false};
+			const failed = error as {
+				stdout?: string;
+				stderr?: string;
+				message: string;
+			};
+			return {
+				output: `${failed.stdout ?? ""}${failed.stderr ?? failed.message}`,
+				ok: false,
+			};
 		}
 	}
 
-	grep(query: string, files: () => string[], done: (hits: SearchHit[]) => void): () => void {
+	grep(
+		query: string,
+		files: () => string[],
+		done: (hits: SearchHit[]) => void,
+	): () => void {
 		this.search?.kill();
 		this.search = undefined;
 		const pattern = searchPattern(query);
@@ -261,12 +346,23 @@ export class Git {
 			done(scan(pattern, files()));
 			return () => {};
 		}
-		const args = ["grep", "-n", "--column", "-I", "-E", "--untracked", "--exclude-standard", "--no-color", "-z"];
+		const args = [
+			"grep",
+			"-n",
+			"--column",
+			"-I",
+			"-E",
+			"--untracked",
+			"--exclude-standard",
+			"--no-color",
+			"-z",
+		];
 		if (pattern.ignoreCase) {
 			args.push("-i");
 		}
 		args.push("-e", pattern.source, "--", ".");
-		const child = spawn("git", args, {cwd, stdio: ["ignore", "pipe", "ignore"]});
+		const child =
+			spawn("git", args, {cwd, stdio: ["ignore", "pipe", "ignore"]});
 		this.search = child;
 		const hits: SearchHit[] = [];
 		let rest = "";
@@ -287,7 +383,12 @@ export class Git {
 			for (const line of lines) {
 				const [path, row, col, ...text] = line.split("\0");
 				if (text.length) {
-					hits.push({path, line: Number(row) - 1, col: Number(col) - 1, text: text.join("\0").slice(0, MAX_TEXT)});
+					hits.push({
+						path,
+						line: Number(row) - 1,
+						col: Number(col) - 1,
+						text: text.join("\0").slice(0, MAX_TEXT),
+					});
 				}
 			}
 			if (hits.length >= MAX_HITS) {
@@ -307,7 +408,10 @@ export class Git {
 	}
 }
 
-function scan(pattern: {source: string; ignoreCase: boolean}, files: string[]): SearchHit[] {
+function scan(
+	pattern: {source: string; ignoreCase: boolean},
+	files: string[],
+): SearchHit[] {
 	const regexp = new RegExp(pattern.source, pattern.ignoreCase ? "i" : "");
 	const hits: SearchHit[] = [];
 	for (const path of files) {
@@ -324,7 +428,12 @@ function scan(pattern: {source: string; ignoreCase: boolean}, files: string[]): 
 		for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
 			const match = regexp.exec(lines[i]);
 			if (match) {
-				hits.push({path, line: i, col: match.index, text: lines[i].slice(0, MAX_TEXT)});
+				hits.push({
+					path,
+					line: i,
+					col: match.index,
+					text: lines[i].slice(0, MAX_TEXT),
+				});
 			}
 		}
 		if (hits.length >= MAX_HITS) {

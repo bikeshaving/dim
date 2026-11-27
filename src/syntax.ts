@@ -112,7 +112,13 @@ function language(grammar: string): Language | undefined {
 	if (!languages.has(grammar)) {
 		let found: Language | undefined;
 		try {
-			found = Language.loadSync(new WebAssembly.Module(brotliDecompressSync(readFileSync(`${GRAMMAR_DIR}${grammar}.wasm.br`))));
+			found = Language.loadSync(
+				new WebAssembly.Module(
+					brotliDecompressSync(
+						readFileSync(`${GRAMMAR_DIR}${grammar}.wasm.br`),
+					),
+				),
+			);
 		} catch {
 			found = undefined;
 		}
@@ -141,7 +147,8 @@ export function grammarFor(filetype: string): string | undefined {
 	return GRAMMARS[filetype];
 }
 
-export const FILETYPES = Object.keys(GRAMMARS).filter((filetype) => existsSync(`${GRAMMAR_DIR}${GRAMMARS[filetype]}.wasm.br`));
+export const FILETYPES = Object.keys(GRAMMARS).filter((filetype) =>
+	existsSync(`${GRAMMAR_DIR}${GRAMMARS[filetype]}.wasm.br`));
 
 const EXTENSIONS: Record<string, string> = {
 	js: "javascript",
@@ -268,7 +275,7 @@ const NAMES: Record<string, string> = {
 	".npmrc": "dosini",
 };
 
-const SHEBANGS: [RegExp, string][] = [
+const SHEBANGS: Array<[RegExp, string]> = [
 	[/^(node|deno|bun|tsx)$/, "javascript"],
 	[/^python[0-9.]*$/, "python"],
 	[/^(sh|bash|zsh|dash|ksh)$/, "sh"],
@@ -278,7 +285,10 @@ const SHEBANGS: [RegExp, string][] = [
 	[/^php$/, "php"],
 ];
 
-export function detectFiletype(filename: string | undefined, firstLine: string): string {
+export function detectFiletype(
+	filename: string | undefined,
+	firstLine: string,
+): string {
 	const base = filename?.match(/[^/\\]+$/)?.[0].toLowerCase();
 	if (base && NAMES[base]) {
 		return NAMES[base];
@@ -292,8 +302,16 @@ export function detectFiletype(filename: string | undefined, firstLine: string):
 	}
 	if (firstLine.startsWith("#!")) {
 		// #!/usr/bin/env -S node --flag runs node.
-		const words = firstLine.slice(2).trim().split(/\s+/).map((word) => word.replace(/^.*\//, ""));
-		const name = words[0] === "env" ? words.slice(1).find((word) => !word.startsWith("-") && !word.includes("=")) ?? "" : words[0];
+		const words = firstLine
+			.slice(2)
+			.trim()
+			.split(/\s+/)
+			.map((word) => word.replace(/^.*\//, ""));
+		const name = words[0] === "env"
+			? words
+				.slice(1)
+				.find((word) => !word.startsWith("-") && !word.includes("=")) ?? ""
+			: words[0];
 		return SHEBANGS.find(([pattern]) => pattern.test(name))?.[1] ?? "";
 	}
 	return "";
@@ -301,10 +319,34 @@ export function detectFiletype(filename: string | undefined, firstLine: string):
 
 // What a fenced block in Markdown calls its language, where that isn't the filetype.
 const FENCE_NAMES: Record<string, string> = {
-	js: "javascript", jsx: "javascriptreact", ts: "typescript", tsx: "typescriptreact", py: "python", rs: "rust",
-	golang: "go", "c++": "cpp", h: "c", yml: "yaml", md: "markdown", htm: "html", svg: "xml", bash: "sh", shell: "sh",
-	zsh: "sh", console: "sh", rb: "ruby", "c#": "cs", csharp: "cs", kt: "kotlin", hs: "haskell", docker: "dockerfile",
-	makefile: "make", tf: "terraform", hcl: "terraform", powershell: "ps1", ex: "elixir",
+	js: "javascript",
+	jsx: "javascriptreact",
+	ts: "typescript",
+	tsx: "typescriptreact",
+	py: "python",
+	rs: "rust",
+	golang: "go",
+	"c++": "cpp",
+	h: "c",
+	yml: "yaml",
+	md: "markdown",
+	htm: "html",
+	svg: "xml",
+	bash: "sh",
+	shell: "sh",
+	zsh: "sh",
+	console: "sh",
+	rb: "ruby",
+	"c#": "cs",
+	csharp: "cs",
+	kt: "kotlin",
+	hs: "haskell",
+	docker: "dockerfile",
+	makefile: "make",
+	tf: "terraform",
+	hcl: "terraform",
+	powershell: "ps1",
+	ex: "elixir",
 };
 
 // The text a parser reads, kept as the buffer's lines.
@@ -327,10 +369,18 @@ class LinesInput {
 	private lineAt(pos: number): number {
 		const {starts} = this;
 		let line = this.lastLine;
-		if (line < starts.length && starts[line] <= pos && (line + 1 === starts.length || starts[line + 1] > pos)) {
+		if (
+			line < starts.length &&
+			starts[line] <= pos &&
+			(line + 1 === starts.length || starts[line + 1] > pos)
+		) {
 			return line;
 		}
-		if (line + 1 < starts.length && starts[line + 1] <= pos && (line + 2 === starts.length || starts[line + 2] > pos)) {
+		if (
+			line + 1 < starts.length &&
+			starts[line + 1] <= pos &&
+			(line + 2 === starts.length || starts[line + 2] > pos)
+		) {
 			return (this.lastLine = line + 1);
 		}
 		let low = 0;
@@ -377,7 +427,10 @@ interface Change {
 	toB: number;
 }
 
-function position(offset: number, starts: number[]): {line: number; col: number} {
+function position(
+	offset: number,
+	starts: number[],
+): {line: number; col: number} {
 	let low = 0;
 	let high = starts.length - 1;
 	while (low < high) {
@@ -481,7 +534,16 @@ const TYPES: Record<string, Group> = {
 };
 
 // Nodes taken whole: nothing inside them is looked at.
-const WHOLE = new Set(["attribute_item", "inner_attribute_item", "doctype", "regex", "link_destination", "info_string", "PI", "XMLDecl"]);
+const WHOLE = new Set([
+	"attribute_item",
+	"inner_attribute_item",
+	"doctype",
+	"regex",
+	"link_destination",
+	"info_string",
+	"PI",
+	"XMLDecl",
+]);
 
 interface Seen {
 	type: string;
@@ -494,12 +556,17 @@ interface Seen {
 // The group a node shows in, undefined for none of its own, null for a
 // place inside a string where code begins again, and false for a node
 // that shows as nothing, whatever is inside it.
-function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undefined | false {
+function groupOf({type, named, field, parent, leaf}: Seen): Group |
+	null |
+	undefined |
+	false {
 	if (!named) {
 		// A word is a keyword, unless it is all there is to a node that has
 		// a group of its own: the int of a type, the NULL of a null.
 		if (WORD.test(type)) {
-			return parent in TYPES ? undefined : VALUES.test(type) ? "constant" : "statement";
+			return parent in TYPES
+				? undefined
+				: VALUES.test(type) ? "constant" : "statement";
 		}
 		if (/^#\w+$/.test(type)) {
 			return "preproc";
@@ -507,7 +574,10 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undef
 		if (/^@[\w-]+$/.test(type)) {
 			return "statement";
 		}
-		if (type === "@" && /^(decorator|annotation|marker_annotation|attribute)$/.test(parent)) {
+		if (
+			type === "@" &&
+			/^(decorator|annotation|marker_annotation|attribute)$/.test(parent)
+		) {
 			return "preproc";
 		}
 		return undefined;
@@ -539,10 +609,15 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undef
 		return "identifier";
 	}
 	// Lean names a declaration's node after its keyword.
-	if (field === "name" && /^(def|theorem|abbrev|instance|opaque|axiom)$/.test(parent)) {
+	if (
+		field === "name" &&
+		/^(def|theorem|abbrev|instance|opaque|axiom)$/.test(parent)
+	) {
 		return "identifier";
 	}
-	if (field === "name" && /^(structure|inductive|class_inductive)$/.test(parent)) {
+	if (
+		field === "name" && /^(structure|inductive|class_inductive)$/.test(parent)
+	) {
 		return "type";
 	}
 	if (field === "declarator" && parent === "function_declarator" && leaf) {
@@ -551,7 +626,10 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undef
 	if (field === "name" && NAMES_TYPE.test(parent)) {
 		return "type";
 	}
-	if (field === "name" && /^jsx_(opening|closing|self_closing)_element$/.test(parent)) {
+	if (
+		field === "name" &&
+		/^jsx_(opening|closing|self_closing)_element$/.test(parent)
+	) {
 		return "statement";
 	}
 	if (type === "Name" && /^(STag|ETag|EmptyElemTag)$/.test(parent)) {
@@ -561,7 +639,9 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undef
 		return "type";
 	}
 	// CMake names its keywords as nodes of their own.
-	if (leaf && /_command$/.test(parent) && WORD.test(type) && type !== "identifier") {
+	if (
+		leaf && /_command$/.test(parent) && WORD.test(type) && type !== "identifier"
+	) {
 		return "statement";
 	}
 	if (type === "alias" && parent === "flow_node") {
@@ -571,7 +651,11 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group | null | undef
 	if (/^table(_array_element)?$/.test(parent) && /_key$/.test(type)) {
 		return "type";
 	}
-	if (leaf && type === "identifier" && /^(decorator|marker_annotation|annotation)$/.test(parent)) {
+	if (
+		leaf &&
+		type === "identifier" &&
+		/^(decorator|marker_annotation|annotation)$/.test(parent)
+	) {
 		return "preproc";
 	}
 	return undefined;
@@ -591,7 +675,7 @@ interface Layer {
 
 interface Injection {
 	grammar: string;
-	ranges: {from: number; to: number}[];
+	ranges: Array<{from: number; to: number}>;
 	covers: boolean;
 }
 
@@ -641,7 +725,10 @@ export class Syntax {
 		}
 		const old = this.tree;
 		if (old && change) {
-			const point = (offset: number, starts: number[]): {row: number; column: number} => {
+			const point = (
+				offset: number,
+				starts: number[],
+			): {row: number; column: number} => {
 				const {line, col} = position(offset, starts);
 				return {row: line, column: col};
 			};
@@ -660,7 +747,10 @@ export class Syntax {
 		}
 		// The parser is shared, and may have read other ranges last.
 		this.parser.reset();
-		this.tree = this.parser.parse((index) => this.input.chunk(index) || undefined, old, {includedRanges: []}) ?? undefined;
+		this.tree =
+			this.parser.parse((index) => this.input.chunk(index) || undefined, old, {
+				includedRanges: [],
+			}) ?? undefined;
 		old?.delete();
 		this.inject();
 	}
@@ -674,7 +764,10 @@ export class Syntax {
 			first++;
 		}
 		let back = 0;
-		while (first + back < shortest && old[old.length - 1 - back] === next[next.length - 1 - back]) {
+		while (
+			first + back < shortest &&
+			old[old.length - 1 - back] === next[next.length - 1 - back]
+		) {
 			back++;
 		}
 		if (first === old.length && first === next.length) {
@@ -683,7 +776,9 @@ export class Syntax {
 		const oldLength = input.length;
 		const oldLast = old.length - back - 1;
 		const nextLast = next.length - back - 1;
-		let start = first < shortest ? input.starts[first] : input.starts[first - 1] + old[first - 1].length;
+		let start = first < shortest
+			? input.starts[first]
+			: input.starts[first - 1] + old[first - 1].length;
 		let prefix = 0;
 		let suffix = 0;
 		if (first <= oldLast && first <= nextLast) {
@@ -695,13 +790,24 @@ export class Syntax {
 			}
 			const c = old[oldLast];
 			const d = next[nextLast];
-			const room = Math.min(c.length - (oldLast === first ? prefix : 0), d.length - (nextLast === first ? prefix : 0));
-			while (suffix < room && c.charCodeAt(c.length - 1 - suffix) === d.charCodeAt(d.length - 1 - suffix)) {
+			const room = Math.min(
+				c.length - (oldLast === first ? prefix : 0),
+				d.length - (nextLast === first ? prefix : 0),
+			);
+			while (
+				suffix < room &&
+				c.charCodeAt(c.length - 1 - suffix) ===
+				d.charCodeAt(d.length - 1 - suffix)
+			) {
 				suffix++;
 			}
 		}
 		start += prefix;
-		const tail = back ? oldLength - input.starts[old.length - back] + (oldLast >= 0 && nextLast >= 0 ? 1 : 0) : 0;
+		const tail = back
+			? oldLength -
+				input.starts[old.length - back] +
+				(oldLast >= 0 && nextLast >= 0 ? 1 : 0)
+			: 0;
 		const oldCount = old.length;
 		const grown = nextLast - oldLast;
 		if (grown > 0) {
@@ -716,42 +822,77 @@ export class Syntax {
 		}
 		input.update(first);
 		const newLength = input.length;
-		const shared = Math.min(suffix + tail, oldLength - start, newLength - start);
-		return {fromA: start, toA: oldLength - shared, fromB: start, toB: newLength - shared};
+		const shared = Math.min(
+			suffix + tail,
+			oldLength - start,
+			newLength - start,
+		);
+		return {
+			fromA: start,
+			toA: oldLength - shared,
+			fromB: start,
+			toB: newLength - shared,
+		};
 	}
 
 	// The parts of the tree that another grammar reads.
 	private injections(): Injection[] {
 		const root = this.tree!.rootNode;
 		const found: Injection[] = [];
-		const span = (node: Node): {from: number; to: number} => ({from: node.startIndex, to: node.endIndex});
+		const span = (node: Node): {from: number; to: number} => ({
+			from: node.startIndex,
+			to: node.endIndex,
+		});
 		if (this.grammar === "markdown") {
-			const inline = root.descendantsOfType("inline").flatMap((node) => (node ? [span(node)] : []));
+			const inline = root
+				.descendantsOfType("inline")
+				.flatMap((node) => (node ? [span(node)] : []));
 			if (inline.length) {
 				found.push({grammar: "markdown_inline", ranges: inline, covers: false});
 			}
 			for (const block of root.descendantsOfType("fenced_code_block")) {
 				const info = block?.descendantsOfType("language")[0];
 				const content = block?.descendantsOfType("code_fence_content")[0];
-				const name = info ? this.input.read(info.startIndex, info.endIndex).toLowerCase() : "";
+				const name = info
+					? this.input.read(info.startIndex, info.endIndex).toLowerCase()
+					: "";
 				const grammar = GRAMMARS[FENCE_NAMES[name] ?? name];
 				if (content && grammar && grammar !== "markdown") {
 					found.push({grammar, ranges: [span(content)], covers: true});
 				}
 			}
-		} else if (this.grammar === "html" || this.grammar === "vue" || this.grammar === "svelte") {
-			for (const element of root.descendantsOfType(["script_element", "style_element"])) {
+		} else if (
+			this.grammar === "html" ||
+			this.grammar === "vue" ||
+			this.grammar === "svelte"
+		) {
+			for (const element of root.descendantsOfType([
+				"script_element",
+				"style_element",
+			])) {
 				const text = element?.descendantsOfType("raw_text")[0];
 				if (!element || !text) {
 					continue;
 				}
 				const tag = element.child(0);
-				const opening = tag ? this.input.read(tag.startIndex, tag.endIndex) : "";
+				const opening = tag
+					? this.input.read(tag.startIndex, tag.endIndex)
+					: "";
 				const script = element.type === "script_element";
-				if (script && /type\s*=\s*["']?(?!module|text\/javascript|text\/babel|application\/javascript)[\w/+-]+/.test(opening) && !/typescript|\bts\b/.test(opening)) {
+				if (
+					script &&
+					/type\s*=\s*["']?(?!module|text\/javascript|text\/babel|application\/javascript)[\w/+-]+/.test(
+						opening,
+					) &&
+					!/typescript|\bts\b/.test(opening)
+				) {
 					continue;
 				}
-				const grammar = !script ? (/lang\s*=\s*["']?scss/.test(opening) ? "scss" : "css") : /typescript|lang\s*=\s*["']?ts/.test(opening) ? "typescript" : "javascript";
+				const grammar = !script
+					? (/lang\s*=\s*["']?scss/.test(opening) ? "scss" : "css")
+					: /typescript|lang\s*=\s*["']?ts/.test(opening)
+					? "typescript"
+					: "javascript";
 				found.push({grammar, ranges: [span(text)], covers: true});
 			}
 		}
@@ -769,7 +910,11 @@ export class Syntax {
 			const {line, col} = position(offset, starts);
 			return {row: line, column: col};
 		};
-		for (const {grammar, ranges, covers} of this.tree ? this.injections() : []) {
+		for (const {
+			grammar,
+			ranges,
+			covers,
+		} of this.tree ? this.injections() : []) {
 			const parser = parserFor(grammar);
 			if (!parser || !ranges.length) {
 				continue;
@@ -780,17 +925,27 @@ export class Syntax {
 			const old = kept.get(key);
 			kept.delete(key);
 			parser.reset();
-			const tree = parser.parse((index) => this.input.chunk(index) || undefined, old?.tree, {
-				includedRanges: ranges.map((range) => ({
-					startIndex: range.from,
-					endIndex: range.to,
-					startPosition: point(range.from),
-					endPosition: point(range.to),
-				})),
-			});
+			const tree = parser.parse(
+				(index) => this.input.chunk(index) || undefined,
+				old?.tree,
+				{
+					includedRanges: ranges.map((range) => ({
+						startIndex: range.from,
+						endIndex: range.to,
+						startPosition: point(range.from),
+						endPosition: point(range.to),
+					})),
+				},
+			);
 			old?.tree.delete();
 			if (tree) {
-				layers.push({key, tree, from: ranges[0].from, to: ranges[ranges.length - 1].to, covers});
+				layers.push({
+					key,
+					tree,
+					from: ranges[0].from,
+					to: ranges[ranges.length - 1].to,
+					covers,
+				});
 			}
 		}
 		for (const layer of kept.values()) {
@@ -806,7 +961,8 @@ export class Syntax {
 	enclosing(
 		start: {line: number; col: number},
 		end: {line: number; col: number},
-	): {start: {line: number; col: number}; end: {line: number; col: number}} | undefined {
+	): {start: {line: number; col: number}; end: {line: number; col: number}} |
+		undefined {
 		if (!this.tree) {
 			return undefined;
 		}
@@ -814,15 +970,30 @@ export class Syntax {
 		const from = starts[start.line] + start.col;
 		const to = starts[end.line] + end.col;
 		let node: Node | null = this.tree.rootNode.descendantForIndex(from, to);
-		while (node && (node.startIndex > from || node.endIndex < to || (node.startIndex === from && node.endIndex === to))) {
+		while (
+			node &&
+			(node.startIndex > from ||
+				node.endIndex < to ||
+				(node.startIndex === from && node.endIndex === to))
+		) {
 			node = node.parent;
 		}
-		return node ? {start: this.position(node.startIndex), end: this.position(node.endIndex)} : undefined;
+		return node
+			? {
+				start: this.position(node.startIndex),
+				end: this.position(node.endIndex),
+			}
+			: undefined;
 	}
 
 	// The lines a node folds to, going by its first and last characters.
 	// colon is the line of the colon before a body that starts under it.
-	private foldable(type: string, start: number, finish: number, colon: number | undefined): {from: number; to: number; comment: boolean; closer: boolean} | undefined {
+	private foldable(
+		type: string,
+		start: number,
+		finish: number,
+		colon: number | undefined,
+	): {from: number; to: number; comment: boolean; closer: boolean} | undefined {
 		if (finish <= start) {
 			return undefined;
 		}
@@ -862,20 +1033,29 @@ export class Syntax {
 		for (; node?.parent; node = node.parent) {
 			let colon: number | undefined;
 			if (node.type === "block") {
-				for (let before = node.previousSibling; before; before = before.previousSibling) {
+				for (let before = node.previousSibling;
+					before;
+					before = before.previousSibling) {
 					if (before.type === ":") {
 						colon = before.startPosition.row;
 						break;
 					}
 				}
 			}
-			const range = this.foldable(node.type, node.startIndex, node.endIndex, colon);
+			const range = this.foldable(
+				node.type,
+				node.startIndex,
+				node.endIndex,
+				colon,
+			);
 			const end = range ? range.to + (range.closer ? 1 : 0) : -1;
 			if (range && !range.comment && range.from < line && end >= line) {
 				found.set(range.from, Math.max(end, found.get(range.from) ?? -1));
 			}
 		}
-		return [...found].map(([from, end]) => ({from, end})).sort((a, b) => a.from - b.from);
+		return [...found]
+			.map(([from, end]) => ({from, end}))
+			.sort((a, b) => a.from - b.from);
 	}
 
 	contextLines(line: number): number[] {
@@ -886,7 +1066,8 @@ export class Syntax {
 		if (!this.tree) {
 			return [];
 		}
-		const widest = new Map<number, {from: number; to: number; closer: boolean}>();
+		const widest =
+			new Map<number, {from: number; to: number; closer: boolean}>();
 		const cursor = this.tree.walk();
 		// A colon and the body after it are children of one node.
 		const visit = (): void => {
@@ -900,9 +1081,22 @@ export class Syntax {
 					}
 					continue;
 				}
-				const range = this.foldable(type, cursor.startIndex, cursor.endIndex, type === "block" ? colon : undefined);
-				if (range && range.to > range.from + 1 && range.to > (widest.get(range.from)?.to ?? -1)) {
-					widest.set(range.from, {from: range.from, to: range.to, closer: range.closer});
+				const range = this.foldable(
+					type,
+					cursor.startIndex,
+					cursor.endIndex,
+					type === "block" ? colon : undefined,
+				);
+				if (
+					range &&
+					range.to > range.from + 1 &&
+					range.to > (widest.get(range.from)?.to ?? -1)
+				) {
+					widest.set(range.from, {
+						from: range.from,
+						to: range.to,
+						closer: range.closer,
+					});
 				}
 				if (cursor.gotoFirstChild()) {
 					visit();
@@ -937,14 +1131,22 @@ export class Syntax {
 		const first = starts[fromLine];
 		const last = starts[toLine] + lines[toLine].length;
 		// Each node paints over the ones around it.
-		const paint: (Group | undefined)[][] = [];
+		const paint: Array<Array<Group | undefined>> = [];
 		for (let line = fromLine; line <= toLine; line++) {
 			paint.push(new Array(lines[line].length));
 		}
-		const fill = (from: {row: number; column: number}, to: {row: number; column: number}, group: Group | undefined): void => {
-			for (let line = Math.max(fromLine, from.row); line <= Math.min(toLine, to.row); line++) {
+		const fill = (
+			from: {row: number; column: number},
+			to: {row: number; column: number},
+			group: Group | undefined,
+		): void => {
+			for (let line = Math.max(fromLine, from.row);
+				line <= Math.min(toLine, to.row);
+				line++) {
 				const row = paint[line - fromLine];
-				const end = line === to.row ? Math.min(to.column, row.length) : row.length;
+				const end = line === to.row
+					? Math.min(to.column, row.length)
+					: row.length;
 				for (let col = line === from.row ? from.column : 0; col < end; col++) {
 					row[col] = group;
 				}
@@ -965,7 +1167,8 @@ export class Syntax {
 					const type = cursor.nodeType;
 					const named = cursor.nodeIsNamed;
 					const field = cursor.currentFieldName;
-					const inside = !WHOLE.has(type) && cursor.gotoFirstChildForIndex(first);
+					const inside =
+						!WHOLE.has(type) && cursor.gotoFirstChildForIndex(first);
 					const group = groupOf({type, named, field, parent, leaf: !inside});
 					if (group !== undefined && group !== false) {
 						fill(start, end, group ?? undefined);
@@ -991,7 +1194,11 @@ export class Syntax {
 			if (layer.covers) {
 				const from = this.position(layer.from);
 				const to = this.position(layer.to);
-				fill({row: from.line, column: from.col}, {row: to.line, column: to.col}, undefined);
+				fill(
+					{row: from.line, column: from.col},
+					{row: to.line, column: to.col},
+					undefined,
+				);
 			}
 			walk(layer.tree);
 		}

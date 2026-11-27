@@ -1,6 +1,6 @@
 import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
 
-import {Picker, editText, type PickerItem} from "./picker.ts";
+import {editText, Picker, type PickerItem} from "./picker.ts";
 import type {Folded} from "./plugin.ts";
 
 export interface Entry {
@@ -54,28 +54,35 @@ export interface FindOptions {
 }
 
 export type TreeRow =
-	| {kind: "help"; text: string}
-	| {kind: "blank"}
-	| {kind: "up"}
-	| {kind: "root"}
-	| {kind: "node"; node: TreeNode};
+	{kind: "help"; text: string} |
+	{kind: "blank"} |
+	{kind: "up"} |
+	{kind: "root"} |
+	{kind: "node"; node: TreeNode};
 
 export type TreeAction =
-	| {type: "open"; path: string; stay: boolean; split?: "row" | "column"; line?: number; col?: number}
+	{
+		type: "open";
+		path: string;
+		stay: boolean;
+		split?: "row" | "column";
+		line?: number;
+		col?: number;
+	} |
 	// Every file of the rows selected.
-	| {type: "open-all"; paths: string[]}
-	| {type: "close"}
-	| {type: "cmdline"}
-	| {type: "search"; key: string; name: string; count: number}
-	| {type: "find"}
-	| {type: "stop-find"}
-	| {type: "run"; text: string}
-	| {type: "window"; key: string}
+	{type: "open-all"; paths: string[]} |
+	{type: "close"} |
+	{type: "cmdline"} |
+	{type: "search"; key: string; name: string; count: number} |
+	{type: "find"} |
+	{type: "stop-find"} |
+	{type: "run"; text: string} |
+	{type: "window"; key: string} |
 	// m then a, m, d or c: add under, move, delete or copy the row's file.
-	| {type: "menu"; key: string; paths: string[]; directory: boolean}
+	{type: "menu"; key: string; paths: string[]; directory: boolean} |
 	// Takes back the last change made to the files, or makes it again.
-	| {type: "undo"; redo: boolean}
-	| {type: "cd"; path: string};
+	{type: "undo"; redo: boolean} |
+	{type: "cd"; path: string};
 
 export interface RowText {
 	text: string;
@@ -85,31 +92,31 @@ export interface RowText {
 }
 
 const HELP = [
-	'Dim file tree (? hides this)',
-	'o, Enter: open file or folder',
-	'go: open file, stay here',
-	's, i: open beside, open below',
-	'O: open folder and all below',
-	'l h: open, close the folder',
-	'zo zc za zM: as folds are',
-	'x: close parent folder',
-	'X: close all folders below',
-	'p: parent    P: root',
-	'K: first     J: last child',
-	'C: make this the root',
-	'cd: work in this folder',
-	'ma: add  mm: move  mc: copy',
-	'md: delete (each asks first)',
-	'd, dd: delete   y, yy: copy paths',
-	'u: undo a change to files',
-	'Ctrl-r: redo it',
-	'-: root up   U: up, keep open',
-	'r: refresh   R: refresh all',
-	'I: hidden files  F: files',
-	'/: find a file  Tab: to the tree',
-	'n N: next  * #: name',
-	'A: zoom      q, Ctrl-n: close',
-	'Ctrl-w w: other window',
+	"Dim file tree (? hides this)",
+	"o, Enter: open file or folder",
+	"go: open file, stay here",
+	"s, i: open beside, open below",
+	"O: open folder and all below",
+	"l h: open, close the folder",
+	"zo zc za zM: as folds are",
+	"x: close parent folder",
+	"X: close all folders below",
+	"p: parent    P: root",
+	"K: first     J: last child",
+	"C: make this the root",
+	"cd: work in this folder",
+	"ma: add  mm: move  mc: copy",
+	"md: delete (each asks first)",
+	"d, dd: delete   y, yy: copy paths",
+	"u: undo a change to files",
+	"Ctrl-r: redo it",
+	"-: root up   U: up, keep open",
+	"r: refresh   R: refresh all",
+	"I: hidden files  F: files",
+	"/: find a file  Tab: to the tree",
+	"n N: next  * #: name",
+	"A: zoom      q, Ctrl-n: close",
+	"Ctrl-w w: other window",
 ];
 
 const MAX_RECURSIVE_OPEN = 500;
@@ -117,8 +124,47 @@ const MAX_RECURSIVE_OPEN = 500;
 // The keys that are the tree's own in its buffer. Any other is the
 // buffer's, if it only moves about.
 export const TREE_KEYS = new Set([
-	"<C-j>", "<C-k>", "<C-p>", "o", "<CR>", "go", "s", "gs", "i", "gi", "O", "x", "X", "p", "P", "K", "J", "C", "u", "U",
-	"ma", "mm", "md", "mc", "dd", "-", "<C-r>", "cd", "r", "R", "I", "F", "A", "?", "q", "<C-n>", ":", "/", "<Tab>", "*", "#",
+	"<C-j>",
+	"<C-k>",
+	"<C-p>",
+	"o",
+	"<CR>",
+	"go",
+	"s",
+	"gs",
+	"i",
+	"gi",
+	"O",
+	"x",
+	"X",
+	"p",
+	"P",
+	"K",
+	"J",
+	"C",
+	"u",
+	"U",
+	"ma",
+	"mm",
+	"md",
+	"mc",
+	"dd",
+	"-",
+	"<C-r>",
+	"cd",
+	"r",
+	"R",
+	"I",
+	"F",
+	"A",
+	"?",
+	"q",
+	"<C-n>",
+	":",
+	"/",
+	"<Tab>",
+	"*",
+	"#",
 ]);
 
 const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
@@ -193,29 +239,67 @@ export class FileTree {
 			case "up":
 				return {text: ".. (up a dir)", name: 0, kind: "directory"};
 			case "root":
-				return {text: this.root.endsWith("/") ? this.root : `${this.root}/`, name: 0, kind: "treeroot"};
+				return {
+					text: this.root.endsWith("/") ? this.root : `${this.root}/`,
+					name: 0,
+					kind: "treeroot",
+				};
 			case "node": {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);
 				const detail = node.detail ? `  ${node.detail}` : "";
 				if (node.more) {
-					return {text: `${indent}  ${node.name}`, name: indent.length + 2, kind: "", faint: true};
+					return {
+						text: `${indent}  ${node.name}`,
+						name: indent.length + 2,
+						kind: "",
+						faint: true,
+					};
 				}
 				if (node.key !== undefined) {
-					const arrow = !node.expandable ? "  " : this.opened.has(node.key) ? "▾ " : "▸ ";
-					return {text: `${indent}${arrow}${node.name}${detail}`, name: indent.length + 2, kind: node.kind ?? ""};
+					const arrow = !node.expandable
+						? "  "
+						: this.opened.has(node.key) ? "▾ " : "▸ ";
+					return {
+						text: `${indent}${arrow}${node.name}${detail}`,
+						name: indent.length + 2,
+						kind: node.kind ?? "",
+					};
 				}
 				if (node.group) {
-					return {text: `${indent}${this.closed.has(node.path) ? "▸" : "▾"} ${node.name}`, name: indent.length + 2, kind: ""};
+					return {
+						text: `${indent}${this.closed.has(node.path) ? "▸" : "▾"} ${node.name}`,
+						name: indent.length + 2,
+						kind: "",
+					};
 				}
 				if (node.line !== undefined) {
-					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.faint};
+					return {
+						text: `${indent}  ${node.name}${detail}`,
+						name: indent.length + 2,
+						kind: "",
+						faint: node.faint,
+					};
 				}
 				if (node.directory) {
-					const arrow = (this.finding && !node.rest ? !this.closed.has(node.path) : this.expanded.has(node.path)) ? "▾ " : "▸ ";
-					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory", faint: node.rest};
+					const arrow = (this.finding && !node.rest
+						? !this.closed.has(node.path)
+						: this.expanded.has(node.path))
+						? "▾ "
+						: "▸ ";
+					return {
+						text: `${indent}${arrow}${node.name}/`,
+						name: indent.length + 2,
+						kind: "directory",
+						faint: node.rest,
+					};
 				}
-				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
+				return {
+					text: `${indent}  ${node.name}${detail}`,
+					name: indent.length + 2,
+					kind: "",
+					faint: node.rest,
+				};
 			}
 		}
 	}
@@ -224,14 +308,23 @@ export class FileTree {
 	// less those in a folder that's there too.
 	paths(from: number, to: number): string[] {
 		const paths = this.rows.slice(from, to + 1).flatMap((row) =>
-			(row.kind === "node" && !row.node.more && row.node.key === undefined ? [row.node.path] : []));
-		return [...new Set(paths)].filter((path) => !paths.some((other) => path.startsWith(other + sep)));
+			(row.kind === "node" && !row.node.more && row.node.key === undefined
+				? [row.node.path]
+				: []));
+		return [...new Set(paths)].filter(
+			(path) => !paths.some((other) => path.startsWith(other + sep)),
+		);
 	}
 
 	// The files on the rows from one to another, each once.
 	files(from: number, to: number): string[] {
 		const paths = this.rows.slice(from, to + 1).flatMap((row) =>
-			(row.kind === "node" && !row.node.directory && !row.node.more && row.node.key === undefined ? [row.node.path] : []));
+			(row.kind === "node" &&
+				!row.node.directory &&
+				!row.node.more &&
+				row.node.key === undefined
+				? [row.node.path]
+				: []));
 		return [...new Set(paths)];
 	}
 
@@ -241,12 +334,17 @@ export class FileTree {
 	}
 
 	get finding(): boolean {
-		return this.finder !== undefined && (!this.browse || this.finder.query.trim() !== "");
+		return this.finder !== undefined &&
+			(!this.browse || this.finder.query.trim() !== "");
 	}
 
 	// With fixed, the command's text names the list (the word :refs asked
 	// about); otherwise it narrows the list.
-	startFind(command: string, items: PickerItem[], options: FindOptions = {}): void {
+	startFind(
+		command: string,
+		items: PickerItem[],
+		options: FindOptions = {},
+	): void {
 		const {name, arg} = parseField(command);
 		this.finder = new Picker(`:${name}`, [], true);
 		this.finder.live = options.live === true;
@@ -288,7 +386,8 @@ export class FileTree {
 	// of opening a row.
 	get stale(): boolean {
 		const {name, arg} = parseField(this.field);
-		return name !== this.name || (this.fixed && arg.trim() !== this.shown.trim());
+		return name !== this.name ||
+			(this.fixed && arg.trim() !== this.shown.trim());
 	}
 
 	setItems(items: PickerItem[]): void {
@@ -301,16 +400,22 @@ export class FileTree {
 
 	private place(): void {
 		this.placedRoot = this.root;
-		this.finder?.setItems(this.listed.flatMap((item) => {
-			if (item.path === undefined) {
-				return [item];
-			}
-			const rel = relative(this.root, item.path);
-			if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-				return [];
-			}
-			return [item.line === undefined ? {...item, label: rel} : {...item, group: rel}];
-		}));
+		this.finder?.setItems(
+			this.listed.flatMap((item) => {
+				if (item.path === undefined) {
+					return [item];
+				}
+				const rel = relative(this.root, item.path);
+				if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+					return [];
+				}
+				return [
+					item.line === undefined
+						? {...item, label: rel}
+						: {...item, group: rel},
+				];
+			}),
+		);
 	}
 
 	private toBest(): void {
@@ -321,7 +426,10 @@ export class FileTree {
 	}
 
 	private isResult(row: TreeRow | undefined): boolean {
-		return row?.kind === "node" && !row.node.directory && !row.node.group && !row.node.rest;
+		return row?.kind === "node" &&
+			!row.node.directory &&
+			!row.node.group &&
+			!row.node.rest;
 	}
 
 	stopFind(): void {
@@ -420,7 +528,8 @@ export class FileTree {
 			action = this.activate(false);
 		} else if (
 			selected.kind === "node" &&
-			(selected.node.directory || selected.node.expandable) && !selected.node.more &&
+			(selected.node.directory || selected.node.expandable) &&
+			!selected.node.more &&
 			column >= selected.node.depth * 2 &&
 			column < selected.node.depth * 2 + 2
 		) {
@@ -475,10 +584,15 @@ export class FileTree {
 
 	rebuild(): void {
 		const previous = this.rows[this.cursor];
-		const selectedPath = previous?.kind === "node" ? previous.node.key ?? previous.node.path : undefined;
+		const selectedPath = previous?.kind === "node"
+			? previous.node.key ?? previous.node.path
+			: undefined;
 		const rest = previous?.kind === "node" && previous.node.rest === true;
 		const rows: TreeRow[] = this.help
-			? [...HELP.map((text): TreeRow => ({kind: "help", text})), {kind: "blank"}]
+			? [
+				...HELP.map((text): TreeRow => ({kind: "help", text})),
+				{kind: "blank"},
+			]
 			: [];
 		if (this.finder && this.placedRoot !== this.root) {
 			this.place();
@@ -497,7 +611,9 @@ export class FileTree {
 				if (under !== undefined && row.node.depth > under) {
 					return false;
 				}
-				under = this.heads(row.node) && this.closed.has(row.node.path) ? row.node.depth : undefined;
+				under = this.heads(row.node) && this.closed.has(row.node.path)
+					? row.node.depth
+					: undefined;
 				return true;
 			});
 			rows.splice(0, rows.length, ...shown);
@@ -507,8 +623,16 @@ export class FileTree {
 		this.rows = rows;
 		this.folded = undefined;
 		if (selectedPath !== undefined) {
-			const index = rest ? rows.findIndex((row) => row.kind === "node" && row.node.rest && row.node.path === selectedPath) : -1;
-			this.cursor = index >= 0 ? index : Math.max(this.indexOf(selectedPath), this.rootIndex());
+			const index = rest
+				? rows.findIndex(
+					(row) => row.kind === "node" &&
+						row.node.rest &&
+						row.node.path === selectedPath,
+				)
+				: -1;
+			this.cursor = index >= 0
+				? index
+				: Math.max(this.indexOf(selectedPath), this.rootIndex());
 		} else if (previous && previous.kind !== "help") {
 			const index = rows.findIndex((row) => row.kind === previous.kind);
 			this.cursor = index >= 0 ? index : this.rootIndex();
@@ -519,12 +643,18 @@ export class FileTree {
 	// Whether the row is a file or folder of a list, over what the list
 	// has in it.
 	private heads(node: TreeNode): boolean {
-		return this.finding && !node.rest && !node.more && node.key === undefined && (node.group === true || node.directory);
+		return this.finding &&
+			!node.rest &&
+			!node.more &&
+			node.key === undefined &&
+			(node.group === true || node.directory);
 	}
 
 	// Whether the row is one that opens and shuts over rows below it.
 	private opens(node: TreeNode): boolean {
-		return node.key !== undefined ? node.expandable === true : this.heads(node) || (node.directory && !node.more);
+		return node.key !== undefined
+			? node.expandable === true
+			: this.heads(node) || (node.directory && !node.more);
 	}
 
 	// Whether the row is open over the rows below it.
@@ -533,7 +663,11 @@ export class FileTree {
 			return false;
 		}
 		const {node} = row;
-		return node.key !== undefined ? this.opened.has(node.key) : this.heads(node) ? !this.closed.has(node.path) : this.expanded.has(node.path);
+		return node.key !== undefined
+			? this.opened.has(node.key)
+			: this.heads(node)
+			? !this.closed.has(node.path)
+			: this.expanded.has(node.path);
 	}
 
 	// Whether the row has rows below it that it isn't showing.
@@ -552,16 +686,20 @@ export class FileTree {
 	// Each open row and the rows below it, as a fold: its buffer shuts
 	// them as it does any fold.
 	folds(): Folded[] {
-		return (this.folded ??= this.rows.flatMap((row, from) => {
-			if (row.kind !== "node" || !this.open(row)) {
-				return [];
-			}
-			let to = from;
-			for (let next = this.rows[to + 1]; next?.kind === "node" && next.node.depth > row.node.depth; next = this.rows[to + 1]) {
-				to++;
-			}
-			return to > from ? [{from, to, whole: true, open: true}] : [];
-		}));
+		return (
+			this.folded ??= this.rows.flatMap((row, from) => {
+				if (row.kind !== "node" || !this.open(row)) {
+					return [];
+				}
+				let to = from;
+				for (let next = this.rows[to + 1];
+					next?.kind === "node" && next.node.depth > row.node.depth;
+					next = this.rows[to + 1]) {
+					to++;
+				}
+				return to > from ? [{from, to, whole: true, open: true}] : [];
+			})
+		);
 	}
 
 	// Shuts the rows whose folds were shut. What was below them is found
@@ -579,9 +717,23 @@ export class FileTree {
 		this.rebuild();
 	}
 
-	private outlined(node: OutlineNode, key: string, depth: number, rows: TreeRow[]): void {
+	private outlined(
+		node: OutlineNode,
+		key: string,
+		depth: number,
+		rows: TreeRow[],
+	): void {
 		const {children, id: _, ...shown} = node;
-		rows.push({kind: "node", node: {...shown, directory: false, depth, key, expandable: children !== undefined}});
+		rows.push({
+			kind: "node",
+			node: {
+				...shown,
+				directory: false,
+				depth,
+				key,
+				expandable: children !== undefined,
+			},
+		});
 		if (!children || !this.opened.has(key)) {
 			return;
 		}
@@ -609,11 +761,27 @@ export class FileTree {
 				return;
 			}
 			if (!this.unfolded.has(dir)) {
-				rows.push({kind: "node", node: {path: dir, name: `… ${left.length} ${this.others}`, directory: true, depth, rest: true, more: true}});
+				rows.push({
+					kind: "node",
+					node: {
+						path: dir,
+						name: `… ${left.length} ${this.others}`,
+						directory: true,
+						depth,
+						rest: true,
+						more: true,
+					},
+				});
 				return;
 			}
 			for (const entry of left) {
-				const node: TreeNode = {path: join(dir, entry.name), name: entry.name, directory: entry.directory, depth, rest: true};
+				const node: TreeNode = {
+					path: join(dir, entry.name),
+					name: entry.name,
+					directory: entry.directory,
+					depth,
+					rest: true,
+				};
 				rows.push({kind: "node", node});
 				if (node.directory && this.expanded.has(node.path)) {
 					this.walk(node.path, depth + 1, rows, true);
@@ -622,20 +790,29 @@ export class FileTree {
 		};
 		// The rows of one folder, from index on; extra is how much deeper
 		// they sit than the list has them, for folders it wrote as one.
-		const level = (index: number, depth: number, extra: number, dir: string): number => {
+		const level = (
+			index: number,
+			depth: number,
+			extra: number,
+			dir: string,
+		): number => {
 			const shown = new Set<string>();
 			while (index < finder.rows.length && finder.rows[index].depth === depth) {
 				const row = finder.rows[index++];
 				const match = finder.matches[row.best];
 				const within = (from: number, length: number): number[] =>
-					match.positions.filter((at) => at >= from && at < from + length).map((at) => at - from);
+					match
+						.positions.filter((at) => at >= from && at < from + length)
+						.map((at) => at - from);
 				if (row.match !== undefined || row.file) {
 					const item = match.item;
 					const result = row.match !== undefined;
 					rows.push({
 						kind: "node",
 						node: {
-							path: result ? item.path ?? join(this.root, row.path) : join(this.root, row.path),
+							path: result
+								? item.path ?? join(this.root, row.path)
+								: join(this.root, row.path),
 							name: row.name,
 							directory: false,
 							depth: depth + extra,
@@ -647,15 +824,27 @@ export class FileTree {
 							faint: result ? item.faint : undefined,
 						},
 					});
-					while (index < finder.rows.length && finder.rows[index].depth > depth) {
+					while (
+						index < finder.rows.length && finder.rows[index].depth > depth
+					) {
 						const below = finder.rows[index++];
 						const place = finder.matches[below.match!].item;
 						rows.push({
 							kind: "node",
 							node: {
-								path: place.path ?? join(this.root, below.path), name: below.name, directory: false, depth: below.depth + extra,
-								positions: finder.matches[below.match!].positions.filter((at) => at >= below.from).map((at) => at - below.from),
-								line: place.line, col: place.col, detail: place.detail, faint: place.faint,
+								path: place.path ?? join(this.root, below.path),
+								name: below.name,
+								directory: false,
+								depth: below.depth + extra,
+								positions: finder
+									.matches[below.match!].positions.filter(
+										(at) => at >= below.from,
+									)
+									.map((at) => at - below.from),
+								line: place.line,
+								col: place.col,
+								detail: place.detail,
+								faint: place.faint,
 							},
 						});
 					}
@@ -663,7 +852,7 @@ export class FileTree {
 				}
 				// a/b/ stays one row only while a holds nothing but b.
 				const parts = row.name.slice(0, -1).split("/");
-				const cut: {path: string; depth: number; entered: string}[] = [];
+				const cut: Array<{path: string; depth: number; entered: string}> = [];
 				let path = dir;
 				let from = row.from;
 				let name: string[] = [];
@@ -675,14 +864,32 @@ export class FileTree {
 					if (at === 0) {
 						shown.add(path);
 					}
-					const alone = !last && this.children(path).every((entry) => entry.directory && entry.name === parts[at + 1]);
+					const alone =
+						!last &&
+						this.children(path)
+							.every(
+								(entry) => entry.directory && entry.name === parts[at + 1],
+							);
 					if (last || !alone) {
 						const joined = name.join("/");
-						rows.push({kind: "node", node: {path, name: joined, directory: true, depth: depth + deeper, positions: within(from, joined.length)}});
+						rows.push({
+							kind: "node",
+							node: {
+								path,
+								name: joined,
+								directory: true,
+								depth: depth + deeper,
+								positions: within(from, joined.length),
+							},
+						});
 						from += joined.length + 1;
 						name = [];
 						if (!last) {
-							cut.push({path, depth: depth + deeper + 1, entered: join(path, parts[at + 1])});
+							cut.push({
+								path,
+								depth: depth + deeper + 1,
+								entered: join(path, parts[at + 1]),
+							});
 							deeper++;
 						}
 					}
@@ -703,9 +910,12 @@ export class FileTree {
 			this.cursor += delta;
 			return;
 		}
-		const files = this.rows.flatMap((row, index) => (this.isResult(row) ? [index] : []));
+		const files = this.rows.flatMap((row, index) =>
+			(this.isResult(row) ? [index] : []));
 		const at = files.findIndex((index) => index >= this.cursor);
-		const here = at < 0 ? files.length - 1 : files[at] === this.cursor ? at : delta > 0 ? at - 1 : at;
+		const here = at < 0
+			? files.length - 1
+			: files[at] === this.cursor ? at : delta > 0 ? at - 1 : at;
 		const next = Math.abs(delta) === 1
 			? (here + delta + files.length) % files.length
 			: Math.max(0, Math.min(files.length - 1, here + delta));
@@ -715,7 +925,9 @@ export class FileTree {
 	}
 
 	private indexOf(path: string): number {
-		return this.rows.findIndex((row) => row.kind === "node" && (row.node.key ?? row.node.path) === path);
+		return this.rows.findIndex(
+			(row) => row.kind === "node" && (row.node.key ?? row.node.path) === path,
+		);
 	}
 
 	private children(dir: string): Entry[] {
@@ -744,7 +956,12 @@ export class FileTree {
 		);
 	}
 
-	private walk(dir: string, depth: number, rows: TreeRow[], rest = false): void {
+	private walk(
+		dir: string,
+		depth: number,
+		rows: TreeRow[],
+		rest = false,
+	): void {
 		if (depth > 64) {
 			return;
 		}
@@ -800,7 +1017,10 @@ export class FileTree {
 			case "gs":
 			case "i":
 			case "gi":
-				return this.activate(command.startsWith("g"), command.endsWith("s") ? "row" : "column");
+				return this.activate(
+					command.startsWith("g"),
+					command.endsWith("s") ? "row" : "column",
+				);
 			case "O":
 				if (node?.directory) {
 					this.openRecursive(node.path);
@@ -815,7 +1035,11 @@ export class FileTree {
 						const dir = row.kind === "node" ? row.node.path : this.root;
 						this.unfolded.delete(dir);
 						this.rebuild();
-						const index = this.rows.findIndex((each) => each.kind === "node" && each.node.more && each.node.path === dir);
+						const index = this.rows.findIndex(
+							(each) => each.kind === "node" &&
+								each.node.more &&
+								each.node.path === dir,
+						);
 						this.cursor = index >= 0 ? index : parent;
 					} else if (row.kind === "node") {
 						this.expanded.delete(row.node.path);
@@ -828,7 +1052,9 @@ export class FileTree {
 				}
 				return undefined;
 			case "X": {
-				const dir = node ? (node.directory ? node.path : dirname(node.path)) : this.root;
+				const dir = node
+					? (node.directory ? node.path : dirname(node.path))
+					: this.root;
 				for (const path of [...this.expanded]) {
 					if (path === dir || path.startsWith(dir + sep)) {
 						this.expanded.delete(path);
@@ -849,7 +1075,9 @@ export class FileTree {
 			case "J":
 				if (node) {
 					const siblings = this.siblings(this.cursor);
-					this.cursor = command === "K" ? siblings[0] : siblings[siblings.length - 1];
+					this.cursor = command === "K"
+						? siblings[0]
+						: siblings[siblings.length - 1];
 				}
 				return undefined;
 			case "C":
@@ -874,12 +1102,26 @@ export class FileTree {
 			case "mc":
 			case "dd":
 				return node && !node.more && node.key === undefined
-					? {type: "menu", key: command[1], paths: [node.path], directory: node.directory}
-					: command === "ma" ? {type: "menu", key: "a", paths: [this.root], directory: true} : undefined;
+					? {
+						type: "menu",
+						key: command[1],
+						paths: [node.path],
+						directory: node.directory,
+					}
+					: command === "ma"
+					? {type: "menu", key: "a", paths: [this.root], directory: true}
+					: undefined;
 			case "cd":
-				return {type: "cd", path: node ? (node.directory ? node.path : dirname(node.path)) : this.root};
+				return {
+					type: "cd",
+					path: node
+						? (node.directory ? node.path : dirname(node.path))
+						: this.root,
+				};
 			case "r": {
-				const dir = node ? (node.directory ? node.path : dirname(node.path)) : this.root;
+				const dir = node
+					? (node.directory ? node.path : dirname(node.path))
+					: this.root;
 				for (const path of [...this.cache.keys()]) {
 					if (path === dir || path.startsWith(dir + sep)) {
 						this.cache.delete(path);
@@ -924,7 +1166,9 @@ export class FileTree {
 				return command === "/" ? {type: "find"} : undefined;
 			case "*":
 			case "#":
-				return node ? {type: "search", key: command, name: node.name, count: n} : undefined;
+				return node
+					? {type: "search", key: command, name: node.name, count: n}
+					: undefined;
 		}
 		if (command.startsWith("<C-w>")) {
 			return {type: "window", key: command.slice(5)};
@@ -932,7 +1176,10 @@ export class FileTree {
 		return undefined;
 	}
 
-	private activate(stay: boolean, split?: "row" | "column"): TreeAction | undefined {
+	private activate(
+		stay: boolean,
+		split?: "row" | "column",
+	): TreeAction | undefined {
 		const row = this.rows[this.cursor];
 		if (row?.kind === "up") {
 			this.up(false);
@@ -954,7 +1201,14 @@ export class FileTree {
 			return undefined;
 		}
 		if (row.node.line !== undefined) {
-			return {type: "open", path: row.node.path, stay, split, line: row.node.line, col: row.node.col};
+			return {
+				type: "open",
+				path: row.node.path,
+				stay,
+				split,
+				line: row.node.line,
+				col: row.node.col,
+			};
 		}
 		if (row.node.directory) {
 			if (!split && (!this.finding || row.node.rest)) {
@@ -1050,6 +1304,9 @@ export class FileTree {
 	private sibling(delta: number): void {
 		const siblings = this.siblings(this.cursor);
 		const at = siblings.indexOf(this.cursor);
-		this.cursor = siblings[Math.max(0, Math.min(siblings.length - 1, at + delta))];
+		this.cursor = siblings[Math.max(
+			0,
+			Math.min(siblings.length - 1, at + delta),
+		)];
 	}
 }

@@ -30,7 +30,8 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 	return {dim, written, quits};
 }
 
-const names = (dim: Editor): string[] => dim.bufferList().map((buffer) => buffer.name);
+const names = (dim: Editor): string[] =>
+	dim.bufferList().map((buffer) => buffer.name);
 
 test("opening another file keeps the first in the buffer list, with its cursor", () => {
 	const {dim} = editor();
@@ -72,7 +73,10 @@ test("unsaved changes stay in their buffer when you leave it, and quitting asks 
 	const {dim, written, quits} = editor();
 	dim.feedKeys("x:e b.txt<CR>");
 	assert.equal(dim.filename, "b.txt");
-	assert.deepEqual(dim.bufferList().map((buffer) => buffer.modified), [true, false]);
+	assert.deepEqual(dim.bufferList().map((buffer) => buffer.modified), [
+		true,
+		false,
+	]);
 	dim.feedKeys(":q<CR>");
 	assert.equal(quits.length, 0);
 	assert.match(dim.message?.text ?? "", /E162.*a\.txt/);
@@ -99,7 +103,8 @@ test(":bd removes a buffer and shows another, but not when it has unsaved change
 	assert.equal(dim.filename, undefined);
 });
 
-const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) => (row.kind === "node" ? [dim.tree!.rowText(row).text.trim()] : []));
+const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) =>
+	(row.kind === "node" ? [dim.tree!.rowText(row).text.trim()] : []));
 
 test("gb lists the open buffers in the tree, the current one last", () => {
 	const {dim} = editor();
@@ -125,7 +130,11 @@ test(":tabnew opens a tab with its own panes, and gt and gT move between tabs", 
 	assert.equal(dim.filename, "b.txt");
 	dim.feedKeys(":tabnew<CR>1gt");
 	assert.equal(dim.tabIndex, 0);
-	assert.deepEqual(dim.tabLabels().map((tab) => tab.name), ["a.txt", "b.txt", "[No Name]"]);
+	assert.deepEqual(dim.tabLabels().map((tab) => tab.name), [
+		"a.txt",
+		"b.txt",
+		"[No Name]",
+	]);
 });
 
 test(":q in a tab's last pane closes the tab, and :tabclose won't close the last one", () => {
@@ -187,7 +196,14 @@ test("each buffer keeps its own text, history and marks, whichever is in hand", 
 	dim.feedKeys("xma:e! b.txt<CR>jdd");
 	assert.deepEqual(dim.lines, ["b1", "b3"]);
 	assert.equal(dim.buffer.filename, "b.txt");
-	assert.deepEqual(dim.buffers.map((buffer) => [buffer.filename, buffer.lines.length, buffer.version !== buffer.savedVersion]), [["a.txt", 3, true], ["b.txt", 2, true]]);
+	assert.deepEqual(
+		dim.buffers.map((buffer) => [
+			buffer.filename,
+			buffer.lines.length,
+			buffer.version !== buffer.savedVersion,
+		]),
+		[["a.txt", 3, true], ["b.txt", 2, true]],
+	);
 	dim.feedKeys(":b! a.txt<CR>");
 	assert.deepEqual(dim.lines, ["1", "a2", "a3"]);
 	assert.deepEqual(dim.marks.get("a"), {line: 0, col: 0});
@@ -206,7 +222,12 @@ test("an editor from before buffers were objects hands its fields to the buffer 
 	const shown = records[dim.buffers.indexOf(dim.buffer)];
 	for (const key of Object.keys(shown)) {
 		if (key !== "number" && key !== "place") {
-			Object.defineProperty(live, key, {value: (shown as Record<string, unknown>)[key], writable: true, enumerable: true, configurable: true});
+			Object.defineProperty(live, key, {
+				value: (shown as Record<string, unknown>)[key],
+				writable: true,
+				enumerable: true,
+				configurable: true,
+			});
 		}
 	}
 	dim.windows[0].buffer = shown as never;

@@ -30,32 +30,53 @@ function host(): Host {
 	};
 }
 
-const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) => (row.kind === "node" ? [dim.tree!.rowText(row).text] : []));
+const shown = (dim: Editor): string[] => dim.tree!.rows.flatMap((row) =>
+	(row.kind === "node" ? [dim.tree!.rowText(row).text] : []));
 
 test("a module's imports are read with their names and where each is used", () => {
-	const module = parseModule("a.tsx", [
-		'import a, {b as c, type D} from "./x";',
-		'export {f, g as h} from "./re";',
-		'export * from "./all";',
-		'const later = await import("./dyn"), old = require("./req");',
-		"const o = {c, key: a.c}; // c",
-		"let d: D = <a.b c={c} />;",
-	].join("\n"));
-	assert.deepEqual(module.imports.map((each) => [each.spec, each.names.map((name) => `${name.name}:${name.local ?? ""}`).join(" ")]), [
-		["./x", "default:a b:c D:D"],
-		["./re", "f: g:"],
-		["./all", "*:"],
-		["./dyn", ""],
-		["./req", ""],
+	const module = parseModule(
+		"a.tsx",
+		[
+			'import a, {b as c, type D} from "./x";',
+			'export {f, g as h} from "./re";',
+			'export * from "./all";',
+			'const later = await import("./dyn"), old = require("./req");',
+			"const o = {c, key: a.c}; // c",
+			"let d: D = <a.b c={c} />;",
+		].join("\n"),
+	);
+	assert.deepEqual(
+		module.imports.map((each) => [
+			each.spec,
+			each.names.map((name) => `${name.name}:${name.local ?? ""}`).join(" "),
+		]),
+		[
+			["./x", "default:a b:c D:D"],
+			["./re", "f: g:"],
+			["./all", "*:"],
+			["./dyn", ""],
+			["./req", ""],
+		],
+	);
+	assert.deepEqual(module.uses.get("c"), [
+		{line: 4, col: 11},
+		{line: 5, col: 19},
 	]);
-	assert.deepEqual(module.uses.get("c"), [{line: 4, col: 11}, {line: 5, col: 19}]);
-	assert.deepEqual(module.uses.get("a"), [{line: 4, col: 19}, {line: 5, col: 12}]);
+	assert.deepEqual(module.uses.get("a"), [
+		{line: 4, col: 19},
+		{line: 5, col: 12},
+	]);
 	assert.deepEqual(module.uses.get("D"), [{line: 5, col: 7}]);
 });
 
 test("an import finds its file by trying endings, a compiled name's source, and an index", () => {
 	const files = new Set(["a/b.ts", "a/c/index.tsx", "a/d.js", "a/e.tsx"]);
-	const found = (spec: string): string | undefined => resolveImport({read: () => "", exists: (path) => files.has(path) || path === "a/c", isDirectory: (path) => path === "a/c"}, "a/from.ts", spec);
+	const found = (spec: string): string | undefined =>
+		resolveImport({
+			read: () => "",
+			exists: (path) => files.has(path) || path === "a/c",
+			isDirectory: (path) => path === "a/c",
+		}, "a/from.ts", spec);
 	assert.equal(found("./b"), "a/b.ts");
 	assert.equal(found("./b.js"), "a/b.ts");
 	assert.equal(found("./c"), "a/c/index.tsx");
@@ -68,8 +89,14 @@ test("an import finds its file by trying endings, a compiled name's source, and 
 
 test("the graph knows who imports a file", () => {
 	const graph = new ModuleGraph(host());
-	assert.deepEqual(graph.imports("src/main.ts").map((edge) => edge.to ?? edge.spec), ["src/editor.ts", "src/text.ts", "node:path"]);
-	assert.deepEqual(graph.importers("src/text.ts").map((edge) => edge.from), ["src/main.ts", "src/editor.ts"]);
+	assert.deepEqual(
+		graph.imports("src/main.ts").map((edge) => edge.to ?? edge.spec),
+		["src/editor.ts", "src/text.ts", "node:path"],
+	);
+	assert.deepEqual(graph.importers("src/text.ts").map((edge) => edge.from), [
+		"src/main.ts",
+		"src/editor.ts",
+	]);
 });
 
 test(":deps shows what a file imports, and each row opens to names, then to the lines that use them", () => {
@@ -136,7 +163,10 @@ test(":dependents shows who imports a file, and takes a name", () => {
 		"    ▸ src/main.ts  Editor, Mode as M",
 	]);
 	editor.feedKeys(":deps README.md<CR>");
-	assert.match(editor.message?.text ?? "", /^README.md isn't a JavaScript or TypeScript file/);
+	assert.match(
+		editor.message?.text ?? "",
+		/^README.md isn't a JavaScript or TypeScript file/,
+	);
 	editor.feedKeys(":deps %<CR>");
 	assert.equal(editor.tree?.field, ":deps src/main.ts");
 });

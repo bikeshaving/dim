@@ -7,9 +7,11 @@ function groups(filetype: string, lines: string[]): string[] {
 	const syntax = new Syntax();
 	syntax.setFiletype(filetype);
 	syntax.update(lines, 1);
-	return syntax.spans(0, lines.length - 1).map(
-		(span) => `${span.line}:${lines[span.line].slice(span.from, span.to)}=${span.group}`,
-	);
+	return syntax
+		.spans(0, lines.length - 1)
+		.map((span) =>
+			`${span.line}:${lines[span.line].slice(span.from, span.to)}=${span.group}`,
+		);
 }
 
 test("detects file types", () => {
@@ -21,7 +23,10 @@ test("detects file types", () => {
 });
 
 test("highlights JavaScript", () => {
-	const result = groups("javascript", ["const x = \"hi\"; // note", "function f() {}"]);
+	const result = groups("javascript", [
+		"const x = \"hi\"; // note",
+		"function f() {}",
+	]);
 	assert.ok(result.includes("0:const=statement"));
 	assert.ok(result.includes("0:\"hi\"=string"));
 	assert.ok(result.includes("0:// note=comment"));
@@ -30,7 +35,10 @@ test("highlights JavaScript", () => {
 
 test("splits spans that cross lines", () => {
 	const result = groups("javascript", ["/* one", "two */ x"]);
-	assert.deepEqual(result.filter((r) => r.endsWith("comment")), ["0:/* one=comment", "1:two */=comment"]);
+	assert.deepEqual(result.filter((r) => r.endsWith("comment")), [
+		"0:/* one=comment",
+		"1:two */=comment",
+	]);
 });
 
 test("reparses after edits", () => {
@@ -44,7 +52,12 @@ test("reparses after edits", () => {
 
 test("the editor's revision changes with every edit inside one insert", async () => {
 	const {Editor} = await import("../src/editor.ts");
-	const editor = new Editor({read: () => undefined, write() {}, exists: () => false, quit() {}});
+	const editor = new Editor({
+		read: () => undefined,
+		write() {},
+		exists: () => false,
+		quit() {},
+	});
 	editor.load("let a = 1;");
 	const seen = new Set([editor.revision]);
 	for (const key of ["O", "c", "o", "n", "s", "t", "<Esc>", "u", "<C-r>"]) {
@@ -58,28 +71,65 @@ test("the editor's revision changes with every edit inside one insert", async ()
 	const syntax = new Syntax();
 	syntax.setFiletype("javascript");
 	syntax.update(editor.lines, editor.revision);
-	const spans = syntax.spans(0, 1).map((s) => `${s.line}:${editor.lines[s.line].slice(s.from, s.to)}=${s.group}`);
+	const spans = syntax.spans(0, 1).map((s) =>
+		`${s.line}:${editor.lines[s.line].slice(s.from, s.to)}=${s.group}`);
 	assert.ok(spans.includes("0:const=statement"), JSON.stringify(spans));
 	assert.ok(spans.includes("1:1=constant"), JSON.stringify(spans));
 });
 
 test("editing highlights the same as a fresh parse", () => {
 	const samples: Record<string, string[]> = {
-		typescript: ["const a: number = 1; // note", "function f(x: string) {", "\treturn `${x}`;", "}", "/* block", "more */", "class C {}"],
-		python: ["def f(x):", "    return \"hi\"", "", "# note", "class C:", "    pass"],
+		typescript: [
+			"const a: number = 1; // note",
+			"function f(x: string) {",
+			"\treturn `${x}`;",
+			"}",
+			"/* block",
+			"more */",
+			"class C {}",
+		],
+		python: [
+			"def f(x):",
+			"    return \"hi\"",
+			"",
+			"# note",
+			"class C:",
+			"    pass",
+		],
 		markdown: ["# Title", "", "some *text*", "- item", "```", "code", "```"],
 		css: [".a { color: red; }", "/* note */", "b { margin: 0 }"],
-		html: ["<div class=\"a\">", "<script>let x = 1;</script>", "<!-- note -->", "</div>"],
+		html: [
+			"<div class=\"a\">",
+			"<script>let x = 1;</script>",
+			"<!-- note -->",
+			"</div>",
+		],
 		json: ["{", "  \"a\": 1,", "  \"b\": [true, null]", "}"],
 	};
-	const inserts = ["", "x", "\"", "`", "/*", "*/", "{", "}", "# ", "😀", "<", ">", " "];
+	const inserts = [
+		"",
+		"x",
+		"\"",
+		"`",
+		"/*",
+		"*/",
+		"{",
+		"}",
+		"# ",
+		"😀",
+		"<",
+		">",
+		" ",
+	];
 	let seed = 7;
 	const random = (n: number): number => {
 		seed = (seed * 1103515245 + 12345) % 2147483648;
 		return Math.floor((seed / 2147483648) * n);
 	};
 	const read = (syntax: Syntax, lines: string[]): string[] =>
-		syntax.spans(0, lines.length - 1).map((span) => `${span.line}:${span.from}-${span.to}=${span.group}`);
+		syntax
+			.spans(0, lines.length - 1)
+			.map((span) => `${span.line}:${span.from}-${span.to}=${span.group}`);
 	for (const [filetype, sample] of Object.entries(samples)) {
 		const lines = [...sample];
 		const syntax = new Syntax();
@@ -122,7 +172,11 @@ test("editing highlights the same as a fresh parse", () => {
 			const fresh = new Syntax();
 			fresh.setFiletype(filetype);
 			fresh.update(lines, 1);
-			assert.deepEqual(read(syntax, lines), read(fresh, lines), `${filetype} version ${version}: ${JSON.stringify(lines)}`);
+			assert.deepEqual(
+				read(syntax, lines),
+				read(fresh, lines),
+				`${filetype} version ${version}: ${JSON.stringify(lines)}`,
+			);
 		}
 	}
 });
@@ -150,19 +204,46 @@ test("an empty list of lines, like a binary file's preview, parses as one empty 
 });
 
 test("highlights more languages, and the languages inside HTML and Markdown", () => {
-	assert.ok(groups("rust", ["fn main() { let x = 1; } // hi"]).includes("0:fn=statement"));
+	assert.ok(
+		groups("rust", ["fn main() { let x = 1; } // hi"]).includes(
+			"0:fn=statement",
+		),
+	);
 	assert.ok(groups("go", ["package main // hi"]).includes("0:// hi=comment"));
-	assert.ok(groups("c", ["int main() { return 0; } // hi"]).includes("0:return=statement"));
-	assert.ok(groups("java", ["class A { } // hi"]).includes("0:class=statement"));
+	assert.ok(
+		groups("c", ["int main() { return 0; } // hi"]).includes(
+			"0:return=statement",
+		),
+	);
+	assert.ok(
+		groups("java", ["class A { } // hi"]).includes("0:class=statement"),
+	);
 	assert.ok(groups("yaml", ["a: 1 # hi"]).includes("0:# hi=comment"));
-	assert.ok(groups("xml", ["<a b=\"c\"><!-- hi --></a>"]).includes("0:<!-- hi -->=comment"));
+	assert.ok(
+		groups("xml", ["<a b=\"c\"><!-- hi --></a>"]).includes(
+			"0:<!-- hi -->=comment",
+		),
+	);
 	assert.equal(detectFiletype("a.rs", ""), "rust");
 	assert.equal(detectFiletype("a.yml", ""), "yaml");
-	const page = groups("html", ["<script>", "const x = 1; // js", "</script>", "<style>", "a { color: red; } /* css */", "</style>"]);
+	const page = groups("html", [
+		"<script>",
+		"const x = 1; // js",
+		"</script>",
+		"<style>",
+		"a { color: red; } /* css */",
+		"</style>",
+	]);
 	assert.ok(page.includes("1:const=statement"));
 	assert.ok(page.includes("1:// js=comment"));
 	assert.ok(page.includes("4:/* css */=comment"));
-	const doc = groups("markdown", ["# Title", "", "```ts", "const x = 1;", "```"]);
+	const doc = groups("markdown", [
+		"# Title",
+		"",
+		"```ts",
+		"const x = 1;",
+		"```",
+	]);
 	assert.ok(doc.includes("3:const=statement"));
 });
 
@@ -171,7 +252,10 @@ test("a Python template string doesn't throw off what follows it", () => {
 	syntax.setFiletype("python");
 	const lines = ['x = jsx(t"""', "<a>{b}</a>", '""")', "def f():", "    pass"];
 	syntax.update(lines, 1);
-	assert.deepEqual(syntax.spans(3, 3).map((span) => [span.group, span.from, span.to]), [["statement", 0, 3], ["identifier", 4, 5]]);
+	assert.deepEqual(
+		syntax.spans(3, 3).map((span) => [span.group, span.from, span.to]),
+		[["statement", 0, 3], ["identifier", 4, 5]],
+	);
 });
 
 test("every filetype has a grammar that loads and reads text", () => {
@@ -193,28 +277,82 @@ test("files are known by name and by the program that runs them", () => {
 	assert.equal(detectFiletype("a.sh", ""), "sh");
 	assert.equal(detectFiletype("Cargo.toml", ""), "toml");
 	assert.equal(detectFiletype("run", "#!/bin/bash"), "sh");
-	assert.equal(detectFiletype("run", "#!/usr/bin/env -S bun --hot"), "javascript");
+	assert.equal(
+		detectFiletype("run", "#!/usr/bin/env -S bun --hot"),
+		"javascript",
+	);
 	assert.equal(detectFiletype("run", "#!/usr/bin/env python3"), "python");
 	assert.equal(detectFiletype("run", "#!/usr/bin/awk -f"), "");
 });
 
 test("highlights by what a node is, whatever the language", () => {
 	assert.deepEqual(groups("sh", ["for f in \"$@\"; do echo hi; done # c"]), [
-		"0:for=statement", "0:in=statement", "0:\"$@\"=string", "0:do=statement", "0:done=statement", "0:# c=comment",
+		"0:for=statement",
+		"0:in=statement",
+		"0:\"$@\"=string",
+		"0:do=statement",
+		"0:done=statement",
+		"0:# c=comment",
 	]);
-	assert.deepEqual(groups("toml", ["[package]", "name = \"dim\" # c", "ok = true"]), [
-		"0:package=type", "1:\"dim\"=string", "1:# c=comment", "2:true=constant",
+	assert.deepEqual(
+		groups("toml", ["[package]", "name = \"dim\" # c", "ok = true"]),
+		["0:package=type", "1:\"dim\"=string", "1:# c=comment", "2:true=constant"],
+	);
+	assert.deepEqual(groups("json", ["{\"a\": [1, \"s\", null]}"]), [
+		"0:1=constant",
+		"0:\"s\"=string",
+		"0:null=constant",
 	]);
-	assert.deepEqual(groups("json", ["{\"a\": [1, \"s\", null]}"]), ["0:1=constant", "0:\"s\"=string", "0:null=constant"]);
-	assert.deepEqual(groups("python", ["@dec", "def f(a):", "    return f\"x{a}\" if a in b else None"]), [
-		"0:@dec=preproc", "1:def=statement", "1:f=identifier", "2:return=statement", "2:f\"x=string", "2:\"=string",
-		"2:if=statement", "2:in=statement", "2:else=statement", "2:None=constant",
+	assert.deepEqual(
+		groups("python", [
+			"@dec",
+			"def f(a):",
+			"    return f\"x{a}\" if a in b else None",
+		]),
+		[
+			"0:@dec=preproc",
+			"1:def=statement",
+			"1:f=identifier",
+			"2:return=statement",
+			"2:f\"x=string",
+			"2:\"=string",
+			"2:if=statement",
+			"2:in=statement",
+			"2:else=statement",
+			"2:None=constant",
+		],
+	);
+	assert.deepEqual(
+		groups("c", ["#include <a.h>", "unsigned long f(void) { return NULL; }"]),
+		[
+			"0:#include=preproc",
+			"0:<a.h>=string",
+			"1:unsigned long=type",
+			"1:f=identifier",
+			"1:void=type",
+			"1:return=statement",
+			"1:NULL=constant",
+		],
+	);
+	assert.deepEqual(groups("diff", ["@@ -1 +1 @@", "-old", "+new"]), [
+		"0:@@ -1 +1 @@=statement",
+		"1:-old=diff-delete",
+		"2:+new=diff-add",
 	]);
-	assert.deepEqual(groups("c", ["#include <a.h>", "unsigned long f(void) { return NULL; }"]), [
-		"0:#include=preproc", "0:<a.h>=string", "1:unsigned long=type", "1:f=identifier", "1:void=type", "1:return=statement", "1:NULL=constant",
+	const doc = groups("markdown", [
+		"some *soft* and **loud** `code`",
+		"```sh",
+		"echo \"hi\" # c",
+		"```",
 	]);
-	assert.deepEqual(groups("diff", ["@@ -1 +1 @@", "-old", "+new"]), ["0:@@ -1 +1 @@=statement", "1:-old=diff-delete", "2:+new=diff-add"]);
-	const doc = groups("markdown", ["some *soft* and **loud** `code`", "```sh", "echo \"hi\" # c", "```"]);
-	assert.ok(doc.includes("0:soft=emphasis") && doc.includes("0:loud=strong") && doc.includes("0:code=string"), JSON.stringify(doc));
-	assert.ok(doc.includes("2:\"hi\"=string") && doc.includes("2:# c=comment"), JSON.stringify(doc));
+	assert.ok(
+		doc.includes("0:soft=emphasis") &&
+		doc.includes("0:loud=strong") &&
+		doc.includes("0:code=string"),
+		JSON.stringify(doc),
+	);
+	assert.ok(
+		doc.includes("2:\"hi\"=string") && doc.includes("2:# c=comment"),
+		JSON.stringify(doc),
+	);
 });

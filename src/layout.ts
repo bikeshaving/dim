@@ -1,13 +1,24 @@
-export function insertWindow(node: Layout, target: number, id: number, split: "row" | "column", after = false): Layout {
+export function insertWindow(
+	node: Layout,
+	target: number,
+	id: number,
+	split: "row" | "column",
+	after = false,
+): Layout {
 	if ("window" in node) {
-		return node.window === target ? {split, children: after ? [node, {window: id}] : [{window: id}, node]} : node;
+		return node.window === target
+			? {split, children: after ? [node, {window: id}] : [{window: id}, node]}
+			: node;
 	}
-	const index = node.children.findIndex((child) => "window" in child && child.window === target);
+	const index = node.children.findIndex(
+		(child) => "window" in child && child.window === target,
+	);
 	if (index >= 0 && node.split === split) {
 		node.children.splice(after ? index + 1 : index, 0, {window: id});
 		return node;
 	}
-	node.children = node.children.map((child) => insertWindow(child, target, id, split, after));
+	node.children = node.children.map((child) =>
+		insertWindow(child, target, id, split, after));
 	return node;
 }
 
@@ -18,7 +29,10 @@ export function removeWindow(node: Layout, id: number): Layout | undefined {
 	const children = node.children
 		.map((child) => removeWindow(child, id))
 		.filter((child): child is Layout => child !== undefined)
-		.flatMap((child) => ("split" in child && child.split === node.split ? child.children : [child]));
+		.flatMap((child) =>
+			("split" in child && child.split === node.split
+				? child.children
+				: [child]));
 	if (children.length === 1) {
 		return children[0];
 	}
@@ -26,7 +40,12 @@ export function removeWindow(node: Layout, id: number): Layout | undefined {
 	return node;
 }
 
-export type Split = {split: "row" | "column"; children: Layout[]; weights?: number[]; room?: number};
+export type Split = {
+	split: "row" | "column";
+	children: Layout[];
+	weights?: number[];
+	room?: number;
+};
 export type Layout = {window: number} | Split;
 
 export function shares(weights: number[], room: number, min: number): number[] {

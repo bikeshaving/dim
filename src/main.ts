@@ -1,8 +1,26 @@
 #!/usr/bin/env bun
 import {execFileSync, spawn, spawnSync} from "node:child_process";
-import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import {homedir} from "node:os";
-import {delimiter, dirname, extname, isAbsolute, join, relative, resolve} from "node:path";
+import {
+	delimiter,
+	dirname,
+	extname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+} from "node:path";
 
 import {TermDOM} from "@b9g/termdom";
 
@@ -41,10 +59,14 @@ const kept = hot.dimKept;
 const stop = new AbortController();
 
 const MAX_COUNTED = 4 << 20;
-const lineCounts = new Map<string, {stamp: string; count: number | undefined}>();
+const lineCounts =
+	new Map<string, {stamp: string; count: number | undefined}>();
 
 const MAX_FILES = 50000;
-const stateDir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "dim");
+const stateDir = join(
+	process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+	"dim",
+);
 
 // Where files deleted from the tree go, so that deleting can be undone.
 // What's been there a week is deleted for good.
@@ -59,7 +81,9 @@ try {
 } catch {
 	// There's no trash yet.
 }
-const {version} = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")) as {version: string};
+const {version} = JSON.parse(
+	readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),
+) as {version: string};
 const given = process.argv.slice(2);
 // +12, +/pattern and -c command run once the first file is open.
 const commands: string[] = [];
@@ -90,7 +114,8 @@ const IMAGE_TYPES: Record<string, string> = {
 	".bmp": "image/bmp",
 };
 
-const term = kept?.term ?? new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
+const term =
+	kept?.term ?? new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
 let render = (): void => {};
 const lsp = kept?.lsp ?? new Lsp();
@@ -112,10 +137,14 @@ function modified(path: string): number | undefined {
 // The program that writes or reads the system clipboard. Over SSH it
 // would be the far machine's clipboard, so there is none.
 function clipboardCommand(write: boolean): string[] | undefined {
-	return process.env.SSH_CONNECTION ? undefined
-		: process.platform === "darwin" ? [write ? "pbcopy" : "pbpaste"]
-		: process.env.WAYLAND_DISPLAY ? (write ? ["wl-copy"] : ["wl-paste", "--no-newline"])
-		: process.env.DISPLAY ? ["xclip", "-selection", "clipboard", ...(write ? [] : ["-o"])]
+	return process.env.SSH_CONNECTION
+		? undefined
+		: process.platform === "darwin"
+? [write ? "pbcopy" : "pbpaste"]
+		: process.env.WAYLAND_DISPLAY
+? (write ? ["wl-copy"] : ["wl-paste", "--no-newline"])
+		: process.env.DISPLAY
+? ["xclip", "-selection", "clipboard", ...(write ? [] : ["-o"])]
 		: undefined;
 }
 
@@ -156,7 +185,9 @@ const host: Host = {
 				const data = readFileSync(path);
 				if (!data.subarray(0, 8000).includes(0)) {
 					count = data.length && data[data.length - 1] !== 10 ? 1 : 0;
-					for (let at = data.indexOf(10); at >= 0; at = data.indexOf(10, at + 1)) {
+					for (let at = data.indexOf(10);
+						at >= 0;
+						at = data.indexOf(10, at + 1)) {
 						count++;
 					}
 				}
@@ -170,7 +201,9 @@ const host: Host = {
 	list(path) {
 		return readdirSync(path, {withFileTypes: true}).map((entry) => ({
 			name: entry.name,
-			directory: entry.isDirectory() || (entry.isSymbolicLink() && isDirectory(join(path, entry.name))),
+			directory:
+				entry.isDirectory() ||
+				(entry.isSymbolicLink() && isDirectory(join(path, entry.name))),
 		}));
 	},
 	isDirectory,
@@ -186,7 +219,9 @@ const host: Host = {
 		term.window.navigator.clipboard.writeText(text).catch(() => {});
 		const command = clipboardCommand(true);
 		if (command) {
-			const child = spawn(command[0], command.slice(1), {stdio: ["pipe", "ignore", "ignore"]});
+			const child = spawn(command[0], command.slice(1), {
+				stdio: ["pipe", "ignore", "ignore"],
+			});
 			child.on("error", () => {});
 			child.stdin.on("error", () => {});
 			child.stdin.end(text);
@@ -198,13 +233,23 @@ const host: Host = {
 			return undefined;
 		}
 		try {
-			return execFileSync(command[0], command.slice(1), {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 500});
+			return execFileSync(command[0], command.slice(1), {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+				timeout: 500,
+			});
 		} catch {
 			return undefined;
 		}
 	},
 	async definition(path, text, line, col, kind) {
-		return (await lsp.definition(path, text, line, col, kind)).map((location) => ({
+		return (await lsp.definition(
+			path,
+			text,
+			line,
+			col,
+			kind,
+		)).map((location) => ({
 			...location,
 			path: shownPath(path, location.path),
 		}));
@@ -218,7 +263,8 @@ const host: Host = {
 	async rename(path, text, line, col, name) {
 		return shownEdits(path, await lsp.rename(path, text, line, col, name));
 	},
-	format: (path, text, lines, options) => lsp.format(path, text, lines, options),
+	format: (path, text, lines, options) =>
+		lsp.format(path, text, lines, options),
 	async codeActions(path, text, line, col) {
 		return (await lsp.codeActions(path, text, line, col)).map((action) => ({
 			...action,
@@ -270,26 +316,52 @@ const host: Host = {
 		trash: trashDir,
 	},
 	openExternal(target) {
-		spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], {stdio: "ignore", detached: true}).unref();
+		spawn(
+			process.platform === "darwin" ? "open" : "xdg-open",
+			[target],
+			{stdio: "ignore", detached: true},
+		).unref();
 	},
 	home: homedir(),
 	help: join(import.meta.dirname, "..", "README.md"),
 	version,
 	exec(command, input) {
-		const done = spawnSync(process.env.SHELL ?? "/bin/sh", ["-c", command], {input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024});
+		const done = spawnSync(
+			process.env.SHELL ?? "/bin/sh",
+			["-c", command],
+			{input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024},
+		);
 		return done.status === 0
 			? {output: done.stdout, ok: true}
-			: {output: done.stderr || done.stdout || done.error?.message || "", ok: false};
+			: {
+				output: done.stderr || done.stdout || done.error?.message || "",
+				ok: false,
+			};
 	},
 	run(program, args, input) {
 		return new Promise((done) => {
 			const child = spawn(program, args, {stdio: ["pipe", "pipe", "pipe"]});
 			let output = "";
 			let complaint = "";
-			child.stdout.setEncoding("utf8").on("data", (text: string) => (output += text));
-			child.stderr.setEncoding("utf8").on("data", (text: string) => (complaint += text));
-			child.on("error", (error: NodeJS.ErrnoException) => done({output: error.code === "ENOENT" ? `${program} isn't installed` : error.message, ok: false}));
-			child.on("close", (code) => done(code === 0 ? {output, ok: true} : {output: complaint || output, ok: false}));
+			child
+				.stdout.setEncoding("utf8")
+				.on("data", (text: string) => (output += text));
+			child
+				.stderr.setEncoding("utf8")
+				.on("data", (text: string) => (complaint += text));
+			child.on("error", (error: NodeJS.ErrnoException) =>
+				done({
+					output: error.code === "ENOENT"
+						? `${program} isn't installed`
+						: error.message,
+					ok: false,
+				}));
+			child.on("close", (code) =>
+				done(
+					code === 0
+						? {output, ok: true}
+						: {output: complaint || output, ok: false},
+				));
 			child.stdin.on("error", () => {});
 			child.stdin.end(input ?? "");
 		});
@@ -307,7 +379,10 @@ const editor = kept?.editor ?? new Editor(host);
 
 // The config file is ex commands, one to a line; a line starting with " is a
 // comment.
-const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dim");
+const configDir = join(
+	process.env.XDG_CONFIG_HOME || join(homedir(), ".config"),
+	"dim",
+);
 const config = join(configDir, "init");
 
 // Plugins are Dim's own, then each file in the config's plugins folder,
@@ -333,7 +408,8 @@ for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {
 		continue;
 	}
 	try {
-		const made = ((await import(join(pluginDir, file))) as {default?: unknown}).default;
+		const made =
+			((await import(join(pluginDir, file))) as {default?: unknown}).default;
 		if (typeof made !== "function") {
 			throw new Error("its default export isn't a function");
 		}
@@ -345,12 +421,17 @@ for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {
 if (!kept) {
 	pluginErrors.push(...editor.plug(plugins));
 }
-const configError = (!kept && existsSync(config) ? editor.source(config) : undefined) ?? pluginErrors[0];
+const configError =
+	(!kept && existsSync(config) ? editor.source(config) : undefined) ??
+	pluginErrors[0];
 
 if (kept) {
 	// The editor that is running takes on the code just loaded.
 	editor.host = host;
-	for (const moved of adopt([editor, lsp, git, ...agents], [Editor, Buffer, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent])) {
+	for (const moved of adopt(
+		[editor, lsp, git, ...agents],
+		[Editor, Buffer, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent],
+	)) {
 		if (moved instanceof Syntax) {
 			// Its tree was made by the parsers loaded before, and may not be
 			// the shape the new code keeps: it starts over.
@@ -365,7 +446,9 @@ if (kept) {
 	fillFields(editor, new Editor(host));
 	editor.rehome();
 	pluginErrors.push(...editor.plug(plugins));
-	editor.message = pluginErrors[0] ? {text: pluginErrors[0], error: true} : {text: "Reloaded", error: false};
+	editor.message = pluginErrors[0]
+		? {text: pluginErrors[0], error: true}
+		: {text: "Reloaded", error: false};
 } else if (args[0] && isDirectory(args[0])) {
 	editor.openTree(args[0], true);
 } else {
@@ -389,7 +472,10 @@ function agentCommand(): string[] {
 	if (process.env.DIM_AGENT) {
 		return process.env.DIM_AGENT.split(/\s+/).filter(Boolean);
 	}
-	const dirs = [join(process.cwd(), "node_modules", ".bin"), ...(process.env.PATH ?? "").split(delimiter)];
+	const dirs = [
+		join(process.cwd(), "node_modules", ".bin"),
+		...(process.env.PATH ?? "").split(delimiter),
+	];
 	for (const dir of dirs) {
 		if (dir && existsSync(join(dir, "claude-agent-acp"))) {
 			return [join(dir, "claude-agent-acp")];
@@ -412,17 +498,33 @@ function shownPath(current: string, path: string): string {
 
 function listFiles(): string[] {
 	try {
-		const output = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"], {
-			encoding: "utf8",
-			maxBuffer: 1 << 28,
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-		return output.split("\n").filter((path) => path && existsSync(path) && !isDirectory(path));
+		const output = execFileSync(
+			"git",
+			[
+				"ls-files",
+				"--cached",
+				"--others",
+				"--exclude-standard",
+				"--deduplicate",
+			],
+			{
+				encoding: "utf8",
+				maxBuffer: 1 << 28,
+				stdio: ["ignore", "pipe", "ignore"],
+			},
+		);
+		return output
+			.split("\n")
+			.filter((path) => path && existsSync(path) && !isDirectory(path));
 	} catch {
 		const files: string[] = [];
 		const walk = (dir: string): void => {
 			for (const entry of readdirSync(dir || ".", {withFileTypes: true})) {
-				if (files.length >= MAX_FILES || entry.name.startsWith(".") || entry.name === "node_modules") {
+				if (
+					files.length >= MAX_FILES ||
+					entry.name.startsWith(".") ||
+					entry.name === "node_modules"
+				) {
 					continue;
 				}
 				const path = dir ? join(dir, entry.name) : entry.name;
@@ -460,17 +562,24 @@ if (!kept) {
 }
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.filename;
-	editor.setDiagnostics(current === undefined ? path : shownPath(current, path), items);
+	editor.setDiagnostics(
+		current === undefined ? path : shownPath(current, path),
+		items,
+	);
 	render();
 };
 
-term.window.addEventListener("beforeunload", (event) => {
-	if (!quitting) {
-		event.preventDefault();
-		editor.feed("<C-c>");
-		render();
-	}
-}, {signal: stop.signal});
+term.window.addEventListener(
+	"beforeunload",
+	(event) => {
+		if (!quitting) {
+			event.preventDefault();
+			editor.feed("<C-c>");
+			render();
+		}
+	},
+	{signal: stop.signal},
+);
 
 if (configError) {
 	editor.message = {text: configError, error: true};

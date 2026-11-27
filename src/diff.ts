@@ -59,7 +59,8 @@ export function diffLines(a: string[], b: string[]): Hunk[] {
 	for (let d = found; d > 0; d--) {
 		const before = trace[d];
 		const k = x - y;
-		const down = k === -d || (k !== d && before[offset + k - 1] < before[offset + k + 1]);
+		const down =
+			k === -d || (k !== d && before[offset + k - 1] < before[offset + k + 1]);
 		const prevK = down ? k + 1 : k - 1;
 		const prevX = before[offset + prevK];
 		const prevY = prevX - prevK;
@@ -112,8 +113,12 @@ export type Span = [from: number, to: number];
 // How one line became another, by words: the parts of the old line that
 // stayed, and the parts of the new one that are new. Nothing when the
 // lines share too little to be worth reading against each other.
-export function diffWords(old: string, now: string): {kept: Span[]; added: Span[]} | undefined {
-	const words = (text: string): string[] => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+export function diffWords(
+	old: string,
+	now: string,
+): {kept: Span[]; added: Span[]} | undefined {
+	const words = (text: string): string[] => text.match(/\w+|\s+|[^\w\s]/g) ??
+		[];
 	const a = words(old);
 	const b = words(now);
 	const starts = (tokens: string[]): number[] => {
@@ -148,7 +153,10 @@ export function diffWords(old: string, now: string): {kept: Span[]; added: Span[
 	}
 	push(kept, from[at], old.length);
 	same += a.slice(at).join("").replace(/\s/g, "").length;
-	const size = Math.min(old.replace(/\s/g, "").length, now.replace(/\s/g, "").length);
+	const size = Math.min(
+		old.replace(/\s/g, "").length,
+		now.replace(/\s/g, "").length,
+	);
 	return size > 0 && same * 3 >= size ? {kept, added} : undefined;
 }
 
@@ -171,11 +179,20 @@ export function signs(hunks: Hunk[]): Map<number, Sign> {
 	return out;
 }
 
-export function hunkPatch(path: string, base: string[], lines: string[], hunk: Hunk): string {
+export function hunkPatch(
+	path: string,
+	base: string[],
+	lines: string[],
+	hunk: Hunk,
+): string {
 	const old = base.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
 	const added = lines.slice(hunk.newStart, hunk.newStart + hunk.newCount);
-	const oldRange = hunk.oldCount ? `${hunk.oldStart + 1},${hunk.oldCount}` : `${hunk.oldStart},0`;
-	const newRange = hunk.newCount ? `${hunk.oldStart + 1},${hunk.newCount}` : `${hunk.oldStart},0`;
+	const oldRange = hunk.oldCount
+		? `${hunk.oldStart + 1},${hunk.oldCount}`
+		: `${hunk.oldStart},0`;
+	const newRange = hunk.newCount
+		? `${hunk.oldStart + 1},${hunk.newCount}`
+		: `${hunk.oldStart},0`;
 	return [
 		`diff --git a/${path} b/${path}`,
 		`--- a/${path}`,

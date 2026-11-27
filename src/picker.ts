@@ -24,13 +24,24 @@ const GAP_EXTEND = 0.1;
 
 function bonusAt(text: string, at: number): number {
 	const before = text[at - 1];
-	if (at === 0 || before === "/" || before === "_" || before === "-" || before === "." || before === " ") {
+	if (
+		at === 0 ||
+		before === "/" ||
+		before === "_" ||
+		before === "-" ||
+		before === "." ||
+		before === " "
+	) {
 		return 8;
 	}
 	return /[a-z]/.test(before) && /[A-Z]/.test(text[at]) ? 6 : 0;
 }
 
-export function fuzzyMatch(query: string, text: string, taken?: Set<number>): {score: number; positions: number[]} | undefined {
+export function fuzzyMatch(
+	query: string,
+	text: string,
+	taken?: Set<number>,
+): {score: number; positions: number[]} | undefined {
 	if (!query) {
 		return {score: 0, positions: []};
 	}
@@ -109,8 +120,14 @@ export function fuzzyMatch(query: string, text: string, taken?: Set<number>): {s
 	return {score: best - text.length / 100, positions};
 }
 
-export function matchWords(query: string, text: string): {score: number; positions: number[]} | undefined {
-	const words = query.split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length);
+export function matchWords(
+	query: string,
+	text: string,
+): {score: number; positions: number[]} | undefined {
+	const words = query
+		.split(/\s+/)
+		.filter(Boolean)
+		.sort((a, b) => b.length - a.length);
 	let score = 0;
 	const positions = new Set<number>();
 	for (const word of words) {
@@ -147,11 +164,23 @@ interface Branch {
 	match?: PickerMatch;
 }
 
-function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerRow[]} {
-	const top: Branch = {name: "", from: 0, path: "", score: -Infinity, order: 0, children: new Map()};
+function arrange(matches: PickerMatch[]): {
+	matches: PickerMatch[];
+	rows: PickerRow[];
+} {
+	const top: Branch = {
+		name: "",
+		from: 0,
+		path: "",
+		score: -Infinity,
+		order: 0,
+		children: new Map(),
+	};
 	matches.forEach((match, order) => {
 		const {group, label} = match.item;
-		const parts = group === undefined ? label.split("/") : [...group.split("/"), label];
+		const parts = group === undefined
+			? label.split("/")
+			: [...group.split("/"), label];
 		let branch = top;
 		let from = group === undefined ? 0 : -Infinity;
 		parts.forEach((part, index) => {
@@ -162,8 +191,17 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 			const key = leaf ? `\u0000${group === undefined ? part : order}` : part;
 			let next = branch.children.get(key);
 			if (!next) {
-				const path = leaf && group !== undefined ? group : branch.path ? `${branch.path}/${part}` : part;
-				next = {name: part, from, path, score: match.score, order, children: new Map()};
+				const path = leaf && group !== undefined
+					? group
+					: branch.path ? `${branch.path}/${part}` : part;
+				next = {
+					name: part,
+					from,
+					path,
+					score: match.score,
+					order,
+					children: new Map(),
+				};
 				branch.children.set(key, next);
 			}
 			next.score = Math.max(next.score, match.score);
@@ -179,15 +217,31 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 	const ordered: PickerMatch[] = [];
 	const rows: PickerRow[] = [];
 	const walk = (branch: Branch, depth: number): void => {
-		const children = [...branch.children.values()].sort((a, b) => b.score - a.score || a.order - b.order);
+		const children = [...branch.children.values()].sort(
+			(a, b) => b.score - a.score || a.order - b.order,
+		);
 		for (let child of children) {
 			if (child.match) {
-				rows.push({depth, name: child.name, from: child.from, path: child.path, match: ordered.length, best: ordered.length});
+				rows.push({
+					depth,
+					name: child.name,
+					from: child.from,
+					path: child.path,
+					match: ordered.length,
+					best: ordered.length,
+				});
 				ordered.push(child.match);
 				continue;
 			}
 			if (child.file) {
-				rows.push({depth, name: child.name, from: child.from, path: child.path, file: true, best: ordered.length});
+				rows.push({
+					depth,
+					name: child.name,
+					from: child.from,
+					path: child.path,
+					file: true,
+					best: ordered.length,
+				});
 				walk(child, depth + 1);
 				continue;
 			}
@@ -201,7 +255,13 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 				name += `/${only.name}`;
 				child = only;
 			}
-			rows.push({depth, name: `${name}/`, from, path: child.path, best: ordered.length});
+			rows.push({
+				depth,
+				name: `${name}/`,
+				from,
+				path: child.path,
+				best: ordered.length,
+			});
 			walk(child, depth + 1);
 		}
 	};
@@ -209,7 +269,11 @@ function arrange(matches: PickerMatch[]): {matches: PickerMatch[]; rows: PickerR
 	return {matches: ordered, rows};
 }
 
-export function editText(text: string, cursor: number, key: string): {text: string; cursor: number} | undefined {
+export function editText(
+	text: string,
+	cursor: number,
+	key: string,
+): {text: string; cursor: number} | undefined {
 	switch (key) {
 		case "<Left>":
 		case "<C-b>":
@@ -225,7 +289,12 @@ export function editText(text: string, cursor: number, key: string): {text: stri
 			return {text, cursor: text.length};
 		case "<BS>":
 		case "<C-h>":
-			return cursor > 0 ? {text: text.slice(0, cursor - 1) + text.slice(cursor), cursor: cursor - 1} : {text, cursor};
+			return cursor > 0
+				? {
+					text: text.slice(0, cursor - 1) + text.slice(cursor),
+					cursor: cursor - 1,
+				}
+				: {text, cursor};
 		case "<C-u>":
 			return {text: text.slice(cursor), cursor: 0};
 		case "<C-w>": {
@@ -234,7 +303,10 @@ export function editText(text: string, cursor: number, key: string): {text: stri
 		}
 	}
 	if (!key.startsWith("<") || key.length === 1) {
-		return {text: text.slice(0, cursor) + key + text.slice(cursor), cursor: cursor + key.length};
+		return {
+			text: text.slice(0, cursor) + key + text.slice(cursor),
+			cursor: cursor + key.length,
+		};
 	}
 	return undefined;
 }
@@ -267,12 +339,15 @@ export class Picker {
 	}
 
 	insert(text: string): void {
-		this.query = this.query.slice(0, this.cursor) + text + this.query.slice(this.cursor);
+		this.query =
+			this.query.slice(0, this.cursor) + text + this.query.slice(this.cursor);
 		this.cursor += text.length;
 		this.filter();
 	}
 
-	key(key: string): "pick" | "pick-beside" | "pick-below" | "close" | undefined {
+	key(
+		key: string,
+	): "pick" | "pick-beside" | "pick-below" | "close" | undefined {
 		switch (key) {
 			case "<Esc>":
 			case "<C-c>":
@@ -334,14 +409,24 @@ export class Picker {
 	}
 
 	private filter(): void {
-		const query = this.live ? this.query.replace(/\s+|(^|\s)'/g, "") : this.query.trim();
+		const query = this.live
+			? this.query.replace(/\s+|(^|\s)'/g, "")
+			: this.query.trim();
 		const matches: PickerMatch[] = [];
 		for (const item of this.items) {
 			const from = item.matchFrom ?? 0;
-			const match = this.live ? fuzzyMatch(query, from ? item.label.slice(from) : item.label) : matchWords(query, item.label);
+			const match = this.live
+				? fuzzyMatch(query, from ? item.label.slice(from) : item.label)
+				: matchWords(query, item.label);
 			if (match) {
 				const score = match.score + (query ? item.boost ?? 0 : 0);
-				matches.push({item, score, positions: from ? match.positions.map((at) => at + from) : match.positions});
+				matches.push({
+					item,
+					score,
+					positions: from
+						? match.positions.map((at) => at + from)
+						: match.positions,
+				});
 			} else if (this.live) {
 				matches.push({item, score: -Infinity, positions: []});
 			}

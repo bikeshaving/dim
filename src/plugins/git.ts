@@ -20,7 +20,16 @@
 import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
-import type {Between, Buffer, Folded, Mark, Plugin, Row, Sign, Where} from "../plugin.ts";
+import type {
+	Between,
+	Buffer,
+	Folded,
+	Mark,
+	Plugin,
+	Row,
+	Sign,
+	Where,
+} from "../plugin.ts";
 import {detectFiletype} from "../syntax.ts";
 
 // Git itself, as much of it as is asked.
@@ -59,7 +68,11 @@ interface Notes {
 	// The versions the text had as it opened and as it was last saved.
 	opened?: number;
 	saved?: number;
-	staged?: {looked: number; path: string | undefined; lines: string[] | undefined};
+	staged?: {
+		looked: number;
+		path: string | undefined;
+		lines: string[] | undefined;
+	};
 	// A page that's a file as a commit left it: the commit, and the file's
 	// lines as the commit found it, which the page is compared with.
 	commit?: string;
@@ -117,7 +130,14 @@ export function git(source: Source): Plugin {
 			state.status = source.status();
 			state.looked = (state.looked ?? 0) + 1;
 			// The files a review changed read one after another, as one scroll.
-			dim.series(state.review === undefined ? [] : [...state.status].filter(([, code]) => !code.includes("D")).map(([path]) => path).sort());
+			dim.series(
+				state.review === undefined
+					? []
+					: [...state.status]
+						.filter(([, code]) => !code.includes("D"))
+						.map(([path]) => path)
+						.sort(),
+			);
 		};
 		if (state.looked === undefined) {
 			look();
@@ -131,7 +151,9 @@ export function git(source: Source): Plugin {
 				if (text?.includes("\r\n")) {
 					text = text.replaceAll("\r\n", "\n");
 				}
-				const lines = text === undefined ? undefined : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+				const lines = text === undefined
+					? undefined
+					: (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
 				data.staged = {looked: state.looked ?? 0, path, lines};
 			}
 			return data.staged?.lines;
@@ -150,10 +172,15 @@ export function git(source: Source): Plugin {
 			}
 			const data = notes(buffer);
 			const opened = data.opened ?? 0;
-			const version = since === "saved" ? data.saved ?? opened : since === "opened" ? opened : buffer.at(since);
+			const version = since === "saved"
+				? data.saved ?? opened
+				: since === "opened" ? opened : buffer.at(since);
 			if (data.past?.version !== version) {
 				const edit = buffer.since(version);
-				data.past = {version, lines: edit?.invert().apply(buffer.text()).split("\n")};
+				data.past = {
+					version,
+					lines: edit?.invert().apply(buffer.text()).split("\n"),
+				};
 			}
 			return data.past?.lines;
 		};
@@ -184,23 +211,43 @@ export function git(source: Source): Plugin {
 					}
 					// Lines changed one for one are read against each other by words.
 					const kept = new Map<number, Array<[number, number]>>();
-					for (let i = 0; hunk.oldCount === hunk.newCount && i < hunk.oldCount; i++) {
-						const words = diffWords(from[hunk.oldStart + i], lines[hunk.newStart + i]);
+					for (let i = 0;
+						hunk.oldCount === hunk.newCount && i < hunk.oldCount;
+						i++) {
+						const words = diffWords(
+							from[hunk.oldStart + i],
+							lines[hunk.newStart + i],
+						);
 						if (words) {
 							kept.set(hunk.oldStart + i, words.kept);
-							marks.push(...words.added.map(([start, end]): Mark => [hunk.newStart + i, "diff-add", start, end]));
+							marks.push(
+								...words.added.map(([start, end]): Mark => [
+									hunk.newStart + i,
+									"diff-add",
+									start,
+									end,
+								]),
+							);
 						}
 					}
 					// What the line that replaced it still has steps back, so the
 					// words that went are the ones in red.
-					const old = from.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount).map((text, i): Row => ({
-						text,
-						number: hunk.oldStart + i + 1,
-						tone: "deleted",
-						marks: kept.get(hunk.oldStart + i)?.map(([start, end]) => ["diff-same", start, end]),
-					}));
+					const old = from
+						.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount)
+						.map((text, i): Row => ({
+							text,
+							number: hunk.oldStart + i + 1,
+							tone: "deleted",
+							marks: kept
+								.get(hunk.oldStart + i)
+								?.map(([start, end]) => ["diff-same", start, end]),
+						}));
 					// Lines deleted from the end of the file show under its last line.
-					rows.push(hunk.newStart >= lines.length ? {line: lines.length - 1, below: old} : {line: hunk.newStart, above: old});
+					rows.push(
+						hunk.newStart >= lines.length
+							? {line: lines.length - 1, below: old}
+							: {line: hunk.newStart, above: old},
+					);
 				}
 				found.rows = rows;
 				found.marks = marks;
@@ -209,8 +256,12 @@ export function git(source: Source): Plugin {
 		};
 
 		// A commit's pages are read as a review is, whatever else is so.
-		const folded = (buffer?: Buffer): boolean => (buffer && notes(buffer).found !== undefined) || (state.folded ?? state.review !== undefined);
-		const shown = (buffer?: Buffer): boolean => (buffer && notes(buffer).found !== undefined) || (state.shown ?? state.review !== undefined);
+		const folded = (buffer?: Buffer): boolean => (buffer &&
+			notes(buffer).found !== undefined) ||
+			(state.folded ?? state.review !== undefined);
+		const shown = (buffer?: Buffer): boolean => (buffer &&
+			notes(buffer).found !== undefined) ||
+			(state.shown ?? state.review !== undefined);
 
 		// Shows what a commit changed: a page for what it says of itself,
 		// then one for each file as the commit left it, compared with the
@@ -220,34 +271,65 @@ export function git(source: Source): Plugin {
 				const {output, ok} = source.run(args);
 				return ok ? output : undefined;
 			};
-			const commit = said(["rev-parse", "--verify", "--quiet", `${arg.trim() || "HEAD"}^{commit}`])?.trim();
+			const commit = said([
+				"rev-parse",
+				"--verify",
+				"--quiet",
+				`${arg.trim() || "HEAD"}^{commit}`,
+			])?.trim();
 			if (!commit) {
 				dim.fail(`There's no commit called ${arg.trim()}`);
 				return;
 			}
-			const short = said(["rev-parse", "--short", commit])?.trim() ?? commit.slice(0, 8);
+			const short =
+				said(["rev-parse", "--short", commit])?.trim() ?? commit.slice(0, 8);
 			// A merge is shown against the branch it was merged into.
-			const parent = said(["rev-parse", "--verify", "--quiet", `${commit}^`])?.trim();
-			const listed = (said(parent ? ["diff", "--name-status", "--no-renames", parent, commit] : ["show", "--name-status", "--no-renames", "--format=", commit]) ?? "")
+			const parent =
+				said(["rev-parse", "--verify", "--quiet", `${commit}^`])?.trim();
+			const listed = (said(
+				parent
+					? ["diff", "--name-status", "--no-renames", parent, commit]
+					: ["show", "--name-status", "--no-renames", "--format=", commit],
+			) ?? "")
 				.split("\n").filter(Boolean).map((line) => line.split("\t"));
 			const titles = [short];
-			notes(dim.page(short, (said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(/\n+$/, ""), {hidden: true})).commit = short;
+			notes(
+				dim.page(
+					short,
+					(said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(
+						/\n+$/,
+						"",
+					),
+					{hidden: true},
+				),
+			).commit = short;
 			for (const [code, path] of listed.slice(0, FILES)) {
-				const text = code === "D" ? undefined : said(["show", `${commit}:${path}`]);
+				const text = code === "D"
+					? undefined
+					: said(["show", `${commit}:${path}`]);
 				// A file it deleted, or one that isn't text, is only named.
 				if (text === undefined || text.includes("\0")) {
 					continue;
 				}
-				const before = parent && code !== "A" ? said(["show", `${parent}:${path}`]) : undefined;
+				const before = parent && code !== "A"
+					? said(["show", `${parent}:${path}`])
+					: undefined;
 				const title = `${short}:${path}`;
-				const page = dim.page(title, text, {filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))), hidden: true});
+				const page = dim.page(title, text, {
+					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
+					hidden: true,
+				});
 				notes(page).commit = short;
-				notes(page).found = before === undefined ? [] : before.replace(/\n$/, "").split("\n");
+				notes(page).found = before === undefined
+					? []
+					: before.replace(/\n$/, "").split("\n");
 				titles.push(title);
 			}
 			dim.series(titles, "show");
 			dim.page(short, undefined, {line: 0});
-			dim.say(`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}`);
+			dim.say(
+				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}`,
+			);
 		};
 
 		const folds = (buffer: Buffer): Folded[] | undefined => {
@@ -259,18 +341,30 @@ export function git(source: Source): Plugin {
 			return (found.folds ??= unchanged(found.hunks, buffer.lines.length));
 		};
 
-		const startOf = (hunk: Hunk): number => (hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart);
+		const startOf = (hunk: Hunk): number =>
+			(hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart);
 
-		const step = (buffer: Buffer, from: {line: number}, forward: boolean, count: number): Where | undefined => {
+		const step = (
+			buffer: Buffer,
+			from: {line: number},
+			forward: boolean,
+			count: number,
+		): Where | undefined => {
 			const found = diff(buffer);
 			const starts = found.hunks.map(startOf);
 			if (!starts.length) {
-				dim.say(found.base ? "No changes in this file" : "This file isn't tracked by git");
+				dim.say(
+					found.base
+						? "No changes in this file"
+						: "This file isn't tracked by git",
+				);
 				return undefined;
 			}
 			let at = from.line;
 			for (let i = 0; i < count; i++) {
-				const next = forward ? starts.find((line) => line > at) : starts.findLast((line) => line < at);
+				const next = forward
+					? starts.find((line) => line > at)
+					: starts.findLast((line) => line < at);
 				if (next === undefined) {
 					break;
 				}
@@ -280,7 +374,8 @@ export function git(source: Source): Plugin {
 		};
 
 		// The change the cursor is on, with the lines it's a change from.
-		const here = (): {buffer: Buffer; hunk: Hunk; base: readonly string[]} | undefined => {
+		const here = (): {buffer: Buffer; hunk: Hunk; base: readonly string[]} |
+			undefined => {
 			const buffer = dim.current();
 			const found = diff(buffer);
 			if (!found.base) {
@@ -288,7 +383,10 @@ export function git(source: Source): Plugin {
 				return undefined;
 			}
 			const {line} = dim.cursor();
-			const hunk = found.hunks.find((each) => (each.newCount === 0 ? line === startOf(each) : each.newStart <= line && line < each.newStart + each.newCount));
+			const hunk = found.hunks.find((each) =>
+				(each.newCount === 0
+					? line === startOf(each)
+					: each.newStart <= line && line < each.newStart + each.newCount));
 			if (!hunk) {
 				dim.say("No change on this line");
 				return undefined;
@@ -301,9 +399,16 @@ export function git(source: Source): Plugin {
 			if (at) {
 				const {buffer, hunk, base: from} = at;
 				const lines = [...buffer.lines];
-				lines.splice(hunk.newStart, hunk.newCount, ...from.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount));
+				lines.splice(
+					hunk.newStart,
+					hunk.newCount,
+					...from.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount),
+				);
 				buffer.apply(Edit.diff(buffer.text(), lines.join("\n")));
-				dim.go({line: Math.min(hunk.newStart, buffer.lines.length - 1), col: 0});
+				dim.go({
+					line: Math.min(hunk.newStart, buffer.lines.length - 1),
+					col: 0,
+				});
 			}
 		};
 
@@ -313,11 +418,14 @@ export function git(source: Source): Plugin {
 				return;
 			}
 			if ((state.since ?? "git") !== "git") {
-				dim.fail(":diff git first; only a change from what's staged can be staged");
+				dim.fail(
+					":diff git first; only a change from what's staged can be staged",
+				);
 				return;
 			}
 			const {buffer, hunk, base: from} = at;
-			const failed = source.stage(buffer.path ?? "", (name) => hunkPatch(name, from as string[], buffer.lines as string[], hunk));
+			const failed = source.stage(buffer.path ?? "", (name) =>
+				hunkPatch(name, from as string[], buffer.lines as string[], hunk));
 			if (failed) {
 				dim.fail(failed);
 				return;
@@ -338,12 +446,17 @@ export function git(source: Source): Plugin {
 		const changes = (query = ""): void => {
 			state.status = source.status();
 			// A name's colour says whether its file is new or changed.
-			const places = [...state.status].filter(([, code]) => !code.includes("D")).map(([path]) => ({path}));
+			const places = [...state.status]
+				.filter(([, code]) => !code.includes("D"))
+				.map(([path]) => ({path}));
 			if (!places.length) {
 				dim.say("Nothing has changed");
 				return;
 			}
-			dim.list(query ? `changes ${query}` : "changes", places, {keep: source.reviewing?.() !== undefined, others: "unmodified"});
+			dim.list(query ? `changes ${query}` : "changes", places, {
+				keep: source.reviewing?.() !== undefined,
+				others: "unmodified",
+			});
 		};
 
 		return {
@@ -356,19 +469,27 @@ export function git(source: Source): Plugin {
 						dim.say("Changes show in the gutter alone again");
 						return;
 					}
-					if (arg === "" || arg === "git" || arg === "saved" || arg === "opened") {
+					if (
+						arg === "" || arg === "git" || arg === "saved" || arg === "opened"
+					) {
 						state.since = arg || "git";
 					} else if (unit) {
-						state.since = Date.now() - Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
+						state.since =
+							Date.now() -
+							Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
 					} else {
-						dim.fail("Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off");
+						dim.fail(
+							"Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off",
+						);
 						return;
 					}
 					state.shown = true;
 					const {since} = state;
 					const what = since === "git"
 						? source.reviewing?.() ?? "what's staged"
-						: since === "saved" ? "the last save" : since === "opened" ? "the file as it opened" : `${arg} ago`;
+						: since === "saved"
+						? "the last save"
+						: since === "opened" ? "the file as it opened" : `${arg} ago`;
 					const count = diff(dim.current()).hunks.length;
 					dim.say(`${count} change${count === 1 ? "" : "s"} since ${what}`);
 				},
@@ -410,14 +531,24 @@ export function git(source: Source): Plugin {
 				},
 
 				git(arg) {
-					const args = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ?? ["status", "--short"];
+					const args =
+						arg
+							.match(/'[^']*'|"[^"]*"|\S+/g)
+							?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2")) ??
+						["status", "--short"];
 					const {output, ok} = source.run(args);
 					look();
 					const text = output.replace(/\n+$/, "");
 					if (!text) {
-						dim.say(ok ? `git ${args.join(" ")}: done` : `git ${args.join(" ")} failed`);
+						dim.say(
+							ok
+								? `git ${args.join(" ")}: done`
+								: `git ${args.join(" ")} failed`,
+						);
 					} else if (text.includes("\n")) {
-						dim.show([/^@@ /m.test(text) ? "```diff" : "```", text, "```"].join("\n"));
+						dim.show(
+							[/^@@ /m.test(text) ? "```diff" : "```", text, "```"].join("\n"),
+						);
 					} else if (ok) {
 						dim.say(text);
 					} else {
@@ -434,7 +565,11 @@ export function git(source: Source): Plugin {
 				},
 				"<C-g>f": () => {
 					state.folded = !folded();
-					dim.say(state.folded ? "What hasn't changed is folded away" : "Every line shows again");
+					dim.say(
+						state.folded
+							? "What hasn't changed is folded away"
+							: "Every line shows again",
+					);
 				},
 				"<C-g>r": revert,
 				"<C-g>a": stage,
@@ -454,7 +589,9 @@ export function git(source: Source): Plugin {
 			// A deleted line that shows in place needs no sign as well.
 			signs(buffer) {
 				const all = diff(buffer).signs;
-				return shown(buffer) ? new Map([...all].filter(([, sign]) => !sign.startsWith("delete"))) : all;
+				return shown(buffer)
+					? new Map([...all].filter(([, sign]) => !sign.startsWith("delete")))
+					: all;
 			},
 
 			// The branch, and what the buffer is compared with when that isn't
@@ -467,9 +604,15 @@ export function git(source: Source): Plugin {
 				}
 				const since = state.since ?? "git";
 				if (since === "git") {
-					return state.branch && state.review ? `${state.review}...${state.branch}` : state.branch;
+					return state.branch && state.review
+						? `${state.review}...${state.branch}`
+						: state.branch;
 				}
-				const when = since === "saved" ? "last save" : since === "opened" ? "opened" : new Date(since).toTimeString().slice(0, 5);
+				const when = since === "saved"
+					? "last save"
+					: since === "opened"
+					? "opened"
+					: new Date(since).toTimeString().slice(0, 5);
 				return [state.branch, `since ${when}`].filter(Boolean).join(", ");
 			},
 

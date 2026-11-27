@@ -38,12 +38,18 @@ interface State {
 }
 
 const PAGE = "Agent";
-const MARKS: Record<string, string> = {pending: "○", in_progress: "◐", completed: "●", failed: "✗"};
+const MARKS: Record<string, string> = {
+	pending: "○",
+	in_progress: "◐",
+	completed: "●",
+	failed: "✗",
+};
 
 export function agent(source: Source): Plugin {
 	return (dim) => {
 		const state = dim.data as State;
-		const log = (): Buffer => dim.page(PAGE, undefined, {filetype: "markdown", beside: true});
+		const log = (): Buffer =>
+			dim.page(PAGE, undefined, {filetype: "markdown", beside: true});
 
 		const append = (buffer: Buffer, text: string): void => {
 			const old = buffer.text();
@@ -54,14 +60,19 @@ export function agent(source: Source): Plugin {
 			const buffer = log();
 			switch (update.kind) {
 				case "text":
-					append(buffer, state.tail === "text" ? update.text : `\n\n${update.text}`);
+					append(
+						buffer,
+						state.tail === "text" ? update.text : `\n\n${update.text}`,
+					);
 					state.tail = "text";
 					return;
 				case "thought":
 					dim.say("The agent is thinking...");
 					return;
 				case "plan": {
-					const now = update.entries.find((entry) => entry.status === "in_progress");
+					const now = update.entries.find(
+						(entry) => entry.status === "in_progress",
+					);
 					if (now) {
 						dim.say(`The agent is working: ${now.content}`);
 					}
@@ -77,9 +88,18 @@ export function agent(source: Source): Plugin {
 						known.title = title;
 						known.status = status;
 						const {lines} = buffer;
-						const before = lines.slice(0, known.line).join("\n").length + (known.line ? 1 : 0);
+						const before =
+							lines.slice(0, known.line).join("\n").length +
+							(known.line ? 1 : 0);
 						const old = buffer.text();
-						buffer.apply(Edit.builder(old).retain(before).delete(lines[known.line].length).insert(row).retain(old.length - before - lines[known.line].length).build());
+						buffer.apply(
+							Edit.builder(old)
+								.retain(before)
+								.delete(lines[known.line].length)
+								.insert(row)
+								.retain(old.length - before - lines[known.line].length)
+								.build(),
+						);
 						return;
 					}
 					append(buffer, state.tail === "tool" ? `\n${row}` : `\n\n${row}`);
@@ -94,7 +114,9 @@ export function agent(source: Source): Plugin {
 		// and what it writes is a change that can be undone.
 		state.client = {
 			read(path) {
-				const buffer = dim.buffers().find((each) => each.path === resolve(dim.cwd(), path));
+				const buffer = dim
+					.buffers()
+					.find((each) => each.path === resolve(dim.cwd(), path));
 				return buffer ? `${buffer.text()}\n` : source.read(path);
 			},
 			write(path, content) {
@@ -106,8 +128,13 @@ export function agent(source: Source): Plugin {
 				buffer.write();
 			},
 			async permit(title, choices) {
-				const chosen = await dim.ask(`Allow? ${title}`, choices.map((choice) => choice.name));
-				return (chosen === undefined ? choices.find((choice) => choice.kind === "reject_once") : choices[chosen])?.id;
+				const chosen = await dim.ask(
+					`Allow? ${title}`,
+					choices.map((choice) => choice.name),
+				);
+				return (chosen === undefined
+					? choices.find((choice) => choice.kind === "reject_once")
+					: choices[chosen])?.id;
 			},
 			update(said) {
 				update(said);
@@ -136,14 +163,24 @@ export function agent(source: Source): Plugin {
 			const here = dim.current();
 			if (here.path !== undefined) {
 				const name = relative(dim.cwd(), here.path);
-				parts.push({type: "resource_link", uri: pathToFileURL(here.path).href, name});
+				parts.push({
+					type: "resource_link",
+					uri: pathToFileURL(here.path).href,
+					name,
+				});
 				if (range) {
 					const lines = here.lines.slice(range[0], range[1] + 1).join("\n");
-					parts.push({type: "text", text: `Lines ${range[0] + 1}-${range[1] + 1} of ${name}:\n\`\`\`\n${lines}\n\`\`\``});
+					parts.push({
+						type: "text",
+						text: `Lines ${range[0] + 1}-${range[1] + 1} of ${name}:\n\`\`\`\n${lines}\n\`\`\``,
+					});
 				}
 			}
 			const buffer = log();
-			append(buffer, `${buffer.text() ? "\n\n" : ""}## You\n\n${text}\n\n## Agent`);
+			append(
+				buffer,
+				`${buffer.text() ? "\n\n" : ""}## You\n\n${text}\n\n## Agent`,
+			);
 			state.tail = "start";
 			state.tools = {};
 			state.handle ??= source.connect({
@@ -160,17 +197,14 @@ export function agent(source: Source): Plugin {
 				show();
 				dim.redraw();
 			};
-			state.handle.prompt(parts).then(
-				(stop) => done(() => {
-					if (stop === "cancelled") {
-						append(log(), "\n\n(stopped)");
-					} else if (stop !== "end_turn") {
-						append(log(), `\n\n(stopped: ${stop})`);
-					}
-					dim.say("The agent is done");
-				}),
-				(error: Error) => done(() => dim.fail(`Agent: ${error.message}`)),
-			);
+			state.handle.prompt(parts).then((stop) => done(() => {
+				if (stop === "cancelled") {
+					append(log(), "\n\n(stopped)");
+				} else if (stop !== "end_turn") {
+					append(log(), `\n\n(stopped: ${stop})`);
+				}
+				dim.say("The agent is done");
+			}), (error: Error) => done(() => dim.fail(`Agent: ${error.message}`)));
 		};
 
 		return {
@@ -187,9 +221,7 @@ export function agent(source: Source): Plugin {
 				},
 			},
 
-			keys: {
-				"<C-q>": () => dim.feed(":agent "),
-			},
+			keys: {"<C-q>": () => dim.feed(":agent ")},
 		};
 	};
 }

@@ -29,7 +29,8 @@ function editor(): {dim: Editor; written: string[]; quits: number[]} {
 	return {dim, written, quits};
 }
 
-const shown = (dim: Editor, id: number): string | undefined => dim.withWindow(id, () => dim.filename);
+const shown = (dim: Editor, id: number): string | undefined =>
+	dim.withWindow(id, () => dim.filename);
 
 test(":vsplit opens a file beside the current one, and <C-w>l and <C-w>h move between them", () => {
 	const {dim} = editor();
@@ -52,11 +53,10 @@ test("windows split the space, with a separator column between side-by-side ones
 	const {dim} = editor();
 	dim.feedKeys(":vsplit<CR>:split<CR>");
 	const rects = dim.windowRects(81, 24);
-	assert.deepEqual(rects.map(({x, y, width, height}) => [x, y, width, height]), [
-		[0, 0, 40, 12],
-		[0, 12, 40, 12],
-		[41, 0, 40, 24],
-	]);
+	assert.deepEqual(
+		rects.map(({x, y, width, height}) => [x, y, width, height]),
+		[[0, 0, 40, 12], [0, 12, 40, 12], [41, 0, 40, 24]],
+	);
 });
 
 test("<C-w>j and <C-w>k move between stacked windows", () => {
@@ -175,7 +175,8 @@ test("<C-w>> and <C-w>+ grow the window, taking room from its neighbor", () => {
 	dim.feedKeys("<C-w>v<C-w>s");
 	dim.windowRects(81, 24);
 	dim.feedKeys("5<C-w>>3<C-w>+");
-	const sizes = () => dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+	const sizes = () =>
+		dim.windowRects(81, 24).map(({width, height}) => [width, height]);
 	assert.deepEqual(sizes(), [[45, 15], [45, 9], [35, 24]]);
 	dim.feedKeys("<C-w><<C-w>-");
 	assert.deepEqual(sizes(), [[44, 14], [44, 10], [36, 24]]);
@@ -188,7 +189,8 @@ test(":resize and :vertical resize set a size, and <C-w>_ and <C-w>| take all th
 	dim.feedKeys("<C-w>v<C-w>s");
 	dim.windowRects(81, 24);
 	dim.feedKeys(":resize 5<CR>:vertical resize 20<CR>");
-	const sizes = () => dim.windowRects(81, 24).map(({width, height}) => [width, height]);
+	const sizes = () =>
+		dim.windowRects(81, 24).map(({width, height}) => [width, height]);
 	assert.deepEqual(sizes(), [[20, 6], [20, 18], [60, 24]]);
 	dim.feedKeys(":res +2<CR>:vert res -4<CR>");
 	assert.deepEqual(sizes(), [[16, 8], [16, 16], [64, 24]]);
@@ -200,7 +202,13 @@ test(":resize and :vertical resize set a size, and <C-w>_ and <C-w>| take all th
 
 test("yanks also go to the system clipboard, deletes don't, and :set clipboard= turns it off", () => {
 	const copied: string[] = [];
-	const dim = new Editor({read: () => "one\ntwo\n", write: () => {}, exists: () => true, quit: () => {}, copy: (text) => copied.push(text)});
+	const dim = new Editor({
+		read: () => "one\ntwo\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		copy: (text) => copied.push(text),
+	});
 	dim.open("a.txt");
 	dim.feedKeys("yyjvy");
 	assert.deepEqual(copied, ["one\n", "t"]);
@@ -214,9 +222,16 @@ test("yanks also go to the system clipboard, deletes don't, and :set clipboard= 
 
 test("p puts what another program copied, until dim yanks or deletes something itself", () => {
 	let system = "outside";
-	const dim = new Editor({read: () => "one\ntwo\n", write: () => {}, exists: () => true, quit: () => {}, copy: (text) => {
-		system = text;
-	}, clipboard: () => system});
+	const dim = new Editor({
+		read: () => "one\ntwo\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		copy: (text) => {
+			system = text;
+		},
+		clipboard: () => system,
+	});
 	dim.feedKeys(":e a.txt<CR>p");
 	assert.equal(dim.lines[0], "ooutsidene");
 	dim.feedKeys("x");

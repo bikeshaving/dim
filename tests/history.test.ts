@@ -4,7 +4,12 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import {lineEdit, replay} from "../src/text.ts";
 
-const host: Host = {read: () => undefined, write() {}, exists: () => false, quit() {}};
+const host: Host = {
+	read: () => undefined,
+	write() {},
+	exists: () => false,
+	quit() {},
+};
 
 function edit(text: string, keys: string): Editor {
 	const editor = new Editor(host);
@@ -70,16 +75,59 @@ test("lineEdit describes line changes as one text edit", () => {
 });
 
 const KEYS = [
-	"j", "k", "w", "b", "$", "0", "G", "gg", "x", "dd", "dw", "cwnew<Esc>", "ihi<Esc>", "Atail<Esc>",
-	"oopen<Esc>", "Oabove<Esc>", "A<CR>  in<Esc>", "a<BS><BS><Esc>", "J", "p", "P", "yy", "u", "u", "<C-r>",
-	".", "3x", "vjd", "Vjd", ">>", "<<", "~", "rZ", ":s/e/E/g<CR>", ":%s/a/[a]/g<CR>", "2dd", "Rxy<Esc>",
-	"i<CR><Esc>", "D", "C!<Esc>", "S<Esc>", "xp", "ddp", "<C-a>", "guu", "gUiw",
+	"j",
+	"k",
+	"w",
+	"b",
+	"$",
+	"0",
+	"G",
+	"gg",
+	"x",
+	"dd",
+	"dw",
+	"cwnew<Esc>",
+	"ihi<Esc>",
+	"Atail<Esc>",
+	"oopen<Esc>",
+	"Oabove<Esc>",
+	"A<CR>  in<Esc>",
+	"a<BS><BS><Esc>",
+	"J",
+	"p",
+	"P",
+	"yy",
+	"u",
+	"u",
+	"<C-r>",
+	".",
+	"3x",
+	"vjd",
+	"Vjd",
+	">>",
+	"<<",
+	"~",
+	"rZ",
+	":s/e/E/g<CR>",
+	":%s/a/[a]/g<CR>",
+	"2dd",
+	"Rxy<Esc>",
+	"i<CR><Esc>",
+	"D",
+	"C!<Esc>",
+	"S<Esc>",
+	"xp",
+	"ddp",
+	"<C-a>",
+	"guu",
+	"gUiw",
 ];
 
 test("replaying the edit log rebuilds the text, and undoing everything restores it", () => {
 	for (let seed = 1; seed <= 40; seed++) {
 		let state = seed;
-		const random = () => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648);
+		const random = () => ((state = (state * 1103515245 + 12345) % 2147483648) /
+			2147483648);
 		const editor = new Editor(host);
 		editor.load("alpha beta 1\n\tgamma delta\n\nepsilon zeta 42\neta theta");
 		const sequence: string[] = [];
@@ -97,7 +145,11 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 		while (editor.undoHistory.canUndo()) {
 			editor.feedKeys("u");
 		}
-		assert.equal(editor.lines.join("\n"), editor.initialText, `seed ${seed} undo all`);
+		assert.equal(
+			editor.lines.join("\n"),
+			editor.initialText,
+			`seed ${seed} undo all`,
+		);
 		assert.equal(editor.modified, false, `seed ${seed} modified`);
 	}
 });

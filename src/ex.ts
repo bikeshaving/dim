@@ -170,13 +170,33 @@ export const COMMANDS: Array<[string, number]> = [
 
 // The command a name is short for.
 export function commandNamed(name: string): string | undefined {
-	return COMMANDS.find(([full, min]) => name.length >= min && full.startsWith(name))?.[0];
+	return COMMANDS.find(
+		([full, min]) => name.length >= min && full.startsWith(name),
+	)?.[0];
 }
 
 // Commands that take a file's name, where % and # stand for files.
 export const FILE_COMMANDS = new Set([
-	"write", "wq", "xit", "exit", "update", "edit", "split", "vsplit", "new", "vnew", "tabnew", "tabedit",
-	"saveas", "file", "view", "visual", "ex", "drop", "sview", "source",
+	"write",
+	"wq",
+	"xit",
+	"exit",
+	"update",
+	"edit",
+	"split",
+	"vsplit",
+	"new",
+	"vnew",
+	"tabnew",
+	"tabedit",
+	"saveas",
+	"file",
+	"view",
+	"visual",
+	"ex",
+	"drop",
+	"sview",
+	"source",
 ]);
 
 // Vim's commands.
@@ -204,7 +224,9 @@ export const commands: Record<string, Command> = {
 			}
 			const old = append ? editor.host.read(path) ?? "" : "";
 			editor.host.write(path, old + lines.join("\n") + "\n");
-			editor.info(`"${path}" ${lines.length}L ${append ? "appended" : "written"}`);
+			editor.info(
+				`"${path}" ${lines.length}L ${append ? "appended" : "written"}`,
+			);
 			return;
 		}
 		editor.write(arg, bang);
@@ -230,7 +252,9 @@ export const commands: Record<string, Command> = {
 			editor.filename = arg;
 			editor.filetype = detectFiletype(arg, editor.lines[0]);
 		}
-		editor.info(`"${editor.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.lines.length)}%--`);
+		editor.info(
+			`"${editor.filename ?? "[No Name]"}"${editor.modified ? " [Modified]" : ""} ${editor.lines.length} lines --${Math.floor(((editor.cursor.line + 1) * 100) / editor.lines.length)}%--`,
+		);
 	},
 
 	cd(editor, {arg}) {
@@ -239,7 +263,7 @@ export const commands: Record<string, Command> = {
 
 	mark(editor, {arg, to}) {
 		if (!/^[a-zA-Z'`<>[\]]$/.test(arg)) {
-			editor.error(`E191: Argument must be a letter or forward/backward quote`);
+			editor.error("E191: Argument must be a letter or forward/backward quote");
 			return;
 		}
 		editor.marks.set(arg === "`" ? "'" : arg, {line: to, col: 0});
@@ -255,7 +279,9 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		for (const [, low, high, one] of arg.matchAll(/(\S)-(\S)|(\S)/g)) {
-			for (let code = (one ?? low).charCodeAt(0); code <= (one ?? high).charCodeAt(0); code++) {
+			for (let code = (one ?? low).charCodeAt(0);
+				code <= (one ?? high).charCodeAt(0);
+				code++) {
 				editor.marks.delete(String.fromCharCode(code));
 			}
 		}
@@ -282,8 +308,19 @@ export const commands: Record<string, Command> = {
 		}
 		editor.closeChange();
 		const log = editor.editLog;
-		const span = count * ({s: 1000, m: 60000, h: 3600000, d: 86400000} as Record<string, number>)[parts[2]];
-		const travel = editor.travel?.log === log && editor.travel.length === log.length ? editor.travel : undefined;
+		const span =
+			count *
+			({
+				s: 1000,
+				m: 60000,
+				h: 3600000,
+				d: 86400000,
+			} as Record<string, number>)[parts[2]];
+		const travel =
+			editor.travel?.log === log &&
+			editor.travel.length === log.length
+				? editor.travel
+				: undefined;
 		const end = travel?.end ?? log.length;
 		const time = (travel?.time ?? Date.now()) + (back ? -span : span);
 		let index = 0;
@@ -291,7 +328,9 @@ export const commands: Record<string, Command> = {
 			index++;
 		}
 		if (index === (travel?.index ?? end)) {
-			editor.info(back ? "Nothing changed in that time" : "Already at the newest text");
+			editor.info(
+				back ? "Nothing changed in that time" : "Already at the newest text",
+			);
 			return;
 		}
 		let text = editor.lines.join("\n");
@@ -302,12 +341,23 @@ export const commands: Record<string, Command> = {
 		editor.lines = text.split("\n");
 		editor.closeChange();
 		editor.clampCursor();
-		editor.travel = index === end ? undefined : {log, length: log.length, index, end, time};
-		editor.info(index === end ? "Back at the newest text" : `The text as it was at ${new Date(time).toLocaleTimeString()}`);
+		editor.travel = index === end
+			? undefined
+			: {log, length: log.length, index, end, time};
+		editor.info(
+			index === end
+				? "Back at the newest text"
+				: `The text as it was at ${new Date(time).toLocaleTimeString()}`,
+		);
 	},
 
 	enew(editor, {bang}) {
-		if (editor.modified && !bang && !editor.options.hidden && !editor.bufferShared()) {
+		if (
+			editor.modified &&
+			!bang &&
+			!editor.options.hidden &&
+			!editor.bufferShared()
+		) {
 			editor.error("E37: No write since last change (add ! to override)");
 			return;
 		}
@@ -365,11 +415,21 @@ export const commands: Record<string, Command> = {
 	},
 
 	messages(editor) {
-		editor.popup = editor.messageLog.length ? ["```", ...editor.messageLog, "```"].join("\n") : "No messages yet";
+		editor.popup = editor.messageLog.length
+			? ["```", ...editor.messageLog, "```"].join("\n")
+			: "No messages yet";
 	},
 
 	history(editor, {arg}) {
-		editor.popup = ["```", ...editor.history[arg.startsWith("/") || arg.startsWith("s") ? "/" : ":"].map((text, index) => `${String(index + 1).padStart(4)}  ${text}`), "```"].join("\n");
+		editor.popup = [
+			"```",
+			...editor.history[arg.startsWith("/") || arg.startsWith("s")
+				? "/"
+				: ":"].map(
+				(text, index) => `${String(index + 1).padStart(4)}  ${text}`,
+			),
+			"```",
+		].join("\n");
 	},
 
 	version(editor) {
@@ -377,8 +437,13 @@ export const commands: Record<string, Command> = {
 	},
 
 	ascii(editor) {
-		const code = editor.lines[editor.cursor.line].codePointAt(editor.cursor.col);
-		editor.info(code === undefined ? "NUL" : `<${String.fromCodePoint(code)}>  ${code},  Hex ${code.toString(16).padStart(2, "0")},  Oct ${code.toString(8).padStart(3, "0")}`);
+		const code =
+			editor.lines[editor.cursor.line].codePointAt(editor.cursor.col);
+		editor.info(
+			code === undefined
+				? "NUL"
+				: `<${String.fromCodePoint(code)}>  ${code},  Hex ${code.toString(16).padStart(2, "0")},  Oct ${code.toString(8).padStart(3, "0")}`,
+		);
 	},
 
 	source(editor, {arg}) {
@@ -393,7 +458,8 @@ export const commands: Record<string, Command> = {
 	},
 
 	center(editor, {command, arg, from, to}) {
-		const width = Number(arg) || (command === "left" ? 0 : editor.options.textwidth || 80);
+		const width =
+			Number(arg) || (command === "left" ? 0 : editor.options.textwidth || 80);
 		editor.change();
 		for (let line = from; line <= to; line++) {
 			const text = editor.lines[line].trim();
@@ -407,7 +473,9 @@ export const commands: Record<string, Command> = {
 
 	print(editor, {command, from, to}) {
 		const rows = editor.lines.slice(from, to + 1).map((text, index) =>
-			command === "number" ? `${String(from + index + 1).padStart(3)} ${text}` : text);
+			command === "number"
+				? `${String(from + index + 1).padStart(3)} ${text}`
+				: text);
 		if (rows.length === 1) {
 			editor.info(rows[0]);
 		} else {
@@ -421,7 +489,13 @@ export const commands: Record<string, Command> = {
 	},
 
 	find(editor, {arg, bang}) {
-		const found = editor.host.listFiles?.().find((path) => path === arg || path.endsWith(`/${arg}`) || basename(path) === arg);
+		const found = editor
+			.host.listFiles?.()
+			.find(
+				(path) => path === arg ||
+					path.endsWith(`/${arg}`) ||
+					basename(path) === arg,
+			);
 		if (!found) {
 			editor.error(`E345: Can't find file "${arg}" in path`);
 			return;
@@ -449,7 +523,10 @@ export const commands: Record<string, Command> = {
 		if (command[0] === "w" && editor.modified && !editor.write("", bang)) {
 			return;
 		}
-		editor.stepBuffer((command.endsWith("next") ? 1 : -1) * (Number(arg) || 1), bang);
+		editor.stepBuffer(
+			(command.endsWith("next") ? 1 : -1) * (Number(arg) || 1),
+			bang,
+		);
 	},
 
 	first(editor, {bang}) {
@@ -483,9 +560,15 @@ export const commands: Record<string, Command> = {
 		const parts = /^((?:-\S+\s+)*)([A-Z]\w*)\s+(.+)$/.exec(arg);
 		if (!parts) {
 			if (arg) {
-				editor.error("E183: User defined commands must start with an uppercase letter");
+				editor.error(
+					"E183: User defined commands must start with an uppercase letter",
+				);
 			} else {
-				editor.popup = ["```", ...[...editor.userCommands].map(([key, value]) => `${key}  ${value}`), "```"].join("\n");
+				editor.popup = [
+					"```",
+					...[...editor.userCommands].map(([key, value]) => `${key}  ${value}`),
+					"```",
+				].join("\n");
 			}
 			return;
 		}
@@ -504,26 +587,41 @@ export const commands: Record<string, Command> = {
 		if (bang) {
 			editor.autocmds = [];
 		}
-		const parts = /^(?:(?![A-Z][a-zA-Z]+(?:,|\s))\S+\s+)?([A-Za-z,]+)\s+(\S+)\s+(?:\+\+\w+\s+)*(.+)$/.exec(arg);
+		const parts = /^(?:(?![A-Z][a-zA-Z]+(?:,|\s))\S+\s+)?([A-Za-z,]+)\s+(\S+)\s+(?:\+\+\w+\s+)*(.+)$/.exec(
+			arg,
+		);
 		if (parts) {
-			const pattern = parts[2] === "<buffer>" ? editor.filename ?? "" : parts[2];
-			editor.autocmds.push({events: parts[1].split(","), pattern, command: parts[3]});
+			const pattern = parts[2] === "<buffer>"
+				? editor.filename ?? ""
+				: parts[2];
+			editor.autocmds.push({
+				events: parts[1].split(","),
+				pattern,
+				command: parts[3],
+			});
 		} else if (arg && !bang) {
 			editor.error("Use :autocmd Event pattern command");
 		}
 	},
 
 	let(editor, {arg}) {
-		const leader = /^(?:g:)?(?:map|maplocal)leader\s*=\s*(["'])(.*)\1$/.exec(arg);
+		const leader =
+			/^(?:g:)?(?:map|maplocal)leader\s*=\s*(["'])(.*)\1$/.exec(arg);
 		if (!leader) {
 			editor.error("Dim has no variables; :let sets only mapleader");
 			return;
 		}
-		editor.leader = leader[2] === "\\<Space>" || leader[2] === " " ? " " : leader[2].replace(/^\\\\$/, "\\");
+		editor.leader = leader[2] === "\\<Space>" || leader[2] === " "
+			? " "
+			: leader[2].replace(/^\\\\$/, "\\");
 	},
 
 	oldfiles(editor) {
-		editor.showInTree(":oldfiles", editor.recent.map((path) => ({label: editor.displayPath(path), path})), {keep: true});
+		editor.showInTree(
+			":oldfiles",
+			editor.recent.map((path) => ({label: editor.displayPath(path), path})),
+			{keep: true},
+		);
 	},
 
 	help(editor, {arg}) {
@@ -534,7 +632,9 @@ export const commands: Record<string, Command> = {
 		}
 		editor.split("column", help);
 		if (arg && editor.filename === help) {
-			const found = editor.findPattern({line: 0, col: 0}, escapeVim(arg.replace(/^:/, "")), true, 1);
+			const found = editor.findPattern({line: 0, col: 0}, escapeVim(
+				arg.replace(/^:/, ""),
+			), true, 1);
 			if (found) {
 				editor.cursor = found;
 			}
@@ -558,7 +658,9 @@ export const commands: Record<string, Command> = {
 			if (window) {
 				editor.focusWindow(window.id);
 			}
-			editor.error(`E162: No write since last change for buffer "${editor.bufferName(changed)}"`);
+			editor.error(
+				`E162: No write since last change for buffer "${editor.bufferName(changed)}"`,
+			);
 			return;
 		}
 		editor.exit();
@@ -577,7 +679,11 @@ export const commands: Record<string, Command> = {
 	},
 
 	split(editor, {command, arg}) {
-		editor.split(command[0] === "v" ? "row" : "column", arg || undefined, command.endsWith("new"));
+		editor.split(
+			command[0] === "v" ? "row" : "column",
+			arg || undefined,
+			command.endsWith("new"),
+		);
 	},
 
 	only(editor, {bang}) {
@@ -585,7 +691,9 @@ export const commands: Record<string, Command> = {
 	},
 
 	resize(editor, {command, arg, line}) {
-		const parts = command === "resize" ? ["resize", arg] : /^(\w+)\s*(.*)$/.exec(arg)?.slice(1) ?? [];
+		const parts = command === "resize"
+			? ["resize", arg]
+			: /^(\w+)\s*(.*)$/.exec(arg)?.slice(1) ?? [];
 		if (!parts[0] || !"resize".startsWith(parts[0]) || parts[0].length < 3) {
 			editor.error(`E492: Not an editor command: ${line}`);
 			return;
@@ -601,7 +709,9 @@ export const commands: Record<string, Command> = {
 		const now = editor.windowSize(axis);
 		const size = value === undefined
 			? Infinity
-			: amount[1] === "+" ? now + value : amount[1] === "-" ? now - value : value + extra;
+			: amount[1] === "+"
+			? now + value
+			: amount[1] === "-" ? now - value : value + extra;
 		editor.resizeCurrent(axis, size);
 	},
 
@@ -661,8 +771,11 @@ export const commands: Record<string, Command> = {
 
 	tabonly(editor, {bang}) {
 		editor.stashTab();
-		const keep = editor.tabs.filter((_, index) =>
-			index === editor.tabIndex || (!bang && !editor.options.hidden && editor.tabUnsaved(index)));
+		const keep = editor.tabs.filter(
+			(_, index) =>
+				index === editor.tabIndex ||
+			(!bang && !editor.options.hidden && editor.tabUnsaved(index)),
+		);
 		const current = editor.tabs[editor.tabIndex];
 		editor.tabs = keep;
 		editor.tabIndex = keep.indexOf(current);
@@ -695,12 +808,20 @@ export const commands: Record<string, Command> = {
 	tabmove(editor, {arg}) {
 		const count = editor.tabs.length;
 		const relative = /^[+-]/.test(arg);
-		const number = arg === "" ? count : arg === "+" || arg === "-" ? Number(`${arg}1`) : Number(arg);
+		const number = arg === ""
+			? count
+			: arg === "+" || arg === "-" ? Number(`${arg}1`) : Number(arg);
 		if (!Number.isInteger(number)) {
 			editor.error(`E475: Invalid argument: ${arg}`);
 			return;
 		}
-		const to = Math.max(0, Math.min(count - 1, relative ? editor.tabIndex + number : number === 0 ? 0 : number - 1));
+		const to = Math.max(
+			0,
+			Math.min(
+				count - 1,
+				relative ? editor.tabIndex + number : number === 0 ? 0 : number - 1,
+			),
+		);
 		editor.stashTab();
 		const [tab] = editor.tabs.splice(editor.tabIndex, 1);
 		editor.tabs.splice(to, 0, tab);
@@ -713,8 +834,14 @@ export const commands: Record<string, Command> = {
 		editor.tabs.forEach((tab, index) => {
 			rows.push(`Tab page ${index + 1}`);
 			for (const window of tab.windows) {
-				const mark = index === editor.tabIndex && window.id === editor.currentWindow ? ">" : " ";
-				rows.push(`${mark} ${editor.bufferChanged(window.buffer) ? "+" : " "} ${editor.bufferName(window.buffer)}`);
+				const mark =
+					index === editor.tabIndex &&
+					window.id === editor.currentWindow
+						? ">"
+						: " ";
+				rows.push(
+					`${mark} ${editor.bufferChanged(window.buffer) ? "+" : " "} ${editor.bufferName(window.buffer)}`,
+				);
 			}
 		});
 		editor.popup = ["```", ...rows, "```"].join("\n");
@@ -729,13 +856,19 @@ export const commands: Record<string, Command> = {
 	},
 
 	substitute(editor, {tail, from, to}) {
-		let text = tail.trimStart();
+		const text = tail.trimStart();
 		if (text === "" || /^[&cegiInp#lr]*$/.test(text)) {
 			if (!editor.lastSub) {
 				editor.error("E35: No previous regular expression");
 				return;
 			}
-			editor.substitute(from, to, editor.lastSub.pattern, editor.lastSub.replacement, text.replace(/^&/, ""));
+			editor.substitute(
+				from,
+				to,
+				editor.lastSub.pattern,
+				editor.lastSub.replacement,
+				text.replace(/^&/, ""),
+			);
 			return;
 		}
 		const delimiter = text[0];
@@ -851,7 +984,11 @@ export const commands: Record<string, Command> = {
 	},
 
 	global(editor, {command, tail, bang, range}) {
-		editor.global(range ?? [0, editor.last], tail.replace(/^!/, ""), command === "vglobal" || bang);
+		editor.global(
+			range ?? [0, editor.last],
+			tail.replace(/^!/, ""),
+			command === "vglobal" || bang,
+		);
 	},
 
 	sort(editor, {arg, bang, range}) {
@@ -862,15 +999,21 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		const has = (flag: string): boolean => flags[1].includes(flag);
-		const key = (line: string): string => (has("i") ? line.toLowerCase() : line);
-		const number = (line: string): number => Number(/-?\d+/.exec(line)?.[0] ?? -Infinity);
+		const key = (line: string): string =>
+			(has("i") ? line.toLowerCase() : line);
+		const number = (line: string): number =>
+			Number(/-?\d+/.exec(line)?.[0] ?? -Infinity);
 		let sorted = editor.lines.slice(first, final + 1).sort((a, b) =>
-			has("n") ? number(a) - number(b) : key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+			has("n")
+				? number(a) - number(b)
+				: key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
 		if (bang || has("r")) {
 			sorted.reverse();
 		}
 		if (has("u")) {
-			sorted = sorted.filter((line, index) => index === 0 || key(line) !== key(sorted[index - 1]));
+			sorted = sorted.filter(
+				(line, index) => index === 0 || key(line) !== key(sorted[index - 1]),
+			);
 		}
 		editor.change();
 		editor.lines.splice(first, final - first + 1, ...sorted);
@@ -886,7 +1029,10 @@ export const commands: Record<string, Command> = {
 		const count = to - from + 1;
 		if (command !== "move") {
 			editor.insertLines(target + 1, editor.lines.slice(from, to + 1));
-			editor.cursor = {line: target + count, col: firstNonBlank(editor.lines[target + count])};
+			editor.cursor = {
+				line: target + count,
+				col: firstNonBlank(editor.lines[target + count]),
+			};
 			return;
 		}
 		if (target >= from && target < to) {
@@ -897,7 +1043,10 @@ export const commands: Record<string, Command> = {
 		const moved = editor.lines.splice(from, count);
 		const at = target < from ? target + 1 : target + 1 - count;
 		editor.lines.splice(at, 0, ...moved);
-		editor.cursor = {line: at + count - 1, col: firstNonBlank(editor.lines[at + count - 1])};
+		editor.cursor = {
+			line: at + count - 1,
+			col: firstNonBlank(editor.lines[at + count - 1]),
+		};
 	},
 
 	normal(editor, {arg, range, from, to}) {
@@ -935,21 +1084,34 @@ export const commands: Record<string, Command> = {
 	},
 
 	registers(editor) {
-		const rows = [...editor.registers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, register]) =>
-			`${register.linewise ? "l" : "c"}  "${name}   ${register.text.replaceAll("\n", "^J").slice(0, 60)}`);
+		const rows = [...editor.registers]
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([name, register]) =>
+				`${register.linewise ? "l" : "c"}  "${name}   ${register.text.replaceAll("\n", "^J").slice(0, 60)}`,
+			);
 		editor.popup = ["```", "Type Name Content", ...rows, "```"].join("\n");
 	},
 
 	marks(editor) {
-		const rows = [...editor.marks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, mark]) =>
-			` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.lines[mark.line] ?? "").trim().slice(0, 50)}`);
+		const rows = [...editor.marks]
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([name, mark]) =>
+				` ${name} ${String(mark.line + 1).padStart(6)} ${String(mark.col).padStart(4)} ${(editor.lines[mark.line] ?? "").trim().slice(0, 50)}`,
+			);
 		editor.popup = ["```", "mark   line  col text", ...rows, "```"].join("\n");
 	},
 
 	jumps(editor) {
 		const rows = editor.jumps.map((jump, index) =>
-			`${index === editor.jumpIndex ? ">" : " "}${String(Math.abs(editor.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`);
-		editor.popup = ["```", "jump   line  col file", ...rows, editor.jumpIndex >= editor.jumps.length ? ">" : "", "```"].join("\n");
+			`${index === editor.jumpIndex ? ">" : " "}${String(Math.abs(editor.jumpIndex - index)).padStart(3)} ${String(jump.line + 1).padStart(6)} ${String(jump.col).padStart(4)} ${jump.path ?? "[No Name]"}`,
+		);
+		editor.popup = [
+			"```",
+			"jump   line  col file",
+			...rows,
+			editor.jumpIndex >= editor.jumps.length ? ">" : "",
+			"```",
+		].join("\n");
 	},
 
 	fold(editor, {from, to}) {
@@ -1058,7 +1220,9 @@ export const own: Record<string, Command> = {
 		}
 		const path = editor.displayPath(resolve(editor.cwd(), given));
 		if (!readsModules(path)) {
-			editor.error(`${path} isn't a JavaScript or TypeScript file, the only kinds whose imports can be read so far`);
+			editor.error(
+				`${path} isn't a JavaScript or TypeScript file, the only kinds whose imports can be read so far`,
+			);
 			return;
 		}
 		const {host} = editor;
@@ -1074,7 +1238,15 @@ export const own: Record<string, Command> = {
 			editor.error(`E484: Can't open file ${path}`);
 			return;
 		}
-		editor.showInTree(`:${command} ${path}`, [], {keep: true, fixed: true, outline: moduleOutline(graph, path, dependents)});
+		editor.showInTree(
+			`:${command} ${path}`,
+			[],
+			{
+				keep: true,
+				fixed: true,
+				outline: moduleOutline(graph, path, dependents),
+			},
+		);
 	},
 
 	symbols(editor, {arg}) {
@@ -1099,16 +1271,21 @@ export const own: Record<string, Command> = {
 		}
 		editor.askServer(
 			`Renaming to ${name}...`,
-			host.rename && ((path) => host.rename!(path, editor.lines.join("\n"), line, col, name)),
+			host.rename &&
+			((path) => host.rename!(path, editor.lines.join("\n"), line, col, name)),
 			(files) => {
 				const places = editor.applyFileEdits(files);
 				if (!places) {
 					editor.error("Nothing to rename");
 					return;
 				}
-				const others = files.filter((file) => file.edits.length && !editor.isCurrentFile(file.path)).length;
-				editor.info(`Renamed ${places} ${places === 1 ? "place" : "places"}` +
-					(others ? ` in ${files.length} files; :wa saves them` : ""));
+				const others = files.filter(
+					(file) => file.edits.length && !editor.isCurrentFile(file.path),
+				).length;
+				editor.info(
+					`Renamed ${places} ${places === 1 ? "place" : "places"}` +
+					(others ? ` in ${files.length} files; :wa saves them` : ""),
+				);
 			},
 		);
 	},
@@ -1122,7 +1299,15 @@ own.search = own.grep;
 own.references = own.refs;
 own.dependents = own.deps;
 
-for (const name of ["tree", "treetoggle", "treefocus", "treeclose", "treecwd", "treerefresh", "treefind"]) {
+for (const name of [
+	"tree",
+	"treetoggle",
+	"treefocus",
+	"treeclose",
+	"treecwd",
+	"treerefresh",
+	"treefind",
+]) {
 	own[name] = (editor, {arg}) => editor.treeCommand(name, arg);
 }
 
@@ -1132,31 +1317,49 @@ for (const action of ["add", "move", "delete", "copy"]) {
 		// themselves; a name ending in / is a folder. Each is one change,
 		// which :treeundo takes back.
 		const files = editor.host.disk;
-		const names = (arg.match(/(?:\\.|\S)+/g) ?? []).map((name) => name.replace(/\\(.)/g, "$1"));
+		const names = (arg.match(/(?:\\.|\S)+/g) ?? []).map((name) =>
+			name.replace(/\\(.)/g, "$1"));
 		const moving = action === "move" || action === "copy";
 		if (!files) {
 			editor.error("This Dim can't change files on disk");
 			return;
 		}
-		if (!names.length || (moving && names.length < 2) || (action === "add" && names.length > 1)) {
-			editor.error(moving ? `Use :tree${action} from to, or :tree${action} files folder/` : `Use :tree${action} name`);
+		if (
+			!names.length ||
+			(moving && names.length < 2) ||
+			(action === "add" && names.length > 1)
+		) {
+			editor.error(
+				moving
+					? `Use :tree${action} from to, or :tree${action} files folder/`
+					: `Use :tree${action} name`,
+			);
 			return;
 		}
-		const exists = (name: string): boolean => editor.host.exists(name.replace(/\/$/, ""));
+		const exists = (name: string): boolean =>
+			editor.host.exists(name.replace(/\/$/, ""));
 		// Several files go into the folder named last, as one does into a
 		// name that ends in /.
 		const last = names.at(-1)!;
 		const from = moving ? names.slice(0, -1) : names;
 		const into = moving && (from.length > 1 || last.endsWith("/"));
 		const to = from.map((name) => (into ? join(last, basename(name)) : last));
-		const missing = action === "add" ? undefined : from.find((name) => !exists(name));
-		const taken = action === "add" ? from.find(exists) : moving ? to.find((name, at) => exists(name) && (!bang || name === from[at])) : undefined;
+		const missing = action === "add"
+			? undefined
+			: from.find((name) => !exists(name));
+		const taken = action === "add"
+			? from.find(exists)
+			: moving
+			? to.find((name, at) => exists(name) && (!bang || name === from[at]))
+			: undefined;
 		if (missing) {
 			editor.error(`E484: ${missing} isn't there`);
 			return;
 		}
 		if (taken) {
-			editor.error(`E13: ${taken} exists${moving && !bang ? " (add ! to override)" : ""}`);
+			editor.error(
+				`E13: ${taken} exists${moving && !bang ? " (add ! to override)" : ""}`,
+			);
 			return;
 		}
 		try {
@@ -1198,7 +1401,9 @@ for (const action of ["add", "move", "delete", "copy"]) {
 			editor.tree?.reveal(resolve(editor.cwd(), shown[0].replace(/\/$/, "")));
 		}
 		const what = shown.length === 1 ? shown[0] : `${shown.length} files`;
-		editor.info(`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree undoes)`);
+		editor.info(
+			`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree undoes)`,
+		);
 	};
 }
 

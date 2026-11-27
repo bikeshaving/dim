@@ -4,7 +4,12 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import {fuzzyMatch, matchWords, Picker} from "../src/picker.ts";
 
-const items = ["src/editor.ts", "src/view.ts", "tests/editor.test.ts", "README.md"].map((path) => ({label: path, path}));
+const items = [
+	"src/editor.ts",
+	"src/view.ts",
+	"tests/editor.test.ts",
+	"README.md",
+].map((path) => ({label: path, path}));
 
 test("fuzzyMatch finds letters in order and rejects the rest", () => {
 	assert.ok(fuzzyMatch("edt", "src/editor.ts"));
@@ -22,7 +27,10 @@ test("a match at a word start or file name ranks first", () => {
 	const picker = new Picker("Files", items);
 	picker.insert("view");
 	assert.equal(picker.current?.path, "src/view.ts");
-	const names = new Picker("Files", ["a/view/other.ts", "b/view.ts"].map((label) => ({label})));
+	const names = new Picker(
+		"Files",
+		["a/view/other.ts", "b/view.ts"].map((label) => ({label})),
+	);
 	names.insert("view");
 	assert.equal(names.current?.label, "b/view.ts");
 });
@@ -30,14 +38,21 @@ test("a match at a word start or file name ranks first", () => {
 test("words match in any order, each one fuzzy", () => {
 	const picker = new Picker("Files", items);
 	picker.insert("editor src");
-	assert.deepEqual(picker.matches.map((match) => match.item.path), ["src/editor.ts"]);
+	assert.deepEqual(picker.matches.map((match) => match.item.path), [
+		"src/editor.ts",
+	]);
 	picker.insert(" zzz");
 	assert.equal(picker.matches.length, 0);
 });
 
 test("the letters are matched where they fit best, not where they first appear", () => {
 	assert.deepEqual(fuzzyMatch("ts", "src/editor.test.ts")?.positions, [16, 17]);
-	assert.deepEqual(fuzzyMatch("view", "src/views/view.ts")?.positions, [10, 11, 12, 13]);
+	assert.deepEqual(fuzzyMatch("view", "src/views/view.ts")?.positions, [
+		10,
+		11,
+		12,
+		13,
+	]);
 });
 
 test("keys edit the query and move the selection", () => {
@@ -95,8 +110,16 @@ test("an image never replaces the file, and any key closes it", () => {
 });
 
 test("each word uses its own letters", () => {
-	assert.equal(matchWords("internal painter", "types/internal.d.ts"), undefined);
-	const picker = new Picker("Files", ["website/pagefind/types/internal.d.ts", "src/internal/painter.ts"].map((label) => ({label})));
+	assert.equal(
+		matchWords("internal painter", "types/internal.d.ts"),
+		undefined,
+	);
+	const picker = new Picker(
+		"Files",
+		["website/pagefind/types/internal.d.ts", "src/internal/painter.ts"].map(
+			(label) => ({label}),
+		),
+	);
 	picker.insert("internal painter");
 	assert.equal(picker.current?.label, "src/internal/painter.ts");
 });

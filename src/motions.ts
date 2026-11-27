@@ -6,7 +6,18 @@ import {resolve} from "node:path";
 
 import type {Editor, KeyReader, Motion} from "./editor.ts";
 import type {Diagnostic} from "./lsp.ts";
-import {before, charClass, charEnd, charStart, colFromDisplay, displayCol, escapeVim, firstNonBlank, isChar, type Pos} from "./text.ts";
+import {
+	before,
+	charClass,
+	charEnd,
+	charStart,
+	colFromDisplay,
+	displayCol,
+	escapeVim,
+	firstNonBlank,
+	isChar,
+	type Pos,
+} from "./text.ts";
 
 // The key as typed, and the keys that follow for a motion that reads more.
 export interface Typed {
@@ -27,7 +38,11 @@ function vertical(editor: Editor, sign: number): Motion {
 		kind: "linewise",
 		vertical: true,
 		move: (p, c) => {
-			if (sign > 0 ? editor.rowEnd(p.line) >= editor.last : editor.rowStart(p.line) <= 0) {
+			if (
+				sign > 0
+					? editor.rowEnd(p.line) >= editor.last
+					: editor.rowStart(p.line) <= 0
+			) {
 				return null;
 			}
 			return {line: editor.moveRows(p.line, sign * (c ?? 1)), col: p.col};
@@ -40,7 +55,11 @@ function lineStart(editor: Editor, sign: number): Motion {
 	return {
 		kind: "linewise",
 		move: (p, c) => {
-			if (sign > 0 ? editor.rowEnd(p.line) >= editor.last : editor.rowStart(p.line) <= 0) {
+			if (
+				sign > 0
+					? editor.rowEnd(p.line) >= editor.last
+					: editor.rowStart(p.line) <= 0
+			) {
 				return null;
 			}
 			const line = editor.moveRows(p.line, sign * (c ?? 1));
@@ -50,7 +69,9 @@ function lineStart(editor: Editor, sign: number): Motion {
 }
 
 // A step taken as many times as the count says, or until it can't be.
-function repeat(step: (p: Pos) => Pos | null): (p: Pos, c: number | undefined) => Pos | null {
+function repeat(
+	step: (p: Pos) => Pos | null,
+): (p: Pos, c: number | undefined) => Pos | null {
 	return (p, c) => {
 		let pos: Pos | null = p;
 		for (let i = 0; i < (c ?? 1) && pos; i++) {
@@ -64,7 +85,13 @@ export const motions: Record<string, MotionKey> = {
 	"h"(editor) {
 		return {
 			kind: "exclusive",
-			move: (p, c) => (p.col === 0 ? null : {line: p.line, col: charStart(editor.lines[p.line], p.col, c ?? 1)}),
+			move: (p, c) =>
+				(p.col === 0
+					? null
+					: {
+						line: p.line,
+						col: charStart(editor.lines[p.line], p.col, c ?? 1),
+					}),
 		};
 	},
 
@@ -94,7 +121,10 @@ export const motions: Record<string, MotionKey> = {
 		const sign = key === "gj" ? 1 : -1;
 		return {
 			kind: "exclusive",
-			move: (p, c, op) => (editor.wraps ? editor.screenStep(p, sign, c ?? 1) : vertical(editor, sign).move(p, c, op)),
+			move: (p, c, op) =>
+				(editor.wraps
+					? editor.screenStep(p, sign, c ?? 1)
+					: vertical(editor, sign).move(p, c, op)),
 		};
 	},
 
@@ -143,7 +173,10 @@ export const motions: Record<string, MotionKey> = {
 			kind: "inclusive",
 			move: (p, c) => {
 				const line = Math.min(editor.last, p.line + (c ?? 1) - 1);
-				return {line, col: Math.max(0, editor.lines[line].trimEnd().length - 1)};
+				return {
+					line,
+					col: Math.max(0, editor.lines[line].trimEnd().length - 1),
+				};
 			},
 		};
 	},
@@ -177,64 +210,73 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"b"(editor, {key}) {
-		return {kind: "exclusive", move: repeat((p) => {
-			const big = key === "B";
-			let pos = editor.stepBack(p);
-			if (!pos) {
-				return null;
-			}
-			while (true) {
+		return {
+			kind: "exclusive",
+			move: repeat((p) => {
+				const big = key === "B";
+				let pos = editor.stepBack(p);
+				if (!pos) {
+					return null;
+				}
+				while (true) {
+					const text = editor.lines[pos.line];
+					if (text.length === 0) {
+						return pos;
+					}
+					if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
+						break;
+					}
+					const back = editor.stepBack(pos);
+					if (!back) {
+						return {line: 0, col: 0};
+					}
+					pos = back;
+				}
 				const text = editor.lines[pos.line];
-				if (text.length === 0) {
-					return pos;
-				}
-				if (pos.col < text.length && charClass(text[pos.col], big) !== 0) {
-					break;
-				}
-				const back = editor.stepBack(pos);
-				if (!back) {
-					return {line: 0, col: 0};
-				}
-				pos = back;
-			}
-			const text = editor.lines[pos.line];
-			const cls = charClass(text[pos.col], big);
-			let col = pos.col;
-			while (col > 0 && charClass(text[col - 1], big) === cls) {
-				col--;
-			}
-			return {line: pos.line, col};
-		})};
-	},
-
-	"e"(editor, {key}) {
-		return {kind: "inclusive", move: repeat((p) => editor.wordEnd(p, key === "E"))};
-	},
-
-	"ge"(editor, {key}) {
-		return {kind: "inclusive", move: repeat((p) => {
-			const big = key === "gE";
-			const text = editor.lines[p.line];
-			let col = p.col;
-			const cls = charClass(text[col], big);
-			if (cls !== 0) {
+				const cls = charClass(text[pos.col], big);
+				let col = pos.col;
 				while (col > 0 && charClass(text[col - 1], big) === cls) {
 					col--;
 				}
-			}
-			let pos = editor.stepBack({line: p.line, col});
-			while (pos) {
-				const line = editor.lines[pos.line];
-				if (line.length === 0) {
-					return pos;
+				return {line: pos.line, col};
+			}),
+		};
+	},
+
+	"e"(editor, {key}) {
+		return {
+			kind: "inclusive",
+			move: repeat((p) => editor.wordEnd(p, key === "E")),
+		};
+	},
+
+	"ge"(editor, {key}) {
+		return {
+			kind: "inclusive",
+			move: repeat((p) => {
+				const big = key === "gE";
+				const text = editor.lines[p.line];
+				let col = p.col;
+				const cls = charClass(text[col], big);
+				if (cls !== 0) {
+					while (col > 0 && charClass(text[col - 1], big) === cls) {
+						col--;
+					}
 				}
-				if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
-					return pos;
+				let pos = editor.stepBack({line: p.line, col});
+				while (pos) {
+					const line = editor.lines[pos.line];
+					if (line.length === 0) {
+						return pos;
+					}
+					if (pos.col < line.length && charClass(line[pos.col], big) !== 0) {
+						return pos;
+					}
+					pos = editor.stepBack(pos);
 				}
-				pos = editor.stepBack(pos);
-			}
-			return {line: 0, col: 0};
-		})};
+				return {line: 0, col: 0};
+			}),
+		};
 	},
 
 	"f"(editor, {key, k}) {
@@ -245,7 +287,11 @@ export const motions: Record<string, MotionKey> = {
 		if (!isChar(ch)) {
 			return null;
 		}
-		const find = {ch, forward: key === "f" || key === "t", till: key === "t" || key === "T"};
+		const find = {
+			ch,
+			forward: key === "f" || key === "t",
+			till: key === "t" || key === "T",
+		};
 		return {
 			kind: find.forward ? "inclusive" : "exclusive",
 			move: (p, c) => {
@@ -272,7 +318,9 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			jump: true,
 			move: (_p, c) => {
-				const line = c === undefined ? editor.last : Math.min(editor.last, c - 1);
+				const line = c === undefined
+					? editor.last
+					: Math.min(editor.last, c - 1);
 				return {line, col: firstNonBlank(editor.lines[line])};
 			},
 		};
@@ -294,15 +342,23 @@ export const motions: Record<string, MotionKey> = {
 			kind: "linewise",
 			jump: true,
 			move: (_p, c) => {
-				const scrolloff = Math.min(editor.options.scrolloff, Math.floor((editor.height - 1) / 2));
+				const scrolloff = Math.min(
+					editor.options.scrolloff,
+					Math.floor((editor.height - 1) / 2),
+				);
 				const {screen, low, high} = editor.cursorRows(scrolloff);
 				const shown = screen.filter((row) => row.line <= editor.last);
 				const bottom = screen[editor.cursorRows(0).high].line;
 				let line: number;
 				if (key === "H") {
-					line = Math.max(screen[low].line, editor.moveRows(editor.top, (c ?? 1) - 1));
+					line = Math.max(
+						screen[low].line,
+						editor.moveRows(editor.top, (c ?? 1) - 1),
+					);
 				} else if (key === "L") {
-					line = c === undefined ? screen[high].line : editor.moveRows(bottom, 1 - c);
+					line = c === undefined
+						? screen[high].line
+						: editor.moveRows(bottom, 1 - c);
 				} else {
 					line = shown[Math.floor((shown.length - 1) / 2)]?.line ?? editor.top;
 				}
@@ -318,7 +374,9 @@ export const motions: Record<string, MotionKey> = {
 			move: (p) => {
 				editor.ensureFolds();
 				const end = editor.foldEnd(p.line);
-				const fold = editor.folds.list.find((candidate) => candidate.from > end);
+				const fold = editor.folds.list.find(
+					(candidate) => candidate.from > end,
+				);
 				return fold ? {line: fold.from, col: p.col} : null;
 			},
 		};
@@ -330,7 +388,9 @@ export const motions: Record<string, MotionKey> = {
 			move: (p) => {
 				editor.ensureFolds();
 				const start = editor.foldStart(p.line);
-				const ends = editor.folds.list.filter((candidate) => candidate.to < start).map((candidate) => candidate.to);
+				const ends = editor
+					.folds.list.filter((candidate) => candidate.to < start)
+					.map((candidate) => candidate.to);
 				return ends.length ? {line: Math.max(...ends), col: p.col} : null;
 			},
 		};
@@ -343,15 +403,19 @@ export const motions: Record<string, MotionKey> = {
 			move: (p, c) => {
 				const forward = key === "]d";
 				const count = c ?? 1;
-				const notes = [...editor.fileDiagnostics].sort((a, b) => a.line - b.line || a.col - b.col);
+				const notes = [...editor.fileDiagnostics].sort(
+					(a, b) => a.line - b.line || a.col - b.col,
+				);
 				if (!notes.length) {
 					editor.info("No errors or warnings here");
 					return null;
 				}
 				let at: Pos = p;
 				for (let i = 0; i < count; i++) {
-					const after = (note: Diagnostic): boolean => note.line > at.line || (note.line === at.line && note.col > at.col);
-					const beforeIt = (note: Diagnostic): boolean => note.line < at.line || (note.line === at.line && note.col < at.col);
+					const after = (note: Diagnostic): boolean => note.line > at.line ||
+						(note.line === at.line && note.col > at.col);
+					const beforeIt = (note: Diagnostic): boolean => note.line < at.line ||
+						(note.line === at.line && note.col < at.col);
 					const note = forward
 						? notes.find(after) ?? notes[0]
 						: notes.findLast(beforeIt) ?? notes[notes.length - 1];
@@ -369,8 +433,11 @@ export const motions: Record<string, MotionKey> = {
 			move: (p) => {
 				editor.ensureFolds();
 				const chain = editor.folds.chain(p.line).reverse();
-				const fold = chain.find((candidate) => (key === "[z" ? candidate.from < p.line : candidate.to > p.line));
-				return fold ? {line: key === "[z" ? fold.from : fold.to, col: p.col} : null;
+				const fold = chain.find((candidate) =>
+					(key === "[z" ? candidate.from < p.line : candidate.to > p.line));
+				return fold
+					? {line: key === "[z" ? fold.from : fold.to, col: p.col}
+					: null;
 			},
 		};
 	},
@@ -392,7 +459,12 @@ export const motions: Record<string, MotionKey> = {
 					}
 				}
 				if (forward && line === editor.last && editor.lines[line] !== "") {
-					return {line, col: op ? length(editor, line) : Math.max(0, length(editor, line) - 1)};
+					return {
+						line,
+						col: op
+							? length(editor, line)
+							: Math.max(0, length(editor, line) - 1),
+					};
 				}
 				return {line, col: 0};
 			},
@@ -400,24 +472,31 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"%"(editor) {
-		return {kind: "inclusive", jump: true, move: (p) => {
-			const text = editor.lines[p.line];
-			const pairs: Record<string, [string, string, boolean]> = {
-				"(": ["(", ")", true],
-				")": ["(", ")", false],
-				"[": ["[", "]", true],
-				"]": ["[", "]", false],
-				"{": ["{", "}", true],
-				"}": ["{", "}", false],
-			};
-			for (let col = p.col; col < text.length; col++) {
-				const pair = pairs[text[col]];
-				if (pair) {
-					return editor.scanBracket({line: p.line, col}, pair[0], pair[1], pair[2]);
+		return {
+			kind: "inclusive",
+			jump: true,
+			move: (p) => {
+				const text = editor.lines[p.line];
+				const pairs: Record<string, [string, string, boolean]> = {
+					"(": ["(", ")", true],
+					")": ["(", ")", false],
+					"[": ["[", "]", true],
+					"]": ["[", "]", false],
+					"{": ["{", "}", true],
+					"}": ["{", "}", false],
+				};
+				for (let col = p.col; col < text.length; col++) {
+					const pair = pairs[text[col]];
+					if (pair) {
+						return editor.scanBracket({
+							line: p.line,
+							col,
+						}, pair[0], pair[1], pair[2]);
+					}
 				}
-			}
-			return null;
-		}};
+				return null;
+			},
+		};
 	},
 
 	"n"(editor, {key}) {
@@ -429,9 +508,16 @@ export const motions: Record<string, MotionKey> = {
 					editor.error("E35: No previous regular expression");
 					return null;
 				}
-				const forward = key === "n" ? editor.lastSearch.forward : !editor.lastSearch.forward;
+				const forward = key === "n"
+					? editor.lastSearch.forward
+					: !editor.lastSearch.forward;
 				editor.highlight = true;
-				return editor.findPattern(p, editor.lastSearch.pattern, forward, c ?? 1);
+				return editor.findPattern(
+					p,
+					editor.lastSearch.pattern,
+					forward,
+					c ?? 1,
+				);
 			},
 		};
 	},
@@ -442,8 +528,16 @@ export const motions: Record<string, MotionKey> = {
 			jump: true,
 			move: repeat((p) => {
 				const starts = editor.sentenceStarts();
-				const to = key === ")" ? starts.find((start) => before(p, start)) : starts.findLast((start) => before(start, p));
-				return to ?? (key === ")" ? {line: editor.last, col: Math.max(0, length(editor, editor.last) - 1)} : {line: 0, col: 0});
+				const to = key === ")"
+					? starts.find((start) => before(p, start))
+					: starts.findLast((start) => before(start, p));
+				return to ??
+					(key === ")"
+						? {
+							line: editor.last,
+							col: Math.max(0, length(editor, editor.last) - 1),
+						}
+						: {line: 0, col: 0});
 			}),
 		};
 	},
@@ -456,7 +550,9 @@ export const motions: Record<string, MotionKey> = {
 			jump: true,
 			move: repeat((p) => {
 				let line = p.line + step;
-				while (line > 0 && line < editor.last && editor.lines[line][0] !== brace) {
+				while (
+					line > 0 && line < editor.last && editor.lines[line][0] !== brace
+				) {
 					line += step;
 				}
 				return {line: Math.max(0, Math.min(editor.last, line)), col: 0};
@@ -465,8 +561,14 @@ export const motions: Record<string, MotionKey> = {
 	},
 
 	"[("(editor, {key}) {
-		const [open, close] = key[1] === "(" || key[1] === ")" ? ["(", ")"] : ["{", "}"];
-		return {kind: "exclusive", jump: true, move: repeat((p) => editor.scanBracket(p, open, close, key[0] === "]"))};
+		const [open, close] = key[1] === "(" || key[1] === ")"
+			? ["(", ")"]
+			: ["{", "}"];
+		return {
+			kind: "exclusive",
+			jump: true,
+			move: repeat((p) => editor.scanBracket(p, open, close, key[0] === "]")),
+		};
 	},
 
 	"[m"(editor, {key}) {
@@ -476,9 +578,15 @@ export const motions: Record<string, MotionKey> = {
 			jump: true,
 			move: repeat((p) => {
 				editor.ensureFolds();
-				const edges = editor.folds.list.map((fold) => (key[1] === "m" ? fold.from : fold.to)).sort((a, b) => a - b);
-				const line = key[0] === "]" ? edges.find((edge) => edge > p.line) : edges.findLast((edge) => edge < p.line);
-				return line === undefined ? null : {line, col: firstNonBlank(editor.lines[line])};
+				const edges = editor
+					.folds.list.map((fold) => (key[1] === "m" ? fold.from : fold.to))
+					.sort((a, b) => a - b);
+				const line = key[0] === "]"
+					? edges.find((edge) => edge > p.line)
+					: edges.findLast((edge) => edge < p.line);
+				return line === undefined
+					? null
+					: {line, col: firstNonBlank(editor.lines[line])};
 			}),
 		};
 	},
@@ -497,15 +605,34 @@ export const motions: Record<string, MotionKey> = {
 				}
 				if (key === "gm") {
 					const {tabstop} = editor.options;
-					return {line: p.line, col: Math.min(Math.max(from, to - 1), colFromDisplay(text, displayCol(text, from, tabstop) + Math.floor(editor.textWidth() / 2), tabstop))};
+					return {
+						line: p.line,
+						col: Math.min(
+							Math.max(from, to - 1),
+							colFromDisplay(
+								text,
+								displayCol(text, from, tabstop) +
+								Math.floor(editor.textWidth() / 2),
+								tabstop,
+							),
+						),
+					};
 				}
-				return {line: p.line, col: key === "g0" ? from : from + firstNonBlank(text.slice(from, to))};
+				return {
+					line: p.line,
+					col: key === "g0" ? from : from + firstNonBlank(text.slice(from, to)),
+				};
 			},
 		};
 	},
 
 	"gM"(editor) {
-		return {kind: "exclusive", move: (p) => ({line: p.line, col: Math.floor(length(editor, p.line) / 2)})};
+		return {
+			kind: "exclusive",
+			move: (
+				p,
+			) => ({line: p.line, col: Math.floor(length(editor, p.line) / 2)}),
+		};
 	},
 
 	"go"(editor) {
@@ -540,12 +667,11 @@ export const motions: Record<string, MotionKey> = {
 				editor.lastSearch = {pattern, forward: key.endsWith("*")};
 				editor.history["/"].push(pattern);
 				editor.highlight = true;
-				return editor.findPattern(
-					{line: p.line, col: word.start},
-					pattern,
-					key.endsWith("*"),
-					c ?? 1,
-				);
+				return editor.findPattern({
+					line: p.line,
+					col: word.start,
+				}, pattern, key.endsWith("*"), c ??
+					1);
 			},
 		};
 	},
@@ -559,9 +685,16 @@ export const motions: Record<string, MotionKey> = {
 			move: (_, __, operator) => {
 				// A capital mark names a file as well as a place in it.
 				const file = editor.fileMarks.get(name);
-				if (file && (editor.filename === undefined || resolve(editor.cwd(), editor.filename) !== file.path)) {
+				if (
+					file &&
+					(editor.filename === undefined ||
+						resolve(editor.cwd(), editor.filename) !== file.path)
+				) {
 					editor.setJump();
-					if (operator || !editor.goTo(editor.shownName(file.path), file.line, file.col)) {
+					if (
+						operator ||
+						!editor.goTo(editor.shownName(file.path), file.line, file.col)
+					) {
 						return null;
 					}
 					editor.marks.set(name, {...editor.cursor});
@@ -591,25 +724,25 @@ const SAME: Record<string, string> = {
 	"<C-j>": "j",
 	"<Up>": "k",
 	"<C-p>": "k",
-	"gk": "gj",
+	gk: "gj",
 	"<CR>": "+",
 	"<C-m>": "+",
 	"<Home>": "0",
 	"<End>": "$",
-	"W": "w",
-	"B": "b",
-	"E": "e",
-	"gE": "ge",
-	"F": "f",
-	"t": "f",
-	"T": "f",
+	W: "w",
+	B: "b",
+	E: "e",
+	gE: "ge",
+	F: "f",
+	t: "f",
+	T: "f",
 	",": ";",
-	"L": "H",
-	"M": "H",
+	L: "H",
+	M: "H",
 	"]d": "[d",
 	"]z": "[z",
 	"{": "}",
-	"N": "n",
+	N: "n",
 	")": "(",
 	"]]": "[[",
 	"[]": "[[",
@@ -621,8 +754,8 @@ const SAME: Record<string, string> = {
 	"[M": "[m",
 	"]M": "[m",
 	"g^": "g0",
-	"g$": "g0",
-	"gm": "g0",
+	g$: "g0",
+	gm: "g0",
 	"#": "*",
 	"g*": "*",
 	"g#": "*",

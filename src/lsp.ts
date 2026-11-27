@@ -44,7 +44,8 @@ export interface Completion {
 	detail?: string;
 }
 
-export type LocationKind = "definition" | "declaration" | "typeDefinition" | "implementation";
+export type LocationKind =
+	"definition" | "declaration" | "typeDefinition" | "implementation";
 
 export interface FormatOptions {
 	tabSize: number;
@@ -60,10 +61,32 @@ export interface SymbolEntry {
 }
 
 const SYMBOL_KINDS: Record<number, string> = {
-	1: "file", 2: "module", 3: "namespace", 4: "package", 5: "class", 6: "method", 7: "property", 8: "field",
-	9: "constructor", 10: "enum", 11: "interface", 12: "function", 13: "variable", 14: "constant", 15: "string",
-	16: "number", 17: "boolean", 18: "array", 19: "object", 20: "key", 21: "null", 22: "enum member", 23: "struct",
-	24: "event", 25: "operator", 26: "type",
+	1: "file",
+	2: "module",
+	3: "namespace",
+	4: "package",
+	5: "class",
+	6: "method",
+	7: "property",
+	8: "field",
+	9: "constructor",
+	10: "enum",
+	11: "interface",
+	12: "function",
+	13: "variable",
+	14: "constant",
+	15: "string",
+	16: "number",
+	17: "boolean",
+	18: "array",
+	19: "object",
+	20: "key",
+	21: "null",
+	22: "enum member",
+	23: "struct",
+	24: "event",
+	25: "operator",
+	26: "type",
 };
 
 interface Server {
@@ -73,12 +96,16 @@ interface Server {
 	options?: (command: string) => object | undefined;
 }
 
-function typescriptMajor(root: string): {major: number; dir: string} | undefined {
+function typescriptMajor(
+	root: string,
+): {major: number; dir: string} | undefined {
 	for (let dir = root; ; dir = dirname(dir)) {
 		const file = join(dir, "node_modules", "typescript", "package.json");
 		if (existsSync(file)) {
 			try {
-				const major = Number(/^(\d+)/.exec(JSON.parse(readFileSync(file, "utf8")).version)?.[1]);
+				const major = Number(
+					/^(\d+)/.exec(JSON.parse(readFileSync(file, "utf8")).version)?.[1],
+				);
 				return Number.isFinite(major) ? {major, dir} : undefined;
 			} catch {
 				return undefined;
@@ -94,14 +121,23 @@ const TYPESCRIPT: Server = {
 	commands(root) {
 		const found = typescriptMajor(root);
 		if (found && found.major >= 7) {
-			return [[join(found.dir, "node_modules", ".bin", "tsc"), "--lsp", "--stdio"]];
+			return [
+				[join(found.dir, "node_modules", ".bin", "tsc"), "--lsp", "--stdio"],
+			];
 		}
 		return [["typescript-language-server", "--stdio"]];
 	},
 	markers: ["tsconfig.json", "jsconfig.json", "package.json"],
-	options: (command) => command.endsWith("typescript-language-server")
-		? {tsserver: {fallbackPath: fileURLToPath(new URL("../node_modules/typescript/lib", import.meta.url))}}
-		: undefined,
+	options: (command) =>
+		command.endsWith("typescript-language-server")
+			? {
+				tsserver: {
+					fallbackPath: fileURLToPath(
+						new URL("../node_modules/typescript/lib", import.meta.url),
+					),
+				},
+			}
+			: undefined,
 	languageId(extension) {
 		const react = extension.endsWith("x");
 		return /^\.[cm]?js/.test(extension)
@@ -110,7 +146,11 @@ const TYPESCRIPT: Server = {
 	},
 };
 const PYTHON: Server = {
-	commands: [["pyright-langserver", "--stdio"], ["basedpyright-langserver", "--stdio"], ["pylsp"]],
+	commands: [
+		["pyright-langserver", "--stdio"],
+		["basedpyright-langserver", "--stdio"],
+		["pylsp"],
+	],
 	markers: ["pyproject.toml", "setup.py", "requirements.txt"],
 	languageId: () => "python",
 };
@@ -127,7 +167,8 @@ const GO: Server = {
 const C: Server = {
 	commands: [["clangd"]],
 	markers: ["compile_commands.json", "CMakeLists.txt"],
-	languageId: (extension) => (extension === ".c" || extension === ".h" ? "c" : "cpp"),
+	languageId: (extension) =>
+		(extension === ".c" || extension === ".h" ? "c" : "cpp"),
 };
 
 const ZIG: Server = {
@@ -181,7 +222,10 @@ function findRoot(path: string, markers: string[]): string {
 }
 
 function findCommand(name: string, root: string): string | undefined {
-	const dirs = [join(root, "node_modules", ".bin"), ...(process.env.PATH ?? "").split(delimiter)];
+	const dirs = [
+		join(root, "node_modules", ".bin"),
+		...(process.env.PATH ?? "").split(delimiter),
+	];
 	for (const dir of dirs) {
 		if (dir && existsSync(join(dir, name))) {
 			return join(dir, name);
@@ -197,7 +241,11 @@ function toLocations(result: unknown): Location[] {
 		const uri: string | undefined = item.targetUri ?? item.uri;
 		const range = item.targetSelectionRange ?? item.range;
 		if (uri?.startsWith("file:") && range) {
-			locations.push({path: fileURLToPath(uri), line: range.start.line, col: range.start.character});
+			locations.push({
+				path: fileURLToPath(uri),
+				line: range.start.line,
+				col: range.start.character,
+			});
 		}
 	}
 	return locations;
@@ -205,15 +253,18 @@ function toLocations(result: unknown): Location[] {
 
 function toSymbols(result: unknown): SymbolEntry[] {
 	const symbols: SymbolEntry[] = [];
-	const visit = (item: {
-		name: string;
-		kind: number;
-		detail?: string;
-		containerName?: string;
-		selectionRange?: {start: {line: number; character: number}};
-		location?: {range: {start: {line: number; character: number}}};
-		children?: unknown[];
-	}, parent: string): void => {
+	const visit = (
+		item: {
+			name: string;
+			kind: number;
+			detail?: string;
+			containerName?: string;
+			selectionRange?: {start: {line: number; character: number}};
+			location?: {range: {start: {line: number; character: number}}};
+			children?: unknown[];
+		},
+		parent: string,
+	): void => {
 		const start = item.selectionRange?.start ?? item.location?.range.start;
 		if (start) {
 			symbols.push({
@@ -225,7 +276,10 @@ function toSymbols(result: unknown): SymbolEntry[] {
 			});
 		}
 		for (const child of item.children ?? []) {
-			visit(child as typeof item, parent ? `${parent}.${item.name}` : item.name);
+			visit(
+				child as typeof item,
+				parent ? `${parent}.${item.name}` : item.name,
+			);
 		}
 	};
 	for (const item of Array.isArray(result) ? result : []) {
@@ -240,13 +294,15 @@ interface RawRange {
 }
 
 function toTextEdits(items: unknown): TextEdit[] {
-	return (Array.isArray(items) ? items : []).map((item: {range: RawRange; newText: string}) => ({
-		line: item.range.start.line,
-		col: item.range.start.character,
-		endLine: item.range.end.line,
-		endCol: item.range.end.character,
-		text: item.newText,
-	}));
+	return (Array.isArray(items) ? items : []).map(
+		(item: {range: RawRange; newText: string}) => ({
+			line: item.range.start.line,
+			col: item.range.start.character,
+			endLine: item.range.end.line,
+			endCol: item.range.end.character,
+			text: item.newText,
+		}),
+	);
 }
 
 function toFileEdits(edit: unknown): FileEdit[] {
@@ -280,21 +336,51 @@ function toHover(result: unknown): string | undefined {
 		if (typeof value === "string") {
 			return value;
 		}
-		const {language, value: text} = (value ?? {}) as {language?: string; value?: string};
+		const {language, value: text} = (value ?? {}) as {
+			language?: string;
+			value?: string;
+		};
 		return language ? `\`\`\`${language}\n${text ?? ""}\n\`\`\`` : (text ?? "");
 	};
-	const text = (Array.isArray(contents) ? contents.map(part).join("\n\n") : part(contents)).trim();
+	const text = (Array.isArray(contents)
+		? contents.map(part).join("\n\n")
+		: part(contents)).trim();
 	return text || undefined;
 }
 
 const COMPLETION_KINDS = [
-	"", "text", "method", "function", "constructor", "field", "variable", "class", "interface", "module", "property",
-	"unit", "value", "enum", "keyword", "snippet", "color", "file", "reference", "folder", "member", "constant",
-	"struct", "event", "operator", "type",
+	"",
+	"text",
+	"method",
+	"function",
+	"constructor",
+	"field",
+	"variable",
+	"class",
+	"interface",
+	"module",
+	"property",
+	"unit",
+	"value",
+	"enum",
+	"keyword",
+	"snippet",
+	"color",
+	"file",
+	"reference",
+	"folder",
+	"member",
+	"constant",
+	"struct",
+	"event",
+	"operator",
+	"type",
 ];
 
 function toCompletions(result: unknown): Completion[] {
-	const items = (Array.isArray(result) ? result : (result as {items?: unknown[]} | null)?.items ?? []) as Array<{
+	const items = (Array.isArray(result)
+		? result
+		: (result as {items?: unknown[]} | null)?.items ?? []) as Array<{
 		label: string;
 		kind?: number;
 		detail?: string;
@@ -305,21 +391,37 @@ function toCompletions(result: unknown): Completion[] {
 	}>;
 	return items
 		.slice()
-		.sort((a, b) => ((a.sortText ?? a.label) < (b.sortText ?? b.label) ? -1 : (a.sortText ?? a.label) > (b.sortText ?? b.label) ? 1 : 0))
+		.sort((a, b) =>
+			((a.sortText ?? a.label) < (b.sortText ?? b.label)
+				? -1
+				: (a.sortText ?? a.label) > (b.sortText ?? b.label) ? 1 : 0))
 		.map((item) => {
 			let insert = item.textEdit?.newText ?? item.insertText ?? item.label;
 			if (item.insertTextFormat === 2) {
 				// A snippet's tab stops are dropped, keeping the text they suggest.
-				insert = insert.replace(/\$\{\d+:([^}]*)\}/g, "$1").replace(/\$\{\d+\}|\$\d+/g, "");
+				insert = insert
+					.replace(/\$\{\d+:([^}]*)\}/g, "$1")
+					.replace(/\$\{\d+\}|\$\d+/g, "");
 			}
-			const detail = [COMPLETION_KINDS[item.kind ?? 0], item.detail].filter(Boolean).join("  ");
-			return {label: item.label, insert: insert.split("\n")[0], ...(detail ? {detail} : {})};
+			const detail = [COMPLETION_KINDS[item.kind ?? 0], item.detail]
+				.filter(Boolean)
+				.join("  ");
+			return {
+				label: item.label,
+				insert: insert.split("\n")[0],
+				...(detail ? {detail} : {}),
+			};
 		});
 }
 
 function toSignature(result: unknown): string | undefined {
 	const help = result as {
-		signatures?: Array<{label: string; documentation?: unknown; activeParameter?: number; parameters?: Array<{label: string | [number, number]}>}>;
+		signatures?: Array<{
+			label: string;
+			documentation?: unknown;
+			activeParameter?: number;
+			parameters?: Array<{label: string | [number, number]}>;
+		}>;
 		activeSignature?: number;
 		activeParameter?: number;
 	} | null;
@@ -327,14 +429,27 @@ function toSignature(result: unknown): string | undefined {
 	if (!signature) {
 		return undefined;
 	}
-	const parameter = signature.parameters?.[signature.activeParameter ?? help?.activeParameter ?? 0]?.label;
-	const name = typeof parameter === "string" ? parameter : parameter ? signature.label.slice(parameter[0], parameter[1]) : undefined;
+	const parameter = signature.parameters?.[signature.activeParameter ??
+		help?.activeParameter ??
+		0]?.label;
+	const name = typeof parameter === "string"
+		? parameter
+		: parameter ? signature.label.slice(parameter[0], parameter[1]) : undefined;
 	const docs = toHover({contents: signature.documentation ?? ""});
-	return ["```", signature.label, "```", ...(name ? [`**${name}**`] : []), ...(docs ? [docs] : [])].join("\n");
+	return [
+		"```",
+		signature.label,
+		"```",
+		...(name ? [`**${name}**`] : []),
+		...(docs ? [docs] : []),
+	].join("\n");
 }
 
 function toDiagnostics(items: unknown): Diagnostic[] {
-	const severities: Record<number, Diagnostic["severity"]> = {1: "error", 2: "warning"};
+	const severities: Record<number, Diagnostic["severity"]> = {
+		1: "error",
+		2: "warning",
+	};
 	return (Array.isArray(items) ? items : []).map((item) => ({
 		line: item.range.start.line,
 		col: item.range.start.character,
@@ -351,7 +466,11 @@ class Client {
 	server: Server | undefined;
 	private child: ChildProcess;
 	private nextId = 1;
-	private pending = new Map<number, {resolve: (value: unknown) => void; reject: (error: Error) => void}>();
+	private pending = new Map<
+		number,
+		{resolve: (value: unknown) => void; reject: (error: Error) => void}
+	>();
+
 	private input = Buffer.alloc(0);
 	private ready: Promise<unknown>;
 	private documents = new Map<string, {text: string; version: number}>();
@@ -367,7 +486,10 @@ class Client {
 	constructor(command: string, args: string[], root: string, options?: object) {
 		this.command = command;
 		this.root = root;
-		this.child = spawn(command, args, {cwd: root, stdio: ["pipe", "pipe", "ignore"]});
+		this.child = spawn(command, args, {
+			cwd: root,
+			stdio: ["pipe", "pipe", "ignore"],
+		});
 		this.child.stdout!.on("data", (chunk: Buffer) => this.receive(chunk));
 		this.child.stdin!.on("error", () => {});
 		this.child.on("error", (error) => this.closed(error.message));
@@ -391,7 +513,19 @@ class Client {
 					rangeFormatting: {},
 					codeAction: {
 						codeActionLiteralSupport: {
-							codeActionKind: {valueSet: ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"]},
+							codeActionKind: {
+								valueSet: [
+									"",
+									"quickfix",
+									"refactor",
+									"refactor.extract",
+									"refactor.inline",
+									"refactor.rewrite",
+									"source",
+									"source.organizeImports",
+									"source.fixAll",
+								],
+							},
 						},
 						resolveSupport: {properties: ["edit"]},
 						dataSupport: true,
@@ -399,7 +533,12 @@ class Client {
 					},
 					hover: {contentFormat: ["markdown", "plaintext"]},
 					completion: {completionItem: {snippetSupport: false}},
-					signatureHelp: {signatureInformation: {documentationFormat: ["markdown", "plaintext"], parameterInformation: {labelOffsetSupport: true}}},
+					signatureHelp: {
+						signatureInformation: {
+							documentationFormat: ["markdown", "plaintext"],
+							parameterInformation: {labelOffsetSupport: true},
+						},
+					},
 					documentSymbol: {hierarchicalDocumentSymbolSupport: true},
 					publishDiagnostics: {},
 				},
@@ -408,7 +547,13 @@ class Client {
 		}).then(() => this.notify("initialized", {}));
 	}
 
-	async ask(path: string, languageId: string, text: string, method: string, params: object): Promise<unknown> {
+	async ask(
+		path: string,
+		languageId: string,
+		text: string,
+		method: string,
+		params: object,
+	): Promise<unknown> {
 		await this.ready;
 		const uri = pathToFileURL(path).href;
 		this.sync(uri, languageId, text);
@@ -421,17 +566,25 @@ class Client {
 	}
 
 	diagnosticsOn(path: string, line: number): unknown[] {
-		return (this.diagnostics.get(pathToFileURL(path).href) ?? []).filter((item) => {
-			const {range} = item as {range: RawRange};
-			return range.start.line <= line && line <= range.end.line;
-		});
+		return (this.diagnostics.get(pathToFileURL(path).href) ?? []).filter(
+			(item) => {
+				const {range} = item as {range: RawRange};
+				return range.start.line <= line && line <= range.end.line;
+			},
+		);
 	}
 
 	async execute(command: unknown): Promise<FileEdit[]> {
-		const {command: name, arguments: args} = command as {command: string; arguments?: unknown[]};
+		const {command: name, arguments: args} = command as {
+			command: string;
+			arguments?: unknown[];
+		};
 		this.applied = [];
 		try {
-			await this.request("workspace/executeCommand", {command: name, arguments: args});
+			await this.request("workspace/executeCommand", {
+				command: name,
+				arguments: args,
+			});
 			return this.applied;
 		} finally {
 			this.applied = undefined;
@@ -443,7 +596,10 @@ class Client {
 	}
 
 	update(path: string, languageId: string, text: string): void {
-		this.ready.then(() => this.sync(pathToFileURL(path).href, languageId, text), () => {});
+		this.ready.then(
+			() => this.sync(pathToFileURL(path).href, languageId, text),
+			() => {},
+		);
 	}
 
 	stop(): void {
@@ -475,7 +631,9 @@ class Client {
 			return;
 		}
 		this.documents.set(uri, {text, version: 1});
-		this.notify("textDocument/didOpen", {textDocument: {uri, languageId, version: 1, text}});
+		this.notify("textDocument/didOpen", {
+			textDocument: {uri, languageId, version: 1, text},
+		});
 	}
 
 	private request(method: string, params: unknown): Promise<unknown> {
@@ -487,7 +645,11 @@ class Client {
 			}
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
-				reject(new Error(`${this.command} did not answer in ${TIMEOUT / 1000} seconds`));
+				reject(
+					new Error(
+						`${this.command} did not answer in ${TIMEOUT / 1000} seconds`,
+					),
+				);
 			}, TIMEOUT);
 			timer.unref();
 			this.pending.set(id, {
@@ -510,7 +672,9 @@ class Client {
 
 	private send(message: object): void {
 		const body = JSON.stringify({jsonrpc: "2.0", ...message});
-		this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+		this.child.stdin!.write(
+			`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+		);
 	}
 
 	private receive(chunk: Buffer): void {
@@ -520,7 +684,9 @@ class Client {
 			if (end < 0) {
 				return;
 			}
-			const length = /content-length: *(\d+)/i.exec(this.input.toString("latin1", 0, end))?.[1];
+			const length = /content-length: *(\d+)/i.exec(
+				this.input.toString("latin1", 0, end),
+			)?.[1];
 			const start = end + 4;
 			if (length === undefined) {
 				this.input = this.input.subarray(start);
@@ -535,27 +701,31 @@ class Client {
 		}
 	}
 
-	private handle(message: {
-		id?: number;
-		method?: string;
-		params?: {
-			items?: unknown[];
-			token?: string | number;
-			value?: {kind?: string};
-			uri?: string;
-			diagnostics?: unknown;
-			edit?: unknown;
-		};
-		result?: unknown;
-		error?: {message: string};
-	}): void {
+	private handle(
+		message: {
+			id?: number;
+			method?: string;
+			params?: {
+				items?: unknown[];
+				token?: string | number;
+				value?: {kind?: string};
+				uri?: string;
+				diagnostics?: unknown;
+				edit?: unknown;
+			};
+			result?: unknown;
+			error?: {message: string};
+		},
+	): void {
 		if (message.method === "$/progress") {
 			this.progress(message.params?.token, message.params?.value?.kind);
 			return;
 		}
 		if (message.method === "textDocument/publishDiagnostics") {
 			const uri = message.params?.uri ?? "";
-			const items = Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [];
+			const items = Array.isArray(message.params?.diagnostics)
+				? message.params.diagnostics
+				: [];
 			this.diagnostics.set(uri, items);
 			this.onDiagnostics(uri, toDiagnostics(items));
 			return;
@@ -587,7 +757,10 @@ class Client {
 		}
 	}
 
-	private progress(token: string | number | undefined, kind: string | undefined): void {
+	private progress(
+		token: string | number | undefined,
+		kind: string | undefined,
+	): void {
 		if (token === undefined) {
 			return;
 		}
@@ -632,36 +805,83 @@ export class Lsp {
 		this.serverFor = (path) => this.servers[extname(path).toLowerCase()];
 	}
 
-	async definition(file: string, text: string, line: number, col: number, kind: LocationKind = "definition"): Promise<Location[]> {
+	async definition(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+		kind: LocationKind = "definition",
+	): Promise<Location[]> {
 		const position = {line, character: col};
 		if (kind === "declaration") {
 			try {
-				return toLocations(await this.ask(file, text, "textDocument/declaration", {position}));
+				return toLocations(
+					await this.ask(file, text, "textDocument/declaration", {position}),
+				);
 			} catch {
-				return toLocations(await this.ask(file, text, "textDocument/definition", {position}));
+				return toLocations(
+					await this.ask(file, text, "textDocument/definition", {position}),
+				);
 			}
 		}
-		return toLocations(await this.ask(file, text, `textDocument/${kind}`, {position}));
+		return toLocations(
+			await this.ask(file, text, `textDocument/${kind}`, {position}),
+		);
 	}
 
-	async rename(file: string, text: string, line: number, col: number, name: string): Promise<FileEdit[]> {
-		const edit = await this.ask(file, text, "textDocument/rename", {position: {line, character: col}, newName: name});
+	async rename(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+		name: string,
+	): Promise<FileEdit[]> {
+		const edit = await this.ask(file, text, "textDocument/rename", {
+			position: {line, character: col},
+			newName: name,
+		});
 		if (!edit) {
 			throw new Error("The language server can't rename this");
 		}
 		return toFileEdits(edit);
 	}
 
-	async format(file: string, text: string, lines: [number, number] | undefined, options: FormatOptions): Promise<TextEdit[]> {
+	async format(
+		file: string,
+		text: string,
+		lines: [number, number] | undefined,
+		options: FormatOptions,
+	): Promise<TextEdit[]> {
 		const params = lines
-			? {range: {start: {line: lines[0], character: 0}, end: {line: lines[1] + 1, character: 0}}, options}
+			? {
+				range: {
+					start: {line: lines[0], character: 0},
+					end: {line: lines[1] + 1, character: 0},
+				},
+				options,
+			}
 			: {options};
-		return toTextEdits(await this.ask(file, text, lines ? "textDocument/rangeFormatting" : "textDocument/formatting", params));
+		return toTextEdits(
+			await this.ask(
+				file,
+				text,
+				lines ? "textDocument/rangeFormatting" : "textDocument/formatting",
+				params,
+			),
+		);
 	}
 
-	async codeActions(file: string, text: string, line: number, col: number): Promise<CodeAction[]> {
+	async codeActions(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+	): Promise<CodeAction[]> {
 		const path = resolve(file);
-		const client = this.clientFor(path, this.serverFor(path) ?? this.missing(path));
+		const client = this.clientFor(
+			path,
+			this.serverFor(path) ?? this.missing(path),
+		);
 		const diagnostics = client.diagnosticsOn(path, line);
 		const at = {line, character: col};
 		const result = await this.ask(file, text, "textDocument/codeAction", {
@@ -688,7 +908,9 @@ export class Lsp {
 					action = (await client.resolve(item)) as typeof item;
 				}
 				const edits = toFileEdits(action.edit);
-				return action.command ? [...edits, ...(await client.execute(action.command))] : edits;
+				return action.command
+					? [...edits, ...(await client.execute(action.command))]
+					: edits;
 			},
 		}));
 	}
@@ -698,30 +920,68 @@ export class Lsp {
 	}
 
 	private missing(path: string): never {
-		throw new Error(`Dim has no language server for ${extname(path) || "this file"}`);
+		throw new Error(
+			`Dim has no language server for ${extname(path) || "this file"}`,
+		);
 	}
 
-	async references(file: string, text: string, line: number, col: number): Promise<Location[]> {
-		return toLocations(await this.ask(file, text, "textDocument/references", {
-			position: {line, character: col},
-			context: {includeDeclaration: true},
-		}));
+	async references(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+	): Promise<Location[]> {
+		return toLocations(
+			await this.ask(file, text, "textDocument/references", {
+				position: {line, character: col},
+				context: {includeDeclaration: true},
+			}),
+		);
 	}
 
-	async hover(file: string, text: string, line: number, col: number): Promise<string | undefined> {
-		return toHover(await this.ask(file, text, "textDocument/hover", {position: {line, character: col}}));
+	async hover(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+	): Promise<string | undefined> {
+		return toHover(
+			await this.ask(file, text, "textDocument/hover", {
+				position: {line, character: col},
+			}),
+		);
 	}
 
-	async completion(file: string, text: string, line: number, col: number): Promise<Completion[]> {
-		return toCompletions(await this.ask(file, text, "textDocument/completion", {position: {line, character: col}}));
+	async completion(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+	): Promise<Completion[]> {
+		return toCompletions(
+			await this.ask(file, text, "textDocument/completion", {
+				position: {line, character: col},
+			}),
+		);
 	}
 
-	async signature(file: string, text: string, line: number, col: number): Promise<string | undefined> {
-		return toSignature(await this.ask(file, text, "textDocument/signatureHelp", {position: {line, character: col}}));
+	async signature(
+		file: string,
+		text: string,
+		line: number,
+		col: number,
+	): Promise<string | undefined> {
+		return toSignature(
+			await this.ask(file, text, "textDocument/signatureHelp", {
+				position: {line, character: col},
+			}),
+		);
 	}
 
 	async symbols(file: string, text: string): Promise<SymbolEntry[]> {
-		return toSymbols(await this.ask(file, text, "textDocument/documentSymbol", {}));
+		return toSymbols(
+			await this.ask(file, text, "textDocument/documentSymbol", {}),
+		);
 	}
 
 	start(file: string, text: string): void {
@@ -731,7 +991,8 @@ export class Lsp {
 			return;
 		}
 		try {
-			this.clientFor(path, server).update(path, server.languageId(extname(path).toLowerCase()), text);
+			this.clientFor(path, server)
+				.update(path, server.languageId(extname(path).toLowerCase()), text);
 		} catch {
 			return;
 		}
@@ -746,21 +1007,37 @@ export class Lsp {
 			const path = resolve(file);
 			const server = this.serverFor(path);
 			if (server) {
-				this.clientFor(path, server).update(path, server.languageId(extname(path).toLowerCase()), text());
+				this.clientFor(path, server)
+					.update(path, server.languageId(extname(path).toLowerCase()), text());
 			}
 		}, UPDATE_DELAY);
 		this.updateTimer.unref();
 	}
 
-	private ask(file: string, text: string, method: string, params: object): Promise<unknown> {
+	private ask(
+		file: string,
+		text: string,
+		method: string,
+		params: object,
+	): Promise<unknown> {
 		const path = resolve(file);
 		const server = this.serverFor(path);
 		if (!server) {
-			return Promise.reject(new Error(`Dim has no language server for ${extname(path) || "this file"}`));
+			return Promise.reject(
+				new Error(
+					`Dim has no language server for ${extname(path) || "this file"}`,
+				),
+			);
 		}
 		try {
 			const client = this.clientFor(path, server);
-			return client.ask(path, server.languageId(extname(path).toLowerCase()), text, method, params);
+			return client.ask(
+				path,
+				server.languageId(extname(path).toLowerCase()),
+				text,
+				method,
+				params,
+			);
 		} catch (error) {
 			return Promise.reject(error);
 		}
@@ -774,17 +1051,29 @@ export class Lsp {
 	}
 
 	private clientFor(path: string, server: Server): Client {
-		const running = this.clients.find((client) => client.server === server && path.startsWith(client.root + sep));
+		const running = this.clients.find(
+			(client) => client.server === server &&
+				path.startsWith(client.root + sep),
+		);
 		if (running) {
 			return running;
 		}
 		const root = findRoot(path, server.markers);
-		const commands = typeof server.commands === "function" ? server.commands(root) : server.commands;
+		const commands = typeof server.commands === "function"
+			? server.commands(root)
+			: server.commands;
 		const names = commands.map((command) => command[0].split(sep).pop());
 		for (const [name, ...args] of commands) {
-			const command = name.includes(sep) ? (existsSync(name) ? name : undefined) : findCommand(name, root);
+			const command = name.includes(sep)
+				? (existsSync(name) ? name : undefined)
+				: findCommand(name, root);
 			if (command) {
-				const client = new Client(command, args, root, server.options?.(command));
+				const client = new Client(
+					command,
+					args,
+					root,
+					server.options?.(command),
+				);
 				client.server = server;
 				client.onDiagnostics = (uri, items) => {
 					if (uri.startsWith("file:")) {

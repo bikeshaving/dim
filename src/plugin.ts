@@ -160,7 +160,13 @@ export interface Dim {
 	// A tabular page is columns, a row to a line: its lines aren't wrapped
 	// or numbered.
 	// A hidden page is made or changed without being shown.
-	page(name: string, text?: string, options?: {filetype?: string; line?: number; beside?: boolean; tabular?: boolean; hidden?: boolean}): Buffer;
+	page(name: string, text?: string, options?: {
+		filetype?: string;
+		line?: number;
+		beside?: boolean;
+		tabular?: boolean;
+		hidden?: boolean;
+	}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.
 	file(path: string): Buffer;
 	// Shows a menu and gives which was chosen, or nothing when it's closed.
@@ -177,7 +183,10 @@ export interface Dim {
 	// Shows places in the tree, under the command that listed them. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
-	list(command: string, places: Place[], options?: {keep?: boolean; others?: string}): void;
+	list(command: string, places: Place[], options?: {
+		keep?: boolean;
+		others?: string;
+	}): void;
 	// Shows a menu.
 	pick(title: string, choices: Choice[]): void;
 	// Runs a program to its end and gives what it printed. A program that
@@ -193,14 +202,27 @@ export interface Dim {
 export interface Plugged {
 	// Ex commands by name, each given what followed the name, and the
 	// lines it was typed for. One that returns a promise is waited for.
-	commands?: Record<string, (arg: string, typed: {range?: [number, number]; bang: boolean}) => void | Promise<void>>;
+	commands?: Record<
+		string,
+		(
+			arg: string,
+			typed: {range?: [number, number]; bang: boolean},
+		) => void | Promise<void>
+	>;
 	// Normal-mode keys, written as in a mapping. They're tried before
 	// Dim's own, and one that changes the text can be repeated with a dot.
 	// One that returns false leaves the key to Dim.
 	keys?: Record<string, (count: number | undefined) => void | false>;
 	// Keys that move the cursor, alone or after an operator. A place with
 	// no column takes whole lines.
-	motions?: Record<string, (buffer: Buffer, from: {line: number; col: number}, count: number) => Where | undefined>;
+	motions?: Record<
+		string,
+		(
+			buffer: Buffer,
+			from: {line: number; col: number},
+			count: number,
+		) => Where | undefined
+	>;
 	// The rows to draw between a buffer's lines. Asked again only after
 	// the text changes or a redraw is called for, so it needn't be quick.
 	rows?(buffer: Buffer): Between[] | undefined;
@@ -218,7 +240,12 @@ export interface Plugged {
 	notes?(): Map<string, Note[]> | undefined;
 	// Words to offer for what's being typed before the cursor, beside
 	// those a language server offers.
-	complete?(buffer: Buffer, at: {line: number; col: number}, typed: string): Completion[] | Promise<Completion[]> | undefined;
+	complete?(buffer: Buffer, at: {
+		line: number;
+		col: number;
+	}, typed: string): Completion[] |
+		Promise<Completion[]> |
+		undefined;
 	// How a file's name is drawn in the tree.
 	file?(path: string): "new" | "changed" | undefined;
 	// What's outside Dim may have changed: the tree was read again, the

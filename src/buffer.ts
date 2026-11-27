@@ -30,7 +30,10 @@ export interface Ext {
 	// How many logged edits were let go when the history started over.
 	dropped: number;
 	// What plugins last answered about this buffer, by the question.
-	answers?: Record<string, {revision: number; generation: number; value: unknown}>;
+	answers?: Record<
+		string,
+		{revision: number; generation: number; value: unknown}
+	>;
 }
 
 // Where a buffer was being read when its pane went on to another.

@@ -30,8 +30,12 @@ function host(): Host & {files: Map<string, string>} {
 		exists: (path) => files.has(path),
 		quit: () => {},
 		cwd: () => "/p",
-		listFiles: () => [...files.keys()].filter((path) => !path.includes("/.")).map((path) => path.slice(3)),
-		isDirectory: (path) => dirs.has(path.startsWith("/") ? path : `/p/${path}`.replace(/\/$/, "")),
+		listFiles: () =>
+			[...files.keys()]
+				.filter((path) => !path.includes("/."))
+				.map((path) => path.slice(3)),
+		isDirectory: (path) =>
+			dirs.has(path.startsWith("/") ? path : `/p/${path}`.replace(/\/$/, "")),
 		list(path) {
 			if (!dirs.has(path)) {
 				throw new Error("ENOENT");
@@ -41,7 +45,10 @@ function host(): Host & {files: Map<string, string>} {
 				if (name.startsWith(path === "/" ? "/" : `${path}/`) && name !== path) {
 					const rest = name.slice(path === "/" ? 1 : path.length + 1);
 					const [first] = rest.split("/");
-					names.set(first, {name: first, directory: rest.includes("/") || dirs.has(`${path}/${first}`)});
+					names.set(first, {
+						name: first,
+						directory: rest.includes("/") || dirs.has(`${path}/${first}`),
+					});
 				}
 			}
 			return [...names.values()];
@@ -51,8 +58,11 @@ function host(): Host & {files: Map<string, string>} {
 
 function labels(editor: Editor): string[] {
 	return editor.tree!.rows.flatMap((row) =>
-		row.kind === "node" ? [`${"  ".repeat(row.node.depth)}${row.node.name}${row.node.directory && !row.node.more ? "/" : ""}`] : [],
-	);
+		row.kind === "node"
+			? [
+				`${"  ".repeat(row.node.depth)}${row.node.name}${row.node.directory && !row.node.more ? "/" : ""}`,
+			]
+			: []);
 }
 
 test("the tree lists folders first and hides dotfiles", () => {
@@ -62,7 +72,12 @@ test("the tree lists folders first and hides dotfiles", () => {
 	assert.equal(editor.focus, "tree");
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("I");
-	assert.deepEqual(labels(editor), ["src/", ".env", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		".env",
+		"package.json",
+		"README.md",
+	]);
 });
 
 test("o opens folders and files", () => {
@@ -70,7 +85,13 @@ test("o opens folders and files", () => {
 	editor.feedKeys(":tree<CR>");
 	assert.equal(editor.tree!.selected()?.name, "src");
 	editor.feedKeys("o");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	editor.feedKeys("jjo");
 	assert.equal(editor.filename, "src/main.ts");
 	assert.deepEqual(editor.lines, ["main"]);
@@ -85,7 +106,14 @@ test("o opens folders and files", () => {
 test("go previews, O opens everything, X closes everything", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>O");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"    a.ts",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	editor.feedKeys("jjgo");
 	assert.equal(editor.filename, "src/util/a.ts");
 	assert.equal(editor.focus, "tree");
@@ -98,7 +126,10 @@ test("with nohidden, a modified buffer isn't replaced", () => {
 	editor.open("README.md");
 	editor.feedKeys(":set nohidden<CR>x:Tree<CR>jo");
 	assert.equal(editor.filename, "README.md");
-	assert.equal(editor.message?.text, "E37: No write since last change (add ! to override)");
+	assert.equal(
+		editor.message?.text,
+		"E37: No write since last change (add ! to override)",
+	);
 });
 
 test("C, - and the up row change the root", () => {
@@ -145,7 +176,9 @@ test("toggling, closing and quitting the tree", () => {
 test("double-clicking a file opens it", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
-	const row = editor.tree!.rows.findIndex((r) => r.kind === "node" && r.node.name === "README.md");
+	const row = editor.tree!.rows.findIndex(
+		(r) => r.kind === "node" && r.node.name === "README.md",
+	);
 	editor.clickTree(row, 3, 2);
 	assert.equal(editor.filename, "README.md");
 });
@@ -159,7 +192,13 @@ test("Ctrl-n toggles the tree from the file and from the tree", () => {
 	assert.equal(editor.treeOpen, false);
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("<C-n>");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	editor.feedKeys("<C-w>w<C-n>");
 	assert.equal(editor.treeOpen, false);
 });
@@ -179,7 +218,13 @@ test("<C-p> opens the tree with a search, and the tree sorts itself to show the 
 	assert.equal(editor.tree!.typing, true);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
 	editor.feedKeys("ats");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"    a.ts",
+		"  main.ts",
+		"… 2 more",
+	]);
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
 	assert.deepEqual(editor.tree!.selected()?.positions, [0, 2, 3]);
 	editor.feedKeys("<Down>");
@@ -197,7 +242,14 @@ test("recent files come first, and the file you're in comes last", () => {
 	editor.open("src/main.ts");
 	editor.open("README.md");
 	editor.feedKeys("<C-p>.");
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  util/",
+		"    a.ts",
+		"package.json",
+		"README.md",
+	]);
 });
 
 test("Esc leaves the search, and closes the tree when the search opened it", () => {
@@ -216,7 +268,13 @@ test("Tab goes from the search into the tree, where tree keys work, and / goes b
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>/ts<Tab>");
 	assert.equal(editor.tree!.typing, false);
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  util/",
+		"    a.ts",
+		"… 2 more",
+	]);
 	assert.equal(editor.tree!.selected()?.name, "main.ts");
 	editor.feedKeys("jj");
 	assert.equal(editor.tree!.selected()?.name, "a.ts");
@@ -263,13 +321,16 @@ test("s opens a file beside the current one, and gi opens one below and stays in
 	assert.equal(editor.windowCount, 3);
 	assert.equal(editor.focus, "editor");
 	assert.equal(editor.filename, "README.md");
-	const files = editor.windowIds().map((id) => editor.withWindow(id, () => editor.filename));
+	const files = editor
+		.windowIds()
+		.map((id) => editor.withWindow(id, () => editor.filename));
 	assert.deepEqual(files, ["README.md", "src/main.ts", "package.json"]);
 });
 
 test("m in the tree adds, moves, copies and deletes files, asking on the command line", () => {
 	const fake = host();
-	const full = (path: string): string => (path.startsWith("/") ? path : `/p/${path}`);
+	const full = (path: string): string =>
+		(path.startsWith("/") ? path : `/p/${path}`);
 	fake.exists = (path) => fake.files.has(full(path));
 	fake.disk = {
 		mkdir() {},
@@ -289,11 +350,21 @@ test("m in the tree adds, moves, copies and deletes files, asking on the command
 	assert.equal(editor.cmdline.text, "treeadd ");
 	editor.feedKeys("notes.txt<CR>");
 	assert.equal(fake.files.get("/p/notes.txt"), "");
-	assert.deepEqual(labels(editor), ["src/", "notes.txt", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"notes.txt",
+		"package.json",
+		"README.md",
+	]);
 	editor.feedKeys("mm");
 	assert.equal(editor.cmdline.text, "treemove notes.txt notes.txt");
 	editor.feedKeys("<BS><BS><BS>md<CR>");
-	assert.deepEqual(labels(editor), ["src/", "notes.md", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"notes.md",
+		"package.json",
+		"README.md",
+	]);
 	editor.feedKeys("mc");
 	assert.equal(editor.cmdline.text, "treecopy notes.md notes.md");
 	editor.feedKeys("<C-u>treecopy notes.md copy.md<CR>");
@@ -310,16 +381,37 @@ test("each folder of a list ends with a row that opens to what the list leaves o
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>/main<Tab>");
 	const tree = editor.tree!;
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  … 1 more", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  … 1 more",
+		"… 2 more",
+	]);
 	tree.cursor = tree.rows.length - 2;
 	editor.feedKeys("o");
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  util/",
+		"… 2 more",
+	]);
 	assert.equal(tree.selected()?.name, "util");
 	assert.equal(tree.selected()?.rest, true);
 	editor.feedKeys("o");
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  util/", "    a.ts", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  util/",
+		"    a.ts",
+		"… 2 more",
+	]);
 	editor.feedKeys("x");
-	assert.deepEqual(labels(editor), ["src/", "  main.ts", "  … 1 more", "… 2 more"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  main.ts",
+		"  … 1 more",
+		"… 2 more",
+	]);
 	assert.equal(tree.selected()?.more, true);
 	editor.feedKeys("Go");
 	assert.deepEqual(labels(editor).slice(-2), ["package.json", "README.md"]);
@@ -370,14 +462,33 @@ test("an open folder is a fold: Enter, h, l and the fold keys open and shut it",
 	const name = (): string | undefined => tree.selected()?.name;
 	// l opens a folder that's shut, as zo and Enter do.
 	editor.feedKeys("3Gl");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	assert.deepEqual(tree.folds(), [{from: 2, to: 4, whole: true, open: true}]);
 	editor.feedKeys("jzo");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "    a.ts", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"    a.ts",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	// h shuts the folder the cursor is in, and leaves the cursor on it.
 	editor.feedKeys("jh");
 	assert.equal(name(), "util");
-	assert.deepEqual(labels(editor), ["src/", "  util/", "  main.ts", "package.json", "README.md"]);
+	assert.deepEqual(labels(editor), [
+		"src/",
+		"  util/",
+		"  main.ts",
+		"package.json",
+		"README.md",
+	]);
 	// On a file it's the folder the file is in.
 	editor.feedKeys("jh");
 	assert.equal(name(), "src");
@@ -419,26 +530,40 @@ test("rows of the tree are selected as text is, and y copies their paths", () =>
 	editor.feedKeys("<C-w>h3GlGyy<C-w>lp");
 	assert.equal(editor.lines[1], "README.md");
 	editor.feedKeys("u<C-w>h3GyG<C-w>lp");
-	assert.deepEqual(editor.lines.slice(1, 4), ["src", "package.json", "README.md"]);
+	assert.deepEqual(editor.lines.slice(1, 4), [
+		"src",
+		"package.json",
+		"README.md",
+	]);
 });
 
 // A host whose files can be moved about, with a trash to move them into.
 function disk(): ReturnType<typeof host> {
 	const fake = host();
-	const full = (path: string): string => (path.startsWith("/") ? path : `/p/${path}`);
-	const under = (path: string): string[] => [...fake.files.keys()].filter((name) => name === full(path) || name.startsWith(`${full(path)}/`));
+	const full = (path: string): string =>
+		(path.startsWith("/") ? path : `/p/${path}`);
+	const under = (path: string): string[] =>
+		[...fake.files.keys()].filter(
+			(name) => name === full(path) || name.startsWith(`${full(path)}/`),
+		);
 	fake.exists = (path) => under(path).length > 0;
 	fake.disk = {
 		mkdir() {},
 		rename(from, to) {
 			for (const name of under(from)) {
-				fake.files.set(full(to) + name.slice(full(from).length), fake.files.get(name)!);
+				fake.files.set(
+					full(to) + name.slice(full(from).length),
+					fake.files.get(name)!,
+				);
 				fake.files.delete(name);
 			}
 		},
 		copy(from, to) {
 			for (const name of under(from)) {
-				fake.files.set(full(to) + name.slice(full(from).length), fake.files.get(name)!);
+				fake.files.set(
+					full(to) + name.slice(full(from).length),
+					fake.files.get(name)!,
+				);
 			}
 		},
 		trash: "/trash",
@@ -449,14 +574,22 @@ function disk(): ReturnType<typeof host> {
 test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r undo and redo it", () => {
 	const fake = disk();
 	const editor = new Editor(fake);
-	const here = (): string[] => [...fake.files.keys()].filter((name) => name.startsWith("/p/") && !name.includes("/.")).sort();
+	const here = (): string[] =>
+		[...fake.files.keys()]
+			.filter((name) => name.startsWith("/p/") && !name.includes("/."))
+			.sort();
 	const all = here();
 	// dd asks on the command line, and Enter is the answer.
 	editor.feedKeys(":tree<CR>Gdd");
 	assert.equal(editor.cmdline.text, "treedelete README.md");
 	editor.feedKeys("<CR>");
 	assert.equal(fake.files.has("/p/README.md"), false);
-	assert.equal([...fake.files.keys()].some((name) => name.startsWith("/trash/") && name.endsWith("/README.md")), true);
+	assert.equal(
+		[...fake.files.keys()].some(
+			(name) => name.startsWith("/trash/") && name.endsWith("/README.md"),
+		),
+		true,
+	);
 	assert.deepEqual(labels(editor), ["src/", "package.json"]);
 	editor.feedKeys("u");
 	assert.deepEqual(here(), all);
@@ -510,7 +643,12 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	// Each is in a tab of its own, and the first is the one in hand. The
 	// tab there was had nothing in it, so the first file took it.
 	assert.equal(editor.filename, "src/util/a.ts");
-	assert.deepEqual(editor.tabLabels().map((tab) => [tab.name, tab.current]), [["a.ts", true], ["main.ts", false], ["package.json", false], ["README.md", false]]);
+	assert.deepEqual(editor.tabLabels().map((tab) => [tab.name, tab.current]), [
+		["a.ts", true],
+		["main.ts", false],
+		["package.json", false],
+		["README.md", false],
+	]);
 	assert.match(editor.message?.text ?? "", /^4 files opened, each in a tab/);
 	// With a file in hand already, every one selected gets a new tab.
 	editor.feedKeys("<C-w>hGV<CR>");

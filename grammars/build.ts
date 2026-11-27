@@ -6,7 +6,14 @@
 //
 // The tree-sitter CLI fetches the compiler it needs the first time.
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -20,7 +27,9 @@ interface Source {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sources: Record<string, Source> = JSON.parse(readFileSync(join(here, "sources.json"), "utf8"));
+const sources: Record<string, Source> = JSON.parse(
+	readFileSync(join(here, "sources.json"), "utf8"),
+);
 const asked = process.argv.slice(2);
 const work = join(tmpdir(), "dim-grammars");
 mkdirSync(join(work, "git"), {recursive: true});
@@ -28,7 +37,11 @@ if (!existsSync(join(work, "package.json"))) {
 	writeFileSync(join(work, "package.json"), '{"private": true}\n');
 }
 
-const run = (command: string, args: string[], cwd = work): boolean => spawnSync(command, args, {cwd, stdio: ["ignore", "ignore", "inherit"]}).status === 0;
+const run = (command: string, args: string[], cwd = work): boolean => spawnSync(
+	command,
+	args,
+	{cwd, stdio: ["ignore", "ignore", "inherit"]},
+).status === 0;
 
 const cli = join(work, "node_modules/.bin/tree-sitter");
 if (!existsSync(cli)) {
@@ -39,7 +52,10 @@ if (!existsSync(cli)) {
 // The folder under a package that holds the grammar of this name.
 function grammarDir(root: string, name: string, depth = 0): string | undefined {
 	try {
-		if (JSON.parse(readFileSync(join(root, "src/grammar.json"), "utf8")).name === name && existsSync(join(root, "src/parser.c"))) {
+		if (
+			JSON.parse(readFileSync(join(root, "src/grammar.json"), "utf8")).name ===
+			name && existsSync(join(root, "src/parser.c"))
+		) {
 			return root;
 		}
 	} catch {
@@ -50,7 +66,11 @@ function grammarDir(root: string, name: string, depth = 0): string | undefined {
 	}
 	for (const entry of readdirSync(root)) {
 		const path = join(root, entry);
-		if (entry !== "node_modules" && !entry.startsWith(".") && statSync(path).isDirectory()) {
+		if (
+			entry !== "node_modules" &&
+			!entry.startsWith(".") &&
+			statSync(path).isDirectory()
+		) {
 			const found = grammarDir(path, name, depth + 1);
 			if (found) {
 				return found;
@@ -84,7 +104,10 @@ for (const [name, source] of Object.entries(sources)) {
 		continue;
 	}
 	const packed = brotliCompressSync(readFileSync(wasm), {
-		params: {[constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24},
+		params: {
+			[constants.BROTLI_PARAM_QUALITY]: 11,
+			[constants.BROTLI_PARAM_LGWIN]: 24,
+		},
 	});
 	writeFileSync(join(here, `${name}.wasm.br`), packed);
 	console.log(`${name}: ${Math.round(packed.length / 1024)} KB`);

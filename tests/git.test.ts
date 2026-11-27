@@ -17,19 +17,29 @@ test("diffLines finds added, changed and deleted lines", () => {
 		{oldStart: 3, oldCount: 0, newStart: 3, newCount: 1},
 	]);
 	assert.deepEqual([...signs(hunks)], [[1, "change"], [3, "add"]]);
-	assert.deepEqual([...signs(diffLines(["a", "b", "c"], ["a", "c"]))], [[0, "delete"]]);
-	assert.deepEqual([...signs(diffLines(["a", "b"], ["b"]))], [[0, "delete-above"]]);
+	assert.deepEqual(
+		[...signs(diffLines(["a", "b", "c"], ["a", "c"]))],
+		[[0, "delete"]],
+	);
+	assert.deepEqual(
+		[...signs(diffLines(["a", "b"], ["b"]))],
+		[[0, "delete-above"]],
+	);
 });
 
 test("search patterns are fuzzy, and a quote makes a word exact", () => {
 	assert.deepEqual(searchPattern("fld"), {source: "f.*l.*d", ignoreCase: true});
-	assert.deepEqual(searchPattern("'a.b Cd"), {source: "a\\.b.*C.*d", ignoreCase: false});
+	assert.deepEqual(searchPattern("'a.b Cd"), {
+		source: "a\\.b.*C.*d",
+		ignoreCase: false,
+	});
 	assert.equal(searchPattern("  "), undefined);
 });
 
 function repo(): {dir: string; git: Git; run: (...args: string[]) => string} {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "dim-git-")));
-	const run = (...args: string[]): string => execFileSync("git", args, {cwd: dir, encoding: "utf8"});
+	const run = (...args: string[]): string =>
+		execFileSync("git", args, {cwd: dir, encoding: "utf8"});
 	run("init", "-q", "-b", "main");
 	run("config", "user.email", "dim@example.com");
 	run("config", "user.name", "Dim");
@@ -46,8 +56,14 @@ test("Git reads the staged text, the branch and the status", () => {
 		assert.equal(git.branch(), "main");
 		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
 		writeFileSync(join(dir, "b.txt"), "new\n");
-		assert.deepEqual([...git.status()], [[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]]);
-		assert.match(git.blame("a.txt", 0), /^[0-9a-f]{8} Dim, \d{4}-\d\d-\d\d: first$/);
+		assert.deepEqual(
+			[...git.status()],
+			[[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]],
+		);
+		assert.match(
+			git.blame("a.txt", 0),
+			/^[0-9a-f]{8} Dim, \d{4}-\d\d-\d\d: first$/,
+		);
 		assert.equal(git.blame("a.txt", 1), "Not committed yet");
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
@@ -75,7 +91,11 @@ test("reviewing compares with where the branch left another, not with the index"
 		assert.equal(git.reviewing(), "main");
 		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
 		assert.equal(git.base("b.txt"), undefined);
-		assert.deepEqual([...git.status()].sort(), [[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"], [join(dir, "d.txt"), "??"]]);
+		assert.deepEqual([...git.status()].sort(), [
+			[join(dir, "a.txt"), " M"],
+			[join(dir, "b.txt"), "??"],
+			[join(dir, "d.txt"), "??"],
+		]);
 		assert.match(git.stage("a.txt", () => "") ?? "", /review off/);
 		assert.throws(() => git.review("nowhere"), /Can't compare with nowhere/);
 
@@ -116,9 +136,16 @@ test("staging one change leaves the others unstaged", () => {
 		const lines = ["zero", "one", "2", "three"];
 		writeFileSync(join(dir, "a.txt"), `${lines.join("\n")}\n`);
 		const [first, second] = diffLines(base, lines);
-		assert.equal(git.stage("a.txt", (name) => hunkPatch(name, base, lines, second)), undefined);
+		assert.equal(
+			git.stage("a.txt", (name) => hunkPatch(name, base, lines, second)),
+			undefined,
+		);
 		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
-		assert.equal(git.stage("a.txt", (name) => hunkPatch(name, ["one", "2", "three"], lines, first)), undefined);
+		assert.equal(
+			git.stage("a.txt", (name) =>
+				hunkPatch(name, ["one", "2", "three"], lines, first)),
+			undefined,
+		);
 		assert.equal(run("diff"), "");
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
@@ -129,7 +156,8 @@ test("git grep search finds lines in tracked and new files", async () => {
 	const {dir, git} = repo();
 	try {
 		writeFileSync(join(dir, "b.txt"), "a throw here\n");
-		const hits = await new Promise<unknown>((done) => git.grep("thr", () => [], done));
+		const hits = await new Promise<unknown>((done) =>
+			git.grep("thr", () => [], done));
 		assert.deepEqual(hits, [
 			{path: "a.txt", line: 2, col: 0, text: "three"},
 			{path: "b.txt", line: 0, col: 2, text: "a throw here"},
@@ -141,9 +169,14 @@ test("git grep search finds lines in tracked and new files", async () => {
 
 const shown = (editor: Editor): string[] =>
 	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
-		row.between === undefined ? editor.lines[row.line].slice(row.from, row.to) : `-${row.between.text}`);
+		row.between === undefined
+			? editor.lines[row.line].slice(row.from, row.to)
+			: `-${row.between.text}`);
 
-function gitEditor(base: string, text: string): {editor: Editor; staged: string[]} {
+function gitEditor(
+	base: string,
+	text: string,
+): {editor: Editor; staged: string[]} {
 	const staged: string[] = [];
 	const git: Source = {
 		base: () => base,
@@ -200,7 +233,9 @@ test("<C-g> shows, undoes and stages one change", () => {
 	editor.feedKeys("<C-g>d");
 	assert.deepEqual(shown(editor), ["a", "B", "c"]);
 	editor.feedKeys("<C-g>a");
-	assert.deepEqual(staged, ["diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n"]);
+	assert.deepEqual(staged, [
+		"diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,1 +2,1 @@\n-b\n+B\n",
+	]);
 	editor.feedKeys("<C-g>r");
 	assert.deepEqual(editor.lines, ["a", "b", "c"]);
 	assert.equal(editor.sign(1), undefined);
@@ -232,14 +267,20 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 });
 
 test(":diff marks the words a changed line gained, and hides the sign of lines shown deleted", () => {
-	const {editor} = gitEditor("const text = reg.text;\nb\nc\nd\n", "const end = reg.text;\nb\nd\n");
+	const {editor} = gitEditor(
+		"const text = reg.text;\nb\nc\nd\n",
+		"const end = reg.text;\nb\nd\n",
+	);
 	assert.deepEqual(editor.marksOn(0), []);
 	assert.equal(editor.sign(0), "change");
 	assert.equal(editor.sign(1), "delete");
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(editor.marksOn(0), [["diff-add", 6, 9]]);
 	assert.equal(editor.sign(1), undefined);
-	assert.deepEqual(editor.screenRows()[0].between?.marks, [["diff-same", 0, 6], ["diff-same", 10, 22]]);
+	assert.deepEqual(editor.screenRows()[0].between?.marks, [
+		["diff-same", 0, 6],
+		["diff-same", 10, 22],
+	]);
 });
 
 test(":diff saved and :diff opened compare with the buffer's own history", () => {
@@ -265,20 +306,52 @@ test(":diff saved and :diff opened compare with the buffer's own history", () =>
 });
 
 test("the cursor stays on its own row while deleted lines show, however the view moves", () => {
-	const base = Array.from({length: 120}, (_, i) => `line ${i} ${"word ".repeat(i % 9)}`);
-	const now = base.filter((_, i) => i % 7 > 2).map((line, i) => (i % 5 ? line : `${line} changed`));
-	for (const [start, wrap] of Array.from({length: 6}, (_, i) => [i + 1, i % 2 ? "wrap" : "nowrap"] as const)) {
+	const base = Array.from(
+		{length: 120},
+		(_, i) => `line ${i} ${"word ".repeat(i % 9)}`,
+	);
+	const now = base
+		.filter((_, i) => i % 7 > 2)
+		.map((line, i) => (i % 5 ? line : `${line} changed`));
+	for (const [start, wrap] of Array.from({length: 6}, (_, i) => [
+		i + 1,
+		i % 2 ? "wrap" : "nowrap",
+	] as const)) {
 		const {editor} = gitEditor(`${base.join("\n")}\n`, `${now.join("\n")}\n`);
 		editor.setSize(30, 12);
 		editor.feedKeys(`:set ${wrap}<CR>:diff<CR>`);
 		let seed: number = start;
-		const keys = ["j", "k", "<C-d>", "<C-u>", "<C-e>", "<C-y>", "gj", "gk", "G", "gg", "zt", "zb", "zz", "]c", "[c", "5j", "dd", "u", "L", "H"];
+		const keys = [
+			"j",
+			"k",
+			"<C-d>",
+			"<C-u>",
+			"<C-e>",
+			"<C-y>",
+			"gj",
+			"gk",
+			"G",
+			"gg",
+			"zt",
+			"zb",
+			"zz",
+			"]c",
+			"[c",
+			"5j",
+			"dd",
+			"u",
+			"L",
+			"H",
+		];
 		for (let i = 0; i < 600; i++) {
 			seed = (seed * 1103515245 + 12345) % 2147483648;
 			const key = keys[seed % keys.length];
 			editor.feedKeys(key);
 			const row = editor.screenRows()[editor.cursorRow()];
-			assert.ok(row && row.between === undefined && row.line === editor.cursor.line, `${wrap} seed ${start} step ${i} after ${key}`);
+			assert.ok(
+				row && row.between === undefined && row.line === editor.cursor.line,
+				`${wrap} seed ${start} step ${i} after ${key}`,
+			);
 		}
 	}
 });
@@ -292,7 +365,8 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 		quit: () => {},
 		search(query, done) {
 			queries.push(query);
-			setImmediate(() => done([{path: "b.ts", line: 1, col: 6, text: "  const thing = 1"}]));
+			setImmediate(() =>
+				done([{path: "b.ts", line: 1, col: 6, text: "  const thing = 1"}]));
 			return () => {};
 		},
 	};
@@ -302,7 +376,10 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	assert.equal(editor.tree?.field, ":grep thi");
 	await new Promise((done) => setTimeout(done, 100));
 	assert.deepEqual(queries, ["thi"]);
-	assert.equal(editor.tree?.finder?.matches[0].item.label, "2  const thing = 1");
+	assert.equal(
+		editor.tree?.finder?.matches[0].item.label,
+		"2  const thing = 1",
+	);
 	assert.deepEqual(editor.tree?.selected()?.positions, [9, 10, 11]);
 	editor.feedKeys("<CR>");
 	assert.equal(editor.filename, "b.ts");
@@ -310,12 +387,21 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 });
 
 test("two versions of a line are compared by words, unless they share too little", () => {
-	assert.deepEqual(diffWords("const text = reg.text;", "const end = reg.text;"), {kept: [[0, 6], [10, 22]], added: [[6, 9]]});
-	assert.deepEqual(diffWords("\tthis.insertText(start, text);", "\tconst end = this.insertText(start, text);"), {
-		kept: [[0, 30]],
-		added: [[1, 13]],
-	});
-	assert.equal(diffWords("return undefined;", "for (const each of list) {"), undefined);
+	assert.deepEqual(
+		diffWords("const text = reg.text;", "const end = reg.text;"),
+		{kept: [[0, 6], [10, 22]], added: [[6, 9]]},
+	);
+	assert.deepEqual(
+		diffWords(
+			"\tthis.insertText(start, text);",
+			"\tconst end = this.insertText(start, text);",
+		),
+		{kept: [[0, 30]], added: [[1, 13]]},
+	);
+	assert.equal(
+		diffWords("return undefined;", "for (const each of list) {"),
+		undefined,
+	);
 	assert.equal(diffWords("", "anything"), undefined);
 });
 
@@ -362,34 +448,62 @@ test("the log is an outline told from the branch in hand, with every other branc
 		run("switch", "-q", "main");
 		commit("m.txt", "Main moves");
 		run("switch", "-q", "work");
-		const editor = new Editor({read: () => "x\n", write: () => {}, exists: () => true, quit: () => {}, cwd: () => dir});
+		const editor = new Editor({
+			read: () => "x\n",
+			write: () => {},
+			exists: () => true,
+			quit: () => {},
+			cwd: () => dir,
+		});
 		editor.setSize(60, 30);
 		editor.plug({log: log(git), git: gitPlugin(git)});
 		editor.feedKeys(":log<CR>");
 		// Each row ends with its hash, which is no part of what's checked.
-		const page = (): string[] => editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
-		assert.deepEqual(page(), [
-			"▾ work      2 ahead of main, 1 behind",
-			"    Nov 24  Work two",
-			"    Nov 24  Work one",
-			"",
-			"▾ main      1 commit work doesn't have",
-			"    Nov 24  Main moves",
-			"  ▾ earlier   the main branch's history",
-			"      Nov 24  first",
-			"▾ aside     1 ahead of main, 1 behind",
-			"    Nov 24  Aside",
-			"▾ upon      1 ahead of work",
-			"    Nov 24  Upon work",
-		].map((line) => line.replace("Nov 24  first", `${editor.lines[7].trim().slice(0, 6)}  first`)));
+		const page = (): string[] =>
+			editor.lines.map((line) => line.replace(/\s+[0-9a-f]{7,}$/, ""));
+		assert.deepEqual(
+			page(),
+			[
+				"▾ work      2 ahead of main, 1 behind",
+				"    Nov 24  Work two",
+				"    Nov 24  Work one",
+				"",
+				"▾ main      1 commit work doesn't have",
+				"    Nov 24  Main moves",
+				"  ▾ earlier   the main branch's history",
+				"      Nov 24  first",
+				"▾ aside     1 ahead of main, 1 behind",
+				"    Nov 24  Aside",
+				"▾ upon      1 ahead of work",
+				"    Nov 24  Upon work",
+			].map((line) =>
+				line.replace(
+					"Nov 24  first",
+					`${editor.lines[7].trim().slice(0, 6)}  first`,
+				)),
+		);
 		// All but the branch in hand are shut, each under a bar that says
 		// what its heading does.
-		assert.deepEqual(editor.folds.list.filter((fold) => fold.closed).map((fold) => [fold.from, fold.to]), [[4, 7], [6, 7], [8, 9], [10, 11]]);
-		assert.equal(editor.foldBar(4)?.count, "▸ main      1 commit work doesn't have");
-		assert.equal(editor.foldBar(8)?.count, "▸ aside     1 ahead of main, 1 behind");
+		assert.deepEqual(
+			editor
+				.folds.list.filter((fold) => fold.closed)
+				.map((fold) => [fold.from, fold.to]),
+			[[4, 7], [6, 7], [8, 9], [10, 11]],
+		);
+		assert.equal(
+			editor.foldBar(4)?.count,
+			"▸ main      1 commit work doesn't have",
+		);
+		assert.equal(
+			editor.foldBar(8)?.count,
+			"▸ aside     1 ahead of main, 1 behind",
+		);
 		// A shut branch is one row: this branch's heading and two commits,
 		// an empty line, and a bar each for the main branch and the other two.
-		assert.equal(editor.screenRows().filter((row) => row.line <= editor.last).length, 7);
+		assert.equal(
+			editor.screenRows().filter((row) => row.line <= editor.last).length,
+			7,
+		);
 		// ]] and [[ go from heading to heading.
 		editor.feedKeys("]]");
 		assert.equal(editor.cursor.line, 4);
@@ -411,7 +525,10 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.equal(editor.cursor.line, 4);
 		editor.feedKeys("ggjh");
 		assert.deepEqual(shut(), [true, true, true, true, true]);
-		assert.equal(editor.foldBar(0)?.count, "▸ work      2 ahead of main, 1 behind");
+		assert.equal(
+			editor.foldBar(0)?.count,
+			"▸ work      2 ahead of main, 1 behind",
+		);
 		// The fold keys do the same.
 		editor.feedKeys("zo4jza");
 		assert.deepEqual(shut(), [false, false, true, true, true]);

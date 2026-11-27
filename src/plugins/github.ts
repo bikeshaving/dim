@@ -10,7 +10,15 @@
 //   :threads off    puts them away
 import {resolve} from "node:path";
 
-import type {Anchor, Between, Buffer, Dim, Mark, Plugged, Row} from "../plugin.ts";
+import type {
+	Anchor,
+	Between,
+	Buffer,
+	Dim,
+	Mark,
+	Plugged,
+	Row,
+} from "../plugin.ts";
 
 interface Thread {
 	path: string;
@@ -73,9 +81,20 @@ function wrap(text: string): string[] {
 function rowsOf({comments, resolved, outdated}: Thread): Row[] {
 	const rows: Row[] = [];
 	for (const [index, {author, body}] of comments.entries()) {
-		const said = index ? "" : [resolved && "resolved", outdated && "outdated"].filter(Boolean).join(", ");
+		const said = index
+			? ""
+			: [resolved && "resolved", outdated && "outdated"]
+				.filter(Boolean)
+				.join(", ");
 		const name = said ? `${author} (${said})` : author;
-		rows.push({text: `│ ${name}`, marks: [["faint", 0, 1], ["bold", 2, 2 + author.length], ["faint", 2 + author.length, 2 + name.length]]});
+		rows.push({
+			text: `│ ${name}`,
+			marks: [
+				["faint", 0, 1],
+				["bold", 2, 2 + author.length],
+				["faint", 2 + author.length, 2 + name.length],
+			],
+		});
 		for (const line of body.replaceAll("\r", "").split("\n").flatMap(wrap)) {
 			rows.push({text: `│ ${line}`, marks: [["faint", 0, 1]]});
 		}
@@ -85,19 +104,31 @@ function rowsOf({comments, resolved, outdated}: Thread): Row[] {
 
 export default (dim: Dim): Plugged => {
 	const gh = (...args: string[]): Promise<string> => dim.exec("gh", args);
-	const review = (): Review | undefined => dim.data.review as Review | undefined;
+	const review = (): Review | undefined => dim.data.review as Review |
+		undefined;
 
 	// Finds the threads on a buffer's file and holds each to its line.
 	const hold = (buffer: Buffer): void => {
 		const {root, threads} = review() ?? {root: "", threads: []};
-		const held = threads.filter((thread) => resolve(root, thread.path) === buffer.path);
-		buffer.data.held = held.map((thread): Held => ({anchor: buffer.anchor(thread.line), thread}));
+		const held = threads.filter(
+			(thread) => resolve(root, thread.path) === buffer.path,
+		);
+		buffer.data.held = held.map((thread): Held => ({
+			anchor: buffer.anchor(thread.line),
+			thread,
+		}));
 	};
 
 	return {
 		commands: {
 			async prs(search) {
-				const found = await gh("pr", "list", "--json", "number,title,author,isDraft,headRefName,updatedAt,reviewDecision", ...(search ? ["--search", search] : []));
+				const found = await gh(
+					"pr",
+					"list",
+					"--json",
+					"number,title,author,isDraft,headRefName,updatedAt,reviewDecision",
+					...(search ? ["--search", search] : []),
+				);
 				const prs = JSON.parse(found) as Array<{
 					number: number;
 					title: string;
@@ -121,13 +152,24 @@ export default (dim: Dim): Plugged => {
 					};
 					part("match", `#${pr.number}`.padStart(width + 1));
 					text += ` ${pr.title}  `;
-					const said = pr.isDraft ? "draft" : pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes asked" : "";
-					part("faint", [pr.author.login, pr.headRefName, said, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(", "));
+					const said = pr.isDraft
+						? "draft"
+						: pr.reviewDecision === "APPROVED"
+						? "approved"
+						: pr.reviewDecision === "CHANGES_REQUESTED" ? "changes asked" : "";
+					part(
+						"faint",
+						[pr.author.login, pr.headRefName, said, pr.updatedAt?.slice(0, 10)]
+							.filter(Boolean)
+							.join(", "),
+					);
 					return text;
 				});
 				const buffer = dim.page(PRS, lines.join("\n"), {tabular: true});
 				buffer.data.listed = {version: buffer.version, marks} satisfies Listed;
-				dim.say(`${prs.length} open pull request${prs.length === 1 ? "" : "s"}; Enter reviews one`);
+				dim.say(
+					`${prs.length} open pull request${prs.length === 1 ? "" : "s"}; Enter reviews one`,
+				);
 			},
 
 			// Its branch is checked out, and the branch it asks to join is
@@ -140,10 +182,20 @@ export default (dim: Dim): Plugged => {
 				}
 				// The branch replaces the files on disk.
 				if (dim.buffers().some((buffer) => buffer.modified)) {
-					dim.fail("Write or drop your changes before checking out a pull request");
+					dim.fail(
+						"Write or drop your changes before checking out a pull request",
+					);
 					return;
 				}
-				const base = (await gh("pr", "view", number, "--json", "baseRefName", "--jq", ".baseRefName")).trim();
+				const base = (await gh(
+					"pr",
+					"view",
+					number,
+					"--json",
+					"baseRefName",
+					"--jq",
+					".baseRefName",
+				)).trim();
 				await gh("pr", "checkout", number);
 				let from = `origin/${base}`;
 				try {
@@ -161,18 +213,35 @@ export default (dim: Dim): Plugged => {
 					dim.buffers().forEach(hold);
 					return;
 				}
-				const number = Number(await gh("pr", "view", "--json", "number", "--jq", ".number"));
-				const root = (await dim.exec("git", ["rev-parse", "--show-toplevel"])).trim();
-				const found = JSON.parse(await gh("api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${number}`, "-f", `query=${THREADS}`)) as {
-					data: {repository: {pullRequest: {reviewThreads: {nodes: Array<{
-						isResolved: boolean;
-						isOutdated: boolean;
-						path: string;
-						line: number | null;
-						originalLine: number | null;
-						comments: {nodes: Array<{author: {login: string} | null; body: string}>};
-					}>}}}};
-				};
+				const number = Number(
+					await gh("pr", "view", "--json", "number", "--jq", ".number"),
+				);
+				const root =
+					(await dim.exec("git", ["rev-parse", "--show-toplevel"])).trim();
+				const found = JSON.parse(
+					await gh(
+						"api",
+						"graphql",
+						"-F",
+						"owner={owner}",
+						"-F",
+						"name={repo}",
+						"-F",
+						`number=${number}`,
+						"-f",
+						`query=${THREADS}`,
+					),
+				) as {data: {repository: {pullRequest: {reviewThreads: {nodes: Array<{
+					isResolved: boolean;
+					isOutdated: boolean;
+					path: string;
+					line: number | null;
+					originalLine: number | null;
+					comments: {nodes: Array<{
+						author: {login: string} | null;
+						body: string;
+					}>;};
+				}>;};};};};};
 				const threads = found.data.repository.pullRequest.reviewThreads.nodes
 					.filter((thread) => arg === "all" || !thread.isResolved)
 					.map((thread): Thread => ({
@@ -180,7 +249,10 @@ export default (dim: Dim): Plugged => {
 						line: (thread.line ?? thread.originalLine ?? 1) - 1,
 						resolved: thread.isResolved,
 						outdated: thread.isOutdated,
-						comments: thread.comments.nodes.map((comment) => ({author: comment.author?.login ?? "ghost", body: comment.body})),
+						comments: thread.comments.nodes.map((comment) => ({
+							author: comment.author?.login ?? "ghost",
+							body: comment.body,
+						})),
 					}));
 				dim.data.review = {root, number, threads} satisfies Review;
 				dim.buffers().forEach(hold);
@@ -188,11 +260,14 @@ export default (dim: Dim): Plugged => {
 					dim.say(`#${number} has no ${arg === "all" ? "" : "open "}threads`);
 					return;
 				}
-				dim.list(arg ? `threads ${arg}` : "threads", threads.map((thread) => ({
-					path: resolve(root, thread.path),
-					line: thread.line,
-					label: `${thread.comments[0]?.author}: ${thread.comments[0]?.body.split("\n")[0]}`,
-				})));
+				dim.list(
+					arg ? `threads ${arg}` : "threads",
+					threads.map((thread) => ({
+						path: resolve(root, thread.path),
+						line: thread.line,
+						label: `${thread.comments[0]?.author}: ${thread.comments[0]?.body.split("\n")[0]}`,
+					})),
+				);
 			},
 		},
 
@@ -211,7 +286,9 @@ export default (dim: Dim): Plugged => {
 		},
 
 		marks(buffer) {
-			const listed = buffer.page === PRS ? (buffer.data.listed as Listed | undefined) : undefined;
+			const listed = buffer.page === PRS
+				? (buffer.data.listed as Listed | undefined)
+				: undefined;
 			return listed?.version === buffer.version ? listed.marks : undefined;
 		},
 
@@ -219,7 +296,10 @@ export default (dim: Dim): Plugged => {
 
 		rows(buffer): Between[] | undefined {
 			const held = buffer.data.held as Held[] | undefined;
-			return held?.map(({anchor, thread}) => ({line: anchor.line, below: rowsOf(thread)}));
+			return held?.map(({anchor, thread}) => ({
+				line: anchor.line,
+				below: rowsOf(thread),
+			}));
 		},
 
 		status: () => {

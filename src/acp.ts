@@ -7,29 +7,35 @@ export interface PermissionChoice {
 }
 
 export type AgentUpdate =
-	| {kind: "text"; text: string}
-	| {kind: "thought"; text: string}
-	| {kind: "tool"; id: string; title?: string; status?: string; path?: string}
-	| {kind: "plan"; entries: Array<{content: string; status: string}>};
+	{kind: "text"; text: string} |
+	{kind: "thought"; text: string} |
+	{kind: "tool"; id: string; title?: string; status?: string; path?: string} |
+	{kind: "plan"; entries: Array<{content: string; status: string}>};
 
 export interface AgentClient {
 	read(path: string): string | undefined;
 	write(path: string, content: string): void;
-	permit(title: string, choices: PermissionChoice[]): Promise<string | undefined>;
+	permit(title: string, choices: PermissionChoice[]): Promise<
+		string | undefined
+	>;
 	update(update: AgentUpdate): void;
 	exit(reason: string): void;
 }
 
 export type PromptPart =
-	| {type: "text"; text: string}
-	| {type: "resource_link"; uri: string; name: string};
+	{type: "text"; text: string} |
+	{type: "resource_link"; uri: string; name: string};
 
 const PROTOCOL_VERSION = 1;
 
 export class Agent {
 	private child: ChildProcess;
 	private nextId = 1;
-	private pending = new Map<number, {resolve: (value: unknown) => void; reject: (error: Error) => void}>();
+	private pending = new Map<
+		number,
+		{resolve: (value: unknown) => void; reject: (error: Error) => void}
+	>();
+
 	private input = "";
 	private session: Promise<string>;
 	private gone: string | undefined;
@@ -47,7 +53,10 @@ export class Agent {
 		this.child.on("exit", () => this.closed(`${name} stopped`));
 		this.session = this.request("initialize", {
 			protocolVersion: PROTOCOL_VERSION,
-			clientCapabilities: {fs: {readTextFile: true, writeTextFile: true}, terminal: false},
+			clientCapabilities: {
+				fs: {readTextFile: true, writeTextFile: true},
+				terminal: false,
+			},
 			clientInfo: {name: "dim", version: "0.0.0"},
 		}).then(() => this.request("session/new", {cwd, mcpServers: []}))
 			.then((result) => (result as {sessionId: string}).sessionId);
@@ -56,7 +65,11 @@ export class Agent {
 
 	async prompt(parts: PromptPart[]): Promise<string> {
 		const sessionId = await this.session;
-		const result = await this.request("session/prompt", {sessionId, prompt: parts}, false);
+		const result = await this.request(
+			"session/prompt",
+			{sessionId, prompt: parts},
+			false,
+		);
 		return (result as {stopReason?: string} | null)?.stopReason ?? "end_turn";
 	}
 
@@ -74,17 +87,23 @@ export class Agent {
 		this.child.kill();
 	}
 
-	private request(method: string, params: unknown, timed = true): Promise<unknown> {
+	private request(
+		method: string,
+		params: unknown,
+		timed = true,
+	): Promise<unknown> {
 		const id = this.nextId++;
 		return new Promise((resolve, reject) => {
 			if (this.gone) {
 				reject(new Error(this.gone));
 				return;
 			}
-			const timer = timed ? setTimeout(() => {
-				this.pending.delete(id);
-				reject(new Error(`The agent did not answer ${method}`));
-			}, 60000) : undefined;
+			const timer = timed
+				? setTimeout(() => {
+					this.pending.delete(id);
+					reject(new Error(`The agent did not answer ${method}`));
+				}, 60000)
+				: undefined;
 			timer?.unref();
 			this.pending.set(id, {
 				resolve(value) {
@@ -105,12 +124,16 @@ export class Agent {
 	}
 
 	private send(message: object): void {
-		this.child.stdin!.write(`${JSON.stringify({jsonrpc: "2.0", ...message})}\n`);
+		this.child.stdin!.write(
+			`${JSON.stringify({jsonrpc: "2.0", ...message})}\n`,
+		);
 	}
 
 	private receive(chunk: string): void {
 		this.input += chunk;
-		for (let end = this.input.indexOf("\n"); end >= 0; end = this.input.indexOf("\n")) {
+		for (let end = this.input.indexOf("\n");
+			end >= 0;
+			end = this.input.indexOf("\n")) {
 			const line = this.input.slice(0, end).trim();
 			this.input = this.input.slice(end + 1);
 			if (line) {
@@ -123,15 +146,19 @@ export class Agent {
 		}
 	}
 
-	private handle(message: {
-		id?: number;
-		method?: string;
-		params?: Record<string, unknown>;
-		result?: unknown;
-		error?: {message: string};
-	}): void {
+	private handle(
+		message: {
+			id?: number;
+			method?: string;
+			params?: Record<string, unknown>;
+			result?: unknown;
+			error?: {message: string};
+		},
+	): void {
 		if (message.method === "session/update") {
-			this.onUpdate(message.params?.update as Record<string, unknown> | undefined);
+			this.onUpdate(
+				message.params?.update as Record<string, unknown> | undefined,
+			);
 			return;
 		}
 		if (message.method !== undefined) {
@@ -152,8 +179,13 @@ export class Agent {
 		}
 	}
 
-	private async answer(id: number, method: string, params: Record<string, unknown>): Promise<void> {
-		const fail = (text: string): void => this.send({id, error: {code: -32603, message: text}});
+	private async answer(
+		id: number,
+		method: string,
+		params: Record<string, unknown>,
+	): Promise<void> {
+		const fail = (text: string): void =>
+			this.send({id, error: {code: -32603, message: text}});
 		try {
 			if (method === "fs/read_text_file") {
 				const text = this.client.read(String(params.path));
@@ -162,9 +194,14 @@ export class Agent {
 					return;
 				}
 				const line = typeof params.line === "number" ? params.line : undefined;
-				const limit = typeof params.limit === "number" ? params.limit : undefined;
+				const limit = typeof params.limit === "number"
+					? params.limit
+					: undefined;
 				const content = line || limit
-					? text.split("\n").slice((line ?? 1) - 1, limit ? (line ?? 1) - 1 + limit : undefined).join("\n")
+					? text
+						.split("\n")
+						.slice((line ?? 1) - 1, limit ? (line ?? 1) - 1 + limit : undefined)
+						.join("\n")
 					: text;
 				this.send({id, result: {content}});
 			} else if (method === "fs/write_text_file") {
@@ -172,18 +209,39 @@ export class Agent {
 				this.send({id, result: null});
 			} else if (method === "session/request_permission") {
 				const call = (params.toolCall ?? {}) as {title?: string};
-				const choices = ((params.options ?? []) as Array<{optionId: string; name: string; kind: string}>)
-					.map((option) => ({id: option.optionId, name: option.name, kind: option.kind}));
+				const choices = ((params.options ?? []) as Array<{
+					optionId: string;
+					name: string;
+					kind: string;
+				}>)
+					.map((option) => ({
+						id: option.optionId,
+						name: option.name,
+						kind: option.kind,
+					}));
 				let cancel: () => void = () => {};
 				const cancelled = new Promise<undefined>((done) => {
 					cancel = () => done(undefined);
 					this.asking.add(cancel);
 				});
-				const choice = await Promise.race([this.client.permit(call.title ?? "The agent wants to act", choices), cancelled]);
+				const choice = await Promise.race([
+					this.client.permit(call.title ?? "The agent wants to act", choices),
+					cancelled,
+				]);
 				this.asking.delete(cancel);
-				this.send({id, result: {outcome: choice ? {outcome: "selected", optionId: choice} : {outcome: "cancelled"}}});
+				this.send({
+					id,
+					result: {
+						outcome: choice
+							? {outcome: "selected", optionId: choice}
+							: {outcome: "cancelled"},
+					},
+				});
 			} else {
-				this.send({id, error: {code: -32601, message: `Dim doesn't support ${method}`}});
+				this.send({
+					id,
+					error: {code: -32601, message: `Dim doesn't support ${method}`},
+				});
 			}
 		} catch (error) {
 			fail((error as Error).message);
@@ -191,7 +249,8 @@ export class Agent {
 	}
 
 	private onUpdate(update: Record<string, unknown> | undefined): void {
-		const content = update?.content as {type?: string; text?: string} | undefined;
+		const content = update?.content as {type?: string; text?: string} |
+			undefined;
 		switch (update?.sessionUpdate) {
 			case "agent_message_chunk":
 				if (content?.type === "text" && content.text) {
@@ -205,7 +264,8 @@ export class Agent {
 				return;
 			case "tool_call":
 			case "tool_call_update": {
-				const locations = update.locations as Array<{path?: string}> | undefined;
+				const locations = update.locations as Array<{path?: string}> |
+					undefined;
 				this.client.update({
 					kind: "tool",
 					id: String(update.toolCallId),
@@ -218,7 +278,10 @@ export class Agent {
 			case "plan":
 				this.client.update({
 					kind: "plan",
-					entries: ((update.entries ?? []) as Array<{content: string; status: string}>)
+					entries: ((update.entries ?? []) as Array<{
+						content: string;
+						status: string;
+					}>)
 						.map((entry) => ({content: entry.content, status: entry.status})),
 				});
 				return;

@@ -8,7 +8,9 @@ type Class = abstract new (...args: never[]) => object;
 // the same name, and gives back the ones it moved. Only plain data and
 // those classes are looked inside.
 export function adopt(roots: object[], classes: Class[]): object[] {
-	const named = new Map(classes.map((each) => [each.name, each.prototype as object]));
+	const named = new Map(
+		classes.map((each) => [each.name, each.prototype as object]),
+	);
 	const seen = new Set<object>();
 	const moved: object[] = [];
 	const queue: unknown[] = [...roots];
@@ -18,7 +20,8 @@ export function adopt(roots: object[], classes: Class[]): object[] {
 			continue;
 		}
 		seen.add(value);
-		const proto = Object.getPrototypeOf(value) as {constructor?: {name?: string}} | null;
+		const proto =
+			Object.getPrototypeOf(value) as {constructor?: {name?: string}} | null;
 		const replacement = named.get(proto?.constructor?.name ?? "");
 		if (replacement && proto !== Object.prototype) {
 			Object.setPrototypeOf(value, replacement);
@@ -29,7 +32,9 @@ export function adopt(roots: object[], classes: Class[]): object[] {
 		} else if (value instanceof Set) {
 			queue.push(...value);
 			continue;
-		} else if (!Array.isArray(value) && proto !== null && proto !== Object.prototype) {
+		} else if (
+			!Array.isArray(value) && proto !== null && proto !== Object.prototype
+		) {
 			continue;
 		}
 		for (const each of Object.values(value)) {

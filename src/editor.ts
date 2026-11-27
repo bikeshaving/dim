@@ -13,16 +13,41 @@
 //   ex.ts        the commands typed after a colon
 //   plugin.ts    what a plugin is, and what it's given
 //   text.ts      words, characters, columns: questions about text alone
-import {basename, dirname, extname, isAbsolute, join, normalize, relative, resolve} from "node:path";
+import {
+	basename,
+	dirname,
+	extname,
+	isAbsolute,
+	join,
+	normalize,
+	relative,
+	resolve,
+} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
-import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
-import {commandNamed, commands as vimCommands, FILE_COMMANDS, own as ownCommands} from "./ex.ts";
+import {
+	Buffer,
+	BUFFER_FIELDS,
+	type BufferPlace,
+	type Ext,
+	nextRevision,
+	OPEN_ALL_LEVEL,
+} from "./buffer.ts";
+import {
+	commandNamed,
+	FILE_COMMANDS,
+	own as ownCommands,
+	commands as vimCommands,
+} from "./ex.ts";
 import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
 import type {SearchHit} from "./git.ts";
-import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
+import {
+	insert as insertKeys,
+	normal as normalKeys,
+	visual as visualKeys,
+} from "./keys.ts";
 import {
 	equalize,
 	insertWindow,
@@ -31,9 +56,30 @@ import {
 	shares,
 	type Split,
 } from "./layout.ts";
-import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
+import type {
+	CodeAction,
+	Completion,
+	Diagnostic,
+	FileEdit,
+	FormatOptions,
+	Location,
+	LocationKind,
+	SymbolEntry,
+	TextEdit,
+} from "./lsp.ts";
 import {motions as motionKeys} from "./motions.ts";
-import type {Between, Buffer as PluginBuffer, Dim, Folded, Mark, Note, Plugged, Plugin, Row, Sign} from "./plugin.ts";
+import type {
+	Between,
+	Dim,
+	Folded,
+	Mark,
+	Note,
+	Plugged,
+	Plugin,
+	Buffer as PluginBuffer,
+	Row,
+	Sign,
+} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
@@ -56,8 +102,8 @@ import {
 	movedOffset,
 	offsetOf,
 	PAIRS,
-	posAt,
 	type Pos,
+	posAt,
 	type ScreenRow,
 	spanWhitespace,
 	toggleCase,
@@ -66,16 +112,22 @@ import {
 	wrapText,
 } from "./text.ts";
 import {detectFiletype, FILETYPES} from "./syntax.ts";
-import {type Entry, FileTree, type FindOptions, TREE_KEYS, type TreeAction} from "./tree.ts";
+import {
+	type Entry,
+	FileTree,
+	type FindOptions,
+	TREE_KEYS,
+	type TreeAction,
+} from "./tree.ts";
 
 export type Mode =
-	| "normal"
-	| "insert"
-	| "replace"
-	| "visual"
-	| "visual-line"
-	| "visual-block"
-	| "cmdline";
+	"normal" |
+	"insert" |
+	"replace" |
+	"visual" |
+	"visual-line" |
+	"visual-block" |
+	"cmdline";
 
 export interface Host {
 	read(path: string): string | undefined;
@@ -89,18 +141,33 @@ export interface Host {
 	list?(path: string): Entry[];
 	isDirectory?(path: string): boolean;
 	cwd?(): string;
-	definition?(path: string, text: string, line: number, col: number, kind?: LocationKind): Promise<Location[]>;
-	rename?(path: string, text: string, line: number, col: number, name: string): Promise<FileEdit[]>;
-	format?(path: string, text: string, lines: [number, number] | undefined, options: FormatOptions): Promise<TextEdit[]>;
-	codeActions?(path: string, text: string, line: number, col: number): Promise<CodeAction[]>;
+	definition?(path: string, text: string, line: number, col: number, kind?: LocationKind): Promise<
+		Location[]
+	>;
+	rename?(path: string, text: string, line: number, col: number, name: string): Promise<
+		FileEdit[]
+	>;
+	format?(path: string, text: string, lines: [number, number] |
+		undefined, options: FormatOptions): Promise<TextEdit[]>;
+	codeActions?(path: string, text: string, line: number, col: number): Promise<
+		CodeAction[]
+	>;
 	hasLanguageServer?(path: string): boolean;
 	redraw?(): void;
 	listFiles?(): string[];
 	imageData?(path: string): string | undefined;
-	references?(path: string, text: string, line: number, col: number): Promise<Location[]>;
-	hover?(path: string, text: string, line: number, col: number): Promise<string | undefined>;
-	completion?(path: string, text: string, line: number, col: number): Promise<Completion[]>;
-	signature?(path: string, text: string, line: number, col: number): Promise<string | undefined>;
+	references?(path: string, text: string, line: number, col: number): Promise<
+		Location[]
+	>;
+	hover?(path: string, text: string, line: number, col: number): Promise<
+		string | undefined
+	>;
+	completion?(path: string, text: string, line: number, col: number): Promise<
+		Completion[]
+	>;
+	signature?(path: string, text: string, line: number, col: number): Promise<
+		string | undefined
+	>;
 	symbols?(path: string, text: string): Promise<SymbolEntry[]>;
 	startLanguageServer?(path: string, text: string): void;
 	textChanged?(path: string, text: () => string): void;
@@ -109,9 +176,17 @@ export interface Host {
 	// Making, moving and removing files, for the tree.
 	// What changes files on disk. A file that's deleted or written over is
 	// moved into the trash folder, where undoing finds it.
-	disk?: {mkdir(path: string): void; rename(from: string, to: string): void; copy(from: string, to: string): void; trash: string};
+	disk?: {
+		mkdir(path: string): void;
+		rename(from: string, to: string): void;
+		copy(from: string, to: string): void;
+		trash: string;
+	};
 	// Text Dim keeps between runs, by name: its session, and each file's history.
-	state?: {load(name: string): string | undefined; save(name: string, text: string): void};
+	state?: {
+		load(name: string): string | undefined;
+		save(name: string, text: string): void;
+	};
 	// Hands a URL or file to whatever the system opens it with.
 	openExternal?(target: string): void;
 	home?: string;
@@ -121,7 +196,10 @@ export interface Host {
 	// Runs a shell command to its end, with text on its input, and gives what it printed.
 	exec?(command: string, input?: string): {output: string; ok: boolean};
 	// Runs a program to its end without holding anything up.
-	run?(program: string, args: string[], input?: string): Promise<{output: string; ok: boolean}>;
+	run?(program: string, args: string[], input?: string): Promise<{
+		output: string;
+		ok: boolean;
+	}>;
 	search?(query: string, done: (hits: SearchHit[]) => void): () => void;
 }
 
@@ -170,11 +248,57 @@ export interface Options {
 const SEARCH_DELAY = 40;
 
 const FOLD_OPENING_MOTIONS = new Set([
-	"h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", " ", "0", "^", "$", "|", "w", "W", "b", "B", "e", "E", "ge", "gE",
-	"f", "F", "t", "T", ";", ",", "%", "n", "N", "*", "#", "'", "`", "{", "}", "[d", "]d", "[c", "]c",
+	"h",
+	"l",
+	"<Left>",
+	"<Right>",
+	"<BS>",
+	"<C-h>",
+	" ",
+	"0",
+	"^",
+	"$",
+	"|",
+	"w",
+	"W",
+	"b",
+	"B",
+	"e",
+	"E",
+	"ge",
+	"gE",
+	"f",
+	"F",
+	"t",
+	"T",
+	";",
+	",",
+	"%",
+	"n",
+	"N",
+	"*",
+	"#",
+	"'",
+	"`",
+	"{",
+	"}",
+	"[d",
+	"]d",
+	"[c",
+	"]c",
 ]);
 
-const MARKER_KEYS = new Set(["h", "l", "<Left>", "<Right>", "<BS>", "<C-h>", "0", "^", "<Home>"]);
+const MARKER_KEYS = new Set([
+	"h",
+	"l",
+	"<Left>",
+	"<Right>",
+	"<BS>",
+	"<C-h>",
+	"0",
+	"^",
+	"<Home>",
+]);
 
 const OPTION_NAMES: Record<string, keyof Options> = {
 	number: "number",
@@ -236,17 +360,84 @@ const OPTION_NAMES: Record<string, keyof Options> = {
 // Options other vims have that describe what Dim always does, or that have
 // nothing to act on here; a config that sets them loads without complaint.
 const INERT_OPTIONS = new Set([
-	"compatible", "cp", "backspace", "bs", "encoding", "enc", "fileencoding", "fenc", "ruler", "ru", "showcmd", "sc",
-	"showmode", "smd", "laststatus", "ls", "wildmenu", "wmnu", "mouse", "termguicolors", "tgc", "ttyfast", "tf",
-	"lazyredraw", "lz", "belloff", "bo", "visualbell", "vb", "errorbells", "eb", "swapfile", "swf", "backup", "bk",
-	"writebackup", "wb", "updatetime", "ut", "signcolumn", "scl", "autoread", "ar", "smartindent", "si", "smarttab", "sta",
-	"linebreak", "lbr", "showmatch", "sm", "background", "bg", "ttimeout", "ttimeoutlen", "ttm", "history", "hi",
+	"compatible",
+	"cp",
+	"backspace",
+	"bs",
+	"encoding",
+	"enc",
+	"fileencoding",
+	"fenc",
+	"ruler",
+	"ru",
+	"showcmd",
+	"sc",
+	"showmode",
+	"smd",
+	"laststatus",
+	"ls",
+	"wildmenu",
+	"wmnu",
+	"mouse",
+	"termguicolors",
+	"tgc",
+	"ttyfast",
+	"tf",
+	"lazyredraw",
+	"lz",
+	"belloff",
+	"bo",
+	"visualbell",
+	"vb",
+	"errorbells",
+	"eb",
+	"swapfile",
+	"swf",
+	"backup",
+	"bk",
+	"writebackup",
+	"wb",
+	"updatetime",
+	"ut",
+	"signcolumn",
+	"scl",
+	"autoread",
+	"ar",
+	"smartindent",
+	"si",
+	"smarttab",
+	"sta",
+	"linebreak",
+	"lbr",
+	"showmatch",
+	"sm",
+	"background",
+	"bg",
+	"ttimeout",
+	"ttimeoutlen",
+	"ttm",
+	"history",
+	"hi",
 ]);
 
 // The commands read before the tables are, for <Tab> on the command line.
 const OWN_COMMANDS = [
-	"oldfiles", "map", "nmap", "imap", "vmap", "nnoremap", "inoremap", "vnoremap", "unmap",
-	"abbreviate", "iabbrev", "cnext", "cprevious", "copen", "cclose", "clist",
+	"oldfiles",
+	"map",
+	"nmap",
+	"imap",
+	"vmap",
+	"nnoremap",
+	"inoremap",
+	"vnoremap",
+	"unmap",
+	"abbreviate",
+	"iabbrev",
+	"cnext",
+	"cprevious",
+	"copen",
+	"cclose",
+	"clist",
 ];
 
 // Words that go before a command and change nothing Dim does differently.
@@ -281,7 +472,12 @@ function surroundPair(ch: string): [string, string] | null {
 
 function globRegExp(glob: string): RegExp {
 	const parts = glob.split(",").map((part) =>
-		part.replace(/[.+^$()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\{([^}]*)\}/g, (_, list: string) => `(?:${list.replaceAll(";", "|")})`));
+		part
+			.replace(/[.+^$()|[\]\\]/g, "\\$&")
+			.replace(/\*/g, ".*")
+			.replace(/\?/g, ".")
+			.replace(/\{([^}]*)\}/g, (_, list: string) =>
+				`(?:${list.replaceAll(";", "|")})`));
 	return new RegExp(`(?:^|/)(?:${parts.join("|")})$`);
 }
 
@@ -350,23 +546,60 @@ function hashText(text: string): number {
 	}
 	return hash >>> 0;
 }
+
 const RECENT_BOOST = 6;
 
 const LINE_COMMENTS: Record<string, string> = {
-	python: "#", py: "#", sh: "#", bash: "#", zsh: "#", fish: "#", yaml: "#", yml: "#", toml: "#", rb: "#", pl: "#", r: "#",
-	conf: "#", ini: ";", lua: "--", sql: "--", hs: "--", vim: '"', tex: "%", erl: "%", clj: ";", lisp: ";", el: ";",
+	python: "#",
+	py: "#",
+	sh: "#",
+	bash: "#",
+	zsh: "#",
+	fish: "#",
+	yaml: "#",
+	yml: "#",
+	toml: "#",
+	rb: "#",
+	pl: "#",
+	r: "#",
+	conf: "#",
+	ini: ";",
+	lua: "--",
+	sql: "--",
+	hs: "--",
+	vim: '"',
+	tex: "%",
+	erl: "%",
+	clj: ";",
+	lisp: ";",
+	el: ";",
 };
 
 // How a line is commented out in a kind of file: what goes before it, and after.
-function commentMarks(filetype: string, filename: string | undefined): [string, string] {
-	const kind = filetype || extname(filename ?? "").slice(1).toLowerCase() || basename(filename ?? "").toLowerCase();
-	if (kind === "html" || kind === "markdown" || kind === "md" || kind === "xml" || kind === "svg" || kind === "vue") {
+function commentMarks(
+	filetype: string,
+	filename: string | undefined,
+): [string, string] {
+	const kind =
+		filetype ||
+		extname(filename ?? "").slice(1).toLowerCase() ||
+		basename(filename ?? "").toLowerCase();
+	if (
+		kind === "html" ||
+		kind === "markdown" ||
+		kind === "md" ||
+		kind === "xml" ||
+		kind === "svg" ||
+		kind === "vue"
+	) {
 		return ["<!--", "-->"];
 	}
 	if (kind === "css") {
 		return ["/*", "*/"];
 	}
-	const mark = LINE_COMMENTS[kind] ?? (/^(dockerfile|makefile|\.gitignore|\.env.*)$/.test(kind) ? "#" : "//");
+	const mark =
+		LINE_COMMENTS[kind] ??
+		(/^(dockerfile|makefile|\.gitignore|\.env.*)$/.test(kind) ? "#" : "//");
 	return [mark, ""];
 }
 
@@ -422,8 +655,8 @@ interface BlockSpan {
 }
 
 export type Range =
-	| {linewise: false; start: Pos; end: Pos}
-	| {linewise: true; from: number; to: number};
+	{linewise: false; start: Pos; end: Pos} |
+	{linewise: true; from: number; to: number};
 
 type MotionKind = "exclusive" | "inclusive" | "linewise";
 
@@ -463,13 +696,50 @@ const TREE = 0;
 
 // The keys that open a fold, and what each is to the tree on a folder
 // that's shut.
-const TREE_OPENERS: Record<string, string> = {"l": "zo", "<Right>": "zo", "zo": "zo", "za": "zo", "zA": "O", "zO": "O"};
+const TREE_OPENERS: Record<string, string> = {
+	l: "zo",
+	"<Right>": "zo",
+	zo: "zo",
+	za: "zo",
+	zA: "O",
+	zO: "O",
+};
 
 // The editor's keys that work in the tree besides those that move the
 // cursor and scroll: the fold keys that open and shut, and those that
 // select and copy.
-const TREE_NORMAL = new Set(["zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zm", "zM", "zr", "zR", "v", "V", "<C-v>", "gv", "Y"]);
-const TREE_VISUAL = new Set(["v", "V", "<C-v>", "gv", "o", "O", "y", "Y", "i", "a"]);
+const TREE_NORMAL = new Set([
+	"zo",
+	"zO",
+	"zc",
+	"zC",
+	"za",
+	"zA",
+	"zv",
+	"zx",
+	"zX",
+	"zm",
+	"zM",
+	"zr",
+	"zR",
+	"v",
+	"V",
+	"<C-v>",
+	"gv",
+	"Y",
+]);
+const TREE_VISUAL = new Set([
+	"v",
+	"V",
+	"<C-v>",
+	"gv",
+	"o",
+	"O",
+	"y",
+	"Y",
+	"i",
+	"a",
+]);
 
 const INCOMPLETE = Symbol("incomplete");
 // Thrown by a change to text that can't be changed, and caught where the
@@ -492,8 +762,8 @@ export class KeyReader {
 }
 
 export function parseKeys(text: string): string[] {
-	return (text.match(/<[A-Za-z0-9-]+>|<C-\]>|<C-\^>|[\s\S]/gu) ?? []).map((key) =>
-		key.toLowerCase() === "<lt>" ? "<" : key,
+	return (text.match(/<[A-Za-z0-9-]+>|<C-\]>|<C-\^>|[\s\S]/gu) ?? []).map(
+		(key) => key.toLowerCase() === "<lt>" ? "<" : key,
 	);
 }
 
@@ -543,8 +813,19 @@ export class Editor {
 	declare private groupVersions: Buffer["groupVersions"];
 	declare private changeOpen: Buffer["changeOpen"];
 	// Where :earlier and :later last left the text in its history.
-	travel: {log: LoggedEdit[]; length: number; index: number; end: number; time: number} | undefined;
-	changeList: Array<{path: string | undefined; line: number; col: number}> = [];
+	travel: {
+		log: LoggedEdit[];
+		length: number;
+		index: number;
+		end: number;
+		time: number;
+	} | undefined;
+
+	changeList: Array<{
+		path: string | undefined;
+		line: number;
+		col: number}> = [];
+
 	changeAt = 0;
 
 	// The pane in hand: where its cursor is and what part of the buffer it shows.
@@ -564,12 +845,19 @@ export class Editor {
 	want = 0;
 	private keepWant = false;
 	private scrolled = false;
-	jumps: Array<{path: string | undefined; page?: string; line: number; col: number}> = [];
+	jumps: Array<{
+		path: string | undefined;
+		page?: string;
+		line: number;
+		col: number;
+	}> = [];
+
 	jumpIndex = 0;
 	expanded: Array<{
 		from: {mode: Mode; anchor: Pos; cursor: Pos};
 		to: {anchor: Pos; cursor: Pos};
 	}> = [];
+
 	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
 	openFoldAtCursor = false;
 	private alternate: number | undefined;
@@ -581,7 +869,15 @@ export class Editor {
 	private windowCounter = 1;
 	windows: EditorWindow[] = [{id: 1, state: {}, buffer: this.buffer}];
 	private windowLayout: Layout = {window: 1};
-	tabs: Tab[] = [{windows: this.windows, layout: this.windowLayout, current: 1, previous: this.previous}];
+	tabs: Tab[] = [
+		{
+			windows: this.windows,
+			layout: this.windowLayout,
+			current: 1,
+			previous: this.previous,
+		},
+	];
+
 	tabIndex = 0;
 	private area = {width: 80, height: 24};
 	focus: Focus = "editor";
@@ -594,6 +890,7 @@ export class Editor {
 	private lastParse: {register?: string; count?: number; bodyStart: number} = {
 		bodyStart: 0,
 	};
+
 	// Whether a key is being read as Dim's own, a plugin having left it.
 	private own = false;
 	// Whether a plugin is changing the text, as it may even on a page.
@@ -607,7 +904,12 @@ export class Editor {
 	// The clipboard as last written or read, to tell when another program
 	// has put something new there.
 	private copied: string | undefined = undefined;
-	dot: {register?: string; count?: number; body: string[]; select?: VisualShape} | undefined;
+	dot: {
+		register?: string;
+		count?: number;
+		body: string[];
+		select?: VisualShape} | undefined;
+
 	private dotRecording: string[] | undefined;
 	dotReplaying = 0;
 	replaying = 0;
@@ -634,10 +936,25 @@ export class Editor {
 	private lastInserted = "";
 	replaced: Array<string | undefined> = [];
 	// Text typed at the top of a block is repeated down these lines.
-	private blockInsert: {from: number; to: number; column: number; append: boolean; start: Pos} | undefined;
+	private blockInsert: {
+		from: number;
+		to: number;
+		column: number;
+		append: boolean;
+		start: Pos;
+	} | undefined;
+
 	// The words on offer for what is being typed; index is which one is in
 	// the text, and one past the last means what was typed.
-	private completion: {line: number; start: number; end: number; prefix: string; items: Completion[]; index: number} | undefined;
+	private completion: {
+		line: number;
+		start: number;
+		end: number;
+		prefix: string;
+		items: Completion[];
+		index: number;
+	} | undefined;
+
 	private menuShown = false;
 	private completeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -646,10 +963,22 @@ export class Editor {
 	private cmdlineSelected = false;
 	private cmdlineRegister = false;
 	cmdlineCount: number | undefined;
-	private cmdComplete: {base: string; tail: string; items: string[]; index: number} | undefined;
+	private cmdComplete: {
+		base: string;
+		tail: string;
+		items: string[];
+		index: number;
+	} | undefined;
+
 	history: Record<string, string[]> = {":": [], "/": []};
 	private historyIndex = 0;
-	private searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} | undefined;
+	private searchOrigin: {
+		cursor: Pos;
+		top: number;
+		skip: number;
+		highlight: boolean;
+	} | undefined;
+
 	private incPattern: string | undefined;
 	private subConfirm: {
 		regexp: RegExp;
@@ -661,6 +990,7 @@ export class Editor {
 		count: number;
 		match?: RegExpExecArray;
 	} | undefined;
+
 	message: Message | undefined;
 	messageLog: string[] = [];
 
@@ -696,9 +1026,14 @@ export class Editor {
 		colorcolumn: 0,
 		autocomplete: false,
 	};
+
 	syntax = true;
 	leader = "\\";
-	private maps = new Map<string, Map<string, {keys: string[]; remap: boolean}>>();
+	private maps = new Map<
+		string,
+		Map<string, {keys: string[]; remap: boolean}>
+	>();
+
 	private mapKeys: string[] = [];
 	private mapDepth = 0;
 	private mapsOff = 0;
@@ -738,7 +1073,11 @@ export class Editor {
 	// Goes up whenever a plugin's answers may have changed.
 	private generation = 0;
 	private telling = false;
-	private noted: {generation: number; all: Map<string, Diagnostic[]>; files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>} | undefined;
+	private noted: {
+		generation: number;
+		all: Map<string, Diagnostic[]>;
+		files: Map<string, {reported: Diagnostic[]; all: Diagnostic[]}>;
+	} | undefined;
 
 	constructor(host: Host) {
 		this.host = host;
@@ -752,10 +1091,20 @@ export class Editor {
 			if (!saved) {
 				return;
 			}
-			this.history = {":": saved.history?.[":"] ?? [], "/": saved.history?.["/"] ?? []};
+			this.history = {
+				":": saved.history?.[":"] ?? [],
+				"/": saved.history?.["/"] ?? [],
+			};
 			this.recent = saved.recent ?? [];
-			this.lastPlaces = new Map((saved.places ?? []).map(([path, line, col]) => [path, [line, col]]));
-			this.fileMarks = new Map((saved.marks ?? []).map(([name, path, line, col]) => [name, {path, line, col}]));
+			this.lastPlaces = new Map(
+				(saved.places ?? []).map(([path, line, col]) => [path, [line, col]]),
+			);
+			this.fileMarks = new Map(
+				(saved.marks ?? []).map(([name, path, line, col]) => [
+					name,
+					{path, line, col},
+				]),
+			);
 		} catch {
 			// A session that won't read is started over.
 		}
@@ -779,12 +1128,25 @@ export class Editor {
 			}
 		}
 		try {
-			state.save("session", JSON.stringify({
-				history: {":": this.history[":"].slice(-200), "/": this.history["/"].slice(-200)},
-				recent: this.recent,
-				places: [...this.lastPlaces].slice(-300).map(([path, [line, col]]) => [path, line, col]),
-				marks: [...this.fileMarks].map(([name, mark]) => [name, mark.path, mark.line, mark.col]),
-			}));
+			state.save(
+				"session",
+				JSON.stringify({
+					history: {
+						":": this.history[":"].slice(-200),
+						"/": this.history["/"].slice(-200),
+					},
+					recent: this.recent,
+					places: [...this.lastPlaces]
+						.slice(-300)
+						.map(([path, [line, col]]) => [path, line, col]),
+					marks: [...this.fileMarks].map(([name, mark]) => [
+						name,
+						mark.path,
+						mark.line,
+						mark.col,
+					]),
+				}),
+			);
 		} catch {
 			// Nowhere to keep it; the session just isn't remembered.
 		}
@@ -804,13 +1166,18 @@ export class Editor {
 		}
 		const text = this.lines.join("\n");
 		try {
-			state.save(`undo/${encodeURIComponent(resolve(this.cwd(), path))}`, JSON.stringify({
-				length: text.length,
-				hash: hashText(text),
-				log: this.editLog.slice(-MAX_KEPT_EDITS).map((logged) => [logged.time, logged.edit.parts]),
-				undo: this.undoHistory.undoStack.slice(-MAX_KEPT_EDITS).map((edit) => edit.parts),
-				redo: this.undoHistory.redoStack.map((edit) => edit.parts),
-			}));
+			state.save(
+				`undo/${encodeURIComponent(resolve(this.cwd(), path))}`,
+				JSON.stringify({
+					length: text.length,
+					hash: hashText(text),
+					log: this.editLog.slice(-MAX_KEPT_EDITS)
+						.map((logged) => [logged.time, logged.edit.parts]),
+					undo: this.undoHistory.undoStack.slice(-MAX_KEPT_EDITS)
+						.map((edit) => edit.parts),
+					redo: this.undoHistory.redoStack.map((edit) => edit.parts),
+				}),
+			);
 		} catch {
 			// The history stays in memory only.
 		}
@@ -822,7 +1189,10 @@ export class Editor {
 			return;
 		}
 		try {
-			const saved = JSON.parse(state.load(`undo/${encodeURIComponent(resolve(this.cwd(), path))}`) ?? "null") as {
+			const saved = JSON.parse(
+				state.load(`undo/${encodeURIComponent(resolve(this.cwd(), path))}`) ??
+				"null",
+			) as {
 				length: number;
 				hash: number;
 				log: Array<[number, Array<string | number>]>;
@@ -830,10 +1200,15 @@ export class Editor {
 				redo: Array<Array<string | number>>;
 			} | null;
 			const text = this.lines.join("\n");
-			if (!saved || saved.length !== text.length || saved.hash !== hashText(text)) {
+			if (
+				!saved || saved.length !== text.length || saved.hash !== hashText(text)
+			) {
 				return;
 			}
-			this.editLog = saved.log.map(([time, parts]) => ({time, edit: new Edit(parts)}));
+			this.editLog = saved.log.map(([time, parts]) => ({
+				time,
+				edit: new Edit(parts),
+			}));
 			this.undoHistory.undoStack = saved.undo.map((parts) => new Edit(parts));
 			this.undoHistory.redoStack = saved.redo.map((parts) => new Edit(parts));
 		} catch {
@@ -845,14 +1220,20 @@ export class Editor {
 	private moveMarks(edit: Edit, before: string[]): void {
 		for (const [name, mark] of this.marks) {
 			if (mark.line < before.length) {
-				this.marks.set(name, posAt(this.lines, movedOffset(edit, offsetOf(before, mark))));
+				this.marks.set(
+					name,
+					posAt(this.lines, movedOffset(edit, offsetOf(before, mark))),
+				);
 			}
 		}
 		if (this.ext?.anchors.length) {
 			this.ext.anchors = this.ext.anchors.filter((kept) => {
 				const anchor = kept.deref();
 				if (anchor && anchor.line < before.length) {
-					anchor.line = posAt(this.lines, movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0}))).line;
+					anchor.line = posAt(
+						this.lines,
+						movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0})),
+					).line;
 				}
 				return anchor !== undefined;
 			});
@@ -877,7 +1258,9 @@ export class Editor {
 
 	openTree(dir?: string, fresh = false): void {
 		const list = this.host.list?.bind(this.host) ?? ((): Entry[] => []);
-		const root = dir ? resolve(this.cwd(), dir) : (this.tree?.root ?? this.cwd());
+		const root = dir
+			? resolve(this.cwd(), dir)
+			: (this.tree?.root ?? this.cwd());
 		if (!this.tree || fresh) {
 			this.tree = new FileTree(root, list);
 		} else if (dir) {
@@ -917,10 +1300,30 @@ export class Editor {
 			buffer.page = "Tree";
 			buffer.tabular = true;
 			const at = {line: 0, col: 0};
-			this.treeWindow = {id: TREE, buffer, state: {
-				cursor: at, anchor: at, top: 0, left: 0, width: 30, height: 20, paneHeight: 20, lead: 0, want: 0, keepWant: false,
-				scrolled: false, skip: 0, jumps: [], jumpIndex: 0, expanded: [], lastVisual: undefined, openFoldAtCursor: false, alternate: undefined,
-			}};
+			this.treeWindow = {
+				id: TREE,
+				buffer,
+				state: {
+					cursor: at,
+					anchor: at,
+					top: 0,
+					left: 0,
+					width: 30,
+					height: 20,
+					paneHeight: 20,
+					lead: 0,
+					want: 0,
+					keepWant: false,
+					scrolled: false,
+					skip: 0,
+					jumps: [],
+					jumpIndex: 0,
+					expanded: [],
+					lastVisual: undefined,
+					openFoldAtCursor: false,
+					alternate: undefined,
+				},
+			};
 		}
 		return this.treeWindow;
 	}
@@ -933,15 +1336,28 @@ export class Editor {
 		if (this.treeDrawn !== tree.rows) {
 			this.treeDrawn = tree.rows;
 			const text = tree.rows.map((row) => tree.rowText(row).text);
-			if (text.length !== this.lines.length || text.some((row, line) => row !== this.lines[line])) {
+			if (
+				text.length !== this.lines.length ||
+				text.some((row, line) => row !== this.lines[line])
+			) {
 				this.load(text.join("\n"));
 			}
 		}
 		if (this.cursor.line !== tree.cursor) {
 			const line = Math.max(0, Math.min(this.last, tree.cursor));
 			const row = tree.rows[line];
-			this.cursor = {line, col: Math.min(row ? tree.rowText(row).name : 0, Math.max(0, this.lines[line].length - 1))};
-			this.want = displayCol(this.lines[line], this.cursor.col, this.options.tabstop);
+			this.cursor = {
+				line,
+				col: Math.min(
+					row ? tree.rowText(row).name : 0,
+					Math.max(0, this.lines[line].length - 1),
+				),
+			};
+			this.want = displayCol(
+				this.lines[line],
+				this.cursor.col,
+				this.options.tabstop,
+			);
 		}
 		this.clampCursor();
 	}
@@ -954,7 +1370,10 @@ export class Editor {
 			this.drawTree();
 			this.settleFolds();
 			const result = run();
-			tree.cursor = Math.max(0, Math.min(tree.rows.length - 1, this.cursor.line));
+			tree.cursor = Math.max(
+				0,
+				Math.min(tree.rows.length - 1, this.cursor.line),
+			);
 			return result;
 		});
 	}
@@ -1000,7 +1419,12 @@ export class Editor {
 	// row's end.
 	treeCount(line: number): string {
 		const row = this.tree?.rows[line];
-		const lines = row?.kind === "node" && !row.node.directory && row.node.line === undefined ? this.host.lineCount?.(row.node.path) : undefined;
+		const lines =
+			row?.kind === "node" &&
+			!row.node.directory &&
+			row.node.line === undefined
+				? this.host.lineCount?.(row.node.path)
+				: undefined;
 		return lines === undefined ? "" : String(lines);
 	}
 
@@ -1019,10 +1443,12 @@ export class Editor {
 	// Where the tree's window is in its rows: the first one shown, and
 	// the cursor's column.
 	treeView(): {top: number; col: number} {
-		return this.tree ? this.inTree(() => {
-			this.fixView();
-			return {top: this.top, col: this.cursor.col};
-		}) : {top: 0, col: 0};
+		return this.tree
+			? this.inTree(() => {
+				this.fixView();
+				return {top: this.top, col: this.cursor.col};
+			})
+			: {top: 0, col: 0};
 	}
 
 	clickTree(row: number, column: number, detail: number): void {
@@ -1063,7 +1489,12 @@ export class Editor {
 			this.dropSelection();
 		}
 		const selecting = this.selecting;
-		if (!waiting && !selecting && !tree.typing && (key === "<C-s>" || key === "<C-t>" || key === "<C-q>")) {
+		if (
+			!waiting &&
+			!selecting &&
+			!tree.typing &&
+			(key === "<C-s>" || key === "<C-t>" || key === "<C-q>")
+		) {
 			this.focusPane("editor");
 			this.feed(key);
 			return;
@@ -1072,7 +1503,12 @@ export class Editor {
 		let action: TreeAction | undefined;
 		if (tree.typing) {
 			action = tree.findKey(key);
-		} else if (!waiting && !selecting && (key === "<Esc>" || key === "<C-c>") && tree.finder) {
+		} else if (
+			!waiting &&
+			!selecting &&
+			(key === "<Esc>" || key === "<C-c>") &&
+			tree.finder
+		) {
 			tree.stopFind();
 			action = {type: "stop-find"};
 		} else {
@@ -1087,7 +1523,8 @@ export class Editor {
 				this.settleFolds();
 				// A fold that was shut is a folder shut: its rows go, and are
 				// read again when it's next opened.
-				const shut = this.folds.list.filter((fold) => fold.closed).map((fold) => fold.from);
+				const shut = this.folds.list.filter((fold) => fold.closed)
+					.map((fold) => fold.from);
 				if (shut.length) {
 					tree.cursor = this.cursor.line;
 					tree.close(shut);
@@ -1121,8 +1558,18 @@ export class Editor {
 						this.split(action.split);
 					}
 					this.setJump();
-					if (this.goTo(this.displayPath(action.path), action.line, action.col ?? 0)) {
-						this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+					if (
+						this.goTo(
+							this.displayPath(action.path),
+							action.line,
+							action.col ?? 0,
+						)
+					) {
+						this.want = displayCol(
+							this.lines[this.cursor.line],
+							this.cursor.col,
+							this.options.tabstop,
+						);
 					}
 					this.foundFile(action.path);
 					if (action.stay && this.treeOpen) {
@@ -1163,7 +1610,9 @@ export class Editor {
 				this.show(this.currentWindow);
 				let first: number | undefined;
 				for (const path of paths) {
-					if (first === undefined && this.untouched && this.windows.length === 1) {
+					if (
+						first === undefined && this.untouched && this.windows.length === 1
+					) {
 						this.edit(this.displayPath(path), false);
 					} else {
 						this.newTab(this.displayPath(path));
@@ -1172,7 +1621,11 @@ export class Editor {
 				}
 				this.goTab(first!);
 				this.foundFile(paths[0]);
-				this.info(paths.length === 1 ? `"${this.displayPath(paths[0])}"` : `${paths.length} files opened, each in a tab (gt goes to the next)`);
+				this.info(
+					paths.length === 1
+						? `"${this.displayPath(paths[0])}"`
+						: `${paths.length} files opened, each in a tab (gt goes to the next)`,
+				);
 				return;
 			}
 			case "find":
@@ -1216,18 +1669,26 @@ export class Editor {
 				return;
 			case "menu": {
 				// The command line, filled in, is the question: Enter does it.
-				const name = (path: string): string => this.displayPath(path).replaceAll(" ", "\\ ");
+				const name = (path: string): string =>
+					this.displayPath(path).replaceAll(" ", "\\ ");
 				const paths = action.paths.map(name);
 				if (!paths.length) {
 					this.error("No files selected");
 					return;
 				}
 				const [path] = paths;
-				const dir = action.directory ? `${path}/` : path.slice(0, path.length - basename(path).length);
+				const dir = action.directory
+					? `${path}/`
+					: path.slice(0, path.length - basename(path).length);
 				// Several go into a folder, which the line ends with.
-				this.startCmdline(":", action.key === "a" ? `treeadd ${dir === "./" ? "" : dir}`
-					: action.key === "d" ? `treedelete ${paths.join(" ")}`
-					: `tree${action.key === "m" ? "move" : "copy"} ${paths.join(" ")} ${paths.length > 1 ? dir || "./" : path}`);
+				this.startCmdline(
+					":",
+					action.key === "a"
+						? `treeadd ${dir === "./" ? "" : dir}`
+						: action.key === "d"
+? `treedelete ${paths.join(" ")}`
+					: `tree${action.key === "m" ? "move" : "copy"} ${paths.join(" ")} ${paths.length > 1 ? dir || "./" : path}`,
+				);
 				return;
 			}
 			case "undo":
@@ -1270,7 +1731,10 @@ export class Editor {
 		this.saveWindow();
 		for (const buffer of this.buffers) {
 			const name = buffer.filename;
-			if (typeof name === "string" && (name === from || name.startsWith(`${from}/`))) {
+			if (
+				typeof name === "string" &&
+				(name === from || name.startsWith(`${from}/`))
+			) {
 				buffer.filename = to + name.slice(from.length);
 			}
 		}
@@ -1279,7 +1743,11 @@ export class Editor {
 
 	// A place in the trash for a file or folder.
 	private trashFor(path: string): string {
-		return join(this.host.disk!.trash, `${Date.now()}-${++this.trashed}`, basename(path));
+		return join(
+			this.host.disk!.trash,
+			`${Date.now()}-${++this.trashed}`,
+			basename(path),
+		);
 	}
 
 	moveFile(from: string, to: string): void {
@@ -1300,7 +1768,9 @@ export class Editor {
 	undoFiles(redo: boolean): void {
 		const steps = (redo ? this.fileRedo : this.fileUndo)?.pop();
 		if (!steps || !this.host.disk) {
-			this.info(redo ? "Nothing to redo in the files" : "Nothing to undo in the files");
+			this.info(
+				redo ? "Nothing to redo in the files" : "Nothing to undo in the files",
+			);
 			return;
 		}
 		const back: Array<[string, string]> = [];
@@ -1316,8 +1786,14 @@ export class Editor {
 			((redo ? this.fileUndo : this.fileRedo) ?? []).push(back);
 		}
 		this.treeCommand("treerefresh", "");
-		const shown = steps.map(([, to]) => to).filter((path) => !path.startsWith(this.host.disk!.trash));
-		this.info(redo ? "Redid the last change to the files" : "Undid the last change to the files (Ctrl-r redoes)");
+		const shown = steps
+			.map(([, to]) => to)
+			.filter((path) => !path.startsWith(this.host.disk!.trash));
+		this.info(
+			redo
+				? "Redid the last change to the files"
+				: "Undid the last change to the files (Ctrl-r redoes)",
+		);
 		if (shown.length) {
 			this.tree?.reveal(resolve(this.cwd(), shown[0]));
 		}
@@ -1362,7 +1838,11 @@ export class Editor {
 
 	openTerminal(command?: string): void {
 		const shell = this.host.shell ?? "/bin/sh";
-		this.terminal = {command: command?.trim() || shell, run: ++this.terminalRuns, open: true};
+		this.terminal = {
+			command: command?.trim() || shell,
+			run: ++this.terminalRuns,
+			open: true,
+		};
 		this.focusPane("terminal");
 	}
 
@@ -1417,15 +1897,31 @@ export class Editor {
 	windowRects(width: number, height: number): WindowRect[] {
 		this.area = {width, height};
 		const out: WindowRect[] = [];
-		const place = (node: Layout, x: number, y: number, w: number, h: number): void => {
+		const place = (
+			node: Layout,
+			x: number,
+			y: number,
+			w: number,
+			h: number,
+		): void => {
 			if ("window" in node) {
-				out.push({id: node.window, x, y, width: Math.max(1, w), height: Math.max(1, h)});
+				out.push({
+					id: node.window,
+					x,
+					y,
+					width: Math.max(1, w),
+					height: Math.max(1, h),
+				});
 				return;
 			}
 			const count = node.children.length;
 			const row = node.split === "row";
 			node.room = Math.max(count, (row ? w - (count - 1) : h));
-			const sizes = shares(node.weights ?? node.children.map(() => 1), node.room, row ? 1 : 2);
+			const sizes = shares(
+				node.weights ?? node.children.map(() => 1),
+				node.room,
+				row ? 1 : 2,
+			);
 			let at = row ? x : y;
 			node.children.forEach((child, index) => {
 				const size = sizes[index];
@@ -1468,7 +1964,10 @@ export class Editor {
 		const room = node.room ?? 1;
 		const min = split === "row" ? 1 : 2;
 		const sizes = shares(node.weights ?? node.children.map(() => 1), room, min);
-		const want = Math.max(min, Math.min(Math.round(size), room - min * (sizes.length - 1)));
+		const want = Math.max(
+			min,
+			Math.min(Math.round(size), room - min * (sizes.length - 1)),
+		);
 		let delta = want - sizes[index];
 		sizes[index] = want;
 		const others = [
@@ -1487,7 +1986,10 @@ export class Editor {
 		node.weights = sizes;
 	}
 
-	private edge(id: number, side: "left" | "bottom"): {node: Split; index: number} | undefined {
+	private edge(
+		id: number,
+		side: "left" | "bottom",
+	): {node: Split; index: number} | undefined {
 		const split = side === "left" ? "row" : "column";
 		let found: {node: Split; index: number} | undefined;
 		const walk = (node: Layout): boolean => {
@@ -1497,7 +1999,12 @@ export class Editor {
 			for (let index = 0; index < node.children.length; index++) {
 				if (walk(node.children[index])) {
 					const before = side === "left" ? index - 1 : index;
-					if (!found && node.split === split && before >= 0 && before < node.children.length - 1) {
+					if (
+						!found &&
+						node.split === split &&
+						before >= 0 &&
+						before < node.children.length - 1
+					) {
 						found = {node, index: before};
 					}
 					return true;
@@ -1521,8 +2028,15 @@ export class Editor {
 		}
 		const {node, index} = found;
 		const min = node.split === "row" ? 1 : 2;
-		const sizes = shares(node.weights ?? node.children.map(() => 1), node.room ?? 1, min);
-		const delta = Math.max(min - sizes[index], Math.min(sizes[index + 1] - min, Math.round(by)));
+		const sizes = shares(
+			node.weights ?? node.children.map(() => 1),
+			node.room ?? 1,
+			min,
+		);
+		const delta = Math.max(
+			min - sizes[index],
+			Math.min(sizes[index + 1] - min, Math.round(by)),
+		);
 		sizes[index] += delta;
 		sizes[index + 1] -= delta;
 		node.weights = sizes;
@@ -1540,7 +2054,8 @@ export class Editor {
 		if (this.terminalFocused && axis === "height") {
 			return this.terminalShownRows;
 		}
-		const rect = this.windowRects(this.area.width, this.area.height).find((each) => each.id === this.currentWindow);
+		const rect = this.windowRects(this.area.width, this.area.height)
+			.find((each) => each.id === this.currentWindow);
 		return rect ? rect[axis] : 0;
 	}
 
@@ -1563,7 +2078,9 @@ export class Editor {
 	// The series the buffer in hand is part of, if it's in one.
 	get seriesHere(): string[] {
 		const name = this.filename ?? this.page;
-		return (name !== undefined && [...this.everySeries.values()].find((series) => series.includes(name))) || [];
+		return (name !== undefined &&
+			[...this.everySeries.values()].find((series) => series.includes(name))) ||
+			[];
 	}
 
 	focusWindow(id: number): void {
@@ -1619,14 +2136,19 @@ export class Editor {
 				delete live[name];
 			}
 		}
-		for (const each of new Set([...this.buffers, ...this.allWindows().map((window) => window.buffer)])) {
+		for (const each of new Set([
+			...this.buffers,
+			...this.allWindows().map((window) => window.buffer),
+		])) {
 			Object.setPrototypeOf(each, Buffer.prototype);
 		}
 		this.buffer = buffer;
 	}
 
 	private windowById(id: number): EditorWindow {
-		return id === TREE ? this.treePane() : this.windows.find((window) => window.id === id)!;
+		return id === TREE
+			? this.treePane()
+			: this.windows.find((window) => window.id === id)!;
 	}
 
 	saveWindow(): void {
@@ -1656,21 +2178,24 @@ export class Editor {
 	}
 
 	private allWindows(): EditorWindow[] {
-		return this.tabs.flatMap((tab, index) => (index === this.tabIndex ? this.windows : tab.windows));
+		return this.tabs.flatMap((tab, index) =>
+			(index === this.tabIndex ? this.windows : tab.windows));
 	}
 
 	bufferShared(): boolean {
 		const {buffer} = this.windowById(this.shown);
-		return this.allWindows().some((window) => window.id !== this.shown && window.buffer === buffer);
+		return this.allWindows()
+			.some((window) => window.id !== this.shown && window.buffer === buffer);
 	}
 
 	private bufferFor(path: string): Buffer | undefined {
 		const {buffer} = this.windowById(this.shown);
 		const full = resolve(this.cwd(), path);
-		return this.buffers.find((other) =>
-			other !== buffer &&
+		return this.buffers.find(
+			(other) =>
+				other !== buffer &&
 			typeof other.filename === "string" &&
-			resolve(this.cwd(), other.filename) === full
+			resolve(this.cwd(), other.filename) === full,
 		);
 	}
 
@@ -1681,7 +2206,11 @@ export class Editor {
 		if (old === buffer) {
 			return;
 		}
-		old.place = {cursor: {...this.cursor}, top: this.top, left: this.left} satisfies BufferPlace;
+		old.place = {
+			cursor: {...this.cursor},
+			top: this.top,
+			left: this.left,
+		} satisfies BufferPlace;
 		window.buffer = buffer;
 		this.buffer = buffer;
 		const place = buffer.place as BufferPlace | undefined;
@@ -1702,8 +2231,13 @@ export class Editor {
 	prune(): void {
 		this.saveWindow();
 		const shown = new Set(this.allWindows().map((window) => window.buffer));
-		this.buffers = this.buffers.filter((buffer) =>
-			shown.has(buffer) || buffer.page !== undefined || buffer.filename !== undefined || buffer.version !== buffer.savedVersion);
+		this.buffers = this.buffers.filter(
+			(buffer) =>
+				shown.has(buffer) ||
+			buffer.page !== undefined ||
+			buffer.filename !== undefined ||
+			buffer.version !== buffer.savedVersion,
+		);
 	}
 
 	private withBuffer<T>(buffer: Buffer, run: () => T): T {
@@ -1731,11 +2265,13 @@ export class Editor {
 	}
 
 	get displayName(): string {
-		return this.filename ?? (this.page !== undefined ? `[${this.page}]` : "[No Name]");
+		return this.filename ??
+			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
 	}
 
 	bufferName(buffer: Buffer): string {
-		return (buffer.filename as string | undefined) ?? (buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
+		return (buffer.filename as string | undefined) ??
+			(buffer.page !== undefined ? `[${buffer.page as string}]` : "[No Name]");
 	}
 
 	private bufferByNumber(number: number | undefined): Buffer | undefined {
@@ -1762,9 +2298,15 @@ export class Editor {
 			return this.windowById(this.shown).buffer;
 		}
 		const full = resolve(this.cwd(), arg);
-		const named = this.buffers.filter((buffer) => typeof buffer.filename === "string");
-		const exact = named.filter((buffer) => resolve(this.cwd(), buffer.filename as string) === full);
-		const matches = exact.length ? exact : named.filter((buffer) => (buffer.filename as string).includes(arg));
+		const named = this.buffers.filter(
+			(buffer) => typeof buffer.filename === "string",
+		);
+		const exact = named.filter(
+			(buffer) => resolve(this.cwd(), buffer.filename as string) === full,
+		);
+		const matches = exact.length
+			? exact
+			: named.filter((buffer) => (buffer.filename as string).includes(arg));
 		if (matches.length > 1) {
 			this.error(`E93: More than one match for ${arg}`);
 			return undefined;
@@ -1780,7 +2322,9 @@ export class Editor {
 		if (buffer === this.windowById(this.shown).buffer) {
 			return true;
 		}
-		if (!bang && !this.options.hidden && this.modified && !this.bufferShared()) {
+		if (
+			!bang && !this.options.hidden && this.modified && !this.bufferShared()
+		) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
@@ -1794,23 +2338,30 @@ export class Editor {
 		this.saveWindow();
 		const at = this.buffers.indexOf(this.windowById(this.shown).buffer);
 		const count = this.buffers.length;
-		this.switchBuffer(this.buffers[(((at + by) % count) + count) % count], bang);
+		this.switchBuffer(
+			this.buffers[(((at + by) % count) + count) % count],
+			bang,
+		);
 	}
 
 	deleteBuffer(arg: string, bang: boolean): void {
-		const buffer = arg ? this.findBuffer(arg) : this.windowById(this.shown).buffer;
+		const buffer = arg
+			? this.findBuffer(arg)
+			: this.windowById(this.shown).buffer;
 		if (!buffer) {
 			return;
 		}
 		this.saveWindow();
 		if (!bang && this.bufferChanged(buffer)) {
-			this.error(`E89: No write since last change for buffer ${buffer.number} (add ! to override)`);
+			this.error(
+				`E89: No write since last change for buffer ${buffer.number} (add ! to override)`,
+			);
 			return;
 		}
 		const rest = this.buffers.filter((other) => other !== buffer);
-		const replacement = this.bufferByNumber(this.alternate) !== buffer && this.bufferByNumber(this.alternate)
-			|| rest.at(-1)
-			|| this.blankBuffer();
+		const replacement =
+			this.bufferByNumber(this.alternate) !== buffer &&
+			this.bufferByNumber(this.alternate) || rest.at(-1) || this.blankBuffer();
 		this.buffers = this.buffers.filter((other) => other !== buffer);
 		for (const window of this.allWindows()) {
 			if (window.buffer === buffer && window.id !== this.shown) {
@@ -1828,7 +2379,14 @@ export class Editor {
 		}
 	}
 
-	bufferList(): Array<{number: number; name: string; modified: boolean; current: boolean; alternate: boolean; shown: boolean}> {
+	bufferList(): Array<{
+		number: number;
+		name: string;
+		modified: boolean;
+		current: boolean;
+		alternate: boolean;
+		shown: boolean;
+	}> {
 		this.saveWindow();
 		const current = this.windowById(this.shown).buffer;
 		const shown = new Set(this.allWindows().map((window) => window.buffer));
@@ -1852,14 +2410,18 @@ export class Editor {
 
 	openBufferPicker(query = ""): void {
 		this.saveWindow();
-		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
+		const current = this.filename === undefined
+			? undefined
+			: resolve(this.cwd(), this.filename);
 		const rank = new Map(this.recent.map((path, index) => [path, index]));
 		const items = this.buffers
 			.filter((buffer) => typeof buffer.filename === "string")
 			.map((buffer, index) => {
 				const path = buffer.filename as string;
 				const full = resolve(this.cwd(), path);
-				const order = full === current ? Infinity : rank.get(full) ?? MAX_RECENT + index;
+				const order = full === current
+					? Infinity
+					: rank.get(full) ?? MAX_RECENT + index;
 				return {item: {label: path, path}, order};
 			});
 		items.sort((a, b) => a.order - b.order);
@@ -1874,7 +2436,11 @@ export class Editor {
 		this.saveWindow();
 		return this.tabs.map((tab, index) => {
 			const windows = index === this.tabIndex ? this.windows : tab.windows;
-			const current = windows.find((window) => window.id === (index === this.tabIndex ? this.currentWindow : tab.current)) ?? windows[0];
+			const current =
+				windows.find(
+					(window) => window.id ===
+						(index === this.tabIndex ? this.currentWindow : tab.current),
+				) ?? windows[0];
 			const name = current.buffer.filename as string | undefined;
 			return {
 				name: name === undefined ? "[No Name]" : name.split("/").at(-1) || name,
@@ -1886,7 +2452,12 @@ export class Editor {
 
 	stashTab(): void {
 		this.saveWindow();
-		this.tabs[this.tabIndex] = {windows: this.windows, layout: this.windowLayout, current: this.currentWindow, previous: this.previous};
+		this.tabs[this.tabIndex] = {
+			windows: this.windows,
+			layout: this.windowLayout,
+			current: this.currentWindow,
+			previous: this.previous,
+		};
 	}
 
 	private loadTab(index: number): void {
@@ -1922,9 +2493,27 @@ export class Editor {
 			const from = this.windowById(this.currentWindow);
 			const id = ++this.windowCounter;
 			const start = {line: 0, col: 0};
-			window = {id, state: {...from.state, cursor: start, anchor: start, top: 0, left: 0, jumps: [], expanded: [], alternate: undefined}, buffer: this.blankBuffer()};
+			window = {
+				id,
+				state: {
+					...from.state,
+					cursor: start,
+					anchor: start,
+					top: 0,
+					left: 0,
+					jumps: [],
+					expanded: [],
+					alternate: undefined,
+				},
+				buffer: this.blankBuffer(),
+			};
 		}
-		this.tabs.splice(this.tabIndex + 1, 0, {windows: [window], layout: {window: window.id}, current: window.id, previous: {focus: "editor", window: window.id}});
+		this.tabs.splice(this.tabIndex + 1, 0, {
+			windows: [window],
+			layout: {window: window.id},
+			current: window.id,
+			previous: {focus: "editor", window: window.id},
+		});
 		this.loadTab(this.tabIndex + 1);
 		if (path) {
 			this.edit(path, false);
@@ -1953,9 +2542,20 @@ export class Editor {
 
 	tabUnsaved(index: number): boolean {
 		this.saveWindow();
-		const windows = index === this.tabIndex ? this.windows : this.tabs[index].windows;
-		const elsewhere = new Set(this.tabs.flatMap((tab, other) => (other === index ? [] : other === this.tabIndex ? this.windows : tab.windows)).map((window) => window.buffer));
-		return windows.some((window) => this.bufferChanged(window.buffer) && !elsewhere.has(window.buffer));
+		const windows = index === this.tabIndex
+			? this.windows
+			: this.tabs[index].windows;
+		const elsewhere = new Set(
+			this.tabs.flatMap((tab, other) =>
+				(other === index
+					? []
+					: other === this.tabIndex ? this.windows : tab.windows))
+				.map((window) => window.buffer),
+		);
+		return windows.some(
+			(window) => this.bufferChanged(window.buffer) &&
+				!elsewhere.has(window.buffer),
+		);
 	}
 
 	closeTab(force: boolean): boolean {
@@ -1990,7 +2590,8 @@ export class Editor {
 	}
 
 	split(direction: "row" | "column", path?: string, empty = false): void {
-		const here = this.windowRects(this.area.width, this.area.height).find((rect) => rect.id === this.currentWindow);
+		const here = this.windowRects(this.area.width, this.area.height)
+			.find((rect) => rect.id === this.currentWindow);
 		if (here && (direction === "row" ? here.width < 3 : here.height < 4)) {
 			this.error("E36: Not enough room");
 			return;
@@ -2000,11 +2601,38 @@ export class Editor {
 		const from = this.windowById(this.currentWindow);
 		const id = ++this.windowCounter;
 		const state = empty
-			? {...from.state, cursor: {line: 0, col: 0}, anchor: {line: 0, col: 0}, top: 0, left: 0, jumps: this.jumps.slice(), expanded: [], alternate: undefined}
-			: {...from.state, cursor: {...this.cursor}, anchor: {...this.anchor}, jumps: this.jumps.slice(), expanded: this.expanded.slice()};
-		this.windows.push({id, state, buffer: empty ? this.blankBuffer() : from.buffer});
-		const after = direction === "row" ? this.options.splitright : this.options.splitbelow;
-		this.windowLayout = insertWindow(this.windowLayout, this.currentWindow, id, direction, after);
+			? {
+				...from.state,
+				cursor: {line: 0, col: 0},
+				anchor: {line: 0, col: 0},
+				top: 0,
+				left: 0,
+				jumps: this.jumps.slice(),
+				expanded: [],
+				alternate: undefined,
+			}
+			: {
+				...from.state,
+				cursor: {...this.cursor},
+				anchor: {...this.anchor},
+				jumps: this.jumps.slice(),
+				expanded: this.expanded.slice(),
+			};
+		this.windows.push({
+			id,
+			state,
+			buffer: empty ? this.blankBuffer() : from.buffer,
+		});
+		const after = direction === "row"
+			? this.options.splitright
+			: this.options.splitbelow;
+		this.windowLayout = insertWindow(
+			this.windowLayout,
+			this.currentWindow,
+			id,
+			direction,
+			after,
+		);
 		equalize(this.windowLayout);
 		this.focusWindow(id);
 		if (path) {
@@ -2018,16 +2646,20 @@ export class Editor {
 			return false;
 		}
 		this.show(this.currentWindow);
-		if (!force && !this.options.hidden && this.modified && !this.bufferShared()) {
+		if (
+			!force && !this.options.hidden && this.modified && !this.bufferShared()
+		) {
 			this.error("E37: No write since last change (add ! to override)");
 			return false;
 		}
 		const id = this.currentWindow;
 		const order = this.windowIds();
 		const at = order.indexOf(id);
-		const next = this.previous.window !== id && order.includes(this.previous.window)
-			? this.previous.window
-			: order[at > 0 ? at - 1 : 1];
+		const next =
+			this.previous.window !== id &&
+			order.includes(this.previous.window)
+				? this.previous.window
+				: order[at > 0 ? at - 1 : 1];
 		this.saveWindow();
 		if (force && this.modified && !this.bufferShared()) {
 			const {buffer} = this.windowById(id);
@@ -2049,7 +2681,10 @@ export class Editor {
 		const current = this.windowById(this.currentWindow);
 		const keep = (window: EditorWindow): boolean =>
 			window === current ||
-			(!force && !this.options.hidden && window.buffer !== current.buffer && this.bufferChanged(window.buffer));
+			(!force &&
+				!this.options.hidden &&
+				window.buffer !== current.buffer &&
+				this.bufferChanged(window.buffer));
 		for (const window of this.windows) {
 			if (!keep(window)) {
 				this.windowLayout = removeWindow(this.windowLayout, window.id)!;
@@ -2069,32 +2704,41 @@ export class Editor {
 
 	expandFile(arg: string): string | undefined {
 		let failed = false;
-		const out = arg.replace(/\\([%#])|([%#])((?::[phtre])*)/g, (_, escaped: string | undefined, sign: string, mods: string) => {
-			if (escaped) {
-				return escaped;
-			}
-			const name = sign === "%" ? this.filename : this.bufferByNumber(this.alternate)?.filename as string | undefined;
-			if (name === undefined) {
-				this.error(sign === "%" ? "E499: Empty file name for '%'" : "E194: No alternate file name to substitute for '#'");
-				failed = true;
-				return "";
-			}
-			let path = name;
-			for (const mod of mods.split(":").slice(1)) {
-				if (mod === "p") {
-					path = resolve(this.cwd(), path);
-				} else if (mod === "h") {
-					path = dirname(path);
-				} else if (mod === "t") {
-					path = basename(path);
-				} else if (mod === "r") {
-					path = path.slice(0, path.length - extname(path).length);
-				} else if (mod === "e") {
-					path = extname(path).slice(1);
+		const out = arg.replace(
+			/\\([%#])|([%#])((?::[phtre])*)/g,
+			(_, escaped: string | undefined, sign: string, mods: string) => {
+				if (escaped) {
+					return escaped;
 				}
-			}
-			return path;
-		});
+				const name = sign === "%"
+					? this.filename
+					: this.bufferByNumber(this.alternate)?.filename as string | undefined;
+				if (name === undefined) {
+					this.error(
+						sign === "%"
+							? "E499: Empty file name for '%'"
+							: "E194: No alternate file name to substitute for '#'",
+					);
+					failed = true;
+					return "";
+				}
+				let path = name;
+				for (const mod of mods.split(":").slice(1)) {
+					if (mod === "p") {
+						path = resolve(this.cwd(), path);
+					} else if (mod === "h") {
+						path = dirname(path);
+					} else if (mod === "t") {
+						path = basename(path);
+					} else if (mod === "r") {
+						path = path.slice(0, path.length - extname(path).length);
+					} else if (mod === "e") {
+						path = extname(path).slice(1);
+					}
+				}
+				return path;
+			},
+		);
 		return failed ? undefined : out === arg ? out : normalize(out);
 	}
 
@@ -2116,7 +2760,9 @@ export class Editor {
 			// What stops the quit is brought into view, not left out of sight.
 			this.useBuffer(other);
 			this.fixView();
-			this.error(`E162: "${this.bufferName(other)}" has changes that aren't saved (:w saves them, :q! leaves without)`);
+			this.error(
+				`E162: "${this.bufferName(other)}" has changes that aren't saved (:w saves them, :q! leaves without)`,
+			);
 			return;
 		}
 		this.exit();
@@ -2141,9 +2787,13 @@ export class Editor {
 
 	private places(): Place[] {
 		return [
-			...(this.treeOpen && this.tree ? [{focus: "tree" as const, window: this.currentWindow}] : []),
+			...(this.treeOpen && this.tree
+				? [{focus: "tree" as const, window: this.currentWindow}]
+				: []),
 			...this.windowIds().map((window) => ({focus: "editor" as const, window})),
-			...(this.terminal?.open ? [{focus: "terminal" as const, window: this.currentWindow}] : []),
+			...(this.terminal?.open
+				? [{focus: "terminal" as const, window: this.currentWindow}]
+				: []),
 		];
 	}
 
@@ -2162,7 +2812,8 @@ export class Editor {
 		const rects = this.windowRects(this.area.width, this.area.height);
 		const pick = (edge: (rect: WindowRect) => boolean): void => {
 			const found = rects.filter(edge);
-			const target = found.find((rect) => rect.id === this.currentWindow) ?? found[0];
+			const target =
+				found.find((rect) => rect.id === this.currentWindow) ?? found[0];
 			if (target) {
 				this.focusWindow(target.id);
 			}
@@ -2185,11 +2836,26 @@ export class Editor {
 		if (!here) {
 			return;
 		}
-		const row = here.y + Math.min(here.height - 1, Math.max(0, this.cursorRow()));
-		const col = here.x + Math.min(here.width - 1, Math.max(0, this.gutterWidth() + this.cursorColumn() - this.left));
-		const target = rects.find((rect) => dx
-			? (dx > 0 ? rect.x === here.x + here.width + 1 : rect.x + rect.width + 1 === here.x) && rect.y <= row && row < rect.y + rect.height
-			: (dy > 0 ? rect.y === here.y + here.height : rect.y + rect.height === here.y) && rect.x <= col && col <= rect.x + rect.width);
+		const row =
+			here.y + Math.min(here.height - 1, Math.max(0, this.cursorRow()));
+		const col =
+			here.x +
+			Math.min(
+				here.width - 1,
+				Math.max(0, this.gutterWidth() + this.cursorColumn() - this.left),
+			);
+		const target = rects.find((rect) =>
+			dx
+				? (dx > 0
+					? rect.x === here.x + here.width + 1
+					: rect.x + rect.width + 1 === here.x) &&
+				rect.y <= row &&
+				row < rect.y + rect.height
+				: (dy > 0
+					? rect.y === here.y + here.height
+					: rect.y + rect.height === here.y) &&
+				rect.x <= col &&
+				col <= rect.x + rect.width);
 		if (target) {
 			this.focusWindow(target.id);
 		} else if (dx < 0 && this.treeOpen && this.tree) {
@@ -2228,7 +2894,10 @@ export class Editor {
 
 	windowCommand(key: string, count?: number): void {
 		const places = this.places();
-		const at = places.findIndex((place) => place.focus === this.focus && (place.focus !== "editor" || place.window === this.currentWindow));
+		const at = places.findIndex(
+			(place) => place.focus === this.focus &&
+				(place.focus !== "editor" || place.window === this.currentWindow),
+		);
 		const ids = this.windowIds();
 		switch (key) {
 			case "w":
@@ -2240,8 +2909,13 @@ export class Editor {
 				return;
 			case "p":
 			case "<C-p>":
-				this.goPlace(places.find((place) =>
-					place.focus === this.previous.focus && (place.focus !== "editor" || place.window === this.previous.window)));
+				this.goPlace(
+					places.find(
+						(place) =>
+							place.focus === this.previous.focus &&
+						(place.focus !== "editor" || place.window === this.previous.window),
+					),
+				);
 				return;
 			case "t":
 			case "<C-t>":
@@ -2293,15 +2967,24 @@ export class Editor {
 				return;
 			case "+":
 			case "-":
-				this.resizeCurrent("height", this.windowSize("height") + (key === "+" ? 1 : -1) * (count ?? 1));
+				this.resizeCurrent(
+					"height",
+					this.windowSize("height") + (key === "+" ? 1 : -1) * (count ?? 1),
+				);
 				return;
 			case ">":
 			case "<":
-				this.resizeCurrent("width", this.windowSize("width") + (key === ">" ? 1 : -1) * (count ?? 1));
+				this.resizeCurrent(
+					"width",
+					this.windowSize("width") + (key === ">" ? 1 : -1) * (count ?? 1),
+				);
 				return;
 			case "_":
 			case "<C-_>":
-				this.resizeCurrent("height", count === undefined ? Infinity : count + 1);
+				this.resizeCurrent(
+					"height",
+					count === undefined ? Infinity : count + 1,
+				);
 				return;
 			case "|":
 				this.resizeCurrent("width", count ?? Infinity);
@@ -2324,6 +3007,7 @@ export class Editor {
 				return;
 		}
 	}
+
 	get untouched(): boolean {
 		return (
 			this.filename === undefined &&
@@ -2343,7 +3027,9 @@ export class Editor {
 	}
 
 	gutterWidth(): number {
-		if (this.tabular || (!this.options.number && !this.options.relativenumber)) {
+		if (
+			this.tabular || (!this.options.number && !this.options.relativenumber)
+		) {
 			return 0;
 		}
 		return Math.max(3, String(this.lines.length).length) + 1;
@@ -2372,8 +3058,16 @@ export class Editor {
 
 	// What a pane with so many rows to spare shows of another file: its
 	// first rows, or its last.
-	private glimpse(path: string, room: number, end: boolean): Glimpse | undefined {
-		const buffer = isImagePath(path) ? undefined : this.buffers.find((each) => each.page === path) ?? this.bufferFor(path) ?? this.loadBuffer(path);
+	private glimpse(
+		path: string,
+		room: number,
+		end: boolean,
+	): Glimpse | undefined {
+		const buffer = isImagePath(path)
+			? undefined
+			: this.buffers.find((each) => each.page === path) ??
+				this.bufferFor(path) ??
+				this.loadBuffer(path);
 		if (!buffer) {
 			return undefined;
 		}
@@ -2383,9 +3077,17 @@ export class Editor {
 			this.skip = 0;
 			this.refold();
 			this.top = end ? this.lastTop() : 0;
-			const rows = this.screenRows().filter((row) => row.line <= this.last).length;
+			const rows = this.screenRows()
+				.filter((row) => row.line <= this.last)
+				.length;
 			// A file that ends above has its name over it only if all of it shows.
-			return {path, buffer, top: this.top, rows, named: !end || (this.top === 0 && rows < room)};
+			return {
+				path,
+				buffer,
+				top: this.top,
+				rows,
+				named: !end || (this.top === 0 && rows < room),
+			};
 		});
 	}
 
@@ -2409,7 +3111,9 @@ export class Editor {
 			}
 		}
 		const spare = Math.max(0, room);
-		room = this.height - this.screenRows().filter((row) => row.line <= this.last).length;
+		room =
+			this.height -
+			this.screenRows().filter((row) => row.line <= this.last).length;
 		for (let i = at + 1; i < this.seriesHere.length && room > 1; i++) {
 			const part = this.glimpse(this.seriesHere[i], room - 1, false);
 			if (part) {
@@ -2441,7 +3145,9 @@ export class Editor {
 			return;
 		}
 		const lead = this.lead || 0;
-		const used = this.screenRows().filter((row) => row.line <= this.last).length;
+		const used = this.screenRows()
+			.filter((row) => row.line <= this.last)
+			.length;
 		const page = this.buffers.find((each) => each.page === path);
 		if (page) {
 			this.setJump();
@@ -2466,7 +3172,12 @@ export class Editor {
 			// Its last row goes over the name of the file left.
 			const room = Math.max(0, lead - 1);
 			this.setLead(0);
-			this.top = this.topAbove(last, 0, Math.max(0, room - this.lineHeight(last)), true);
+			this.top = this.topAbove(
+				last,
+				0,
+				Math.max(0, room - this.lineHeight(last)),
+				true,
+			);
 			if (this.top === 0) {
 				this.setLead(Math.max(0, room - this.rowsBetween(0, this.last + 1)));
 			}
@@ -2475,7 +3186,9 @@ export class Editor {
 		this.fixView();
 		// The message line says which file this is now.
 		const series = this.seriesHere;
-		this.info(`"${path}" ${this.lines.length} line${this.lines.length === 1 ? "" : "s"}, ${series.indexOf(path) + 1} of ${series.length}`);
+		this.info(
+			`"${path}" ${this.lines.length} line${this.lines.length === 1 ? "" : "s"}, ${series.indexOf(path) + 1} of ${series.length}`,
+		);
 	}
 
 	// A key that would stop at the end of a file in a series goes on into
@@ -2485,8 +3198,12 @@ export class Editor {
 		if (at < 0) {
 			return undefined;
 		}
-		const down = key === "]f" || (DOWN_KEYS.has(key) && this.rowEnd(this.cursor.line) >= this.last);
-		const up = key === "[f" || (UP_KEYS.has(key) && this.rowStart(this.cursor.line) <= 0);
+		const down =
+			key === "]f" ||
+			(DOWN_KEYS.has(key) && this.rowEnd(this.cursor.line) >= this.last);
+		const up =
+			key === "[f" ||
+			(UP_KEYS.has(key) && this.rowStart(this.cursor.line) <= 0);
 		if (down && at + 1 < this.seriesHere.length) {
 			return () => this.cross(true, key === "]f");
 		}
@@ -2515,7 +3232,12 @@ export class Editor {
 				this.cross(false);
 			}
 			return;
-		} else if (at >= 0 && count > 0 && at + 1 < this.seriesHere.length && this.top >= this.rowStart(this.last)) {
+		} else if (
+			at >= 0 &&
+			count > 0 &&
+			at + 1 < this.seriesHere.length &&
+			this.top >= this.rowStart(this.last)
+		) {
 			this.cross(true);
 			return;
 		}
@@ -2534,12 +3256,18 @@ export class Editor {
 			try {
 				made = plugin(this.dimFor(name));
 			} catch (error) {
-				wrong.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+				wrong.push(
+					`${name}: ${error instanceof Error ? error.message : String(error)}`,
+				);
 				continue;
 			}
 			const commands = {...made.commands};
 			for (const command of Object.keys(commands)) {
-				if (OWN_COMMANDS.includes(command) || Object.hasOwn(ownCommands, command) || Object.hasOwn(vimCommands, command)) {
+				if (
+					OWN_COMMANDS.includes(command) ||
+					Object.hasOwn(ownCommands, command) ||
+					Object.hasOwn(vimCommands, command)
+				) {
 					wrong.push(`${name}: :${command} is Dim's own, and stays so`);
 					delete commands[command];
 				}
@@ -2547,8 +3275,17 @@ export class Editor {
 			this.plugged.push({name, plugged: {...made, commands}});
 		}
 		this.bound = this.plugged.flatMap(({name, plugged}) => [
-			...Object.entries(plugged.keys ?? {}).map(([keys, run]): Bound => ({keys: parseKeys(keys), from: name, run})),
-			...Object.entries(plugged.motions ?? {}).map(([keys, move]): Bound => ({keys: parseKeys(keys), from: name, move})),
+			...Object.entries(plugged.keys ?? {})
+				.map(([
+					keys,
+					run,
+				]): Bound => ({keys: parseKeys(keys), from: name, run})),
+			...Object.entries(plugged.motions ?? {})
+				.map(([keys, move]): Bound => ({
+					keys: parseKeys(keys),
+					from: name,
+					move,
+				})),
 		]);
 		this.generation++;
 		if (wrong.length) {
@@ -2558,7 +3295,11 @@ export class Editor {
 	}
 
 	// A plugin that throws says so, and isn't asked that question again.
-	private ask<T>(name: string, what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined, run: () => T): T | undefined {
+	private ask<T>(
+		name: string,
+		what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined,
+		run: () => T,
+	): T | undefined {
 		try {
 			return run();
 		} catch (error) {
@@ -2566,13 +3307,18 @@ export class Editor {
 			if (from && what) {
 				delete from.plugged[what];
 			}
-			this.error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+			this.error(
+				`${name}: ${error instanceof Error ? error.message : String(error)}`,
+			);
 			return undefined;
 		}
 	}
 
 	// Lets plugins know of something that happened to the buffer in hand.
-	private tell(what: "changed" | "opened" | "saved" | "refresh", edit?: Edit): void {
+	private tell(
+		what: "changed" | "opened" | "saved" | "refresh",
+		edit?: Edit,
+	): void {
 		if (this.telling || !this.plugged.some(({plugged}) => plugged[what])) {
 			return;
 		}
@@ -2580,7 +3326,11 @@ export class Editor {
 		try {
 			const record = this.windowById(this.shown).buffer;
 			for (const {name, plugged} of this.plugged) {
-				this.ask(name, what, () => plugged[what]?.(this.pluginBuffer(record, name), edit as Edit));
+				this.ask(
+					name,
+					what,
+					() => plugged[what]?.(this.pluginBuffer(record, name), edit as Edit),
+				);
 			}
 		} finally {
 			this.telling = false;
@@ -2588,9 +3338,17 @@ export class Editor {
 		this.generation++;
 	}
 
-	private pluginCommand(name: string, arg: string, typed: {range?: [number, number]; bang: boolean}): boolean {
+	private pluginCommand(
+		name: string,
+		arg: string,
+		typed: {range?: [number, number]; bang: boolean},
+	): boolean {
 		// The capitalised spellings Dim's commands had still work.
-		const has = (each: string) => this.plugged.find(({plugged}) => plugged.commands && Object.hasOwn(plugged.commands, each));
+		const has = (each: string) =>
+			this.plugged.find(
+				({plugged}) => plugged.commands &&
+					Object.hasOwn(plugged.commands, each),
+			);
 		const from = has(name) ?? has((name = name.toLowerCase()));
 		if (!from) {
 			return false;
@@ -2599,10 +3357,17 @@ export class Editor {
 			this.generation++;
 			this.host.redraw?.();
 		};
-		const done = this.held(() => this.ask(from.name, undefined, () => from.plugged.commands?.[name](arg.trim(), typed)));
+		const done = this.held(() =>
+			this.ask(
+				from.name,
+				undefined,
+				() => from.plugged.commands?.[name](arg.trim(), typed),
+			));
 		if (done instanceof Promise) {
 			done.then(settle, (error: unknown) => {
-				this.error(`${from.name}: ${error instanceof Error ? error.message : String(error)}`);
+				this.error(
+					`${from.name}: ${error instanceof Error ? error.message : String(error)}`,
+				);
 				settle();
 			});
 		}
@@ -2618,7 +3383,12 @@ export class Editor {
 		const want = this.cursorRow();
 		const done = run();
 		this.generation++;
-		if (record !== this.windowById(this.shown).buffer || line !== this.cursor.line || col !== this.cursor.col || this.cursorRow() === want) {
+		if (
+			record !== this.windowById(this.shown).buffer ||
+			line !== this.cursor.line ||
+			col !== this.cursor.col ||
+			this.cursorRow() === want
+		) {
 			return done;
 		}
 		let top = this.rowStart(line);
@@ -2636,7 +3406,13 @@ export class Editor {
 	// binds.
 	private boundKeys(key: string, k: KeyReader): string[] {
 		const keys = [key];
-		while (!this.own && this.bound.some((each) => each.keys.length > keys.length && keys.every((typed, i) => typed === each.keys[i]))) {
+		while (
+			!this.own &&
+			this.bound.some(
+				(each) => each.keys.length > keys.length &&
+					keys.every((typed, i) => typed === each.keys[i]),
+			)
+		) {
 			keys.push(k.next());
 		}
 		return keys;
@@ -2647,20 +3423,36 @@ export class Editor {
 	private answered<T>(what: string): T | undefined {
 		this.commitStep();
 		const had = this.extra().answers?.[what];
-		return had && had.revision === this.revisionCounter && had.generation === this.generation ? (had.value as T) : undefined;
+		return had &&
+			had.revision === this.revisionCounter &&
+			had.generation === this.generation
+			? (had.value as T)
+			: undefined;
 	}
 
 	private answer<T>(what: string, value: T): T {
-		(this.extra().answers ??= {})[what] = {revision: this.revisionCounter, generation: this.generation, value};
+		(this.extra().answers ??= {})[what] = {
+			revision: this.revisionCounter,
+			generation: this.generation,
+			value,
+		};
 		return value;
 	}
 
 	// Every plugin's answer to one question about the buffer in hand.
-	private gather<T>(what: "rows" | "folds" | "signs" | "marks" | "status"): T[] {
+	private gather<T>(
+		what: "rows" | "folds" | "signs" | "marks" | "status",
+	): T[] {
 		const record = this.windowById(this.shown).buffer;
 		const all: T[] = [];
 		for (const {name, plugged} of this.plugged) {
-			const said = plugged[what] && this.ask(name, what, () => plugged[what]?.(this.pluginBuffer(record, name)));
+			const said =
+				plugged[what] &&
+				this.ask(
+					name,
+					what,
+					() => plugged[what]?.(this.pluginBuffer(record, name)),
+				);
 			if (said) {
 				all.push(said as T);
 			}
@@ -2673,8 +3465,16 @@ export class Editor {
 		if (!this.plugged.some(({plugged}) => plugged.signs)) {
 			return undefined;
 		}
-		const signs = this.answered<Map<number, Sign>>("signs")
-			?? this.answer("signs", new Map(this.gather<Map<number, Sign>>("signs").reverse().flatMap((each) => [...each])));
+		const signs =
+			this.answered<Map<number, Sign>>("signs") ??
+			this.answer(
+				"signs",
+				new Map(
+					this.gather<Map<number, Sign>>("signs")
+						.reverse()
+						.flatMap((each) => [...each]),
+				),
+			);
 		return signs.get(line);
 	}
 
@@ -2686,7 +3486,8 @@ export class Editor {
 		if (!this.plugged.some(({plugged}) => plugged.marks)) {
 			return NO_MARKS;
 		}
-		let marks = this.answered<Map<number, Array<[string, number, number]>>>("marks");
+		let marks =
+			this.answered<Map<number, Array<[string, number, number]>>>("marks");
 		if (!marks) {
 			marks = this.answer("marks", new Map());
 			for (const [at, group, from, to] of this.gather<Mark[]>("marks").flat()) {
@@ -2699,7 +3500,8 @@ export class Editor {
 	// How a file's name is drawn in the tree.
 	fileTone(path: string): "new" | "changed" | undefined {
 		for (const {name, plugged} of this.plugged) {
-			const tone = plugged.file && this.ask(name, "file", () => plugged.file?.(path));
+			const tone =
+				plugged.file && this.ask(name, "file", () => plugged.file?.(path));
 			if (tone) {
 				return tone;
 			}
@@ -2712,7 +3514,8 @@ export class Editor {
 		if (!this.plugged.some(({plugged}) => plugged.status)) {
 			return "";
 		}
-		return this.answered<string>("status") ?? this.answer("status", this.gather<string>("status").join("  "));
+		return this.answered<string>("status") ??
+			this.answer("status", this.gather<string>("status").join("  "));
 	}
 
 	private extra(): Ext {
@@ -2740,10 +3543,14 @@ export class Editor {
 
 	// A buffer as one plugin sees it. Its notes there are its own.
 	private pluginBuffer(record: Buffer, name: string): PluginBuffer {
-		const on = <T>(run: (editor: Editor) => T): T => this.withBuffer(record, () => run(this));
+		const on = <T>(run: (editor: Editor) => T): T =>
+			this.withBuffer(record, () => run(this));
 		return {
 			get path() {
-				return on((editor) => (editor.filename === undefined ? undefined : resolve(editor.cwd(), editor.filename)));
+				return on((editor) =>
+					(editor.filename === undefined
+						? undefined
+						: resolve(editor.cwd(), editor.filename)));
 			},
 			get page() {
 				return on((editor) => editor.page);
@@ -2765,16 +3572,30 @@ export class Editor {
 			},
 			text: () => on((editor) => editor.lines.join("\n")),
 			since: (version) => on((editor) => editor.editsSince(version)),
-			at: (time) =>
-				on((editor) => {
-					const found = editor.editLog.findIndex((logged) => logged.time > time);
-					return editor.logged() - (found < 0 ? 0 : editor.editLog.length - found);
-				}),
+			at: (time) => on((editor) => {
+				const found = editor.editLog.findIndex((logged) => logged.time > time);
+				return editor.logged() -
+					(found < 0 ? 0 : editor.editLog.length - found);
+			}),
 			anchor: (line, version) => on((editor) => {
-				const edit = version === undefined ? undefined : editor.editsSince(version);
+				const edit = version === undefined
+					? undefined
+					: editor.editsSince(version);
 				if (edit) {
-					const before = edit.invert().apply(editor.lines.join("\n")).split("\n");
-					line = posAt(editor.lines, movedOffset(edit, offsetOf(before, {line: Math.max(0, Math.min(before.length - 1, line)), col: 0}))).line;
+					const before = edit
+						.invert()
+						.apply(editor.lines.join("\n"))
+						.split("\n");
+					line = posAt(
+						editor.lines,
+						movedOffset(
+							edit,
+							offsetOf(before, {
+								line: Math.max(0, Math.min(before.length - 1, line)),
+								col: 0,
+							}),
+						),
+					).line;
 				}
 				const anchor = {line: Math.max(0, Math.min(editor.last, line))};
 				editor.extra().anchors.push(new WeakRef(anchor));
@@ -2783,10 +3604,13 @@ export class Editor {
 			apply: (edit) => {
 				// A pane at the end of a page stays at its end as it grows.
 				this.saveWindow();
-				const following = record.page === undefined ? [] : this.windows
-					.filter((window) => window.buffer === record)
-					.filter((window) => this.withWindow(window.id, () => this.cursor.line >= this.last - 1))
-					.map((window) => window.id);
+				const following = record.page === undefined
+					? []
+					: this.windows
+						.filter((window) => window.buffer === record)
+						.filter((window) =>
+							this.withWindow(window.id, () => this.cursor.line >= this.last - 1))
+						.map((window) => window.id);
 				on((editor) => {
 					editor.closeChange();
 					editor.writing = true;
@@ -2806,12 +3630,14 @@ export class Editor {
 					});
 				}
 			},
-			write: () =>
-				on((editor) => {
-					if (editor.write("", true) && editor.filename !== undefined) {
-						editor.host.startLanguageServer?.(editor.filename, editor.lines.join("\n"));
-					}
-				}),
+			write: () => on((editor) => {
+				if (editor.write("", true) && editor.filename !== undefined) {
+					editor.host.startLanguageServer?.(
+						editor.filename,
+						editor.lines.join("\n"),
+					);
+				}
+			}),
 		};
 	}
 
@@ -2821,7 +3647,8 @@ export class Editor {
 				this.saveWindow();
 				return this.buffers.map((record) => this.pluginBuffer(record, name));
 			},
-			current: () => this.pluginBuffer(this.windowById(this.shown).buffer, name),
+			current: () =>
+				this.pluginBuffer(this.windowById(this.shown).buffer, name),
 			cwd: () => this.cwd(),
 			// What the plugin knows may have changed since it was last asked.
 			run: (command) => {
@@ -2867,7 +3694,9 @@ export class Editor {
 				}
 				const at = {...this.cursor};
 				fill();
-				this.cursor = options?.line !== undefined ? {line: options.line, col: 0} : had ? at : {line: 0, col: 0};
+				this.cursor = options?.line !== undefined
+					? {line: options.line, col: 0}
+					: had ? at : {line: 0, col: 0};
 				if (options?.line !== undefined) {
 					this.top = 0;
 				}
@@ -2877,7 +3706,10 @@ export class Editor {
 			list: (command, places, options) =>
 				void this.showInTree(
 					command.startsWith(":") ? command : `:${command}`,
-					places.map((place) => ({label: place.label ?? this.displayPath(place.path), ...place})),
+					places.map((place) => ({
+						label: place.label ?? this.displayPath(place.path),
+						...place,
+					})),
 					options,
 				),
 			file: (path) => {
@@ -2889,25 +3721,44 @@ export class Editor {
 				}
 				return this.pluginBuffer(buffer, name);
 			},
-			ask: (title, choices) =>
-				new Promise((answer) => {
-					this.openPicker(title, choices.map((label, index) => ({label, run: () => answer(index)})));
-					this.pickerClosed = () => answer(undefined);
-					this.host.redraw?.();
-				}),
+			ask: (title, choices) => new Promise((answer) => {
+				this.openPicker(
+					title,
+					choices.map((label, index) => ({label, run: () => answer(index)})),
+				);
+				this.pickerClosed = () => answer(undefined);
+				this.host.redraw?.();
+			}),
 			feed: (keys) => this.feedKeys(keys),
 			width: () => this.width,
 			series: (paths, series = "") => {
-				this.everySeries.set(`${name}\u0000${series}`, paths.map((path) => (this.buffers.some((each) => each.page === path) ? path : this.shownName(resolve(this.cwd(), path)))));
+				this.everySeries.set(
+					`${name}\u0000${series}`,
+					paths.map((path) =>
+						(this.buffers.some((each) => each.page === path)
+							? path
+							: this.shownName(resolve(this.cwd(), path)))),
+				);
 			},
-			pick: (title, choices) => this.openPicker(title, choices.map(({label, detail, run}) => ({label, detail, run: () => this.ex(run)}))),
+			pick: (title, choices) =>
+				this.openPicker(
+					title,
+					choices.map(({label, detail, run}) => ({
+						label,
+						detail,
+						run: () => this.ex(run),
+					})),
+				),
 			exec: async (program, args, input) => {
 				if (!this.host.run) {
 					throw new Error("Programs can't be run here");
 				}
 				const done = await this.host.run(program, args, input);
 				if (!done.ok) {
-					throw Object.assign(new Error(done.output.trim().split("\n")[0] || `${program} failed`), {output: done.output});
+					throw Object.assign(
+						new Error(done.output.trim().split("\n")[0] || `${program} failed`),
+						{output: done.output},
+					);
 				}
 				return done.output;
 			},
@@ -2981,7 +3832,9 @@ export class Editor {
 		this.tell("opened");
 		if (this.autocmds.length) {
 			const said = this.message;
-			for (const event of content === undefined ? ["BufNewFile", "BufEnter"] : ["BufRead", "BufReadPost", "BufEnter"]) {
+			for (const event of content === undefined
+				? ["BufNewFile", "BufEnter"]
+				: ["BufRead", "BufReadPost", "BufEnter"]) {
 				this.fire(event, path);
 			}
 			this.fire("FileType", this.filetype);
@@ -3005,8 +3858,15 @@ export class Editor {
 		}
 		// A plugin that asks how tall a line is while answering finds what
 		// there is so far.
-		const all = this.answer("rows", {above: new Map<number, Row[]>(), below: new Map<number, Row[]>()});
-		const add = (side: Map<number, Row[]>, line: number, rows: Row[] | undefined): void => {
+		const all = this.answer("rows", {
+			above: new Map<number, Row[]>(),
+			below: new Map<number, Row[]>(),
+		});
+		const add = (
+			side: Map<number, Row[]>,
+			line: number,
+			rows: Row[] | undefined,
+		): void => {
 			if (rows?.length && line >= 0 && line <= this.last) {
 				side.set(line, [...(side.get(line) ?? []), ...rows]);
 			}
@@ -3037,7 +3897,9 @@ export class Editor {
 
 	rowsBelow(line: number): Row[] {
 		const {below} = this.around();
-		return !below.size || line > this.last || this.folds.closedAt(line) ? NO_ROWS : below.get(line) ?? NO_ROWS;
+		return !below.size || line > this.last || this.folds.closedAt(line)
+			? NO_ROWS
+			: below.get(line) ?? NO_ROWS;
 	}
 
 	openSearch(query: string): void {
@@ -3045,7 +3907,11 @@ export class Editor {
 			this.error("This Dim can't search files");
 			return;
 		}
-		this.showInTree(`:grep ${query}`, [], {keep: true, live: true, typing: !query.trim()});
+		this.showInTree(
+			`:grep ${query}`,
+			[],
+			{keep: true, live: true, typing: !query.trim()},
+		);
 		this.runSearch();
 	}
 
@@ -3065,19 +3931,25 @@ export class Editor {
 		}
 		this.searchTimer = setTimeout(() => {
 			this.stopSearch = this.host.search!(query, (hits) => {
-				if (this.tree !== tree || tree.finder !== picker || picker.query !== query) {
+				if (
+					this.tree !== tree || tree.finder !== picker || picker.query !== query
+				) {
 					return;
 				}
-				tree.setItems(this.treeItems(hits.map((hit) => {
-					const prefix = `${hit.line + 1}  `;
-					return {
-						label: prefix + hit.text.trim(),
-						matchFrom: prefix.length,
-						path: hit.path,
-						line: hit.line,
-						col: hit.col,
-					};
-				})));
+				tree.setItems(
+					this.treeItems(
+						hits.map((hit) => {
+							const prefix = `${hit.line + 1}  `;
+							return {
+								label: prefix + hit.text.trim(),
+								matchFrom: prefix.length,
+								path: hit.path,
+								line: hit.line,
+								col: hit.col,
+							};
+						}),
+					),
+				);
 				this.host.redraw?.();
 			});
 		}, SEARCH_DELAY);
@@ -3144,15 +4016,27 @@ export class Editor {
 	// Keys typed in a mode go through its mappings first. A key that might
 	// begin a longer mapping waits for the next one to settle it.
 	private mapped(key: string): boolean {
-		const mode = this.mode === "normal" ? "n" : this.mode === "insert" ? "i" : this.mode.startsWith("visual") ? "v" : "";
+		const mode = this.mode === "normal"
+			? "n"
+			: this.mode === "insert"
+			? "i"
+			: this.mode.startsWith("visual") ? "v" : "";
 		const table = this.maps.get(mode);
-		const idle = mode !== "n" || (this.pending.length === 0 && this.focus === "editor");
-		if (!table?.size || this.mapsOff || !idle || this.picker || (this.popup !== undefined && !this.menuShown)) {
+		const idle =
+			mode !== "n" || (this.pending.length === 0 && this.focus === "editor");
+		if (
+			!table?.size ||
+			this.mapsOff ||
+			!idle ||
+			this.picker ||
+			(this.popup !== undefined && !this.menuShown)
+		) {
 			return false;
 		}
 		const keys = [...this.mapKeys, key];
 		const typed = keys.join("\u0000");
-		const longer = [...table.keys()].some((other) => other.startsWith(`${typed}\u0000`));
+		const longer = [...table.keys()].some((other) =>
+			other.startsWith(`${typed}\u0000`));
 		const exact = table.get(typed);
 		clearTimeout(this.mapTimer);
 		if (longer) {
@@ -3227,20 +4111,31 @@ export class Editor {
 			return false;
 		}
 		const modes = parts[1] === "x" ? ["v"] : parts[1] ? [parts[1]] : ["n", "v"];
-		const keys = (text: string): string[] =>
-			parseKeys(text).map((key) => (/^<space>$/i.test(key) ? " " : /^<leader>$/i.test(key) ? this.leader : /^<bar>$/i.test(key) ? "|" : key));
+		const keys = (text: string): string[] => parseKeys(text).map((key) =>
+			(/^<space>$/i.test(key)
+				? " "
+				: /^<leader>$/i.test(key)
+					? this.leader
+					: /^<bar>$/i.test(key) ? "|" : key));
 		const [, from = "", to = ""] = /^(\S+)\s*(.*)$/.exec(arg.trim()) ?? [];
 		if (!from || (parts[2] !== "un" && !to)) {
-			this.error(parts[2] === "un" ? "Use :unmap keys" : "Use :map keys what-they-do");
+			this.error(
+				parts[2] === "un" ? "Use :unmap keys" : "Use :map keys what-they-do",
+			);
 			return true;
 		}
 		for (const mode of modes) {
-			const table = this.maps.get(mode) ?? new Map<string, {keys: string[]; remap: boolean}>();
+			const table =
+				this.maps.get(mode) ??
+				new Map<string, {keys: string[]; remap: boolean}>();
 			this.maps.set(mode, table);
 			if (parts[2] === "un") {
 				table.delete(keys(from).join("\u0000"));
 			} else {
-				table.set(keys(from).join("\u0000"), {keys: keys(to), remap: parts[2] !== "nore"});
+				table.set(keys(from).join("\u0000"), {
+					keys: keys(to),
+					remap: parts[2] !== "nore",
+				});
 			}
 		}
 		return true;
@@ -3259,11 +4154,16 @@ export class Editor {
 			const text = content.replaceAll("\r\n", "\n");
 			const eol = text.endsWith("\n");
 			const next = (eol ? text.slice(0, -1) : text).split("\n");
-			if (next.length === this.lines.length && next.every((line, index) => line === this.lines[index])) {
+			if (
+				next.length === this.lines.length &&
+				next.every((line, index) => line === this.lines[index])
+			) {
 				return;
 			}
 			if (this.modified) {
-				this.error(`"${name}" changed on disk and has unsaved changes here: :e! loads it, :w overwrites it`);
+				this.error(
+					`"${name}" changed on disk and has unsaved changes here: :e! loads it, :w overwrites it`,
+				);
 				return;
 			}
 			this.closeChange();
@@ -3283,7 +4183,8 @@ export class Editor {
 	// The files open in buffers, for whoever watches them.
 	openFiles(): string[] {
 		this.saveWindow();
-		return this.buffers.map((buffer) => buffer.filename).filter((name): name is string => typeof name === "string");
+		return this.buffers.map((buffer) => buffer.filename)
+			.filter((name): name is string => typeof name === "string");
 	}
 
 	private dispatch(key: string): void {
@@ -3364,14 +4265,18 @@ export class Editor {
 		if (this.mode === "cmdline") {
 			const line = text.split("\n")[0];
 			const {text: current, cursor} = this.cmdline;
-			this.cmdline.text = current.slice(0, cursor) + line + current.slice(cursor);
+			this.cmdline.text =
+				current.slice(0, cursor) + line + current.slice(cursor);
 			this.cmdline.cursor += line.length;
 			return;
 		}
 		if (this.selecting) {
 			// Pasting over a selection replaces it, as P does from a register.
 			this.pending = [];
-			this.registers.set("\u0000", {text: this.mode === "visual-line" ? text.replace(/\n$/, "") : text, linewise: false});
+			this.registers.set("\u0000", {
+				text: this.mode === "visual-line" ? text.replace(/\n$/, "") : text,
+				linewise: false,
+			});
 			for (const key of ['"', "\u0000", "P"]) {
 				this.dispatch(key);
 			}
@@ -3382,7 +4287,9 @@ export class Editor {
 		// that pasting again carries on from the end of the last.
 		const typing = this.mode === "insert" || this.mode === "replace";
 		const line = this.lines[this.cursor.line];
-		const at = typing || !line ? this.cursor : {line: this.cursor.line, col: this.cursor.col + 1};
+		const at = typing || !line
+			? this.cursor
+			: {line: this.cursor.line, col: this.cursor.col + 1};
 		const end = this.insertText(at, text);
 		if (typing) {
 			this.cursor = end;
@@ -3394,7 +4301,11 @@ export class Editor {
 		} else {
 			this.closeChange();
 		}
-		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.want = displayCol(
+			this.lines[this.cursor.line],
+			this.cursor.col,
+			this.options.tabstop,
+		);
 		this.settleFolds();
 		this.clampCursor();
 		this.fixView();
@@ -3415,7 +4326,11 @@ export class Editor {
 		this.clampCursor();
 		this.want = this.isFoldMarker(line)
 			? Math.min(column, this.foldIndent(line))
-			: displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+			: displayCol(
+				this.lines[this.cursor.line],
+				this.cursor.col,
+				this.options.tabstop,
+			);
 		this.fixView();
 	}
 
@@ -3433,7 +4348,11 @@ export class Editor {
 		}
 		this.cursor = {line, col};
 		this.clampCursor();
-		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.want = displayCol(
+			this.lines[this.cursor.line],
+			this.cursor.col,
+			this.options.tabstop,
+		);
 		this.fixView();
 	}
 
@@ -3452,7 +4371,10 @@ export class Editor {
 		}
 		this.startVisual("visual");
 		this.anchor = {...range.start};
-		this.cursor = {line: range.end.line, col: Math.max(range.start.col, range.end.col - 1)};
+		this.cursor = {
+			line: range.end.line,
+			col: Math.max(range.start.col, range.end.col - 1),
+		};
 		this.fixView();
 	}
 
@@ -3499,7 +4421,9 @@ export class Editor {
 	}
 
 	get selecting(): boolean {
-		return this.mode === "visual" || this.mode === "visual-line" || this.mode === "visual-block";
+		return this.mode === "visual" ||
+			this.mode === "visual-line" ||
+			this.mode === "visual-block";
 	}
 
 	blockSpan(): BlockSpan {
@@ -3507,7 +4431,13 @@ export class Editor {
 		const edges = (pos: Pos): [number, number] => {
 			const text = this.lines[pos.line];
 			const left = displayCol(text, pos.col, tabstop);
-			return [left, left + (pos.col < text.length ? Math.max(1, charWidth(text, pos.col, left, tabstop)) : 1)];
+			return [
+				left,
+				left +
+				(pos.col < text.length
+					? Math.max(1, charWidth(text, pos.col, left, tabstop))
+					: 1),
+			];
 		};
 		const a = edges(this.anchor);
 		const b = edges(this.cursor);
@@ -3524,7 +4454,9 @@ export class Editor {
 		const text = this.lines[line];
 		const {tabstop} = this.options;
 		const from = colFromDisplay(text, span.left, tabstop);
-		const to = span.right === Infinity ? text.length : colFromDisplay(text, span.right, tabstop);
+		const to = span.right === Infinity
+			? text.length
+			: colFromDisplay(text, span.right, tabstop);
 		return [from, Math.max(from, to)];
 	}
 
@@ -3532,12 +4464,21 @@ export class Editor {
 	// command typed from visual mode is for, until the command runs.
 	shownSelection(): {range: Range; block: BlockSpan | undefined} | undefined {
 		const read = (): {range: Range; block: BlockSpan | undefined} =>
-			({range: this.visualRange(), block: this.mode === "visual-block" ? this.blockSpan() : undefined});
+			({
+				range: this.visualRange(),
+				block: this.mode === "visual-block" ? this.blockSpan() : undefined,
+			});
 		if (this.selecting) {
 			return read();
 		}
 		const last = this.lastVisual;
-		if (this.mode !== "cmdline" || !this.cmdlineSelected || !last || last.cursor.line > this.last || last.anchor.line > this.last) {
+		if (
+			this.mode !== "cmdline" ||
+			!this.cmdlineSelected ||
+			!last ||
+			last.cursor.line > this.last ||
+			last.anchor.line > this.last
+		) {
 			return undefined;
 		}
 		const {mode, anchor, cursor} = this;
@@ -3554,11 +4495,19 @@ export class Editor {
 			? [this.cursor, this.anchor]
 			: [this.anchor, this.cursor];
 		if (this.mode === "visual-line") {
-			return {linewise: true, from: this.foldStart(start.line), to: this.foldEnd(end.line)};
+			return {
+				linewise: true,
+				from: this.foldStart(start.line),
+				to: this.foldEnd(end.line),
+			};
 		}
 		const endText = this.lines[end.line];
 		if (end.col >= endText.length && end.line < this.last) {
-			return {linewise: false, start: {...start}, end: {line: end.line + 1, col: 0}};
+			return {
+				linewise: false,
+				start: {...start},
+				end: {line: end.line + 1, col: 0},
+			};
 		}
 		return {
 			linewise: false,
@@ -3602,12 +4551,18 @@ export class Editor {
 		const insert = this.mode === "insert" || this.mode === "replace";
 		const max = insert ? length : Math.max(0, length - 1);
 		const col = Math.max(0, Math.min(max, this.cursor.col));
-		this.cursor = {line, col: insideChar(this.lines[line], col) ? col - 1 : col};
+		this.cursor = {
+			line,
+			col: insideChar(this.lines[line], col) ? col - 1 : col,
+		};
 	}
 
 	fixView(): void {
 		const height = Math.max(1, this.height);
-		const scrolloff = Math.min(this.options.scrolloff, Math.floor((height - 1) / 2));
+		const scrolloff = Math.min(
+			this.options.scrolloff,
+			Math.floor((height - 1) / 2),
+		);
 		this.top = this.rowStart(Math.max(0, Math.min(this.last, this.top)));
 		this.skip = Math.max(0, Math.min(this.skip, this.lineHeight(this.top) - 1));
 		if (this.lead) {
@@ -3618,12 +4573,20 @@ export class Editor {
 		if (this.scrolled) {
 			const {screen, low, high} = this.cursorRows(scrolloff);
 			const row = Math.max(low, Math.min(high, this.cursorRow()));
-			const target = screen.slice(row, high + 1).find((other) => other.between === undefined) ??
+			const target =
+				screen
+					.slice(row, high + 1)
+					.find((other) => other.between === undefined) ??
 				screen.slice(0, row).findLast((other) => other.between === undefined);
 			if (target) {
 				const text = this.lines[target.line];
-				const end = target.to < text.length ? target.to - 1 : Math.max(0, text.length - 1);
-				this.cursor = {line: target.line, col: Math.max(target.from, Math.min(end, this.wantCol(target.line)))};
+				const end = target.to < text.length
+					? target.to - 1
+					: Math.max(0, text.length - 1);
+				this.cursor = {
+					line: target.line,
+					col: Math.max(target.from, Math.min(end, this.wantCol(target.line))),
+				};
 				this.keepWant = true;
 				this.clampCursor();
 			} else {
@@ -3639,7 +4602,11 @@ export class Editor {
 		}
 		const width = this.textWidth();
 		const column = this.cursorColumn();
-		const start = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		const start = displayCol(
+			this.lines[this.cursor.line],
+			this.cursor.col,
+			this.options.tabstop,
+		);
 		if (start < this.left) {
 			this.left = column - start < width ? start : column;
 		} else if (column >= this.left + width) {
@@ -3653,7 +4620,11 @@ export class Editor {
 		const part = this.rowIn(line, this.cursor.col);
 		const size = this.lineHeight(line);
 		const end = size > height ? part : size - 1;
-		let bottom = this.rowsBetween(this.top, line) - this.skip + end + this.rowsAfter(line, scrolloff);
+		let bottom =
+			this.rowsBetween(this.top, line) -
+			this.skip +
+			end +
+			this.rowsAfter(line, scrolloff);
 		// What's above the file's first line gives way before its text moves.
 		while (bottom > height - 1 && this.lead > 0) {
 			this.setLead(this.lead - 1);
@@ -3687,23 +4658,44 @@ export class Editor {
 
 	private rowsAfter(line: number, limit: number): number {
 		let rows = 0;
-		for (let next = this.nextRow(line); next <= this.last && rows < limit; next = this.nextRow(next)) {
+		for (let next = this.nextRow(line);
+			next <= this.last && rows < limit;
+			next = this.nextRow(next)) {
 			rows += this.lineHeight(next);
 		}
 		return Math.min(rows, limit);
 	}
 
-	cursorRows(scrolloff: number): {screen: ScreenRow[]; low: number; high: number} {
+	cursorRows(scrolloff: number): {
+		screen: ScreenRow[];
+		low: number;
+		high: number;
+	} {
 		const screen = this.screenRows();
-		const content = Math.max(1, screen.filter((row) => row.line <= this.last).length);
+		const content = Math.max(
+			1,
+			screen.filter((row) => row.line <= this.last).length,
+		);
 		const final = screen[content - 1];
-		const ends = final.line === this.rowStart(this.last) && final.part === this.lineHeight(final.line) - 1;
-		const low = this.top === 0 && this.skip === 0 ? 0 : Math.min(this.topMargin(scrolloff), content - 1);
-		const high = Math.max(low, ends ? content - 1 : Math.min(content - 1, this.height - 1 - scrolloff));
+		const ends =
+			final.line === this.rowStart(this.last) &&
+			final.part === this.lineHeight(final.line) - 1;
+		const low = this.top === 0 && this.skip === 0
+			? 0
+			: Math.min(this.topMargin(scrolloff), content - 1);
+		const high = Math.max(
+			low,
+			ends ? content - 1 : Math.min(content - 1, this.height - 1 - scrolloff),
+		);
 		return {screen, low, high};
 	}
 
-	private topAbove(line: number, part: number, want: number, atMost: boolean): number {
+	private topAbove(
+		line: number,
+		part: number,
+		want: number,
+		atMost: boolean,
+	): number {
 		let top = this.rowStart(line);
 		let rows = part;
 		while (top > 0 && rows < want) {
@@ -3720,7 +4712,12 @@ export class Editor {
 
 	private lastTop(): number {
 		const last = this.rowStart(this.last);
-		return this.topAbove(last, 0, Math.max(0, this.height - this.lineHeight(last)), true);
+		return this.topAbove(
+			last,
+			0,
+			Math.max(0, this.height - this.lineHeight(last)),
+			true,
+		);
 	}
 
 	wrapStarts(line: number): number[] {
@@ -3745,7 +4742,9 @@ export class Editor {
 	lineHeight(line: number): number {
 		return line > this.last
 			? 1
-			: this.rowsAbove(line).length + this.wrapStarts(line).length + this.rowsBelow(line).length;
+			: this.rowsAbove(line).length +
+				this.wrapStarts(line).length +
+				this.rowsBelow(line).length;
 	}
 
 	partOf(line: number, col: number): number {
@@ -3770,7 +4769,9 @@ export class Editor {
 			return this.rowCount(from, to);
 		}
 		let rows = 0;
-		for (let line = from; line < to && line <= this.last; line = this.nextRow(line)) {
+		for (let line = from;
+			line < to && line <= this.last;
+			line = this.nextRow(line)) {
 			rows += this.lineHeight(line);
 		}
 		return rows;
@@ -3778,7 +4779,9 @@ export class Editor {
 
 	cursorRow(): number {
 		const {line, col} = this.cursor;
-		return this.rowsBetween(this.top, this.rowStart(line)) - this.skip + this.rowIn(line, col);
+		return this.rowsBetween(this.top, this.rowStart(line)) -
+			this.skip +
+			this.rowIn(line, col);
 	}
 
 	screenRows(): ScreenRow[] {
@@ -3802,9 +4805,20 @@ export class Editor {
 				if (at < 0) {
 					rows.push({line, part, from: 0, to: 0, between: above[part]});
 				} else if (at < starts.length) {
-					rows.push({line, part, from: starts[at], to: starts[at + 1] ?? length});
+					rows.push({
+						line,
+						part,
+						from: starts[at],
+						to: starts[at + 1] ?? length,
+					});
 				} else {
-					rows.push({line, part, from: length, to: length, between: below[at - starts.length]});
+					rows.push({
+						line,
+						part,
+						from: length,
+						to: length,
+						between: below[at - starts.length],
+					});
 				}
 			}
 			part = 0;
@@ -3826,11 +4840,22 @@ export class Editor {
 	}
 
 	header(): {lines: number[]; skipped: number} {
-		return this.skip ? {lines: [], skipped: 0} : this.stickyLines(this.top, Math.min(MAX_STICKY, this.cursorRow()));
+		return this.skip
+			? {lines: [], skipped: 0}
+			: this.stickyLines(this.top, Math.min(MAX_STICKY, this.cursorRow()));
 	}
 
-	stickyLines(top = this.top, room = MAX_STICKY): {lines: number[]; skipped: number} {
-		if (!this.options.stickyscroll || !this.syntax || !this.filetype || top <= 0 || room <= 0) {
+	stickyLines(
+		top = this.top,
+		room = MAX_STICKY,
+	): {lines: number[]; skipped: number} {
+		if (
+			!this.options.stickyscroll ||
+			!this.syntax ||
+			!this.filetype ||
+			top <= 0 ||
+			room <= 0
+		) {
 			return {lines: [], skipped: 0};
 		}
 		this.parsed.setFiletype(this.filetype);
@@ -3845,7 +4870,8 @@ export class Editor {
 		for (; rows < limit; rows++) {
 			const line = this.lineAtRow(top, rows);
 			const next = this.nextRow(line);
-			const blocks = this.parsed.contextRanges(line).filter((block) => block.end >= next);
+			const blocks = this.parsed.contextRanges(line)
+				.filter((block) => block.end >= next);
 			if (blocks.length <= rows) {
 				break;
 			}
@@ -3861,13 +4887,18 @@ export class Editor {
 		const below = this.lineAtRow(top, rows);
 		if (rows === limit) {
 			const held = new Set(around.map((block) => block.from));
-			around.push(...this.parsed.contextRanges(below).filter((block) => !held.has(block.from)));
+			around.push(
+				...this.parsed.contextRanges(below)
+					.filter((block) => !held.has(block.from)),
+			);
 			around.sort((a, b) => a.from - b.from);
 		} else {
 			around.length = rows;
 		}
 		const all = around.map((block) => block.from);
-		const lines = all.length > rows ? [all[0], ...all.slice(all.length - rows + 1)] : all;
+		const lines = all.length > rows
+			? [all[0], ...all.slice(all.length - rows + 1)]
+			: all;
 		return {lines, skipped: all.length - lines.length};
 	}
 
@@ -3876,7 +4907,9 @@ export class Editor {
 			return scrolloff;
 		}
 		this.parsed.setFiletype(this.filetype);
-		return this.parsed.parses ? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2)) : scrolloff;
+		return this.parsed.parses
+			? Math.min(MAX_STICKY, Math.floor((this.height - 1) / 2))
+			: scrolloff;
 	}
 
 	screenStep(p: Pos, sign: number, count: number): Pos | null {
@@ -3887,7 +4920,8 @@ export class Editor {
 		const goal = this.screenGoal;
 		const offset = goal && goal.line === p.line && goal.col === p.col
 			? goal.offset
-			: displayCol(here, p.col, tabstop) - displayCol(here, this.wrapStarts(line)[part], tabstop);
+			: displayCol(here, p.col, tabstop) -
+				displayCol(here, this.wrapStarts(line)[part], tabstop);
 		let moved = false;
 		for (let i = 0; i < count; i++) {
 			if (sign > 0) {
@@ -3915,8 +4949,13 @@ export class Editor {
 		const text = this.lines[line];
 		const starts = this.wrapStarts(line);
 		const base = displayCol(text, starts[part], tabstop);
-		const end = part + 1 < starts.length ? starts[part + 1] - 1 : Math.max(0, text.length - 1);
-		const col = Math.max(starts[part], Math.min(end, colFromDisplay(text, base + offset, tabstop)));
+		const end = part + 1 < starts.length
+			? starts[part + 1] - 1
+			: Math.max(0, text.length - 1);
+		const col = Math.max(
+			starts[part],
+			Math.min(end, colFromDisplay(text, base + offset, tabstop)),
+		);
 		this.screenGoal = {line, col, offset};
 		return {line, col};
 	}
@@ -3933,7 +4972,11 @@ export class Editor {
 			this.keepWant = false;
 		} else {
 			this.clampCursor();
-			this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+			this.want = displayCol(
+				this.lines[this.cursor.line],
+				this.cursor.col,
+				this.options.tabstop,
+			);
 		}
 	}
 
@@ -3955,7 +4998,9 @@ export class Editor {
 		this.version = ++this.versionCounter;
 		this.marks.set(".", {...this.cursor});
 		const last = this.changeList.at(-1);
-		if (!last || last.path !== this.filename || last.line !== this.cursor.line) {
+		if (
+			!last || last.path !== this.filename || last.line !== this.cursor.line
+		) {
 			this.changeList.push({path: this.filename, ...this.cursor});
 			if (this.changeList.length > 100) {
 				this.changeList.shift();
@@ -3988,13 +5033,19 @@ export class Editor {
 		this.changeOpen = false;
 		const group = this.group;
 		this.group = undefined;
-		if (!group || group.operations().every((operation) => operation.type === "retain")) {
+		if (
+			!group ||
+			group.operations().every((operation) => operation.type === "retain")
+		) {
 			this.version = this.groupBefore;
 			return;
 		}
 		this.undoHistory.append(group);
 		this.undoHistory.checkpoint();
-		this.groupVersions.set(group, {before: this.groupBefore, after: this.version});
+		this.groupVersions.set(group, {
+			before: this.groupBefore,
+			after: this.version,
+		});
 	}
 
 	undo(count: number): void {
@@ -4008,9 +5059,11 @@ export class Editor {
 				this.info("Already at oldest change");
 				return;
 			}
-			const original = this.undoHistory.redoStack[this.undoHistory.redoStack.length - 1];
+			const original =
+				this.undoHistory.redoStack[this.undoHistory.redoStack.length - 1];
 			this.applyEdit(inverse);
-			this.version = this.groupVersions.get(original)?.before ?? ++this.versionCounter;
+			this.version =
+				this.groupVersions.get(original)?.before ?? ++this.versionCounter;
 		}
 	}
 
@@ -4026,7 +5079,8 @@ export class Editor {
 				return;
 			}
 			this.applyEdit(edit);
-			this.version = this.groupVersions.get(edit)?.after ?? ++this.versionCounter;
+			this.version =
+				this.groupVersions.get(edit)?.after ?? ++this.versionCounter;
 		}
 	}
 
@@ -4036,7 +5090,9 @@ export class Editor {
 		this.lines = edit.apply(this.lines.join("\n")).split("\n");
 		this.moveMarks(edit, before);
 		this.editLog.push({time: Date.now(), edit});
-		const first = edit.operations().find((operation) => operation.type !== "retain");
+		const first = edit
+			.operations()
+			.find((operation) => operation.type !== "retain");
 		if (first) {
 			let offset = first.start;
 			let line = 0;
@@ -4116,7 +5172,9 @@ export class Editor {
 			const old = this.registers.get(name);
 			if (old) {
 				register = {
-					text: old.linewise || linewise ? `${old.text}\n${text}` : old.text + text,
+					text: old.linewise || linewise
+						? `${old.text}\n${text}`
+						: old.text + text,
 					linewise: old.linewise || linewise,
 				};
 			}
@@ -4177,12 +5235,15 @@ export class Editor {
 		if (name === "+" || (name === '"' && this.clipboard)) {
 			this.readClipboard();
 		}
-		const fixed = name === "%" ? this.filename
-			: name === "#" ? this.bufferByNumber(this.alternate)?.filename as string | undefined
-			: name === ":" ? this.history[":"].at(-1)
-			: name === "/" ? this.lastSearch?.pattern
-			: name === "." ? this.lastInserted || undefined
-			: undefined;
+		const fixed = name === "%"
+			? this.filename
+			: name === "#"
+? this.bufferByNumber(this.alternate)?.filename as string | undefined
+			: name === ":"
+? this.history[":"].at(-1)
+			: name === "/"
+? this.lastSearch?.pattern
+			: name === "." ? this.lastInserted || undefined : undefined;
 		if (fixed !== undefined) {
 			return {text: fixed, linewise: false};
 		}
@@ -4195,7 +5256,10 @@ export class Editor {
 			return undefined;
 		}
 		const line = Math.min(this.last, mark.line);
-		return {line, col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1))};
+		return {
+			line,
+			col: Math.min(mark.col, Math.max(0, this.lines[line].length - 1)),
+		};
 	}
 
 	setJump(): void {
@@ -4203,7 +5267,9 @@ export class Editor {
 		const path = this.filename;
 		const {page} = this;
 		this.marks.set("'", {line, col});
-		this.jumps = this.jumps.filter((jump) => jump.path !== path || jump.page !== page || jump.line !== line);
+		this.jumps = this.jumps.filter(
+			(jump) => jump.path !== path || jump.page !== page || jump.line !== line,
+		);
 		this.jumps.push({path, page, line, col});
 		if (this.jumps.length > 100) {
 			this.jumps.shift();
@@ -4227,10 +5293,15 @@ export class Editor {
 		}
 		// A page is gone back to as a file is, while it's still there.
 		if (jump.path === undefined && jump.page !== this.page) {
-			const page = jump.page === undefined ? undefined : this.buffers.find((buffer) => buffer.page === jump.page);
+			const page = jump.page === undefined
+				? undefined
+				: this.buffers.find((buffer) => buffer.page === jump.page);
 			if (!page) {
 				this.jumps.splice(index, 1);
-				this.jumpIndex = Math.min(this.jumps.length, step < 0 ? index : this.jumpIndex);
+				this.jumpIndex = Math.min(
+					this.jumps.length,
+					step < 0 ? index : this.jumpIndex,
+				);
 				return;
 			}
 			this.useBuffer(page);
@@ -4305,14 +5376,22 @@ export class Editor {
 			}
 			this.setJump();
 			if (this.goTo(item.path, item.line ?? 0, item.col ?? 0)) {
-				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+				this.want = displayCol(
+					this.lines[this.cursor.line],
+					this.cursor.col,
+					this.options.tabstop,
+				);
 			}
 		}
 	}
 
 	private remember(path: string): void {
 		const full = resolve(this.cwd(), path);
-		this.recent = [full, ...this.recent.filter((other) => other !== full)].slice(0, MAX_RECENT);
+		this.recent =
+			[full, ...this.recent.filter((other) => other !== full)].slice(
+				0,
+				MAX_RECENT,
+			);
 	}
 
 	findInTree(query = "", typing = true): void {
@@ -4320,20 +5399,31 @@ export class Editor {
 			this.error("This Dim can't list files");
 			return;
 		}
-		const current = this.filename === undefined ? undefined : resolve(this.cwd(), this.filename);
+		const current = this.filename === undefined
+			? undefined
+			: resolve(this.cwd(), this.filename);
 		const rank = new Map(this.recent.map((path, index) => [path, index]));
 		const items = this.host.listFiles().map((path, index) => {
 			const full = resolve(this.cwd(), path);
 			const recent = full === current ? undefined : rank.get(full);
-			const boost = full === current ? -RECENT_BOOST : recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
+			const boost = full === current
+				? -RECENT_BOOST
+				: recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
 			const order = full === current ? Infinity : recent ?? MAX_RECENT + index;
 			return {item: {label: path, path: full, boost}, order};
 		});
 		items.sort((a, b) => a.order - b.order);
-		this.showInTree(`/${query}`, items.map(({item}) => item), {browse: true, typing});
+		this.showInTree(`/${query}`, items.map(({item}) => item), {
+			browse: true,
+			typing,
+		});
 	}
 
-	showInTree(command: string, items: PickerItem[], options: FindOptions = {}): FileTree | undefined {
+	showInTree(
+		command: string,
+		items: PickerItem[],
+		options: FindOptions = {},
+	): FileTree | undefined {
 		const wasOpen = this.treeOpen;
 		this.openTree();
 		const tree = this.tree;
@@ -4348,7 +5438,10 @@ export class Editor {
 	}
 
 	private treeItems(items: PickerItem[]): PickerItem[] {
-		return items.flatMap((item) => (item.path === undefined ? [] : [{...item, path: resolve(this.cwd(), item.path)}]));
+		return items.flatMap((item) =>
+			(item.path === undefined
+				? []
+				: [{...item, path: resolve(this.cwd(), item.path)}]));
 	}
 
 	expandSelection(): void {
@@ -4359,28 +5452,42 @@ export class Editor {
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revisionCounter);
 		const visual = this.selecting;
-		const [low, high] = visual && before(this.cursor, this.anchor) ? [this.cursor, this.anchor] : [this.anchor, this.cursor];
+		const [low, high] = visual && before(this.cursor, this.anchor)
+			? [this.cursor, this.anchor]
+			: [this.anchor, this.cursor];
 		const start = visual ? low : this.cursor;
-		const end = visual ? {line: high.line, col: charEnd(this.lines[high.line], high.col)} : this.cursor;
+		const end = visual
+			? {line: high.line, col: charEnd(this.lines[high.line], high.col)}
+			: this.cursor;
 		const found = this.parsed.enclosing(start, end);
 		if (!found) {
 			return;
 		}
-		const now = {mode: this.mode, anchor: {...this.anchor}, cursor: {...this.cursor}};
+		const now = {
+			mode: this.mode,
+			anchor: {...this.anchor},
+			cursor: {...this.cursor},
+		};
 		const last = this.expanded[this.expanded.length - 1];
 		if (!visual || !last || !samePlace(last.to, this.anchor, this.cursor)) {
 			this.expanded = [];
 		}
 		const to = found.end.col > 0
 			? {line: found.end.line, col: found.end.col - 1}
-			: {line: found.end.line - 1, col: Math.max(0, this.lines[found.end.line - 1].length - 1)};
+			: {
+				line: found.end.line - 1,
+				col: Math.max(0, this.lines[found.end.line - 1].length - 1),
+			};
 		if (!visual) {
 			this.startVisual("visual");
 		}
 		this.mode = "visual";
 		this.anchor = {...found.start};
 		this.cursor = {...to};
-		this.expanded.push({from: now, to: {anchor: {...this.anchor}, cursor: {...this.cursor}}});
+		this.expanded.push({
+			from: now,
+			to: {anchor: {...this.anchor}, cursor: {...this.cursor}},
+		});
 	}
 
 	askServer<T>(
@@ -4401,8 +5508,11 @@ export class Editor {
 		const waiting = {text, error: false};
 		this.message = waiting;
 		const stillHere = (): boolean =>
-			this.filename === filename && this.revision === revision && this.mode === "normal" &&
-			this.cursor.line === line && this.cursor.col === col;
+			this.filename === filename &&
+			this.revision === revision &&
+			this.mode === "normal" &&
+			this.cursor.line === line &&
+			this.cursor.col === col;
 		const finish = (action: () => void): void => {
 			if (this.message === waiting) {
 				this.message = undefined;
@@ -4411,7 +5521,11 @@ export class Editor {
 				action();
 				this.settleFolds();
 				this.clampCursor();
-				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+				this.want = displayCol(
+					this.lines[this.cursor.line],
+					this.cursor.col,
+					this.options.tabstop,
+				);
 				this.fixView();
 			}
 			host.redraw?.();
@@ -4433,7 +5547,9 @@ export class Editor {
 		}[kind];
 		this.askServer(
 			`Looking for the ${name}...`,
-			host.definition && ((path) => host.definition!(path, this.lines.join("\n"), line, col, kind)),
+			host.definition &&
+			((path) =>
+				host.definition!(path, this.lines.join("\n"), line, col, kind)),
 			(locations) => {
 				const target = locations[0];
 				if (!target) {
@@ -4447,7 +5563,9 @@ export class Editor {
 					return;
 				}
 				if (locations.length > 1) {
-					this.info(`${name[0].toUpperCase()}${name.slice(1)} 1 of ${locations.length}`);
+					this.info(
+						`${name[0].toUpperCase()}${name.slice(1)} 1 of ${locations.length}`,
+					);
 				}
 			},
 		);
@@ -4457,9 +5575,13 @@ export class Editor {
 		const {host} = this;
 		let at: Pos | undefined = this.cursor;
 		if (name) {
-			const word = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
+			const word = new RegExp(
+				`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
+			);
 			const found = this.lines.findIndex((text) => word.test(text));
-			at = found < 0 ? undefined : {line: found, col: this.lines[found].search(word)};
+			at = found < 0
+				? undefined
+				: {line: found, col: this.lines[found].search(word)};
 		} else {
 			name = this.wordUnderCursor(this.cursor)?.text ?? "";
 		}
@@ -4470,7 +5592,8 @@ export class Editor {
 		const {line, col} = at;
 		this.askServer(
 			"Looking for references...",
-			host.references && ((path) => host.references!(path, this.lines.join("\n"), line, col)),
+			host.references &&
+			((path) => host.references!(path, this.lines.join("\n"), line, col)),
 			(locations) => {
 				if (!locations.length) {
 					this.error("No references found");
@@ -4499,15 +5622,23 @@ export class Editor {
 					col: location.col,
 					faint: bringsIn(source(location.path), location.line),
 				}));
-				const used = new Set(places.filter((place) => !place.faint).map((place) => place.path));
+				const used = new Set(
+					places.filter((place) => !place.faint).map((place) => place.path),
+				);
 				const imports = places.filter((place) => place.faint).length;
-				this.showInTree(name ? `:refs ${name}` : ":refs", [
-					...places.filter((place) => used.has(place.path)),
-					...places.filter((place) => !used.has(place.path)),
-				], {keep: true, fixed: true});
+				this.showInTree(
+					name ? `:refs ${name}` : ":refs",
+					[
+						...places.filter((place) => used.has(place.path)),
+						...places.filter((place) => !used.has(place.path)),
+					],
+					{keep: true, fixed: true},
+				);
 				if (imports) {
 					const uses = places.length - imports;
-					this.info(`${uses} use${uses === 1 ? "" : "s"}, ${imports} import${imports === 1 ? "" : "s"}`);
+					this.info(
+						`${uses} use${uses === 1 ? "" : "s"}, ${imports} import${imports === 1 ? "" : "s"}`,
+					);
 				}
 			},
 		);
@@ -4537,25 +5668,40 @@ export class Editor {
 	}
 
 	private bufferAt(path: string): Buffer | undefined {
-		return this.isCurrentFile(path) ? this.windowById(this.shown).buffer : this.bufferFor(path);
+		return this.isCurrentFile(path)
+			? this.windowById(this.shown).buffer
+			: this.bufferFor(path);
 	}
 
 	formatLines(lines: [number, number] | undefined): void {
 		const {host, filename} = this;
-		if (filename === undefined || !host.format || !host.hasLanguageServer?.(filename)) {
+		if (
+			filename === undefined ||
+			!host.format ||
+			!host.hasLanguageServer?.(filename)
+		) {
 			if (!lines) {
 				this.error("No language server formats this file");
 				return;
 			}
 			const [from, to] = lines;
-			const wrapped = wrapParagraphs(this.lines.slice(from, to + 1), this.options.textwidth || 79);
+			const wrapped = wrapParagraphs(
+				this.lines.slice(from, to + 1),
+				this.options.textwidth || 79,
+			);
 			this.change();
 			this.lines.splice(from, to - from + 1, ...wrapped);
-			this.cursor = {line: Math.min(this.last, from + wrapped.length - 1), col: 0};
+			this.cursor = {
+				line: Math.min(this.last, from + wrapped.length - 1),
+				col: 0,
+			};
 			this.cursor.col = firstNonBlank(this.lines[this.cursor.line]);
 			return;
 		}
-		const options = {tabSize: this.options.shiftwidth || this.options.tabstop, insertSpaces: this.options.expandtab};
+		const options = {
+			tabSize: this.options.shiftwidth || this.options.tabstop,
+			insertSpaces: this.options.expandtab,
+		};
 		this.askServer(
 			"Formatting...",
 			(path) => host.format!(path, this.lines.join("\n"), lines, options),
@@ -4568,12 +5714,16 @@ export class Editor {
 	}
 
 	isCurrentFile(path: string): boolean {
-		return this.filename !== undefined && resolve(this.cwd(), path) === resolve(this.cwd(), this.filename);
+		return this.filename !== undefined &&
+			resolve(this.cwd(), path) === resolve(this.cwd(), this.filename);
 	}
 
 	private applyLines(edits: TextEdit[]): boolean {
 		const next = applyTextEdits(this.lines, edits);
-		if (next.length === this.lines.length && next.every((line, index) => line === this.lines[index])) {
+		if (
+			next.length === this.lines.length &&
+			next.every((line, index) => line === this.lines[index])
+		) {
 			return false;
 		}
 		this.closeChange();
@@ -4642,12 +5792,16 @@ export class Editor {
 					this.error("No symbols found");
 					return;
 				}
-				this.showInTree(listCommand("symbols", query), symbols.map((symbol) => ({
-					label: `${symbol.line + 1}  ${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
-					path: filename,
-					line: symbol.line,
-					col: symbol.col,
-				})), {keep: true});
+				this.showInTree(
+					listCommand("symbols", query),
+					symbols.map((symbol) => ({
+						label: `${symbol.line + 1}  ${symbol.name}  ${symbol.kind}${symbol.detail ? ` ${symbol.detail}` : ""}`,
+						path: filename,
+						line: symbol.line,
+						col: symbol.col,
+					})),
+					{keep: true},
+				);
 			},
 		);
 	}
@@ -4658,8 +5812,21 @@ export class Editor {
 		if (this.noted?.generation !== this.generation) {
 			const all = new Map<string, Diagnostic[]>();
 			for (const {name, plugged} of this.plugged) {
-				for (const [path, notes] of (plugged.notes && this.ask(name, "notes", () => plugged.notes?.())) || []) {
-					all.set(path, [...(all.get(path) ?? []), ...notes.map(({line, col = 0, endLine = line, endCol = col + 1, severity = "error", message}: Note) => ({line, col, endLine, endCol, severity, message}))]);
+				for (const [path, notes] of (plugged.notes &&
+					this.ask(name, "notes", () => plugged.notes?.())) || []) {
+					all.set(path, [
+						...(all.get(path) ?? []),
+						...notes.map(
+							({
+								line,
+								col = 0,
+								endLine = line,
+								endCol = col + 1,
+								severity = "error",
+								message,
+							}: Note) => ({line, col, endLine, endCol, severity, message}),
+						),
+					]);
 				}
 			}
 			this.noted = {generation: this.generation, all, files: new Map()};
@@ -4669,7 +5836,9 @@ export class Editor {
 
 	showDiagnostics(query = ""): void {
 		const items: PickerItem[] = [];
-		const noted = [...this.pluginNotes()].map(([path, list]): [string, Diagnostic[]] => [this.displayPath(path), list]);
+		const noted = [...this.pluginNotes()].map(
+			([path, list]): [string, Diagnostic[]] => [this.displayPath(path), list],
+		);
 		for (const [path, list] of [...this.diagnostics, ...noted]) {
 			for (const note of list) {
 				items.push({
@@ -4700,8 +5869,11 @@ export class Editor {
 
 	get fileDiagnostics(): Diagnostic[] {
 		const {filename} = this;
-		const reported = (filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
-		if (filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)) {
+		const reported =
+			(filename !== undefined && this.diagnostics.get(filename)) || NO_NOTES;
+		if (
+			filename === undefined || !this.plugged.some(({plugged}) => plugged.notes)
+		) {
 			return reported;
 		}
 		const noted = this.pluginNotes().get(resolve(this.cwd(), filename));
@@ -4719,13 +5891,17 @@ export class Editor {
 	}
 
 	lineDiagnostics(line: number): Diagnostic[] {
-		return this.fileDiagnostics.filter((note) => note.line <= line && line <= note.endLine);
+		return this.fileDiagnostics.filter(
+			(note) => note.line <= line && line <= note.endLine,
+		);
 	}
 
 	private normalKey(key: string): void {
 		if (key === "<Esc>" || key === "<C-c>") {
 			if (this.pending.length === 0 && key === "<C-c>") {
-				this.info("Type  :qa!  and press <Enter> to abandon all changes and exit Dim");
+				this.info(
+					"Type  :qa!  and press <Enter> to abandon all changes and exit Dim",
+				);
 			}
 			this.pending = [];
 			if (this.insertOnce) {
@@ -4760,7 +5936,11 @@ export class Editor {
 		if (once && this.mode === "normal") {
 			// The cursor was pulled back off the end of the line; put it there again.
 			const end = this.lines[this.cursor.line].length;
-			if ((this.cursor.line === once.line && this.cursor.col === once.col - 1 && once.col === end) || keys.at(-1) === "$" || keys.at(-1) === "<End>") {
+			if (
+				(this.cursor.line === once.line &&
+					this.cursor.col === once.col - 1 &&
+					once.col === end) || keys.at(-1) === "$" || keys.at(-1) === "<End>"
+			) {
 				this.cursor.col = end;
 			}
 			this.mode = "insert";
@@ -4778,80 +5958,101 @@ export class Editor {
 	private parseScroll(key: string, count: number | undefined): Parsed | null {
 		const n = count ?? 1;
 		switch (key) {
-		case "<C-d>":
-		case "<C-u>":
-			return {
-				run: () => {
-					const amount = count ?? Math.max(1, Math.floor(this.height / 2));
-					const sign = key === "<C-d>" ? 1 : -1;
-					if (sign > 0 ? this.rowEnd(this.cursor.line) >= this.last : this.rowStart(this.cursor.line) <= 0) {
-						return;
-					}
-					this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * amount));
+			case "<C-d>":
+			case "<C-u>":
+				return {
+					run: () => {
+						const amount = count ?? Math.max(1, Math.floor(this.height / 2));
+						const sign = key === "<C-d>" ? 1 : -1;
+						if (
+							sign > 0
+								? this.rowEnd(this.cursor.line) >= this.last
+								: this.rowStart(this.cursor.line) <= 0
+						) {
+							return;
+						}
+					this.top = Math.min(
+						this.lastTop(),
+						this.moveRows(this.top, sign * amount),
+					);
 					this.skip = 0;
 					const line = this.moveRows(this.cursor.line, sign * amount);
 					this.cursor = {line, col: firstNonBlank(this.lines[line])};
 					this.scrolled = true;
-				},
-			};
-		case "<C-f>":
-		case "<PageDown>":
-		case "<C-b>":
-		case "<PageUp>":
-			return {
-				run: () => {
-					const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
-					const page = Math.max(1, this.height - 2) * n;
-					this.top = Math.min(this.lastTop(), this.moveRows(this.top, sign * page));
+					},
+				};
+			case "<C-f>":
+			case "<PageDown>":
+			case "<C-b>":
+			case "<PageUp>":
+				return {
+					run: () => {
+						const sign = key === "<C-f>" || key === "<PageDown>" ? 1 : -1;
+						const page = Math.max(1, this.height - 2) * n;
+					this.top = Math.min(
+						this.lastTop(),
+						this.moveRows(this.top, sign * page),
+					);
 					this.skip = 0;
 					this.scrolled = true;
 					this.keepWant = false;
-				},
-			};
-		case "<C-e>":
-			return {
-				run: () => this.scrollRows(n),
-			};
-		case "<C-y>":
-			return {
-				run: () => this.scrollRows(-n),
-			};
-		case "zz":
-		case "z.":
-		case "zt":
-		case "z<CR>":
-		case "zb":
-		case "z-":
-			return {
-				run: () => {
-					const line = this.cursor.line;
-					const scrolloff = Math.min(
-						this.options.scrolloff,
-						Math.floor((this.height - 1) / 2),
-					);
-					const size = this.lineHeight(this.rowStart(line));
-					if (key === "zz" || key === "z.") {
-						this.top = this.topAbove(line, 0, Math.floor((this.height - size) / 2), true);
-					} else if (key === "zt" || key === "z<CR>") {
+					},
+				};
+			case "<C-e>":
+				return {run: () => this.scrollRows(n)};
+			case "<C-y>":
+				return {run: () => this.scrollRows(-n)};
+			case "zz":
+			case "z.":
+			case "zt":
+			case "z<CR>":
+			case "zb":
+			case "z-":
+				return {
+					run: () => {
+						const line = this.cursor.line;
+						const scrolloff = Math.min(
+							this.options.scrolloff,
+							Math.floor((this.height - 1) / 2),
+						);
+						const size = this.lineHeight(this.rowStart(line));
+						if (key === "zz" || key === "z.") {
+						this.top = this.topAbove(
+							line,
+							0,
+							Math.floor((this.height - size) / 2),
+							true,
+						);
+						} else if (key === "zt" || key === "z<CR>") {
 						this.top = this.topAbove(line, 0, this.topMargin(scrolloff), false);
-					} else {
-						this.top = this.topAbove(line, 0, Math.max(0, this.height - size - scrolloff), true);
-					}
+						} else {
+						this.top = this.topAbove(
+							line,
+							0,
+							Math.max(0, this.height - size - scrolloff),
+							true,
+						);
+						}
 					this.skip = 0;
 					if (key.length > 2 || key === "z." || key === "z-") {
 						this.cursor.col = firstNonBlank(this.lines[line]);
 					}
 					this.scrolled = true;
 					this.keepWant = false;
-				},
-			};
+					},
+				};
 		}
 		return null;
 	}
 
 	// The keys of the tree's buffer: the tree's own commands, and of the
 	// editor's, those that move the cursor and scroll.
-	private parseTree(key: string, k: KeyReader, count: number | undefined, register: string | undefined): Parsed | null {
+	private parseTree(
+		key: string,
+		k: KeyReader,
+		count: number | undefined,
+		register: string | undefined,
+	): Parsed | null {
 		const tree = this.tree!;
 		if (key === "m" || key === "c" || key === "d" || key === "<C-w>") {
 			key += k.next();
@@ -4860,18 +6061,24 @@ export class Editor {
 		// that's shut has nothing under it yet, so the keys that would open
 		// a fold open the folder.
 		const enter = key === "o" || key === "<CR>";
-		const heading = count === undefined && !(enter && tree.entered(this.cursor.line)) ? this.headingKey(enter ? "<CR>" : key) : undefined;
+		const heading =
+			count === undefined &&
+			!(enter && tree.entered(this.cursor.line))
+				? this.headingKey(enter ? "<CR>" : key)
+				: undefined;
 		if (heading) {
 			return {run: () => this.runFoldCommand(heading, 1)};
 		}
 		const opens = tree.shut(this.cursor.line) ? TREE_OPENERS[key] : undefined;
 		key = opens ?? key;
 		if (opens || TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
-			return {run: () => {
-				tree.cursor = this.cursor.line;
-				this.treeDid = tree.run(key, count);
-				this.drawTree();
-			}};
+			return {
+				run: () => {
+					tree.cursor = this.cursor.line;
+					this.treeDid = tree.run(key, count);
+					this.drawTree();
+				},
+			};
 		}
 		const scroll = this.parseScroll(key, count);
 		if (scroll) {
@@ -4885,7 +6092,9 @@ export class Editor {
 		if (key === "y") {
 			return this.parseOperator(key, k, register, count);
 		}
-		return TREE_NORMAL.has(key) ? normalKeys[key](this, {key, k, count, n: count ?? 1, register}) : null;
+		return TREE_NORMAL.has(key)
+			? normalKeys[key](this, {key, k, count, n: count ?? 1, register})
+			: null;
 	}
 
 	private parseCount(k: KeyReader, key: string): {key: string; count?: number} {
@@ -4915,21 +6124,29 @@ export class Editor {
 		const keys = this.boundKeys(key, k);
 		if (keys.length > 1) {
 			key = keys.join("");
-		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
+		} else if (
+			key === "g" || key === "z" || key === "Z" || key === "[" || key === "]"
+		) {
 			key += k.next();
 		}
 		if (this.shown === TREE) {
 			return this.parseTree(key, k, count, register);
 		}
-		const heading = count === undefined && register === undefined ? this.headingKey(key) : undefined;
+		const heading = count === undefined && register === undefined
+			? this.headingKey(key)
+			: undefined;
 		if (heading) {
 			return {run: () => this.runFoldCommand(heading, 1)};
 		}
-		const across = count === undefined && register === undefined ? this.acrossSeries(key) : undefined;
+		const across = count === undefined && register === undefined
+			? this.acrossSeries(key)
+			: undefined;
 		if (across) {
 			return {run: across};
 		}
-		const bound = this.own ? [] : this.bound.filter((each) => each.run && each.keys.join("") === key);
+		const bound = this.own
+			? []
+			: this.bound.filter((each) => each.run && each.keys.join("") === key);
 		if (bound.length) {
 			const typed = k.keys.slice(0, k.i);
 			// One that changed the text is a change, and a dot repeats it.
@@ -4937,7 +6154,13 @@ export class Editor {
 				run: () => {
 					const before = this.revisionCounter;
 					// Each plugin that binds the key may leave it to the next.
-					if (bound.every((each) => this.held(() => this.ask(each.from, undefined, () => each.run?.(count))) === false)) {
+					if (
+						bound.every(
+							(each) => this.held(() =>
+								this.ask(each.from, undefined, () => each.run?.(count))) ===
+								false,
+						)
+					) {
 						// They all left it, so it's read again as Dim's own.
 						this.own = true;
 						try {
@@ -4959,7 +6182,25 @@ export class Editor {
 			return parsed;
 		}
 
-		if (["d", "c", "y", ">", "<", "g~", "gu", "gU", "zf", "gq", "gc", "=", "!", "g?", "gw"].includes(key)) {
+		if (
+			[
+				"d",
+				"c",
+				"y",
+				">",
+				"<",
+				"g~",
+				"gu",
+				"gU",
+				"zf",
+				"gq",
+				"gc",
+				"=",
+				"!",
+				"g?",
+				"gw",
+			].includes(key)
+		) {
 			return this.parseOperator(key, k, register, count);
 		}
 
@@ -4971,27 +6212,29 @@ export class Editor {
 		}
 
 		if (MARKER_KEYS.has(key) && this.isFoldMarker(this.cursor.line)) {
-			return {run: () => {
-				const indent = this.foldIndent(this.cursor.line);
-				const at = Math.min(this.want, indent);
-				this.keepWant = true;
-				if (key === "0" || key === "<Home>") {
-					this.want = 0;
-				} else if (key === "^") {
-					this.want = indent;
-				} else if (key === "l" || key === "<Right>") {
-					if (at < indent) {
-						this.want = Math.min(indent, at + n);
+			return {
+				run: () => {
+					const indent = this.foldIndent(this.cursor.line);
+					const at = Math.min(this.want, indent);
+					this.keepWant = true;
+					if (key === "0" || key === "<Home>") {
+						this.want = 0;
+					} else if (key === "^") {
+						this.want = indent;
+					} else if (key === "l" || key === "<Right>") {
+						if (at < indent) {
+							this.want = Math.min(indent, at + n);
+						} else {
+							const line = this.foldPreview(this.cursor.line);
+							this.cursor = {line, col: firstNonBlank(this.lines[line])};
+							this.openFoldAtCursor = true;
+							this.keepWant = false;
+						}
 					} else {
-						const line = this.foldPreview(this.cursor.line);
-						this.cursor = {line, col: firstNonBlank(this.lines[line])};
-						this.openFoldAtCursor = true;
-						this.keepWant = false;
+						this.want = Math.max(0, at - n);
 					}
-				} else {
-					this.want = Math.max(0, at - n);
-				}
-			}};
+				},
+			};
 		}
 
 		const scroll = this.parseScroll(key, count);
@@ -5012,7 +6255,9 @@ export class Editor {
 			};
 		}
 
-		return Object.hasOwn(normalKeys, key) ? normalKeys[key](this, {key, k, count, n, register}) : null;
+		return Object.hasOwn(normalKeys, key)
+			? normalKeys[key](this, {key, k, count, n, register})
+			: null;
 	}
 
 	simpleMotion(key: string): Motion {
@@ -5038,20 +6283,28 @@ export class Editor {
 			key += k.next();
 		}
 		if (operator === "c" && key === "r") {
-			return {run: () => {
-				const word = this.wordUnderCursor(this.cursor);
-				if (!word || charClass(word.text[0], false) !== 2) {
-					this.error("E348: No string under cursor");
-					return;
-				}
-				const text = this.lines[this.cursor.line];
-				if (this.cursor.col < word.start || this.cursor.col >= word.start + word.text.length || charClass(text[this.cursor.col], false) !== 2) {
-					this.cursor.col = word.start;
-				}
-				this.startCmdline(":", `rename ${word.text}`);
-			}};
+			return {
+				run: () => {
+					const word = this.wordUnderCursor(this.cursor);
+					if (!word || charClass(word.text[0], false) !== 2) {
+						this.error("E348: No string under cursor");
+						return;
+					}
+					const text = this.lines[this.cursor.line];
+					if (
+						this.cursor.col < word.start ||
+						this.cursor.col >= word.start + word.text.length ||
+						charClass(text[this.cursor.col], false) !== 2
+					) {
+						this.cursor.col = word.start;
+					}
+					this.startCmdline(":", `rename ${word.text}`);
+				},
+			};
 		}
-		if (key === "s" && (operator === "y" || operator === "d" || operator === "c")) {
+		if (
+			key === "s" && (operator === "y" || operator === "d" || operator === "c")
+		) {
 			return this.parseSurround(operator, k, n);
 		}
 		if (key === "gn" || key === "gN") {
@@ -5138,10 +6391,18 @@ export class Editor {
 			return null;
 		}
 		const {line, col} = this.cursor;
-		const on = (at: number, where: (from: number, to: number) => boolean): {start: Pos; end: Pos} | undefined => {
+		const on = (
+			at: number,
+			where: (from: number, to: number) => boolean,
+		): {start: Pos; end: Pos} | undefined => {
 			for (const match of this.lines[at].matchAll(regexp)) {
-				if (match[0].length && where(match.index, match.index + match[0].length)) {
-					return {start: {line: at, col: match.index}, end: {line: at, col: match.index + match[0].length}};
+				if (
+					match[0].length && where(match.index, match.index + match[0].length)
+				) {
+					return {
+						start: {line: at, col: match.index},
+						end: {line: at, col: match.index + match[0].length},
+					};
 				}
 			}
 			return undefined;
@@ -5158,8 +6419,14 @@ export class Editor {
 	fileUnderCursor(): {name: string; line?: number} | undefined {
 		const text = this.lines[this.cursor.line];
 		for (const match of text.matchAll(/([\w.\/~@+$-]+)(?::(\d+))?/g)) {
-			if (match.index <= this.cursor.col && this.cursor.col < match.index + match[0].length) {
-				return {name: match[1].replace(/[.:]+$/, ""), line: match[2] ? Number(match[2]) - 1 : undefined};
+			if (
+				match.index <= this.cursor.col &&
+				this.cursor.col < match.index + match[0].length
+			) {
+				return {
+					name: match[1].replace(/[.:]+$/, ""),
+					line: match[2] ? Number(match[2]) - 1 : undefined,
+				};
 			}
 		}
 		return undefined;
@@ -5169,14 +6436,21 @@ export class Editor {
 	private reindent(from: number, to: number): void {
 		const step = this.options.shiftwidth || this.options.tabstop;
 		const net = (text: string): number => {
-			const bare = text.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").replace(/\/\/.*$/, "").replace(/^[)\]}\s]+/, "");
-			return (bare.match(/[([{]/g)?.length ?? 0) - (bare.match(/[)\]}]/g)?.length ?? 0);
+			const bare = text
+				.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "")
+				.replace(/\/\/.*$/, "")
+				.replace(/^[)\]}\s]+/, "");
+			return (bare.match(/[([{]/g)?.length ?? 0) -
+				(bare.match(/[)\]}]/g)?.length ?? 0);
 		};
 		let above = from - 1;
 		while (above >= 0 && !this.lines[above].trim()) {
 			above--;
 		}
-		let width = above < 0 ? 0 : this.indentWidth(leading(this.lines[above])) + Math.sign(net(this.lines[above])) * step;
+		let width = above < 0
+			? 0
+			: this.indentWidth(leading(this.lines[above])) +
+				Math.sign(net(this.lines[above])) * step;
 		this.change();
 		for (let line = from; line <= to; line++) {
 			const text = this.lines[line].trim();
@@ -5198,7 +6472,9 @@ export class Editor {
 			return surroundPair(ch);
 		}
 		let tag = "";
-		for (let next = k.next(); next !== ">" && next !== "<CR>"; next = k.next()) {
+		for (let next = k.next();
+			next !== ">" && next !== "<CR>";
+			next = k.next()) {
 			if (next === "<BS>") {
 				tag = tag.slice(0, -1);
 			} else if (isChar(next)) {
@@ -5210,7 +6486,11 @@ export class Editor {
 		return [`<${tag}>`, `</${tag.split(/\s/)[0]}>`];
 	}
 
-	private parseSurround(operator: string, k: KeyReader, count: number): Parsed | null {
+	private parseSurround(
+		operator: string,
+		k: KeyReader,
+		count: number,
+	): Parsed | null {
 		const pair = (): [string, string] | null => this.readSurround(k);
 		if (operator === "y") {
 			let key = k.next();
@@ -5219,7 +6499,11 @@ export class Editor {
 				range = () => {
 					const {line} = this.cursor;
 					const text = this.lines[line];
-					return {linewise: false, start: {line, col: firstNonBlank(text)}, end: {line, col: text.trimEnd().length}};
+					return {
+						linewise: false,
+						start: {line, col: firstNonBlank(text)},
+						end: {line, col: text.trimEnd().length},
+					};
 				};
 			} else if (key === "i" || key === "a") {
 				const object = k.next();
@@ -5256,9 +6540,13 @@ export class Editor {
 					return;
 				}
 				this.change();
-				for (const [end, text] of [[ends.close, around[1]], [ends.open, around[0]]] as const) {
+				for (const [end, text] of [
+					[ends.close, around[1]],
+					[ends.open, around[0]],
+				] as const) {
 					const line = this.lines[end.line];
-					this.lines[end.line] = line.slice(0, end.from) + text.trim() + line.slice(end.to);
+					this.lines[end.line] =
+						line.slice(0, end.from) + text.trim() + line.slice(end.to);
 				}
 				this.cursor = {line: ends.open.line, col: ends.open.from};
 			},
@@ -5284,7 +6572,12 @@ export class Editor {
 	}
 
 	// Where the pair around the cursor opens and closes, each on one line.
-	private surroundEnds(ch: string): {open: {line: number; from: number; to: number}; close: {line: number; from: number; to: number}} | null {
+	private surroundEnds(
+		ch: string,
+	): {
+		open: {line: number; from: number; to: number};
+		close: {line: number; from: number; to: number};
+	} | null {
 		if (ch === "t") {
 			const outer = this.tagObject(false, 1);
 			const inner = this.tagObject(true, 1);
@@ -5292,13 +6585,31 @@ export class Editor {
 				return null;
 			}
 			return {
-				open: {line: outer.start.line, from: outer.start.col, to: inner.start.line === outer.start.line ? inner.start.col : this.lines[outer.start.line].length},
-				close: {line: outer.end.line, from: inner.end.line === outer.end.line ? inner.end.col : 0, to: outer.end.col},
+				open: {
+					line: outer.start.line,
+					from: outer.start.col,
+					to: inner.start.line === outer.start.line
+						? inner.start.col
+						: this.lines[outer.start.line].length,
+				},
+				close: {
+					line: outer.end.line,
+					from: inner.end.line === outer.end.line ? inner.end.col : 0,
+					to: outer.end.col,
+				},
 			};
 		}
 		const brackets: Record<string, [string, string]> = {
-			"(": ["(", ")"], ")": ["(", ")"], b: ["(", ")"], "[": ["[", "]"], "]": ["[", "]"],
-			"{": ["{", "}"], "}": ["{", "}"], B: ["{", "}"], "<": ["<", ">"], ">": ["<", ">"],
+			"(": ["(", ")"],
+			")": ["(", ")"],
+			b: ["(", ")"],
+			"[": ["[", "]"],
+			"]": ["[", "]"],
+			"{": ["{", "}"],
+			"}": ["{", "}"],
+			B: ["{", "}"],
+			"<": ["<", ">"],
+			">": ["<", ">"],
 		};
 		const bracket = brackets[ch];
 		if (bracket) {
@@ -5307,8 +6618,16 @@ export class Editor {
 				return null;
 			}
 			return {
-				open: {line: outer.start.line, from: outer.start.col, to: outer.start.col + 1},
-				close: {line: outer.end.line, from: outer.end.col - 1, to: outer.end.col},
+				open: {
+					line: outer.start.line,
+					from: outer.start.col,
+					to: outer.start.col + 1,
+				},
+				close: {
+					line: outer.end.line,
+					from: outer.end.col - 1,
+					to: outer.end.col,
+				},
 			};
 		}
 		const inner = this.quoteObject(true, ch);
@@ -5316,7 +6635,11 @@ export class Editor {
 			return null;
 		}
 		return {
-			open: {line: inner.start.line, from: inner.start.col - 1, to: inner.start.col},
+			open: {
+				line: inner.start.line,
+				from: inner.start.col - 1,
+				to: inner.start.col,
+			},
 			close: {line: inner.end.line, from: inner.end.col, to: inner.end.col + 1},
 		};
 	}
@@ -5336,7 +6659,11 @@ export class Editor {
 		for (let i = 1; i < count; i++) {
 			pos = this.wordEnd(pos, big) ?? pos;
 		}
-		return {linewise: false, start: {line, col}, end: {line: pos.line, col: pos.col + 1}};
+		return {
+			linewise: false,
+			start: {line, col},
+			end: {line: pos.line, col: pos.col + 1},
+		};
 	}
 
 	motionRange(motion: Motion, count: number | undefined): Range | null {
@@ -5376,8 +6703,16 @@ export class Editor {
 		const {start, end} = range;
 		return {
 			...range,
-			start: {line: start.line, col: insideChar(this.lines[start.line], start.col) ? start.col - 1 : start.col},
-			end: {line: end.line, col: insideChar(this.lines[end.line], end.col) ? end.col + 1 : end.col},
+			start: {
+				line: start.line,
+				col: insideChar(this.lines[start.line], start.col)
+					? start.col - 1
+					: start.col,
+			},
+			end: {
+				line: end.line,
+				col: insideChar(this.lines[end.line], end.col) ? end.col + 1 : end.col,
+			},
 		};
 	}
 
@@ -5391,7 +6726,9 @@ export class Editor {
 			({from, to} = range);
 		} else {
 			from = range.start.line;
-			to = range.end.col === 0 && range.end.line > from ? range.end.line - 1 : range.end.line;
+			to = range.end.col === 0 && range.end.line > from
+				? range.end.line - 1
+				: range.end.line;
 		}
 		if (!this.folds.closedAt(from) && !this.folds.closedAt(to)) {
 			return range;
@@ -5402,31 +6739,49 @@ export class Editor {
 	applyOperator(operator: string, whole: Range, register?: string): void {
 		// What's copied from the tree is the paths of its rows.
 		if (this.shown === TREE && operator === "y" && this.tree) {
-			const [from, to] = whole.linewise ? [whole.from, whole.to] : [whole.start.line, whole.end.line];
-			const paths = this.tree.paths(from, to).map((path) => this.displayPath(path));
+			const [from, to] = whole.linewise
+				? [whole.from, whole.to]
+				: [whole.start.line, whole.end.line];
+			const paths = this.tree.paths(from, to)
+				.map((path) => this.displayPath(path));
 			if (paths.length) {
 				this.setRegister(register, `${paths.join("\n")}\n`, true, "yank");
 				this.cursor = {line: from, col: this.cursor.col};
-				this.info(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
+				this.info(
+					paths.length === 1
+						? `Copied ${paths[0]}`
+						: `Copied ${paths.length} paths`,
+				);
 			}
 			return;
 		}
 		const range = this.wholeFolds(this.wholeChars(whole));
-		const empty = !range.linewise &&
+		const empty =
+			!range.linewise &&
 			range.start.line === range.end.line &&
 			range.start.col === range.end.col;
 		switch (operator) {
 			case "gq": {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
-					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+					: [
+						range.start.line,
+						range.end.col === 0 && range.end.line > range.start.line
+							? range.end.line - 1
+							: range.end.line,
+					];
 				this.formatLines([from, to]);
 				return;
 			}
 			case "gc": {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
-					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+					: [
+						range.start.line,
+						range.end.col === 0 && range.end.line > range.start.line
+							? range.end.line - 1
+							: range.end.line,
+					];
 				// Comments the lines out, or back in when every one of them already is.
 				const [open, close] = commentMarks(this.filetype, this.filename);
 				const lines = this.lines.slice(from, to + 1);
@@ -5434,7 +6789,10 @@ export class Editor {
 				if (!real.length) {
 					return;
 				}
-				const commented = real.every((line) => line.trim().startsWith(open) && line.trimEnd().endsWith(close));
+				const commented = real.every(
+					(line) => line.trim().startsWith(open) &&
+						line.trimEnd().endsWith(close),
+				);
 				const indent = Math.min(...real.map((line) => leading(line).length));
 				this.change();
 				for (let i = 0; i < lines.length; i++) {
@@ -5448,9 +6806,11 @@ export class Editor {
 						if (close) {
 							body = body.slice(0, body.lastIndexOf(close)).replace(/ $/, "");
 						}
-						this.lines[from + i] = line.slice(0, start) + body.replace(/^ /, "");
+						this.lines[from + i] =
+							line.slice(0, start) + body.replace(/^ /, "");
 					} else {
-						this.lines[from + i] = `${line.slice(0, indent)}${open} ${line.slice(indent)}${close && ` ${close}`}`;
+						this.lines[from +
+							i] = `${line.slice(0, indent)}${open} ${line.slice(indent)}${close && ` ${close}`}`;
 					}
 				}
 				this.cursor = {line: from, col: firstNonBlank(this.lines[from])};
@@ -5461,14 +6821,25 @@ export class Editor {
 			case "gw": {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
-					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+					: [
+						range.start.line,
+						range.end.col === 0 && range.end.line > range.start.line
+							? range.end.line - 1
+							: range.end.line,
+					];
 				if (operator === "=") {
 					this.reindent(from, to);
 				} else if (operator === "!") {
-					this.startCmdline(":", `${from === this.cursor.line ? "." : from + 1}${to === from ? "" : to === this.last ? ",$" : `,${from === this.cursor.line ? `.+${to - from}` : to + 1}`}!`);
+					this.startCmdline(
+						":",
+						`${from === this.cursor.line ? "." : from + 1}${to === from ? "" : to === this.last ? ",$" : `,${from === this.cursor.line ? `.+${to - from}` : to + 1}`}!`,
+					);
 				} else {
 					const at = {...this.cursor};
-					const wrapped = wrapParagraphs(this.lines.slice(from, to + 1), this.options.textwidth || 79);
+					const wrapped = wrapParagraphs(
+						this.lines.slice(from, to + 1),
+						this.options.textwidth || 79,
+					);
 					this.change();
 					this.lines.splice(from, to - from + 1, ...wrapped);
 					this.cursor = at;
@@ -5478,15 +6849,24 @@ export class Editor {
 			case "g?": {
 				this.mapRange(range, (text) => text.replace(/[a-zA-Z]/g, (ch) => {
 					const base = ch <= "Z" ? 65 : 97;
-					return String.fromCharCode(((ch.charCodeAt(0) - base + 13) % 26) + base);
+					return String.fromCharCode(
+						((ch.charCodeAt(0) - base + 13) % 26) + base,
+					);
 				}));
-				this.cursor = range.linewise ? {line: range.from, col: this.cursor.col} : {...range.start};
+				this.cursor = range.linewise
+					? {line: range.from, col: this.cursor.col}
+					: {...range.start};
 				return;
 			}
 			case "zf": {
 				const [from, to] = range.linewise
 					? [range.from, range.to]
-					: [range.start.line, range.end.col === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line];
+					: [
+						range.start.line,
+						range.end.col === 0 && range.end.line > range.start.line
+							? range.end.line - 1
+							: range.end.line,
+					];
 				this.createFold(from, to);
 				return;
 			}
@@ -5494,7 +6874,12 @@ export class Editor {
 				if (empty) {
 					return;
 				}
-				this.setRegister(register, this.rangeText(range), range.linewise, "yank");
+				this.setRegister(
+					register,
+					this.rangeText(range),
+					range.linewise,
+					"yank",
+				);
 				this.cursor = range.linewise
 					? {line: range.from, col: this.cursor.col}
 					: {...range.start};
@@ -5504,7 +6889,12 @@ export class Editor {
 				if (empty) {
 					return;
 				}
-				this.setRegister(register, this.rangeText(range), range.linewise, "delete");
+				this.setRegister(
+					register,
+					this.rangeText(range),
+					range.linewise,
+					"delete",
+				);
 				this.deleteRange(range);
 				if (range.linewise) {
 					const line = Math.min(range.from, this.last);
@@ -5516,11 +6906,18 @@ export class Editor {
 			}
 			case "c": {
 				if (!empty) {
-					this.setRegister(register, this.rangeText(range), range.linewise, "delete");
+					this.setRegister(
+						register,
+						this.rangeText(range),
+						range.linewise,
+						"delete",
+					);
 				}
 				this.change();
 				if (range.linewise) {
-					const indent = this.options.autoindent ? leading(this.lines[range.from]) : "";
+					const indent = this.options.autoindent
+						? leading(this.lines[range.from])
+						: "";
 					this.lines.splice(range.from, range.to - range.from + 1, indent);
 					this.cursor = {line: range.from, col: indent.length};
 				} else {
@@ -5653,9 +7050,15 @@ export class Editor {
 		if (reg.block) {
 			const {tabstop} = this.options;
 			const rows = reg.text.split("\n");
-			const width = Math.max(...rows.map((row) => displayCol(row, row.length, tabstop)));
+			const width = Math.max(
+				...rows.map((row) => displayCol(row, row.length, tabstop)),
+			);
 			const first = this.lines[line];
-			const column = displayCol(first, before ? col : charEnd(first, col), tabstop);
+			const column = displayCol(
+				first,
+				before ? col : charEnd(first, col),
+				tabstop,
+			);
 			rows.forEach((row, index) => {
 				const at = line + index;
 				if (at > this.last) {
@@ -5667,10 +7070,16 @@ export class Editor {
 					text += " ".repeat(column - have);
 				}
 				const from = colFromDisplay(text, column, tabstop);
-				const pad = from < text.length ? " ".repeat(width - displayCol(row, row.length, tabstop)) : "";
-				this.lines[at] = text.slice(0, from) + (row + pad).repeat(count) + text.slice(from);
+				const pad = from < text.length
+					? " ".repeat(width - displayCol(row, row.length, tabstop))
+					: "";
+				this.lines[at] =
+					text.slice(0, from) + (row + pad).repeat(count) + text.slice(from);
 			});
-			this.cursor = {line, col: colFromDisplay(this.lines[line], column, tabstop)};
+			this.cursor = {
+				line,
+				col: colFromDisplay(this.lines[line], column, tabstop),
+			};
 			return;
 		}
 		if (reg.linewise) {
@@ -5705,7 +7114,12 @@ export class Editor {
 			col = text.length;
 			if (spaces) {
 				next = next.replace(/^\s+/, "");
-				if (next !== "" && text !== "" && !/\s$/.test(text) && !next.startsWith(")")) {
+				if (
+					next !== "" &&
+					text !== "" &&
+					!/\s$/.test(text) &&
+					!next.startsWith(")")
+				) {
 					text += " ";
 				} else if (next !== "") {
 					col = Math.max(0, text.length - 1);
@@ -5745,8 +7159,13 @@ export class Editor {
 		this.change();
 		const {line} = this.cursor;
 		let indent = this.options.autoindent ? leading(this.lines[line]) : "";
-		if (below && this.options.autoindent && /[([{]\s*$/.test(this.lines[line])) {
-			indent = this.makeIndent(this.indentWidth(indent) + (this.options.shiftwidth || this.options.tabstop));
+		if (
+			below && this.options.autoindent && /[([{]\s*$/.test(this.lines[line])
+		) {
+			indent = this.makeIndent(
+				this.indentWidth(indent) +
+				(this.options.shiftwidth || this.options.tabstop),
+			);
 		}
 		const at = below ? this.foldEnd(line) + 1 : line;
 		this.lines.splice(at, 0, indent);
@@ -5785,7 +7204,9 @@ export class Editor {
 	}
 
 	private parseMotion(key: string, k: KeyReader): Motion | null | undefined {
-		const bound = this.bound.find((each) => each.move && each.keys.join("") === key);
+		const bound = this.bound.find(
+			(each) => each.move && each.keys.join("") === key,
+		);
 		if (bound) {
 			// Whether it takes whole lines is known once it has answered.
 			const motion: Motion = {
@@ -5793,18 +7214,31 @@ export class Editor {
 				jump: true,
 				move: (from, count) => {
 					const record = this.windowById(this.shown).buffer;
-					const to = this.ask(bound.from, undefined, () => bound.move?.(this.pluginBuffer(record, bound.from), from, count ?? 1));
+					const to = this.ask(
+						bound.from,
+						undefined,
+						() => bound.move?.(
+							this.pluginBuffer(record, bound.from),
+							from,
+							count ?? 1,
+						),
+					);
 					if (!to || to.path !== undefined) {
 						return null;
 					}
 					motion.kind = to.col === undefined ? "linewise" : "exclusive";
 					const line = Math.max(0, Math.min(this.last, to.line));
-					return {line, col: Math.max(0, Math.min(this.lines[line].length, to.col ?? 0))};
+					return {
+						line,
+						col: Math.max(0, Math.min(this.lines[line].length, to.col ?? 0)),
+					};
 				},
 			};
 			return motion;
 		}
-		return Object.hasOwn(motionKeys, key) ? motionKeys[key](this, {key, k}) : undefined;
+		return Object.hasOwn(motionKeys, key)
+			? motionKeys[key](this, {key, k})
+			: undefined;
 	}
 
 	private moveBy(motion: Motion, count: number | undefined): void {
@@ -5816,7 +7250,9 @@ export class Editor {
 		if (motion.jump) {
 			this.setJump();
 		}
-		this.cursor = motion.vertical ? {line: to.line, col: this.wantCol(to.line)} : to;
+		this.cursor = motion.vertical
+			? {line: to.line, col: this.wantCol(to.line)}
+			: to;
 		if (motion.vertical) {
 			this.keepWant = true;
 		} else if (motion.toEnd) {
@@ -5857,7 +7293,10 @@ export class Editor {
 
 	stepBack(p: Pos): Pos | null {
 		if (p.col > 0) {
-			return {line: p.line, col: Math.min(p.col, this.lines[p.line].length) - 1};
+			return {
+				line: p.line,
+				col: Math.min(p.col, this.lines[p.line].length) - 1,
+			};
 		}
 		if (p.line === 0) {
 			return null;
@@ -5886,7 +7325,10 @@ export class Editor {
 		) {
 			const next = this.stepForward(pos);
 			if (!next) {
-				return {line: pos.line, col: Math.max(0, this.lines[pos.line].length - 1)};
+				return {
+					line: pos.line,
+					col: Math.max(0, this.lines[pos.line].length - 1),
+				};
 			}
 			pos = next;
 		}
@@ -5928,7 +7370,12 @@ export class Editor {
 		return {line: p.line, col: find.till ? charEnd(text, col) : col};
 	}
 
-	scanBracket(from: Pos, open: string, close: string, forward: boolean): Pos | null {
+	scanBracket(
+		from: Pos,
+		open: string,
+		close: string,
+		forward: boolean,
+	): Pos | null {
 		const step = (p: Pos): Pos | null => {
 			if (forward) {
 				if (p.col + 1 < this.lines[p.line].length) {
@@ -6039,8 +7486,15 @@ export class Editor {
 			at += this.lines[line].length + 1;
 		}
 		const open: Array<{name: string; from: number; to: number}> = [];
-		const around: Array<{from: number; inner: number; innerEnd: number; to: number}> = [];
-		for (const tag of text.matchAll(/<(\/?)([A-Za-z][\w.:-]*)(?:"[^"]*"|'[^']*'|\{[^}]*\}|[^<>"'])*?(\/?)>/g)) {
+		const around: Array<{
+			from: number;
+			inner: number;
+			innerEnd: number;
+			to: number;
+		}> = [];
+		for (const tag of text.matchAll(
+			/<(\/?)([A-Za-z][\w.:-]*)(?:"[^"]*"|'[^']*'|\{[^}]*\}|[^<>"'])*?(\/?)>/g,
+		)) {
 			const [whole, closing, name, self] = tag;
 			if (self) {
 				continue;
@@ -6056,7 +7510,12 @@ export class Editor {
 			const start = open[index];
 			open.length = index;
 			if (start.from <= at && at < tag.index + whole.length) {
-				around.push({from: start.from, inner: start.to, innerEnd: tag.index, to: tag.index + whole.length});
+				around.push({
+					from: start.from,
+					inner: start.to,
+					innerEnd: tag.index,
+					to: tag.index + whole.length,
+				});
 			}
 		}
 		const pair = around.sort((a, b) => b.from - a.from)[count - 1];
@@ -6076,7 +7535,11 @@ export class Editor {
 			: {linewise: false, start: pos(pair.from), end: pos(pair.to)};
 	}
 
-	private wordObject(inner: boolean, big: boolean, count: number): Range | null {
+	private wordObject(
+		inner: boolean,
+		big: boolean,
+		count: number,
+	): Range | null {
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
 		if (!text.length) {
@@ -6138,7 +7601,11 @@ export class Editor {
 			close = quotes[i + 1];
 		}
 		if (inner) {
-			return {linewise: false, start: {line, col: open + 1}, end: {line, col: close}};
+			return {
+				linewise: false,
+				start: {line, col: open + 1},
+				end: {line, col: close},
+			};
 		}
 		let start = open;
 		let end = close + 1;
@@ -6150,7 +7617,12 @@ export class Editor {
 		return {linewise: false, start: {line, col: start}, end: {line, col: end}};
 	}
 
-	private bracketObject(inner: boolean, open: string, close: string, count: number): Range | null {
+	private bracketObject(
+		inner: boolean,
+		open: string,
+		close: string,
+		count: number,
+	): Range | null {
 		const here = this.lines[this.cursor.line][this.cursor.col];
 		let start: Pos | null;
 		if (here === open) {
@@ -6174,7 +7646,9 @@ export class Editor {
 			return {linewise: false, start, end: {line: end.line, col: end.col + 1}};
 		}
 		let innerStart: Pos = {line: start.line, col: start.col + 1};
-		if (innerStart.col >= this.lines[start.line].length && start.line < end.line) {
+		if (
+			innerStart.col >= this.lines[start.line].length && start.line < end.line
+		) {
 			if (this.lines[end.line].slice(0, end.col).trim() === "") {
 				if (end.line - start.line < 2) {
 					return {linewise: false, start: innerStart, end: innerStart};
@@ -6237,11 +7711,20 @@ export class Editor {
 
 	private sentenceObject(inner: boolean): Range {
 		const starts = this.sentenceStarts();
-		const start = starts.findLast((other) => !before(this.cursor, other)) ?? {line: 0, col: 0};
-		let end = starts.find((other) => before(this.cursor, other)) ?? {line: this.last, col: this.lines[this.last].length};
+		const start =
+			starts.findLast((other) => !before(this.cursor, other)) ??
+			{line: 0, col: 0};
+		let end =
+			starts.find((other) => before(this.cursor, other)) ??
+			{line: this.last, col: this.lines[this.last].length};
 		if (inner || end.col === 0) {
-			while (before(start, end) && (end.col === 0 || /\s/.test(this.lines[end.line][end.col - 1]))) {
-				end = end.col === 0 ? {line: end.line - 1, col: this.lines[end.line - 1].length} : {line: end.line, col: end.col - 1};
+			while (
+				before(start, end) &&
+				(end.col === 0 || /\s/.test(this.lines[end.line][end.col - 1]))
+			) {
+				end = end.col === 0
+					? {line: end.line - 1, col: this.lines[end.line - 1].length}
+					: {line: end.line, col: end.col - 1};
 			}
 		}
 		return {linewise: false, start, end};
@@ -6251,7 +7734,10 @@ export class Editor {
 	// above that opens them too.
 	private indentObject(inner: boolean): Range {
 		const {line} = this.cursor;
-		const width = (at: number): number => (this.lines[at].trim() ? this.indentWidth(leading(this.lines[at])) : Infinity);
+		const width = (at: number): number =>
+			(this.lines[at].trim()
+				? this.indentWidth(leading(this.lines[at]))
+				: Infinity);
 		const own = width(line) === Infinity ? 0 : width(line);
 		let from = line;
 		let to = line;
@@ -6277,9 +7763,13 @@ export class Editor {
 		const text = this.lines[line];
 		const edge = (step: number): number | undefined => {
 			let depth = 0;
-			for (let at = col + (step > 0 ? 0 : -1); at >= 0 && at < text.length; at += step) {
+			for (let at = col + (step > 0 ? 0 : -1);
+				at >= 0 && at < text.length;
+				at += step) {
 				const ch = text[at];
-				if ((step > 0 ? "([{" : ")]}").includes(ch) && !(at === col && step > 0)) {
+				if (
+					(step > 0 ? "([{" : ")]}").includes(ch) && !(at === col && step > 0)
+				) {
 					depth++;
 				} else if ((step > 0 ? ")]}" : "([{").includes(ch)) {
 					if (depth === 0) {
@@ -6312,7 +7802,12 @@ export class Editor {
 		return {linewise: false, start: {line, col: from}, end: {line, col: to}};
 	}
 
-	findPattern(from: Pos, pattern: string, forward: boolean, count: number): Pos | null {
+	findPattern(
+		from: Pos,
+		pattern: string,
+		forward: boolean,
+		count: number,
+	): Pos | null {
 		let regexp: RegExp;
 		try {
 			regexp = vimToRegExp(pattern, this.options);
@@ -6332,7 +7827,11 @@ export class Editor {
 			pos = {line: next.line, col: next.col};
 		}
 		if (wrapped) {
-			this.error(forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM");
+			this.error(
+				forward
+					? "search hit BOTTOM, continuing at TOP"
+					: "search hit TOP, continuing at BOTTOM",
+			);
 		} else {
 			this.info((forward ? "/" : "?") + pattern);
 		}
@@ -6377,7 +7876,12 @@ export class Editor {
 			this.finishInsert(key === "<Esc>");
 			return;
 		}
-		if (key === "<C-o>" && !this.insertLiteral && !this.insertRegister && !this.insertCtrlX) {
+		if (
+			key === "<C-o>" &&
+			!this.insertLiteral &&
+			!this.insertRegister &&
+			!this.insertCtrlX
+		) {
 			this.insertOnce = {...this.cursor};
 			this.mode = "normal";
 			return;
@@ -6385,21 +7889,33 @@ export class Editor {
 		if (!this.repeatingInsert) {
 			this.insertKeys.push(key);
 		}
-		if (this.abbreviations.size && (key === "<CR>" || key === "<Tab>" || (isChar(key) && !/[\p{L}\p{N}_]/u.test(key)))) {
+		if (
+			this.abbreviations.size &&
+			(key === "<CR>" ||
+				key === "<Tab>" ||
+				(isChar(key) && !/[\p{L}\p{N}_]/u.test(key)))
+		) {
 			const text = this.lines[this.cursor.line];
 			const word = /[\p{L}\p{N}_]+$/u.exec(text.slice(0, this.cursor.col))?.[0];
-			const full = word === undefined ? undefined : this.abbreviations.get(word);
+			const full = word === undefined
+				? undefined
+				: this.abbreviations.get(word);
 			if (word !== undefined && full !== undefined) {
 				this.change();
 				const start = this.cursor.col - word.length;
-				this.lines[this.cursor.line] = text.slice(0, start) + full + text.slice(this.cursor.col);
+				this.lines[this.cursor.line] =
+					text.slice(0, start) + full + text.slice(this.cursor.col);
 				this.cursor.col = start + full.length;
 			}
 		}
 		this.insertEdit(key);
 		this.wrapTyped(key);
 		this.completeTyped(key);
-		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.want = displayCol(
+			this.lines[this.cursor.line],
+			this.cursor.col,
+			this.options.tabstop,
+		);
 	}
 
 	// With textwidth set, a line typed past it breaks at its last space.
@@ -6407,7 +7923,13 @@ export class Editor {
 		const {textwidth, tabstop} = this.options;
 		const {line, col} = this.cursor;
 		const text = this.lines[line];
-		if (!textwidth || !isChar(key) || key === " " || col !== text.length || displayCol(text, col, tabstop) <= textwidth) {
+		if (
+			!textwidth ||
+			!isChar(key) ||
+			key === " " ||
+			col !== text.length ||
+			displayCol(text, col, tabstop) <= textwidth
+		) {
 			return;
 		}
 		const indent = leading(text);
@@ -6423,7 +7945,9 @@ export class Editor {
 
 	finishInsert(repeat: boolean): void {
 		this.dotRecording = undefined;
-		this.lastInserted = this.insertKeys.map((key) => (key === "<CR>" ? "\n" : key === "<Tab>" ? "\t" : isChar(key) ? key : "")).join("");
+		this.lastInserted = this.insertKeys.map((key) =>
+			(key === "<CR>" ? "\n" : key === "<Tab>" ? "\t" : isChar(key) ? key : ""))
+			.join("");
 		const times = this.insertCount - 1;
 		this.insertCount = 1;
 		if (repeat && times > 0) {
@@ -6441,9 +7965,16 @@ export class Editor {
 		}
 		const block = this.blockInsert;
 		this.blockInsert = undefined;
-		if (block && this.cursor.line === block.start.line && this.cursor.col > block.start.col) {
+		if (
+			block &&
+			this.cursor.line === block.start.line &&
+			this.cursor.col > block.start.col
+		) {
 			const {tabstop} = this.options;
-			const typed = this.lines[block.start.line].slice(block.start.col, this.cursor.col);
+			const typed = this.lines[block.start.line].slice(
+				block.start.col,
+				this.cursor.col,
+			);
 			this.change();
 			for (let i = block.from; i <= Math.min(block.to, this.last); i++) {
 				let text = this.lines[i];
@@ -6454,7 +7985,9 @@ export class Editor {
 					}
 					text += " ".repeat(block.column - width);
 				}
-				const at = block.column === Infinity ? text.length : colFromDisplay(text, block.column, tabstop);
+				const at = block.column === Infinity
+					? text.length
+					: colFromDisplay(text, block.column, tabstop);
 				this.lines[i] = text.slice(0, at) + typed + text.slice(at);
 			}
 			this.cursor = {line: block.start.line, col: block.start.col + 1};
@@ -6463,11 +7996,17 @@ export class Editor {
 		this.fire("InsertLeave", this.filename);
 		this.marks.set("^", {...this.cursor});
 		this.cursor.col = charStart(this.lines[this.cursor.line], this.cursor.col);
-		this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+		this.want = displayCol(
+			this.lines[this.cursor.line],
+			this.cursor.col,
+			this.options.tabstop,
+		);
 	}
 
 	private wordBefore(): string {
-		return /[\p{L}\p{N}_]*$/u.exec(this.lines[this.cursor.line].slice(0, this.cursor.col))![0];
+		return /[\p{L}\p{N}_]*$/u.exec(
+			this.lines[this.cursor.line].slice(0, this.cursor.col),
+		)![0];
 	}
 
 	// Words in the open buffers that begin with what is typed, nearest first.
@@ -6484,23 +8023,40 @@ export class Editor {
 				}
 			}
 		};
-		collect(this.lines.map((other, index) => (index === line ? other.slice(0, col - prefix.length) + " " + other.slice(col) : other)), line);
+		collect(
+			this.lines.map((other, index) =>
+				(index === line
+					? other.slice(0, col - prefix.length) + " " + other.slice(col)
+					: other)),
+			line,
+		);
 		for (const buffer of this.buffers) {
 			if (Array.isArray(buffer.lines) && buffer.lines !== this.lines) {
 				collect(buffer.lines as string[], undefined);
 			}
 		}
-		return [...found].sort((a, b) => a[1] - b[1]).map(([word]) => ({label: word, insert: word}));
+		return [...found]
+			.sort((a, b) => a[1] - b[1])
+			.map(([word]) => ({label: word, insert: word}));
 	}
 
 	private completing(): boolean {
 		const state = this.completion;
-		return state !== undefined && state.line === this.cursor.line && state.end === this.cursor.col;
+		return state !== undefined &&
+			state.line === this.cursor.line &&
+			state.end === this.cursor.col;
 	}
 
 	private startCompletion(items: Completion[], prefix: string): void {
 		const {line, col} = this.cursor;
-		this.completion = {line, start: col - prefix.length, end: col, prefix, items, index: items.length};
+		this.completion = {
+			line,
+			start: col - prefix.length,
+			end: col,
+			prefix,
+			items,
+			index: items.length,
+		};
 	}
 
 	// Puts the next or previous word on offer into the text; going past
@@ -6513,7 +8069,8 @@ export class Editor {
 		state.index = (((state.index + step) % size) + size) % size;
 		const word = state.items[state.index]?.insert ?? state.prefix;
 		this.change();
-		this.lines[line] = text.slice(0, state.start) + word + text.slice(state.end);
+		this.lines[line] =
+			text.slice(0, state.start) + word + text.slice(state.end);
 		state.end = state.start + word.length;
 		this.cursor = {line, col: state.end};
 		this.showMenu();
@@ -6526,8 +8083,14 @@ export class Editor {
 		}
 		const count = state.items.length;
 		const from = Math.max(0, Math.min(state.index - 5, count - 10));
-		const rows = state.items.slice(from, from + 10).map((item, index) =>
-			`${from + index === state.index ? ">" : " "} ${item.label}${item.detail ? `  ${item.detail}` : ""}`.slice(0, 70));
+		const rows = state
+			.items.slice(from, from + 10)
+			.map((item, index) =>
+				`${from + index === state.index ? ">" : " "} ${item.label}${item.detail ? `  ${item.detail}` : ""}`.slice(
+					0,
+					70,
+				),
+			);
 		this.popup = ["```menu", ...rows, "```"].join("\n");
 		this.menuShown = true;
 	}
@@ -6551,26 +8114,40 @@ export class Editor {
 	private completeLine(): void {
 		const {line, col} = this.cursor;
 		const prefix = this.lines[line].slice(0, col).trimStart();
-		const lines = new Set(this.lines.filter((_, index) => index !== line).map((text) => text.trim()).filter((text) => text.length > prefix.length && text.startsWith(prefix)));
+		const lines = new Set(
+			this.lines.filter((_, index) => index !== line)
+				.map((text) => text.trim())
+				.filter(
+					(text) => text.length > prefix.length && text.startsWith(prefix),
+				),
+		);
 		if (!lines.size) {
 			this.error("No line starts like this one");
 			return;
 		}
-		this.startCompletion([...lines].map((text) => ({label: text, insert: text})), prefix);
+		this.startCompletion(
+			[...lines].map((text) => ({label: text, insert: text})),
+			prefix,
+		);
 		this.stepCompletion(1);
 	}
 
 	// <C-x><C-f> finishes the file name being typed.
 	private completeFile(): void {
 		const {line, col} = this.cursor;
-		const word = /[^\s"'`(){}[\]<>=,;]*$/.exec(this.lines[line].slice(0, col))![0];
+		const word =
+			/[^\s"'`(){}[\]<>=,;]*$/.exec(this.lines[line].slice(0, col))![0];
 		const slash = word.lastIndexOf("/");
 		const dir = word.slice(0, slash + 1);
 		const name = word.slice(slash + 1);
 		const {home} = this.host;
-		const base = this.filename === undefined ? this.cwd() : dirname(resolve(this.cwd(), this.filename));
+		const base = this.filename === undefined
+			? this.cwd()
+			: dirname(resolve(this.cwd(), this.filename));
 		let entries: Entry[] = [];
-		for (const root of dir.startsWith("~/") && home ? [home + dir.slice(1)] : [resolve(base, dir), resolve(this.cwd(), dir)]) {
+		for (const root of dir.startsWith("~/") && home
+			? [home + dir.slice(1)]
+			: [resolve(base, dir), resolve(this.cwd(), dir)]) {
 			try {
 				entries = this.host.list?.(root) ?? [];
 			} catch {
@@ -6581,8 +8158,14 @@ export class Editor {
 			}
 		}
 		const items = entries
-			.filter((entry) => entry.name.startsWith(name) && (name.startsWith(".") || !entry.name.startsWith(".")))
-			.map((entry) => ({label: entry.name + (entry.directory ? "/" : ""), insert: entry.name + (entry.directory ? "/" : "")}))
+			.filter(
+				(entry) => entry.name.startsWith(name) &&
+					(name.startsWith(".") || !entry.name.startsWith(".")),
+			)
+			.map((entry) => ({
+				label: entry.name + (entry.directory ? "/" : ""),
+				insert: entry.name + (entry.directory ? "/" : ""),
+			}))
 			.sort((a, b) => (a.label < b.label ? -1 : 1));
 		if (!items.length) {
 			this.error("No file name starts like this");
@@ -6601,14 +8184,36 @@ export class Editor {
 		// A language server and plugins are asked alike, and what each
 		// offers goes into one menu.
 		const asked: Array<Promise<Completion[]>> = [];
-		if (host.completion && filename !== undefined && host.hasLanguageServer?.(filename)) {
+		if (
+			host.completion &&
+			filename !== undefined &&
+			host.hasLanguageServer?.(filename)
+		) {
 			asked.push(host.completion(filename, this.lines.join("\n"), line, col));
 		}
 		const record = this.windowById(this.shown).buffer;
 		for (const {name, plugged} of this.plugged) {
-			const offered = plugged.complete && this.ask(name, "complete", () => plugged.complete?.(this.pluginBuffer(record, name), {line, col}, prefix));
+			const offered =
+				plugged.complete &&
+				this.ask(
+					name,
+					"complete",
+					() => plugged.complete?.(
+						this.pluginBuffer(record, name),
+						{line, col},
+						prefix,
+					),
+				);
 			if (offered) {
-				asked.push(Promise.resolve(offered).then((items) => items.map((item) => ({...item, insert: item.insert ?? item.label}))));
+				asked.push(
+					Promise.resolve(offered)
+						.then((items) =>
+							items.map((item) => ({
+								...item,
+								insert: item.insert ?? item.label,
+							})),
+						),
+				);
 			}
 		}
 		if (!asked.length) {
@@ -6620,26 +8225,38 @@ export class Editor {
 		if (!typing) {
 			this.info("Completing...");
 		}
-		const here = (): boolean => this.filename === filename && this.revision === revision && this.mode === "insert" &&
-			this.cursor.line === line && this.cursor.col === col;
+		const here = (): boolean => this.filename === filename &&
+			this.revision === revision &&
+			this.mode === "insert" &&
+			this.cursor.line === line &&
+			this.cursor.col === col;
 		Promise.allSettled(asked).then((settled) => {
 			if (!here()) {
 				return;
 			}
 			const failed = settled.find((each) => each.status === "rejected");
-			const found = settled.flatMap((each) => (each.status === "fulfilled" ? each.value : []));
+			const found = settled.flatMap((each) =>
+				(each.status === "fulfilled" ? each.value : []));
 			if (failed && !found.length) {
 				throw failed.reason;
 			}
 			const typed = prefix.toLowerCase();
-			const items = found.filter((item) => item.label.toLowerCase().startsWith(typed) && item.insert !== prefix).slice(0, 200);
+			const items = found
+				.filter(
+					(item) => item.label.toLowerCase().startsWith(typed) &&
+						item.insert !== prefix,
+				)
+				.slice(0, 200);
 			if (typing) {
 				const state = this.completion;
 				if (state && state.index !== state.items.length) {
 					return;
 				}
 				const known = new Set(items.map((item) => item.insert));
-				this.startCompletion([...items, ...(state?.items ?? []).filter((item) => !known.has(item.insert))], prefix);
+				this.startCompletion([
+					...items,
+					...(state?.items ?? []).filter((item) => !known.has(item.insert)),
+				], prefix);
 				this.showMenu();
 			} else if (items.length) {
 				this.message = undefined;
@@ -6662,14 +8279,23 @@ export class Editor {
 	// and the language server's answers a moment later.
 	private completeTyped(key: string): void {
 		clearTimeout(this.completeTimer);
-		if (!this.options.autocomplete || this.mode !== "insert" || this.replaying || this.repeatingInsert || !/^[\p{L}\p{N}_.]$/u.test(key)) {
+		if (
+			!this.options.autocomplete ||
+			this.mode !== "insert" ||
+			this.replaying ||
+			this.repeatingInsert ||
+			!/^[\p{L}\p{N}_.]$/u.test(key)
+		) {
 			return;
 		}
 		const prefix = this.wordBefore();
 		if (prefix.length < 2 && key !== ".") {
 			return;
 		}
-		this.startCompletion(prefix.length >= 2 ? this.wordItems(prefix).slice(0, 50) : [], prefix);
+		this.startCompletion(
+			prefix.length >= 2 ? this.wordItems(prefix).slice(0, 50) : [],
+			prefix,
+		);
 		this.showMenu();
 		this.completeTimer = setTimeout(() => this.completeFromServer(true), 120);
 		this.completeTimer.unref?.();
@@ -6682,7 +8308,10 @@ export class Editor {
 			this.insertRegister = false;
 			const register = this.getRegister(key);
 			if (register) {
-				this.cursor = this.insertText(this.cursor, register.text + (register.linewise ? "\n" : ""));
+				this.cursor = this.insertText(
+					this.cursor,
+					register.text + (register.linewise ? "\n" : ""),
+				);
 			}
 			return;
 		}
@@ -6735,23 +8364,35 @@ export class Editor {
 		if (key === "<C-s>") {
 			// <C-s> shows what the call being typed takes.
 			const {host, filename, revision} = this;
-			if (!host.signature || filename === undefined || !host.hasLanguageServer?.(filename)) {
+			if (
+				!host.signature ||
+				filename === undefined ||
+				!host.hasLanguageServer?.(filename)
+			) {
 				this.error("No language server describes calls in this file");
 				return;
 			}
 			const {line, col} = this.cursor;
-			host.signature(filename, this.lines.join("\n"), line, col).then((text) => {
-				if (this.filename !== filename || this.revision !== revision || this.cursor.line !== line || this.cursor.col !== col) {
-					return;
-				}
-				if (text) {
-					this.popup = text;
-					this.menuShown = true;
-				} else {
-					this.info("Not inside a call the server knows");
-				}
-				host.redraw?.();
-			}, () => {});
+			host.signature(filename, this.lines.join("\n"), line, col).then(
+				(text) => {
+					if (
+						this.filename !== filename ||
+						this.revision !== revision ||
+						this.cursor.line !== line ||
+						this.cursor.col !== col
+					) {
+						return;
+					}
+					if (text) {
+						this.popup = text;
+						this.menuShown = true;
+					} else {
+						this.info("Not inside a call the server knows");
+					}
+					host.redraw?.();
+				},
+				() => {},
+			);
 			return;
 		}
 		if (Object.hasOwn(insertKeys, key)) {
@@ -6761,10 +8402,17 @@ export class Editor {
 		if (!isChar(key)) {
 			return;
 		}
-		if (this.mode === "insert" && this.options.autoindent && ")]}".includes(key) && text.slice(0, col).trim() === "" && col === text.length) {
+		if (
+			this.mode === "insert" &&
+			this.options.autoindent &&
+			")]}".includes(key) &&
+			text.slice(0, col).trim() === "" &&
+			col === text.length
+		) {
 			// A closing bracket alone on its line lines up with the line that opened it.
 			const open = key === ")" ? "(" : key === "]" ? "[" : "{";
-			const opener = this.scanBracket({line, col: Math.max(0, col - 1)}, open, key, false);
+			const opener =
+				this.scanBracket({line, col: Math.max(0, col - 1)}, open, key, false);
 			if (opener && opener.line < line) {
 				const indent = leading(this.lines[opener.line]);
 				this.change();
@@ -6781,7 +8429,11 @@ export class Editor {
 			}
 			const close = PAIRS[key];
 			const quote = close === key;
-			if (close && (next === "" || /[\s)\]}>,;]/.test(next)) && !(quote && /[\w\\]/.test(text[col - 1] ?? ""))) {
+			if (
+				close &&
+				(next === "" || /[\s)\]}>,;]/.test(next)) &&
+				!(quote && /[\w\\]/.test(text[col - 1] ?? ""))
+			) {
 				this.typeText(key + close);
 				this.cursor.col = col + 1;
 				return;
@@ -6798,7 +8450,9 @@ export class Editor {
 			let end = col;
 			for (const _ of chars) {
 				const next = charEnd(text, end);
-				this.replaced.push(end < text.length ? text.slice(end, next) : undefined);
+				this.replaced.push(
+					end < text.length ? text.slice(end, next) : undefined,
+				);
 				end = next;
 			}
 			this.lines[line] = text.slice(0, col) + chars + text.slice(end);
@@ -6817,13 +8471,23 @@ export class Editor {
 
 	exitVisual(): void {
 		const range = this.visualRange();
-		this.lastVisual = {mode: this.mode, anchor: {...this.anchor}, cursor: {...this.cursor}};
+		this.lastVisual = {
+			mode: this.mode,
+			anchor: {...this.anchor},
+			cursor: {...this.cursor},
+		};
 		if (range.linewise) {
 			this.marks.set("<", {line: range.from, col: 0});
-			this.marks.set(">", {line: range.to, col: Math.max(0, this.lines[range.to].length - 1)});
+			this.marks.set(">", {
+				line: range.to,
+				col: Math.max(0, this.lines[range.to].length - 1),
+			});
 		} else {
 			this.marks.set("<", {...range.start});
-			this.marks.set(">", {line: range.end.line, col: Math.max(0, range.end.col - 1)});
+			this.marks.set(">", {
+				line: range.end.line,
+				col: Math.max(0, range.end.col - 1),
+			});
 		}
 		this.mode = "normal";
 	}
@@ -6860,13 +8524,20 @@ export class Editor {
 	}
 
 	private visualShape(): VisualShape {
-		const [start, end] = before(this.anchor, this.cursor) ? [this.anchor, this.cursor] : [this.cursor, this.anchor];
+		const [start, end] = before(this.anchor, this.cursor)
+			? [this.anchor, this.cursor]
+			: [this.cursor, this.anchor];
 		const lines = end.line - start.line;
 		if (this.mode === "visual-line") {
 			return {linewise: true, lines, col: 0};
 		}
 		if (this.mode === "visual-block") {
-			return {linewise: false, block: true, lines, col: Math.abs(this.cursor.col - this.anchor.col)};
+			return {
+				linewise: false,
+				block: true,
+				lines,
+				col: Math.abs(this.cursor.col - this.anchor.col),
+			};
 		}
 		return {linewise: false, lines, col: lines ? end.col : end.col - start.col};
 	}
@@ -6896,11 +8567,22 @@ export class Editor {
 			if (menu !== "" && menu !== "m" && menu !== "c" && menu !== "d") {
 				return null;
 			}
-			return {run: () => {
-				const [from, to] = [this.anchor.line, this.cursor.line].sort((one, other) => one - other);
-				this.exitVisual();
-				this.treeDid = menu ? {type: "menu", key: menu, paths: this.tree!.paths(from, to), directory: false} : {type: "open-all", paths: this.tree!.files(from, to)};
-			}};
+			return {
+				run: () => {
+					const [from, to] = [this.anchor.line, this.cursor.line].sort(
+						(one, other) => one - other,
+					);
+					this.exitVisual();
+					this.treeDid = menu
+						? {
+							type: "menu",
+							key: menu,
+							paths: this.tree!.paths(from, to),
+							directory: false,
+						}
+						: {type: "open-all", paths: this.tree!.files(from, to)};
+				},
+			};
 		}
 		if (this.mode === "visual-block" && !tree) {
 			const block = this.parseBlock(key, k, register);
@@ -6930,7 +8612,11 @@ export class Editor {
 	}
 
 	// What the keys do to a block, where that differs from other selections.
-	private parseBlock(key: string, k: KeyReader, register: string | undefined): Parsed | undefined {
+	private parseBlock(
+		key: string,
+		k: KeyReader,
+		register: string | undefined,
+	): Parsed | undefined {
 		const {tabstop} = this.options;
 		const take = (toEnd = false): BlockSpan => {
 			const span = this.blockSpan();
@@ -6950,9 +8636,13 @@ export class Editor {
 			for (let i = span.from; i <= span.to; i++) {
 				const [from, to] = this.blockCols(i, span);
 				const line = this.lines[i];
-				this.lines[i] = line.slice(0, from) + change(line.slice(from, to)) + line.slice(to);
+				this.lines[i] =
+					line.slice(0, from) + change(line.slice(from, to)) + line.slice(to);
 			}
-			this.cursor = {line: span.from, col: colFromDisplay(this.lines[span.from], span.left, tabstop)};
+			this.cursor = {
+				line: span.from,
+				col: colFromDisplay(this.lines[span.from], span.left, tabstop),
+			};
 		};
 		const insert = (span: BlockSpan, column: number, append: boolean): void => {
 			this.change();
@@ -6961,23 +8651,40 @@ export class Editor {
 			if (append && column !== Infinity && width < column) {
 				line = this.lines[span.from] = line + " ".repeat(column - width);
 			}
-			const start = {line: span.from, col: column === Infinity ? line.length : colFromDisplay(line, column, tabstop)};
+			const start = {
+				line: span.from,
+				col: column === Infinity
+					? line.length
+					: colFromDisplay(line, column, tabstop),
+			};
 			this.cursor = {...start};
 			this.startInsert(1);
-			this.blockInsert = {from: span.from + 1, to: span.to, column, append, start};
+			this.blockInsert = {
+				from: span.from + 1,
+				to: span.to,
+				column,
+				append,
+				start,
+			};
 		};
 		switch (key) {
 			case "$":
 				return {
 					run: () => {
-						this.cursor.col = Math.max(0, this.lines[this.cursor.line].length - 1);
+						this.cursor.col = Math.max(
+							0,
+							this.lines[this.cursor.line].length - 1,
+						);
 						this.blockToEnd = true;
 					},
 				};
 			case "O":
 				return {
 					run: () => {
-						[this.anchor.col, this.cursor.col] = [this.cursor.col, this.anchor.col];
+						[this.anchor.col, this.cursor.col] = [
+							this.cursor.col,
+							this.anchor.col,
+						];
 					},
 				};
 			case "y":
@@ -6985,7 +8692,10 @@ export class Editor {
 					run: () => {
 						const span = take();
 						this.setRegister(register, text(span), false, "yank", true);
-						this.cursor = {line: span.from, col: colFromDisplay(this.lines[span.from], span.left, tabstop)};
+						this.cursor = {
+							line: span.from,
+							col: colFromDisplay(this.lines[span.from], span.left, tabstop),
+						};
 					},
 				};
 			case "d":
@@ -7037,14 +8747,23 @@ export class Editor {
 				if (!isChar(ch)) {
 					return undefined;
 				}
-				return {repeatable: true, run: () => map(take(), (inside) => inside.replace(/[^]/gu, ch))};
+				return {
+					repeatable: true,
+					run: () => map(take(), (inside) => inside.replace(/[^]/gu, ch)),
+				};
 			}
 			case "~":
 				return {repeatable: true, run: () => map(take(), toggleCase)};
 			case "u":
-				return {repeatable: true, run: () => map(take(), (inside) => inside.toLowerCase())};
+				return {
+					repeatable: true,
+					run: () => map(take(), (inside) => inside.toLowerCase()),
+				};
 			case "U":
-				return {repeatable: true, run: () => map(take(), (inside) => inside.toUpperCase())};
+				return {
+					repeatable: true,
+					run: () => map(take(), (inside) => inside.toUpperCase()),
+				};
 			case "p":
 			case "P":
 				return {
@@ -7080,9 +8799,17 @@ export class Editor {
 
 	startCmdline(type: ":" | "/" | "?", initial = ""): void {
 		this.mode = "cmdline";
-		this.searchOrigin = type !== ":" && this.options.incsearch && !this.treeFocused
-			? {cursor: {...this.cursor}, top: this.top, skip: this.skip, highlight: this.highlight}
-			: undefined;
+		this.searchOrigin =
+			type !== ":" &&
+			this.options.incsearch &&
+			!this.treeFocused
+				? {
+					cursor: {...this.cursor},
+					top: this.top,
+					skip: this.skip,
+					highlight: this.highlight,
+				}
+				: undefined;
 		this.cmdComplete = undefined;
 		// A command typed from visual mode is for what was selected.
 		this.cmdlineSelected = type === ":" && initial.startsWith("'<,'>");
@@ -7117,7 +8844,14 @@ export class Editor {
 		}
 		const {text, type} = this.cmdline;
 		const said = this.message;
-		const to = text ? this.findPattern(origin.cursor, text, type === "/", this.cmdlineCount ?? 1) : null;
+		const to = text
+			? this.findPattern(
+				origin.cursor,
+				text,
+				type === "/",
+				this.cmdlineCount ?? 1,
+			)
+			: null;
 		this.message = said;
 		if (to) {
 			this.cursor = to;
@@ -7144,14 +8878,31 @@ export class Editor {
 			if (command === undefined) {
 				const name = /[a-zA-Z]*$/.exec(word)![0];
 				base = head.slice(0, head.length - name.length);
-				items = [...new Set([...Object.keys(vimCommands), ...Object.keys(ownCommands), ...OWN_COMMANDS, ...this.userCommands.keys(), ...this.plugged.flatMap(({plugged}) => Object.keys(plugged.commands ?? {}))])]
+				items = [
+					...new Set([
+						...Object.keys(vimCommands),
+						...Object.keys(ownCommands),
+						...OWN_COMMANDS,
+						...this.userCommands.keys(),
+						...this.plugged.flatMap(({plugged}) =>
+							Object.keys(plugged.commands ?? {})),
+					]),
+				]
 					.filter((full) => full.startsWith(name) && full !== name).sort();
 			} else if (/^set?$|^setl|^setg/.test(command)) {
 				const name = word.replace(/^(no|inv)/, "");
 				base = head.slice(0, head.length - name.length);
-				items = Object.keys(OPTION_NAMES).filter((option) => option.length > 3 && option.startsWith(name)).sort();
-			} else if (/^(b|bu|buf|buff|buffe|buffer|bd|bde|bdel|bdele|bdelet|bdelete|sb|sbuffer)$/.test(command)) {
-				items = this.bufferList().map((buffer) => buffer.name).filter((name) => name.includes(word));
+				items = Object.keys(OPTION_NAMES)
+					.filter((option) => option.length > 3 && option.startsWith(name))
+					.sort();
+			} else if (
+				/^(b|bu|buf|buff|buffe|buffer|bd|bde|bdel|bdele|bdelet|bdelete|sb|sbuffer)$/.test(
+					command,
+				)
+			) {
+				items = this.bufferList()
+					.map((buffer) => buffer.name)
+					.filter((name) => name.includes(word));
 			} else if (/^(h|he|hel|help)$/.test(command)) {
 				items = [];
 			} else {
@@ -7167,23 +8918,37 @@ export class Editor {
 				}
 				const name = word.slice(slash + 1);
 				items = entries
-					.filter((entry) => entry.name.startsWith(name) && (name.startsWith(".") || !entry.name.startsWith(".")))
-					.filter((entry) => entry.directory || !/^(cd|lcd|tcd|chdir)$/.test(command))
+					.filter(
+						(entry) => entry.name.startsWith(name) &&
+							(name.startsWith(".") || !entry.name.startsWith(".")),
+					)
+					.filter(
+						(entry) => entry.directory || !/^(cd|lcd|tcd|chdir)$/.test(command),
+					)
 					.map((entry) => dir + entry.name + (entry.directory ? "/" : ""))
 					.sort();
 			}
 			if (!items.length) {
 				return;
 			}
-			state = this.cmdComplete = {base, tail: cmd.text.slice(cmd.cursor), items, index: -1};
+			state =
+				this.cmdComplete =
+				{base, tail: cmd.text.slice(cmd.cursor), items, index: -1};
 		}
 		const count = state.items.length;
-		state.index = (state.index + step + count + (state.index < 0 && step < 0 ? 1 : 0)) % count;
+		state.index =
+			(state.index + step + count + (state.index < 0 && step < 0 ? 1 : 0)) %
+			count;
 		cmd.text = state.base + state.items[state.index] + state.tail;
 		cmd.cursor = cmd.text.length - state.tail.length;
 		if (count > 1) {
 			const from = Math.max(0, Math.min(state.index - 5, count - 12));
-			this.popup = ["```menu", ...state.items.slice(from, from + 12).map((item, index) => `${from + index === state.index ? ">" : " "} ${item}`), "```"].join("\n");
+			this.popup = [
+				"```menu",
+				...state.items.slice(from, from + 12).map((item, index) =>
+					`${from + index === state.index ? ">" : " "} ${item}`),
+				"```",
+			].join("\n");
 			this.menuShown = true;
 		}
 	}
@@ -7195,9 +8960,12 @@ export class Editor {
 			this.cmdlineRegister = false;
 			const text = key === "<C-w>"
 				? this.wordUnderCursor(this.cursor)?.text
-				: key === "<C-a>" ? /\S+/.exec(this.lines[this.cursor.line].slice(this.cursor.col))?.[0] : this.getRegister(key)?.text.split("\n")[0];
+				: key === "<C-a>"
+				? /\S+/.exec(this.lines[this.cursor.line].slice(this.cursor.col))?.[0]
+				: this.getRegister(key)?.text.split("\n")[0];
 			if (text) {
-				cmd.text = cmd.text.slice(0, cmd.cursor) + text + cmd.text.slice(cmd.cursor);
+				cmd.text =
+					cmd.text.slice(0, cmd.cursor) + text + cmd.text.slice(cmd.cursor);
 				cmd.cursor += text.length;
 			}
 			return;
@@ -7220,7 +8988,11 @@ export class Editor {
 				} else {
 					this.search(text, cmd.type === "/", this.cmdlineCount ?? 1);
 				}
-				this.want = displayCol(this.lines[this.cursor.line], this.cursor.col, this.options.tabstop);
+				this.want = displayCol(
+					this.lines[this.cursor.line],
+					this.cursor.col,
+					this.options.tabstop,
+				);
 				return;
 			}
 			case "<BS>":
@@ -7230,12 +9002,14 @@ export class Editor {
 					return;
 				}
 				if (cmd.cursor > 0) {
-					cmd.text = cmd.text.slice(0, cmd.cursor - 1) + cmd.text.slice(cmd.cursor);
+					cmd.text =
+						cmd.text.slice(0, cmd.cursor - 1) + cmd.text.slice(cmd.cursor);
 					cmd.cursor--;
 				}
 				return;
 			case "<Del>":
-				cmd.text = cmd.text.slice(0, cmd.cursor) + cmd.text.slice(cmd.cursor + 1);
+				cmd.text =
+					cmd.text.slice(0, cmd.cursor) + cmd.text.slice(cmd.cursor + 1);
 				return;
 			case "<Left>":
 				cmd.cursor = Math.max(0, cmd.cursor - 1);
@@ -7259,7 +9033,11 @@ export class Editor {
 				let start = cmd.cursor;
 				while (start > 0 && /\s/.test(cmd.text[start - 1])) start--;
 				const cls = charClass(cmd.text[start - 1], false);
-				while (start > 0 && charClass(cmd.text[start - 1], false) === cls && cls !== 0) start--;
+				while (
+					start > 0 &&
+					charClass(cmd.text[start - 1], false) === cls &&
+					cls !== 0
+				) start--;
 				cmd.text = cmd.text.slice(0, start) + cmd.text.slice(cmd.cursor);
 				cmd.cursor = start;
 				return;
@@ -7271,7 +9049,8 @@ export class Editor {
 			case "<Down>":
 			case "<C-p>":
 			case "<C-n>": {
-				const index = this.historyIndex + (key === "<Up>" || key === "<C-p>" ? -1 : 1);
+				const index =
+					this.historyIndex + (key === "<Up>" || key === "<C-p>" ? -1 : 1);
 				if (index < 0 || index > history.length) {
 					return;
 				}
@@ -7288,7 +9067,8 @@ export class Editor {
 				return;
 		}
 		if (isChar(key)) {
-			cmd.text = cmd.text.slice(0, cmd.cursor) + key + cmd.text.slice(cmd.cursor);
+			cmd.text =
+				cmd.text.slice(0, cmd.cursor) + key + cmd.text.slice(cmd.cursor);
 			cmd.cursor += key.length;
 		}
 	}
@@ -7357,7 +9137,9 @@ export class Editor {
 
 	private exOne(input: string): void {
 		let s = input.replace(/^[\s:]+/, "");
-		for (let modifier = MODIFIERS.exec(s); modifier; modifier = MODIFIERS.exec(s)) {
+		for (let modifier = MODIFIERS.exec(s);
+			modifier;
+			modifier = MODIFIERS.exec(s)) {
 			s = s.slice(modifier[0].length);
 		}
 		if (!s) {
@@ -7393,7 +9175,10 @@ export class Editor {
 					end++;
 				}
 				const pattern = s.slice(i + 1, end) || this.lastSearch?.pattern || "";
-				const found = this.findPattern({line: base ?? this.cursor.line, col: ch === "/" ? Infinity : 0}, pattern, ch === "/", 1);
+				const found = this.findPattern({
+					line: base ?? this.cursor.line,
+					col: ch === "/" ? Infinity : 0,
+				}, pattern, ch === "/", 1);
 				i = Math.min(s.length, end + 1);
 				if (!found) {
 					invalid = true;
@@ -7408,7 +9193,8 @@ export class Editor {
 				if (digits) {
 					i += digits.length;
 				}
-				base = (base ?? this.cursor.line) + sign * (digits ? Number(digits) : 1);
+				base =
+					(base ?? this.cursor.line) + sign * (digits ? Number(digits) : 1);
 			}
 			return base;
 		};
@@ -7450,7 +9236,9 @@ export class Editor {
 			return;
 		}
 		if (rest.startsWith("@")) {
-			const text = rest[1] === ":" ? this.history[":"].at(-2) : this.getRegister(rest[1] ?? '"')?.text;
+			const text = rest[1] === ":"
+				? this.history[":"].at(-2)
+				: this.getRegister(rest[1] ?? '"')?.text;
 			for (const line of text?.split("\n") ?? []) {
 				this.ex(line);
 			}
@@ -7478,7 +9266,10 @@ export class Editor {
 				this.openTerminal(command);
 				return;
 			}
-			const out = this.shellOutput(command, this.lines.slice(range[0], range[1] + 1).join("\n") + "\n");
+			const out = this.shellOutput(
+				command,
+				this.lines.slice(range[0], range[1] + 1).join("\n") + "\n",
+			);
 			if (out) {
 				this.change();
 				this.lines.splice(range[0], range[1] - range[0] + 1, ...out);
@@ -7498,7 +9289,10 @@ export class Editor {
 			}
 			if (range) {
 				this.setJump();
-				this.cursor = {line: range[1], col: firstNonBlank(this.lines[range[1]])};
+				this.cursor = {
+					line: range[1],
+					col: firstNonBlank(this.lines[range[1]]),
+				};
 			}
 			return;
 		}
@@ -7514,7 +9308,9 @@ export class Editor {
 				this.error("E35: No previous regular expression");
 				return;
 			}
-			const pattern = name === "~" && this.lastSearch ? this.lastSearch.pattern : this.lastSub.pattern;
+			const pattern = name === "~" && this.lastSearch
+				? this.lastSearch.pattern
+				: this.lastSub.pattern;
 			this.substitute(from, to, pattern, this.lastSub.replacement, arg);
 			return;
 		}
@@ -7522,16 +9318,34 @@ export class Editor {
 		// Dim's own commands are lower-case like the rest; the capitalised
 		// spellings they had as plugins still work.
 		const own = name.toLowerCase();
-		if (this.mapCommand(name, after) || this.abbreviate(name, arg) || this.listCommand(name, arg) || this.pluginCommand(name, arg, {range, bang})) {
+		if (
+			this.mapCommand(name, after) ||
+			this.abbreviate(name, arg) ||
+			this.listCommand(name, arg) ||
+			this.pluginCommand(name, arg, {range, bang})
+		) {
 			return;
 		}
 		const user = this.userCommands.get(name);
 		if (user !== undefined) {
 			const quoted = `"${arg.replace(/["\\]/g, "\\$&")}"`;
-			this.ex(s.slice(0, i) + user.replace(/<q-args>/g, quoted).replace(/<f-args>|<args>/g, arg).replace(/<bang>/g, bang ? "!" : ""));
+			this.ex(
+				s.slice(0, i) +
+				user
+					.replace(/<q-args>/g, quoted)
+					.replace(/<f-args>|<args>/g, arg)
+					.replace(/<bang>/g, bang ? "!" : ""),
+			);
 			return;
 		}
-		const typed = {line: s, tail: rest.slice(name.length), bang, range, from, to};
+		const typed = {
+			line: s,
+			tail: rest.slice(name.length),
+			bang,
+			range,
+			from,
+			to,
+		};
 		if (Object.hasOwn(ownCommands, own)) {
 			ownCommands[own](this, {...typed, command: own, arg});
 			return;
@@ -7546,7 +9360,11 @@ export class Editor {
 		}
 
 		const command = commandNamed(name);
-		if (command && FILE_COMMANDS.has(command) && !(command === "edit" && arg === "#")) {
+		if (
+			command &&
+			FILE_COMMANDS.has(command) &&
+			!(command === "edit" && arg === "#")
+		) {
 			const expanded = this.expandFile(arg);
 			if (expanded === undefined) {
 				return;
@@ -7582,7 +9400,9 @@ export class Editor {
 		try {
 			this.host.write(path, text);
 		} catch (error) {
-			this.error(`"${path}" E212: Can't open file for writing: ${(error as Error).message}`);
+			this.error(
+				`"${path}" E212: Can't open file for writing: ${(error as Error).message}`,
+			);
 			return false;
 		}
 		if (!this.filename) {
@@ -7594,7 +9414,9 @@ export class Editor {
 			this.saveUndo(path);
 			this.saveSession();
 		}
-		this.info(`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`);
+		this.info(
+			`"${path}" ${isNew ? "[New] " : ""}${this.lines.length}L, ${byteLength(text)}B written`,
+		);
 		const said = this.message;
 		this.fire("BufWritePost", path);
 		this.message = said;
@@ -7615,7 +9437,11 @@ export class Editor {
 			this.open(path);
 			return;
 		}
-		if (this.modified && !bang && (path === this.filename || (!this.options.hidden && !this.bufferShared()))) {
+		if (
+			this.modified &&
+			!bang &&
+			(path === this.filename || (!this.options.hidden && !this.bufferShared()))
+		) {
 			this.error("E37: No write since last change (add ! to override)");
 			return;
 		}
@@ -7641,7 +9467,8 @@ export class Editor {
 		}
 		// Files keep the names they had, seen from the new directory.
 		const now = this.cwd();
-		const moved = (path: string): string => (isAbsolute(path) ? path : relative(now, resolve(old, path)));
+		const moved = (path: string): string =>
+			(isAbsolute(path) ? path : relative(now, resolve(old, path)));
 		this.saveWindow();
 		for (const buffer of this.buffers) {
 			if (typeof buffer.filename === "string") {
@@ -7650,7 +9477,8 @@ export class Editor {
 		}
 		for (const window of this.allWindows()) {
 			const jumps = window.state.jumps as Array<{path: string | undefined}>;
-			window.state.jumps = jumps.map((jump) => (jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
+			window.state.jumps = jumps.map((jump) =>
+				(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
 		}
 		this.loadWindow(this.shown);
 		this.lastDir = old;
@@ -7660,7 +9488,10 @@ export class Editor {
 
 	// :ab and :iab swap a typed word for another once the word ends.
 	private abbreviate(name: string, arg: string): boolean {
-		const parts = /^(i|c)?(nore)?(un)?ab(?:b(?:r(?:e(?:v(?:i(?:a(?:te?)?)?)?)?)?)?)?$/.exec(name) ?? /^(i|c)?()()abc(?:l(?:e(?:ar?)?)?)?$/.exec(name);
+		const parts =
+			/^(i|c)?(nore)?(un)?ab(?:b(?:r(?:e(?:v(?:i(?:a(?:te?)?)?)?)?)?)?)?$/.exec(
+				name,
+			) ?? /^(i|c)?()()abc(?:l(?:e(?:ar?)?)?)?$/.exec(name);
 		if (!parts) {
 			return false;
 		}
@@ -7674,7 +9505,11 @@ export class Editor {
 		} else if (from && to) {
 			this.abbreviations.set(from, to);
 		} else {
-			this.popup = ["```", ...[...this.abbreviations].map(([key, value]) => `${key}  ${value}`), "```"].join("\n");
+			this.popup = [
+				"```",
+				...[...this.abbreviations].map(([key, value]) => `${key}  ${value}`),
+				"```",
+			].join("\n");
 		}
 		return true;
 	}
@@ -7686,9 +9521,12 @@ export class Editor {
 		if (!parts) {
 			return false;
 		}
-		const is = (full: string, min: number): boolean => parts[1].length >= min && full.startsWith(parts[1]);
+		const is = (full: string, min: number): boolean => parts[1].length >= min &&
+			full.startsWith(parts[1]);
 		const finder = this.tree?.finder;
-		const places = (finder?.matches ?? []).map((match) => match.item).filter((item) => item.path !== undefined && item.line !== undefined);
+		const places = (finder?.matches ?? [])
+			.map((match) => match.item)
+			.filter((item) => item.path !== undefined && item.line !== undefined);
 		if (this.listOf !== finder) {
 			this.listOf = finder;
 			this.listAt = -1;
@@ -7716,7 +9554,13 @@ export class Editor {
 			this.closeTree();
 			return true;
 		} else if (is("list", name[0] === "c" ? 1 : 2)) {
-			this.popup = ["```", ...places.map((item, index) => `${index === this.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${this.displayPath(item.path!)}:${item.label}`), "```"].join("\n");
+			this.popup = [
+				"```",
+				...places.map((item, index) =>
+					`${index === this.listAt ? ">" : " "}${String(index + 1).padStart(3)} ${this.displayPath(item.path!)}:${item.label}`,
+				),
+				"```",
+			].join("\n");
 			return true;
 		} else {
 			return false;
@@ -7747,7 +9591,12 @@ export class Editor {
 		this.firing++;
 		try {
 			for (const auto of this.autocmds) {
-				if (auto.events.includes(event) && (auto.pattern === "*" || (name !== undefined && (auto.pattern === name || globRegExp(auto.pattern).test(name))))) {
+				if (
+					auto.events.includes(event) &&
+					(auto.pattern === "*" ||
+						(name !== undefined &&
+							(auto.pattern === name || globRegExp(auto.pattern).test(name))))
+				) {
 					this.ex(auto.command);
 				}
 			}
@@ -7767,8 +9616,13 @@ export class Editor {
 		if (base?.startsWith("'") && !mark) {
 			return undefined;
 		}
-		const line = base === undefined || base === "." ? this.cursor.line : base === "$" ? this.last : mark ? mark.line : Number(base) - 1;
-		const by = shift ? (shift.length === 1 ? 1 : Number(shift.slice(1))) * (shift[0] === "-" ? -1 : 1) : 0;
+		const line = base === undefined || base === "."
+			? this.cursor.line
+			: base === "$" ? this.last : mark ? mark.line : Number(base) - 1;
+		const by = shift
+			? (shift.length === 1 ? 1 : Number(shift.slice(1))) *
+				(shift[0] === "-" ? -1 : 1)
+			: 0;
 		const at = line + by;
 		return at < -1 || at > this.last ? undefined : at;
 	}
@@ -7905,7 +9759,9 @@ export class Editor {
 			} else if (["", "unnamed", "unnamedplus"].includes(clipboard[2])) {
 				this.clipboard = clipboard[2];
 			} else {
-				this.error(`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`);
+				this.error(
+					`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`,
+				);
 			}
 			return;
 		}
@@ -7913,29 +9769,42 @@ export class Editor {
 		if (foldmethod) {
 			if (foldmethod[1] === undefined || foldmethod[1] === "?") {
 				this.info(`  foldmethod=${this.foldmethod}`);
-			} else if (foldmethod[2] === "manual" || foldmethod[2] === "indent" || foldmethod[2] === "syntax") {
+			} else if (
+				foldmethod[2] === "manual" ||
+				foldmethod[2] === "indent" ||
+				foldmethod[2] === "syntax"
+			) {
 				this.setFoldmethod(foldmethod[2]);
 			} else {
-				this.error(`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`);
+				this.error(
+					`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`,
+				);
 			}
 			return;
 		}
 		const filetype = /^(?:filetype|ft)=(.*)$/.exec(arg);
 		if (filetype) {
 			if (filetype[1] && !FILETYPES.includes(filetype[1])) {
-				this.error(`Dim has no syntax for "${filetype[1]}" (it knows ${FILETYPES.join(", ")})`);
+				this.error(
+					`Dim has no syntax for "${filetype[1]}" (it knows ${FILETYPES.join(", ")})`,
+				);
 				return;
 			}
 			this.filetype = filetype[1];
 			return;
 		}
-		if (arg === "ft?" || arg === "filetype?" || arg === "ft" || arg === "filetype") {
+		if (
+			arg === "ft?" || arg === "filetype?" || arg === "ft" || arg === "filetype"
+		) {
 			this.info(`  filetype=${this.filetype}`);
 			return;
 		}
 		if (!arg || arg === "all") {
 			const changed = Object.entries(this.options)
-				.map(([key, value]) => (typeof value === "boolean" ? (value ? key : `no${key}`) : `${key}=${value}`))
+				.map(([key, value]) =>
+					(typeof value === "boolean"
+						? (value ? key : `no${key}`)
+						: `${key}=${value}`))
 				.join("  ");
 			this.info(changed);
 			return;
@@ -7975,7 +9844,12 @@ export class Editor {
 					continue;
 				}
 				const number = Number(value);
-				if (value === "" || !Number.isInteger(number) || number < (key === "softtabstop" ? -1 : 0) || (key === "tabstop" && number === 0)) {
+				if (
+					value === "" ||
+					!Number.isInteger(number) ||
+					number < (key === "softtabstop" ? -1 : 0) ||
+					(key === "tabstop" && number === 0)
+				) {
 					this.error(`E521: Number required after =: ${item}`);
 					return;
 				}
@@ -8082,7 +9956,10 @@ export class Editor {
 				.map((block) => this.lines[block.from].trim().replace(/\s*[{(:[]$/, ""))
 				.join(" › ");
 		}
-		return {count: fold.label ?? `⋯ ${hidden} line${hidden === 1 ? "" : "s"}`, scope: fold.label ? "" : scope};
+		return {
+			count: fold.label ?? `⋯ ${hidden} line${hidden === 1 ? "" : "s"}`,
+			scope: fold.label ? "" : scope,
+		};
 	}
 
 	// The fold command a key stands for where a plugin's folds are. Enter
@@ -8099,7 +9976,9 @@ export class Editor {
 		}
 		const chain = this.folds.chain(line);
 		const over = shut ? chain[chain.indexOf(shut) - 1] : chain.at(-1);
-		return over?.whole && (key === "h" || line === over.from) ? "zc" : undefined;
+		return over?.whole && (key === "h" || line === over.from)
+			? "zc"
+			: undefined;
 	}
 
 	foldIndent(line: number): number {
@@ -8107,7 +9986,11 @@ export class Editor {
 			return 0;
 		}
 		const shown = this.lines[this.foldPreview(line)];
-		return displayCol(shown, shown.length - shown.trimStart().length, this.options.tabstop);
+		return displayCol(
+			shown,
+			shown.length - shown.trimStart().length,
+			this.options.tabstop,
+		);
 	}
 
 	markerColumn(): number {
@@ -8116,7 +9999,10 @@ export class Editor {
 
 	private enterFold(): void {
 		if (this.isFoldMarker(this.cursor.line)) {
-			this.cursor = {line: this.foldPreview(this.cursor.line), col: this.cursor.col};
+			this.cursor = {
+				line: this.foldPreview(this.cursor.line),
+				col: this.cursor.col,
+			};
 		}
 	}
 
@@ -8131,7 +10017,9 @@ export class Editor {
 		if (this.shown === TREE) {
 			return this.tree?.folds();
 		}
-		return this.foldmethod === "manual" ? undefined : this.gather<Folded[]>("folds")[0];
+		return this.foldmethod === "manual"
+			? undefined
+			: this.gather<Folded[]>("folds")[0];
 	}
 
 	ensureFolds(): void {
@@ -8152,7 +10040,12 @@ export class Editor {
 		}
 		this.parsed.setFiletype(this.filetype);
 		this.parsed.update(this.lines, this.revisionCounter);
-		const folds: Fold[] = this.parsed.foldRanges().map(({from, to, closer}) => ({from, to, depth: 0, closed: false, closer}));
+		const folds: Fold[] = this.parsed.foldRanges()
+			.map(({
+				from,
+				to,
+				closer,
+			}) => ({from, to, depth: 0, closed: false, closer}));
 		const scratch = new Folds();
 		scratch.set(folds);
 		return scratch.list;
@@ -8167,23 +10060,38 @@ export class Editor {
 			// that what was opened stays open, however a change to the text
 			// has since divided it.
 			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
-			this.folds.set(given.map(({from, to, label, whole, open}) => ({
-				from,
-				to,
-				label,
-				whole,
-				depth: 0,
-				given: true,
-				closed: open === undefined && had ? !opened.some((fold) => fold.from <= from && to <= fold.to) : !open,
-			})));
+			this.folds.set(
+				given.map(({from, to, label, whole, open}) => ({
+					from,
+					to,
+					label,
+					whole,
+					depth: 0,
+					given: true,
+					closed: open === undefined && had
+						? !opened.some((fold) => fold.from <= from && to <= fold.to)
+						: !open,
+				})),
+			);
 			return;
 		}
 		// Whether a plugin's fold was open says nothing of the code's own.
-		const known = new Map(had ? [] : this.folds.list.map((fold) => [`${fold.from}:${fold.depth}`, fold.closed]));
+		const known = new Map(
+			had
+				? []
+				: this.folds.list.map((fold) => [
+					`${fold.from}:${fold.depth}`,
+					fold.closed,
+				]),
+		);
 		const syntax = this.syntaxFolds();
-		const folds = syntax.length ? syntax : indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
+		const folds = syntax.length
+			? syntax
+			: indentFolds(this.lines, this.options.shiftwidth, this.options.tabstop);
 		for (const fold of folds) {
-			fold.closed = known.get(`${fold.from}:${fold.depth}`) ?? fold.depth > this.options.foldlevel;
+			fold.closed =
+				known.get(`${fold.from}:${fold.depth}`) ??
+				fold.depth > this.options.foldlevel;
 		}
 		this.folds.set(folds);
 	}
@@ -8224,7 +10132,9 @@ export class Editor {
 				this.openChain(this.cursor.line);
 			}
 		} else {
-			const line = this.rowStart(Math.max(0, Math.min(this.last, this.cursor.line)));
+			const line = this.rowStart(
+				Math.max(0, Math.min(this.last, this.cursor.line)),
+			);
 			if (line !== this.cursor.line) {
 				this.cursor = {line, col: this.cursor.col};
 			}
@@ -8267,7 +10177,11 @@ export class Editor {
 			this.folds.enabled = foldenable;
 			this.folds.rebuild();
 		}
-		if (this.foldmethod !== "manual" && !this.foldLines && foldlevel < OPEN_ALL_LEVEL) {
+		if (
+			this.foldmethod !== "manual" &&
+			!this.foldLines &&
+			foldlevel < OPEN_ALL_LEVEL
+		) {
 			this.ensureFolds();
 		} else if (this.foldmethod !== "manual" && this.foldLines) {
 			this.computeFolds();
@@ -8299,7 +10213,10 @@ export class Editor {
 	cursorToClosedFold(): void {
 		const fold = this.folds.closedAt(this.cursor.line);
 		if (fold && this.cursor.line > fold.from + kept(fold)) {
-			this.cursor = {line: fold.from + kept(fold), col: this.wantCol(fold.from + kept(fold))};
+			this.cursor = {
+				line: fold.from + kept(fold),
+				col: this.wantCol(fold.from + kept(fold)),
+			};
 		}
 	}
 
@@ -8339,7 +10256,9 @@ export class Editor {
 				each((line) => {
 					const chain = folds.chain(line);
 					const closed = folds.closedAt(line);
-					const target = closed ? chain[chain.indexOf(closed) - 1] : chain[chain.length - 1];
+					const target = closed
+						? chain[chain.indexOf(closed) - 1]
+						: chain[chain.length - 1];
 					if (target) {
 						targets.add(target);
 					}
@@ -8366,7 +10285,9 @@ export class Editor {
 				each((line) => {
 					const chain = folds.chain(line);
 					const closed = folds.closedAt(line);
-					const target = key === "zD" ? chain[0] : closed ?? chain[chain.length - 1];
+					const target = key === "zD"
+						? chain[0]
+						: closed ?? chain[chain.length - 1];
 					if (target) {
 						targets.add(target);
 					}
@@ -8380,7 +10301,10 @@ export class Editor {
 					if (targets.has(fold)) {
 						return false;
 					}
-					return key === "zd" || ![...targets].some((target) => target.from <= fold.from && fold.to <= target.to);
+					return key === "zd" ||
+						![...targets].some(
+							(target) => target.from <= fold.from && fold.to <= target.to,
+						);
 				});
 				break;
 		}
@@ -8406,7 +10330,11 @@ export class Editor {
 				return;
 			case "zc":
 				for (let i = 0; i < count; i++) {
-					this.foldRange("zc", this.foldStart(this.cursor.line), this.foldStart(this.cursor.line));
+					this.foldRange(
+						"zc",
+						this.foldStart(this.cursor.line),
+						this.foldStart(this.cursor.line),
+					);
 				}
 				return;
 			case "zO":
@@ -8473,13 +10401,20 @@ export class Editor {
 				this.cursor = {line: state.line, col: match.index};
 				this.openFoldAtCursor = true;
 				const groups = match.slice(1) as Array<string | undefined>;
-				this.message = {text: `replace with ${state.expand(match[0], groups).replaceAll("\n", "^M")} (y/n/a/q/l)?`, error: false};
+				this.message = {
+					text: `replace with ${state.expand(match[0], groups).replaceAll("\n", "^M")} (y/n/a/q/l)?`,
+					error: false,
+				};
 				return;
 			}
 		}
 		this.subConfirm = undefined;
 		this.closeChange();
-		this.info(state.count ? `${state.count} substitution${state.count === 1 ? "" : "s"}` : "Nothing replaced");
+		this.info(
+			state.count
+				? `${state.count} substitution${state.count === 1 ? "" : "s"}`
+				: "Nothing replaced",
+		);
 	}
 
 	private confirmKey(key: string): void {
@@ -8487,7 +10422,11 @@ export class Editor {
 		const replace = (): void => {
 			const match = state.match!;
 			const text = this.lines[state.line];
-			const pieces = (text.slice(0, match.index) + state.expand(match[0], match.slice(1) as Array<string | undefined>)).split("\n");
+			const pieces = (text.slice(0, match.index) +
+				state.expand(
+					match[0],
+					match.slice(1) as Array<string | undefined>,
+				)).split("\n");
 			const col = pieces[pieces.length - 1].length;
 			pieces[pieces.length - 1] += text.slice(match.index + match[0].length);
 			this.change();
@@ -8528,7 +10467,13 @@ export class Editor {
 		this.confirmNext();
 	}
 
-	substitute(from: number, to: number, pattern: string, replacement: string, flags: string): void {
+	substitute(
+		from: number,
+		to: number,
+		pattern: string,
+		replacement: string,
+		flags: string,
+	): void {
 		const global = flags.includes("g");
 		let source = pattern;
 		if (flags.includes("i")) {
@@ -8546,51 +10491,62 @@ export class Editor {
 		this.lastSearch = {pattern, forward: true};
 		this.lastSub = {pattern, replacement};
 		this.highlight = true;
-		const expand = (match: string, groups: Array<string | undefined>): string => {
-			let out = "";
-			// \u and \l change the case of the next letter; \U and \L of
-			// everything up to \e or \E.
-			let once = "";
-			let run = "";
-			const add = (text: string): void => {
-				if (run) {
-					text = run === "U" ? text.toUpperCase() : text.toLowerCase();
-				}
-				if (once && text) {
-					text = (once === "u" ? text[0].toUpperCase() : text[0].toLowerCase()) + text.slice(1);
-					once = "";
-				}
-				out += text;
-			};
-			for (let i = 0; i < replacement.length; i++) {
-				const ch = replacement[i];
-				if (ch === "\\" && i + 1 < replacement.length) {
-					const next = replacement[++i];
-					if (/\d/.test(next)) {
-						add(next === "0" ? match : (groups[Number(next) - 1] ?? ""));
-					} else if (next === "r" || next === "n") {
-						out += "\n";
-					} else if (next === "t") {
-						out += "\t";
-					} else if (next === "u" || next === "l") {
-						once = next;
-					} else if (next === "U" || next === "L") {
-						run = next;
-					} else if (next === "e" || next === "E") {
-						run = "";
-					} else {
-						add(next);
+		const expand =
+			(match: string, groups: Array<string | undefined>): string => {
+				let out = "";
+				// \u and \l change the case of the next letter; \U and \L of
+				// everything up to \e or \E.
+				let once = "";
+				let run = "";
+				const add = (text: string): void => {
+					if (run) {
+						text = run === "U" ? text.toUpperCase() : text.toLowerCase();
 					}
-				} else if (ch === "&") {
-					add(match);
-				} else {
-					add(ch);
+					if (once && text) {
+						text =
+							(once === "u" ? text[0].toUpperCase() : text[0].toLowerCase()) +
+							text.slice(1);
+						once = "";
+					}
+					out += text;
+				};
+				for (let i = 0; i < replacement.length; i++) {
+					const ch = replacement[i];
+					if (ch === "\\" && i + 1 < replacement.length) {
+						const next = replacement[++i];
+						if (/\d/.test(next)) {
+							add(next === "0" ? match : (groups[Number(next) - 1] ?? ""));
+						} else if (next === "r" || next === "n") {
+							out += "\n";
+						} else if (next === "t") {
+							out += "\t";
+						} else if (next === "u" || next === "l") {
+							once = next;
+						} else if (next === "U" || next === "L") {
+							run = next;
+						} else if (next === "e" || next === "E") {
+							run = "";
+						} else {
+							add(next);
+						}
+					} else if (ch === "&") {
+						add(match);
+					} else {
+						add(ch);
+					}
 				}
-			}
-			return out;
-		};
+				return out;
+			};
 		if (flags.includes("c")) {
-			this.subConfirm = {regexp: vimToRegExp(source, this.options, true), expand, every: global, line: from, col: 0, to, count: 0};
+			this.subConfirm = {
+				regexp: vimToRegExp(source, this.options, true),
+				expand,
+				every: global,
+				line: from,
+				col: 0,
+				to,
+				count: 0,
+			};
 			this.confirmNext();
 			return;
 		}
@@ -8600,11 +10556,17 @@ export class Editor {
 		const result: string[] = [];
 		for (let line = from; line <= to; line++) {
 			let count = 0;
-			const replaced = this.lines[line].replace(regexp, (match: string, ...args: unknown[]) => {
-				count++;
-				const offset = args.findIndex((arg) => typeof arg === "number");
-				return expand(match, args.slice(0, offset) as Array<string | undefined>);
-			});
+			const replaced = this.lines[line].replace(
+				regexp,
+				(match: string, ...args: unknown[]) => {
+					count++;
+					const offset = args.findIndex((arg) => typeof arg === "number");
+					return expand(
+						match,
+						args.slice(0, offset) as Array<string | undefined>,
+					);
+				},
+			);
 			if (count) {
 				total += count;
 				changedLines++;
@@ -8622,7 +10584,9 @@ export class Editor {
 			return;
 		}
 		if (flags.includes("n")) {
-			this.info(`${total} match${total === 1 ? "" : "es"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`);
+			this.info(
+				`${total} match${total === 1 ? "" : "es"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`,
+			);
 			return;
 		}
 		this.change();
@@ -8630,7 +10594,9 @@ export class Editor {
 		const line = from + lastChanged;
 		this.cursor = {line, col: firstNonBlank(this.lines[line])};
 		if (total > 2) {
-			this.info(`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`);
+			this.info(
+				`${total} substitution${total === 1 ? "" : "s"} on ${changedLines} line${changedLines === 1 ? "" : "s"}`,
+			);
 		}
 	}
 }
@@ -8639,9 +10605,15 @@ export function isImagePath(path: string): boolean {
 	return /\.(png|jpe?g|gif|bmp)$/i.test(path);
 }
 
-export function samePlace(place: {anchor: Pos; cursor: Pos}, anchor: Pos, cursor: Pos): boolean {
-	return place.anchor.line === anchor.line && place.anchor.col === anchor.col &&
-		place.cursor.line === cursor.line && place.cursor.col === cursor.col;
+export function samePlace(
+	place: {anchor: Pos; cursor: Pos},
+	anchor: Pos,
+	cursor: Pos,
+): boolean {
+	return place.anchor.line === anchor.line &&
+		place.anchor.col === anchor.col &&
+		place.cursor.line === cursor.line &&
+		place.cursor.col === cursor.col;
 }
 
 export function byteLength(text: string): number {

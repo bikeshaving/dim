@@ -4,7 +4,16 @@ import {test} from "node:test";
 import {toVimKey} from "../src/view.ts";
 
 const key = (init: Partial<KeyboardEvent>): string | undefined =>
-	toVimKey({key: "", ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...init} as KeyboardEvent);
+	toVimKey(
+		{
+			key: "",
+			ctrlKey: false,
+			altKey: false,
+			metaKey: false,
+			shiftKey: false,
+			...init,
+		} as KeyboardEvent,
+	);
 
 test("Shift and Ctrl on Enter, and Shift on Backspace and Escape, act like the plain key", () => {
 	assert.equal(key({key: "Enter", shiftKey: true}), "<CR>");

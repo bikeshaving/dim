@@ -53,11 +53,7 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["d", "previous error"],
 		["c", "previous change"],
 	],
-	"]": [
-		["z", "end of fold"],
-		["d", "next error"],
-		["c", "next change"],
-	],
+	"]": [["z", "end of fold"], ["d", "next error"], ["c", "next change"]],
 	"<C-w>": [
 		["v", "split side by side"],
 		["s", "split top and bottom"],

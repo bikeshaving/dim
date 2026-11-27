@@ -19,7 +19,20 @@ function edit(text: string, keys: string, height = 23): Editor {
 	return editor;
 }
 
-const CODE = ["function a() {", "  one", "  two", "  three", "}", "", "function b() {", "  four", "    five", "    six", "  seven", "}"].join("\n");
+const CODE = [
+	"function a() {",
+	"  one",
+	"  two",
+	"  three",
+	"}",
+	"",
+	"function b() {",
+	"  four",
+	"    five",
+	"    six",
+	"  seven",
+	"}",
+].join("\n");
 const DEEP = CODE.replace("    six\n", "    six\n    more\n");
 const PLAIN = Array.from({length: 40}, (_, i) => `line ${i}`).join("\n");
 
@@ -36,22 +49,38 @@ test("indent folds nest and leave out the lines that open and close a block", ()
 	const folds = new Folds();
 	folds.set(indentFolds(CODE.split("\n"), 2, 4));
 	folds.set(indentFolds(DEEP.split("\n"), 2, 4));
-	assert.deepEqual(folds.list.map((fold) => [fold.from, fold.to, fold.depth]), [[1, 3, 1], [7, 11, 1], [8, 10, 2]]);
+	assert.deepEqual(folds.list.map((fold) => [fold.from, fold.to, fold.depth]), [
+		[1, 3, 1],
+		[7, 11, 1],
+		[8, 10, 2],
+	]);
 });
 
 test("a fold that would hide only one line is left out", () => {
-	assert.deepEqual(indentFolds(CODE.split("\n"), 2, 4).map((fold) => [fold.from, fold.to]), [[1, 3], [7, 10]]);
+	assert.deepEqual(
+		indentFolds(CODE.split("\n"), 2, 4).map((fold) => [fold.from, fold.to]),
+		[[1, 3], [7, 10]],
+	);
 });
 
 test("a blank line takes the lower level of its neighbors", () => {
 	assert.deepEqual(
-		indentFolds(["a", "  b", "", "  c", "", "d"], 2, 4).map((fold) => [fold.from, fold.to]),
+		indentFolds(["a", "  b", "", "  c", "", "d"], 2, 4).map((fold) => [
+			fold.from,
+			fold.to,
+		]),
 		[[1, 3]],
 	);
 });
 
 test("a tab indent counts by tabstop", () => {
-	assert.deepEqual(indentFolds(["a", "\tb", "\tc", "\td"], 4, 4).map((fold) => [fold.from, fold.to]), [[1, 3]]);
+	assert.deepEqual(
+		indentFolds(["a", "\tb", "\tc", "\td"], 4, 4).map((fold) => [
+			fold.from,
+			fold.to,
+		]),
+		[[1, 3]],
+	);
 });
 
 test("nothing is folded when a file opens", () => {
@@ -190,8 +219,14 @@ test("any operator takes the whole closed fold", () => {
 });
 
 test("a count on dd counts rows", () => {
-	assert.deepEqual(edit(CODE, "jzc2dd").lines.slice(0, 2), ["function a() {", "}"]);
-	assert.deepEqual(edit(CODE, "jzc3dd").lines.slice(0, 2), ["function a() {", ""]);
+	assert.deepEqual(edit(CODE, "jzc2dd").lines.slice(0, 2), [
+		"function a() {",
+		"}",
+	]);
+	assert.deepEqual(edit(CODE, "jzc3dd").lines.slice(0, 2), [
+		"function a() {",
+		"",
+	]);
 });
 
 test("o and p go below a closed fold", () => {
@@ -204,29 +239,50 @@ test("o and p go below a closed fold", () => {
 test("zf makes a closed fold from a motion and shifts over edits above", () => {
 	const editor = edit(PLAIN, "10Gzf4j");
 	assert.equal(editor.foldmethod, "manual");
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [[9, 13]]);
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [
+		[9, 13],
+	]);
 	editor.feedKeys("ggOnew<Esc>");
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [[10, 14]]);
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [
+		[10, 14],
+	]);
 	editor.feedKeys("dd");
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [[9, 13]]);
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [
+		[9, 13],
+	]);
 });
 
 test("zF, visual zf, zfip and :fold make folds", () => {
-	assert.deepEqual(edit(PLAIN, "3zF").folds.list.map((fold) => [fold.from, fold.to]), [[0, 2]]);
-	assert.deepEqual(edit(PLAIN, "Vjjzf").folds.list.map((fold) => [fold.from, fold.to]), [[0, 2]]);
+	assert.deepEqual(
+		edit(PLAIN, "3zF").folds.list.map((fold) => [fold.from, fold.to]),
+		[[0, 2]],
+	);
+	assert.deepEqual(
+		edit(PLAIN, "Vjjzf").folds.list.map((fold) => [fold.from, fold.to]),
+		[[0, 2]],
+	);
 	assert.equal(edit(CODE, "zfip").folds.closedAt(2)?.to, 4);
-	assert.deepEqual(edit(PLAIN, ":2,4fold<CR>").folds.list.map((fold) => [fold.from, fold.to]), [[1, 3]]);
+	assert.deepEqual(
+		edit(PLAIN, ":2,4fold<CR>").folds.list.map((fold) => [fold.from, fold.to]),
+		[[1, 3]],
+	);
 });
 
 test("a fold that overlaps another grows to hold it", () => {
 	const editor = edit(PLAIN, ":3,6fold<CR>:5,9fold<CR>");
-	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [[2, 8], [2, 5]]);
+	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to]), [
+		[2, 8],
+		[2, 5],
+	]);
 });
 
 test("zd removes one fold and keeps what is inside, zD removes all of it", () => {
 	const nested = ":2,4fold<CR>:1,6fold<CR>";
 	const one = edit(PLAIN, `${nested}zd`);
-	assert.deepEqual(one.folds.list.map((fold) => [fold.from, fold.to]), [[1, 3]]);
+	assert.deepEqual(one.folds.list.map((fold) => [
+		fold.from,
+		fold.to,
+	]), [[1, 3]]);
 	assert.deepEqual(edit(PLAIN, `${nested}zD`).folds.list, []);
 	assert.deepEqual(edit(PLAIN, `${nested}zE`).folds.list, []);
 });
@@ -311,7 +367,42 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
 		return seed % n;
 	};
-	const keys = ["j", "k", "G", "gg", "zc", "zo", "za", "zM", "zR", "zm", "zr", "dd", "ofoo<Esc>", "O  bar<Esc>", ">>", "<<", "u", "<C-r>", "zfj", "zd", "zE", "x", "p", "J", "<C-d>", "<C-u>", ":set fdm=indent<CR>", "L", "H", "M", "zj", "zk", "Vjd", "3dd"];
+	const keys = [
+		"j",
+		"k",
+		"G",
+		"gg",
+		"zc",
+		"zo",
+		"za",
+		"zM",
+		"zR",
+		"zm",
+		"zr",
+		"dd",
+		"ofoo<Esc>",
+		"O  bar<Esc>",
+		">>",
+		"<<",
+		"u",
+		"<C-r>",
+		"zfj",
+		"zd",
+		"zE",
+		"x",
+		"p",
+		"J",
+		"<C-d>",
+		"<C-u>",
+		":set fdm=indent<CR>",
+		"L",
+		"H",
+		"M",
+		"zj",
+		"zk",
+		"Vjd",
+		"3dd",
+	];
 	for (let round = 0; round < 20; round++) {
 		const editor = edit(`${CODE}\n${CODE}`, "", 8);
 		for (let step = 0; step < 200; step++) {
@@ -319,21 +410,39 @@ test("random edits keep folds in bounds and the cursor on a visible row", () => 
 			editor.feedKeys(key);
 			editor.feedKeys("<Esc>");
 			for (const fold of editor.folds.list) {
-				assert.ok(fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last, `${key}: fold ${fold.from}-${fold.to} of ${editor.last}`);
+				assert.ok(
+					fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last,
+					`${key}: fold ${fold.from}-${fold.to} of ${editor.last}`,
+				);
 			}
-			assert.equal(editor.rowStart(editor.cursor.line), editor.cursor.line, key);
+			assert.equal(
+				editor.rowStart(editor.cursor.line),
+				editor.cursor.line,
+				key,
+			);
 			assert.equal(editor.rowStart(editor.top), editor.top, key);
 			assert.ok(editor.cursor.line >= editor.top, key);
-			assert.ok(editor.rowCount(editor.top, editor.cursor.line) < editor.height, key);
+			assert.ok(
+				editor.rowCount(editor.top, editor.cursor.line) < editor.height,
+				key,
+			);
 		}
 	}
 });
 
 test("patchLines keeps a copy equal to the lines", () => {
 	const saved = ["a", "b", "c", "d"];
-	assert.deepEqual(patchLines(saved, ["a", "x", "y", "c", "d"]), {first: 1, oldLast: 1, nextLast: 2});
+	assert.deepEqual(patchLines(saved, ["a", "x", "y", "c", "d"]), {
+		first: 1,
+		oldLast: 1,
+		nextLast: 2,
+	});
 	assert.deepEqual(saved, ["a", "x", "y", "c", "d"]);
-	assert.deepEqual(patchLines(saved, ["a", "d"]), {first: 1, oldLast: 3, nextLast: 0});
+	assert.deepEqual(patchLines(saved, ["a", "d"]), {
+		first: 1,
+		oldLast: 3,
+		nextLast: 0,
+	});
 	assert.deepEqual(saved, ["a", "d"]);
 	assert.equal(patchLines(saved, ["a", "d"]), undefined);
 });
@@ -360,14 +469,29 @@ test("syntax folds nest, and a fold is kept when a line above changes", () => {
 });
 
 test("a parameter's multi-line type folds up to its closing line", () => {
-	const editor = typed("function f(message: {\n  a: 1;\n  b: 2;\n  c: 3;\n}): void {\n  x;\n}", "jzc", "typescript");
+	const editor = typed(
+		"function f(message: {\n  a: 1;\n  b: 2;\n  c: 3;\n}): void {\n  x;\n}",
+		"jzc",
+		"typescript",
+	);
 	assert.equal(editor.folds.closedAt(1)?.to, 3);
 });
 
 test("syntax folds cover objects, arrays and comments, and python bodies", () => {
-	assert.equal(typed("const a = [\n  1,\n  2,\n];", "zc").folds.closedAt(1)?.to, 2);
-	assert.equal(typed("/* one\n two\n three */\nx", "zc").folds.closedAt(2)?.to, 2);
-	assert.equal(typed("def f():\n  a = 1\n  b = 2\nx = 1", "zc", "python").folds.closedAt(2)?.to, 2);
+	assert.equal(
+		typed("const a = [\n  1,\n  2,\n];", "zc").folds.closedAt(1)?.to,
+		2,
+	);
+	assert.equal(
+		typed("/* one\n two\n three */\nx", "zc").folds.closedAt(2)?.to,
+		2,
+	);
+	assert.equal(
+		typed("def f():\n  a = 1\n  b = 2\nx = 1", "zc", "python").folds.closedAt(
+			2,
+		)?.to,
+		2,
+	);
 });
 
 test("zc on a block's closing line closes that block, not the one around it", () => {
@@ -381,7 +505,10 @@ test("zc on a block's closing line closes that block, not the one around it", ()
 });
 
 test("a block with one line inside has no fold", () => {
-	assert.equal(typed("if (x) {\n  a();\n}\n", "zc").message?.text, "E490: No fold found");
+	assert.equal(
+		typed("if (x) {\n  a();\n}\n", "zc").message?.text,
+		"E490: No fold found",
+	);
 });
 
 test("a file with no syntax folds falls back to indent", () => {
@@ -390,7 +517,10 @@ test("a file with no syntax folds falls back to indent", () => {
 });
 
 test(":set fdm=indent leaves the opening line out again", () => {
-	assert.equal(typed(CODE, ":set fdm=indent<CR>zc").message?.text, "E490: No fold found");
+	assert.equal(
+		typed(CODE, ":set fdm=indent<CR>zc").message?.text,
+		"E490: No fold found",
+	);
 });
 
 test("random edits keep syntax folds in bounds", () => {
@@ -399,16 +529,43 @@ test("random edits keep syntax folds in bounds", () => {
 		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
 		return seed % n;
 	};
-	const keys = ["j", "k", "G", "gg", "zc", "zo", "za", "zM", "zR", "zm", "zr", "dd", "ofoo() {<Esc>", "O}<Esc>", ">>", "u", "<C-r>", "x", "p"];
+	const keys = [
+		"j",
+		"k",
+		"G",
+		"gg",
+		"zc",
+		"zo",
+		"za",
+		"zM",
+		"zR",
+		"zm",
+		"zr",
+		"dd",
+		"ofoo() {<Esc>",
+		"O}<Esc>",
+		">>",
+		"u",
+		"<C-r>",
+		"x",
+		"p",
+	];
 	for (let round = 0; round < 8; round++) {
 		const editor = typed(`${CODE}\n${CODE}`, "");
 		for (let step = 0; step < 200; step++) {
 			const key = keys[random(keys.length)];
 			editor.feedKeys(`${key}<Esc>`);
 			for (const fold of editor.folds.list) {
-				assert.ok(fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last, `${key}: fold ${fold.from}-${fold.to} of ${editor.last}`);
+				assert.ok(
+					fold.from >= 0 && fold.from < fold.to && fold.to <= editor.last,
+					`${key}: fold ${fold.from}-${fold.to} of ${editor.last}`,
+				);
 			}
-			assert.equal(editor.rowStart(editor.cursor.line), editor.cursor.line, key);
+			assert.equal(
+				editor.rowStart(editor.cursor.line),
+				editor.cursor.line,
+				key,
+			);
 		}
 	}
 });
@@ -427,7 +584,16 @@ test("the count row shows the fold's first non-empty line, and opening it lands 
 
 test("the header gives a row back as a block's closing line arrives, and its other rows stay put", () => {
 	const body = Array.from({length: 30}, (_, i) => `      call${i}();`);
-	const text = [...Array.from({length: 20}, (_, i) => `const v${i} = ${i};`), "export class A {", "  method() {", "    if (x) {", ...body, "    }", "  }", "}"].join("\n");
+	const text = [
+		...Array.from({length: 20}, (_, i) => `const v${i} = ${i};`),
+		"export class A {",
+		"  method() {",
+		"    if (x) {",
+		...body,
+		"    }",
+		"  }",
+		"}",
+	].join("\n");
 	const editor = typed(text, "", "typescript");
 	const at = (top: number): number[] => {
 		const {lines, skipped} = editor.stickyLines(top);
@@ -435,26 +601,67 @@ test("the header gives a row back as a block's closing line arrives, and its oth
 		return lines;
 	};
 	for (let top = 20; top <= 56; top++) {
-		assert.deepEqual(at(top), [20, 21, 22].slice(0, at(top).length), `top ${top}`);
+		assert.deepEqual(
+			at(top),
+			[20, 21, 22].slice(0, at(top).length),
+			`top ${top}`,
+		);
 	}
-	assert.deepEqual([20, 21, 22, 49, 50, 51, 52, 53, 54, 55].map((top) => at(top).length), [0, 3, 3, 3, 3, 2, 2, 1, 1, 0]);
+	assert.deepEqual(
+		[20, 21, 22, 49, 50, 51, 52, 53, 54, 55].map((top) => at(top).length),
+		[0, 3, 3, 3, 3, 2, 2, 1, 1, 0],
+	);
 });
 
 test("a full header turns by one block at a time through closing lines", () => {
-	const open = ["a {", "  b {", "    c {", "      d {", "        e {"].map((line) => line.replace(/(\w) \{/, "if ($1) {"));
+	const open = ["a {", "  b {", "    c {", "      d {", "        e {"].map(
+		(line) => line.replace(/(\w) \{/, "if ($1) {"),
+	);
 	const body = Array.from({length: 10}, (_, i) => `          call${i}();`);
-	const text = [...open, ...body, "        }", "      }", "    }", "  }", "}", "end();"].join("\n");
+	const text = [
+		...open,
+		...body,
+		"        }",
+		"      }",
+		"    }",
+		"  }",
+		"}",
+		"end();",
+	].join("\n");
 	const editor = typed(text, "", "typescript");
 	const seen = [1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((top) => {
 		const {lines, skipped} = editor.stickyLines(top);
 		return `${lines.join(" ")}+${skipped}`;
 	});
-	assert.deepEqual(seen, ["0 2 3+1", "0 3 4+2", "0 3 4+2", "0 3 4+2", "0 3 4+2", "0 2 3+1", "0 1 2+0", "0 1+0", "0 1+0", "0+0", "0+0", "+0"]);
+	assert.deepEqual(seen, [
+		"0 2 3+1",
+		"0 3 4+2",
+		"0 3 4+2",
+		"0 3 4+2",
+		"0 3 4+2",
+		"0 2 3+1",
+		"0 1 2+0",
+		"0 1+0",
+		"0 1+0",
+		"0+0",
+		"0+0",
+		"+0",
+	]);
 });
 
 test("a shrunken header keeps the outermost line, and the cursor keeps room for its own blocks", () => {
 	const body = Array.from({length: 40}, (_, i) => `      call${i}();`);
-	const text = ["for (const a of x) {", "  for (const b of y) {", "    for (const c of z) {", "      for (const d of w) {", ...body, "      }", "    }", "  }", "}"].join("\n");
+	const text = [
+		"for (const a of x) {",
+		"  for (const b of y) {",
+		"    for (const c of z) {",
+		"      for (const d of w) {",
+		...body,
+		"      }",
+		"    }",
+		"  }",
+		"}",
+	].join("\n");
 	const editor = typed(text, "", "typescript");
 	editor.top = 10;
 	assert.deepEqual(editor.stickyLines(10, 1).lines, [0]);

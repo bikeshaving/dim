@@ -58,9 +58,17 @@ export function offsetOf(lines: string[], pos: Pos): number {
 	return offset + Math.min(pos.col, lines[pos.line]?.length ?? 0);
 }
 
-export function lineEdit(before: string[], after: string[], hint?: Pos): Edit | undefined {
+export function lineEdit(
+	before: string[],
+	after: string[],
+	hint?: Pos,
+): Edit | undefined {
 	let prefix = 0;
-	while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) {
+	while (
+		prefix < before.length &&
+		prefix < after.length &&
+		before[prefix] === after[prefix]
+	) {
 		prefix++;
 	}
 	if (prefix === before.length && prefix === after.length) {
@@ -74,8 +82,12 @@ export function lineEdit(before: string[], after: string[], hint?: Pos): Edit | 
 		suffix++;
 	}
 	const low = Math.max(0, prefix - 1);
-	const beforeWindow = before.slice(low, Math.min(before.length, before.length - suffix + 1)).join("\n");
-	const afterWindow = after.slice(low, Math.min(after.length, after.length - suffix + 1)).join("\n");
+	const beforeWindow = before
+		.slice(low, Math.min(before.length, before.length - suffix + 1))
+		.join("\n");
+	const afterWindow = after
+		.slice(low, Math.min(after.length, after.length - suffix + 1))
+		.join("\n");
 	if (beforeWindow === afterWindow) {
 		return undefined;
 	}
@@ -89,9 +101,14 @@ export function lineEdit(before: string[], after: string[], hint?: Pos): Edit | 
 	}
 	const startHint = hint === undefined
 		? undefined
-		: Math.max(0, Math.min(beforeWindow.length, offsetOf(before, hint) - start));
+		: Math.max(
+			0,
+			Math.min(beforeWindow.length, offsetOf(before, hint) - start),
+		);
 	const parts = Edit.diff(beforeWindow, afterWindow, startHint).parts;
-	const shifted = parts.slice(0, -1).map((part, i) => (i % 3 === 0 ? (part as number) + start : part));
+	const shifted = parts
+		.slice(0, -1)
+		.map((part, i) => (i % 3 === 0 ? (part as number) + start : part));
 	shifted.push(length);
 	return new Edit(shifted);
 }
@@ -114,7 +131,9 @@ export function leading(text: string): string {
 	return /^\s*/.exec(text)![0];
 }
 
-export function detectIndent(lines: string[]): {expandtab: boolean; shiftwidth: number} | undefined {
+export function detectIndent(
+	lines: string[],
+): {expandtab: boolean; shiftwidth: number} | undefined {
 	let tabs = 0;
 	let spaces = 0;
 	let previous: number | undefined = 0;
@@ -157,7 +176,12 @@ export function detectIndent(lines: string[]): {expandtab: boolean; shiftwidth: 
 	return spaces && best ? {expandtab: true, shiftwidth: best} : undefined;
 }
 
-export function spanWhitespace(from: number, to: number, tabstop: number, expandtab: boolean): string {
+export function spanWhitespace(
+	from: number,
+	to: number,
+	tabstop: number,
+	expandtab: boolean,
+): string {
 	if (expandtab) {
 		return " ".repeat(to - from);
 	}
@@ -184,16 +208,30 @@ export function applyTextEdits(lines: string[], edits: TextEdit[]): string[] {
 		total += line.length + 1;
 	}
 	const offset = (line: number, col: number): number =>
-		line >= lines.length ? text.length : starts[line] + Math.min(col, lines[line].length);
+		line >= lines.length
+			? text.length
+			: starts[line] + Math.min(col, lines[line].length);
 	const sorted = edits
-		.map((edit, index) => ({from: offset(edit.line, edit.col), to: offset(edit.endLine, edit.endCol), text: edit.text, index}))
+		.map((edit, index) => ({
+			from: offset(edit.line, edit.col),
+			to: offset(edit.endLine, edit.endCol),
+			text: edit.text,
+			index,
+		}))
 		.sort((a, b) => b.from - a.from || b.index - a.index);
 	let out = text;
 	for (const edit of sorted) {
-		out = out.slice(0, edit.from) + edit.text.replaceAll("\r\n", "\n") + out.slice(edit.to);
+		out =
+			out.slice(0, edit.from) +
+			edit.text.replaceAll("\r\n", "\n") +
+			out.slice(edit.to);
 	}
 	const result = out.split("\n");
-	if (result.length > 1 && result[result.length - 1] === "" && lines[lines.length - 1] !== "") {
+	if (
+		result.length > 1 &&
+		result[result.length - 1] === "" &&
+		lines[lines.length - 1] !== ""
+	) {
 		result.pop();
 	}
 	return result;
@@ -283,7 +321,11 @@ export function charWidth(
 	return isWide(code) ? 2 : 1;
 }
 
-export function wrapText(text: string, width: number, tabstop: number): number[] {
+export function wrapText(
+	text: string,
+	width: number,
+	tabstop: number,
+): number[] {
 	const starts = [0];
 	let rowStart = 0;
 	let breakAt = -1;
@@ -291,7 +333,11 @@ export function wrapText(text: string, width: number, tabstop: number): number[]
 	let column = 0;
 	for (let i = 0; i < text.length; i++) {
 		const size = charWidth(text, i, column, tabstop);
-		while (size > 0 && column + size > rowStart + width && i > starts[starts.length - 1]) {
+		while (
+			size > 0 &&
+			column + size > rowStart + width &&
+			i > starts[starts.length - 1]
+		) {
 			if (breakAt > starts[starts.length - 1]) {
 				starts.push(breakAt);
 				rowStart = breakColumn;
@@ -355,7 +401,11 @@ export function charEnd(text: string, col: number, count = 1): number {
 	return col;
 }
 
-export function colFromDisplay(text: string, target: number, tabstop: number): number {
+export function colFromDisplay(
+	text: string,
+	target: number,
+	tabstop: number,
+): number {
 	let column = 0;
 	for (let i = 0; i < text.length; i++) {
 		const width = charWidth(text, i, column, tabstop);
@@ -368,8 +418,19 @@ export function colFromDisplay(text: string, target: number, tabstop: number): n
 }
 
 const CLASSES: Record<string, string> = {
-	a: "[A-Za-z]", A: "[^A-Za-z]", l: "[a-z]", L: "[^a-z]", u: "[A-Z]", U: "[^A-Z]", x: "[0-9A-Fa-f]", X: "[^0-9A-Fa-f]",
-	h: "[A-Za-z_]", H: "[^A-Za-z_]", o: "[0-7]", O: "[^0-7]", e: "\\x1b",
+	a: "[A-Za-z]",
+	A: "[^A-Za-z]",
+	l: "[a-z]",
+	L: "[^a-z]",
+	u: "[A-Z]",
+	U: "[^A-Z]",
+	x: "[0-9A-Fa-f]",
+	X: "[^0-9A-Fa-f]",
+	h: "[A-Za-z_]",
+	H: "[^A-Za-z_]",
+	o: "[0-7]",
+	O: "[^0-7]",
+	e: "\\x1b",
 };
 
 // Turns a vim pattern into a JavaScript one. \v, \V, \m and \M change how
@@ -381,7 +442,8 @@ export function vimToRegExp(
 	global = true,
 ): RegExp {
 	let source = "";
-	let ignore = options.ignorecase &&
+	let ignore =
+		options.ignorecase &&
 		!(options.smartcase && /[A-Z]/.test(pattern.replace(/\\./g, "")));
 	// 0 very nomagic, 1 nomagic, 2 magic, 3 very magic
 	let magic = 2;
@@ -414,7 +476,11 @@ export function vimToRegExp(
 		const body = pattern.slice(from, close).replace(/\\$/, "");
 		if (body.startsWith("-")) {
 			const rest = body.slice(1);
-			source += rest === "" ? "*?" : rest === "1," ? "+?" : `{${rest.includes(",") ? rest : `${rest},${rest}`}}?`;
+			source += rest === ""
+				? "*?"
+				: rest === "1,"
+				? "+?"
+				: `{${rest.includes(",") ? rest : `${rest},${rest}`}}?`;
 		} else {
 			source += body === "" ? "*" : `{${body}}`;
 		}
@@ -430,7 +496,9 @@ export function vimToRegExp(
 				ignore = true;
 			} else if (next === "C") {
 				ignore = false;
-			} else if (next === "z" && (pattern[i + 1] === "s" || pattern[i + 1] === "e")) {
+			} else if (
+				next === "z" && (pattern[i + 1] === "s" || pattern[i + 1] === "e")
+			) {
 				if (pattern[++i] === "s") {
 					start = source.length;
 				} else {
@@ -460,7 +528,11 @@ export function vimToRegExp(
 			} else {
 				special(ch);
 			}
-		} else if ("(){}|+?".includes(ch) || (magic < 2 && ".*[]".includes(ch)) || (magic === 0 && "^$".includes(ch) && i > 0 && i < pattern.length - 1)) {
+		} else if (
+			"(){}|+?".includes(ch) ||
+			(magic < 2 && ".*[]".includes(ch)) ||
+			(magic === 0 && "^$".includes(ch) && i > 0 && i < pattern.length - 1)
+		) {
 			atom = source.length;
 			source += "\\" + ch;
 		} else if (ch === "[") {
@@ -481,6 +553,7 @@ export function vimToRegExp(
 			source += ch;
 		}
 	}
+
 	// @=, @!, @<= and @<! turn the piece before them into a look-around.
 	function lookAround(from: number): number {
 		const kind = /^(<?[=!])/.exec(pattern.slice(from))?.[1];
@@ -489,10 +562,13 @@ export function vimToRegExp(
 			return from - 1;
 		}
 		const piece = source.slice(atom);
-		const inner = piece.startsWith("(") && piece.endsWith(")") ? piece.slice(1, -1) : piece;
+		const inner = piece.startsWith("(") && piece.endsWith(")")
+			? piece.slice(1, -1)
+			: piece;
 		source = `${source.slice(0, atom)}(?${kind}${inner})`;
 		return from + kind.length - 1;
 	}
+
 	if (end >= 0) {
 		source = `${source.slice(0, end)}(?=${source.slice(end)})`;
 	}
@@ -518,11 +594,20 @@ const BRINGS_IN = /^\s*(?:import\b|export\s+(?:\*|(?:type\s+)?\{)|from\s+\S+\s+i
 // from where it starts.
 export function bringsIn(lines: readonly string[], line: number): boolean {
 	let start = line;
-	while (start > 0 && line - start < 100 && /[{(,]\s*$/.test(lines[start - 1])) {
+	while (
+		start > 0 && line - start < 100 && /[{(,]\s*$/.test(lines[start - 1])
+	) {
 		start--;
 	}
 	return BRINGS_IN.test(lines[start] ?? "");
 }
 
 // What closes each bracket and quote.
-export const PAIRS: Record<string, string> = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`"};
+export const PAIRS: Record<string, string> = {
+	"(": ")",
+	"[": "]",
+	"{": "}",
+	'"': '"',
+	"'": "'",
+	"`": "`",
+};

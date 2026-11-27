@@ -15,7 +15,10 @@ async function until(check: () => boolean): Promise<void> {
 	assert.ok(check(), "timed out waiting");
 }
 
-function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record<string, string>} {
+function editor(t: {after(fn: () => void): void}): {
+	dim: Editor;
+	written: Record<string, string>;
+} {
 	const written: Record<string, string> = {};
 	const agents: Agent[] = [];
 	const host: Host = {
@@ -36,7 +39,8 @@ function editor(t: {after(fn: () => void): void}): {dim: Editor; written: Record
 	dim.plug({
 		agent: agentPlugin({
 			connect(client) {
-				const agent = new Agent([process.execPath, FAKE], process.cwd(), client);
+				const agent =
+					new Agent([process.execPath, FAKE], process.cwd(), client);
 				agents.push(agent);
 				return agent;
 			},
@@ -54,7 +58,10 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 	assert.equal(dim.windowCount, 2);
 	await until(() => dim.picker !== undefined);
 	assert.equal(dim.picker?.title, "Allow? Edit a.txt");
-	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), ["Allow", "Reject"]);
+	assert.deepEqual(dim.picker?.matches.map((match) => match.item.label), [
+		"Allow",
+		"Reject",
+	]);
 	dim.feedKeys("<CR>");
 	await until(() => dim.message?.text === "The agent is done");
 	assert.deepEqual(dim.lines, ["UIET WORDS"]);
@@ -63,7 +70,20 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 	dim.feedKeys("u");
 	assert.deepEqual(dim.lines, ["uiet words"]);
 	dim.feedKeys("<C-w>l");
-	assert.deepEqual(dim.lines, ["## You", "", "make it loud", "", "## Agent", "", "I'll make it loud.", "", "- ● Edit a.txt", "", "Done.", "Bye."]);
+	assert.deepEqual(dim.lines, [
+		"## You",
+		"",
+		"make it loud",
+		"",
+		"## Agent",
+		"",
+		"I'll make it loud.",
+		"",
+		"- ● Edit a.txt",
+		"",
+		"Done.",
+		"Bye.",
+	]);
 	dim.feedKeys(":w<CR>");
 	assert.match(dim.message?.text ?? "", /E382/);
 });

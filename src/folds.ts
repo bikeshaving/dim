@@ -24,7 +24,10 @@ export interface LineChange {
 	nextLast: number;
 }
 
-export function patchLines(saved: string[], lines: string[]): LineChange | undefined {
+export function patchLines(
+	saved: string[],
+	lines: string[],
+): LineChange | undefined {
 	const shortest = Math.min(saved.length, lines.length);
 	let first = 0;
 	while (first < shortest && saved[first] === lines[first]) {
@@ -34,7 +37,10 @@ export function patchLines(saved: string[], lines: string[]): LineChange | undef
 		return undefined;
 	}
 	let back = 0;
-	while (first + back < shortest && saved[saved.length - 1 - back] === lines[lines.length - 1 - back]) {
+	while (
+		first + back < shortest &&
+		saved[saved.length - 1 - back] === lines[lines.length - 1 - back]
+	) {
 		back++;
 	}
 	const count = saved.length;
@@ -54,7 +60,11 @@ export function patchLines(saved: string[], lines: string[]): LineChange | undef
 	return {first, oldLast, nextLast};
 }
 
-export function indentFolds(lines: string[], shiftwidth: number, tabstop: number): Fold[] {
+export function indentFolds(
+	lines: string[],
+	shiftwidth: number,
+	tabstop: number,
+): Fold[] {
 	const step = Math.max(1, shiftwidth || tabstop);
 	const levels: number[] = [];
 	for (const line of lines) {
@@ -122,7 +132,8 @@ export class Folds {
 	}
 
 	get deepest(): number {
-		return this.list.reduce((deepest, fold) => Math.max(deepest, fold.depth), 0);
+		return this.list.reduce((deepest, fold) =>
+			Math.max(deepest, fold.depth), 0);
 	}
 
 	set(list: Fold[]): void {
@@ -174,13 +185,20 @@ export class Folds {
 			if (fold.from + kept(fold) + 1 >= to) {
 				break;
 			}
-			hidden += Math.max(0, Math.min(fold.to, to - 1) - Math.max(fold.from + kept(fold) + 1, from) + 1);
+			hidden += Math.max(
+				0,
+				Math.min(fold.to, to - 1) -
+				Math.max(fold.from + kept(fold) + 1, from) +
+				1,
+			);
 		}
 		return hidden;
 	}
 
 	chain(line: number): Fold[] {
-		return this.list.filter((fold) => fold.from <= line && line <= fold.to + (fold.closer ? 1 : 0));
+		return this.list.filter(
+			(fold) => fold.from <= line && line <= fold.to + (fold.closer ? 1 : 0),
+		);
 	}
 
 	overlapping(from: number, to: number): Fold[] {
