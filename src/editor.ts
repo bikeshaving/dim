@@ -20,7 +20,7 @@ import {EditHistory} from "@b9g/revise/history.js";
 
 import {Buffer, BUFFER_FIELDS, type BufferPlace, type Ext, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
 import {commandNamed, commands as vimCommands, FILE_COMMANDS, own as ownCommands} from "./ex.ts";
-import {type Fold, Folds, indentFolds, patchLines} from "./folds.ts";
+import {type Fold, Folds, indentFolds, kept, patchLines} from "./folds.ts";
 import type {SearchHit} from "./git.ts";
 import {insert as insertKeys, normal as normalKeys, visual as visualKeys} from "./keys.ts";
 import {
@@ -33,7 +33,7 @@ import {
 } from "./layout.ts";
 import type {CodeAction, Completion, Diagnostic, FileEdit, FormatOptions, Location, LocationKind, SymbolEntry, TextEdit} from "./lsp.ts";
 import {motions as motionKeys} from "./motions.ts";
-import type {Between, Buffer as PluginBuffer, Dim, Mark, Note, Plugged, Plugin, Row, Sign} from "./plugin.ts";
+import type {Between, Buffer as PluginBuffer, Dim, Folded, Mark, Note, Plugged, Plugin, Row, Sign} from "./plugin.ts";
 import {Picker, type PickerItem} from "./picker.ts";
 import {
 	applyTextEdits,
@@ -4609,9 +4609,9 @@ export class Editor {
 		} else if (key === "g" || key === "z" || key === "Z" || key === "[" || key === "]") {
 			key += k.next();
 		}
-		// Enter on the bar over a plugin's fold opens what it hides.
-		if (key === "<CR>" && this.isFoldMarker(this.cursor.line) && this.foldBar(this.cursor.line)) {
-			return {run: () => this.runFoldCommand("zo", 1)};
+		const heading = count === undefined && register === undefined ? this.headingKey(key) : undefined;
+		if (heading) {
+			return {run: () => this.runFoldCommand(heading, 1)};
 		}
 		const across = count === undefined && register === undefined ? this.acrossSeries(key) : undefined;
 		if (across) {
@@ -7661,17 +7661,17 @@ export class Editor {
 
 	rowStart(line: number): number {
 		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.from + 1;
+		return !fold || line === fold.from ? line : fold.from + kept(fold);
 	}
 
 	rowEnd(line: number): number {
 		const fold = this.folds.closedAt(line);
-		return !fold || line === fold.from ? line : fold.to;
+		return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
 	}
 
 	isFoldMarker(line: number): boolean {
 		const fold = this.folds.closedAt(line);
-		return fold !== undefined && line === fold.from + 1;
+		return fold !== undefined && line === fold.from + kept(fold);
 	}
 
 	nextRow(line: number): number {
@@ -7707,7 +7707,7 @@ export class Editor {
 			return line;
 		}
 		if (fold.given) {
-			return fold.from + 1;
+			return fold.from + kept(fold);
 		}
 		for (let at = fold.from + 1; at <= fold.to; at++) {
 			if (this.lines[at].trim()) {
@@ -7735,7 +7735,7 @@ export class Editor {
 		if (!fold?.given) {
 			return undefined;
 		}
-		const hidden = fold.to - fold.from;
+		const hidden = fold.to - fold.from + 1 - kept(fold);
 		let scope = "";
 		if (this.syntax && this.filetype && fold.to < this.last) {
 			this.parsed.setFiletype(this.filetype);
@@ -7746,6 +7746,23 @@ export class Editor {
 				.join(" › ");
 		}
 		return {count: fold.label ?? `⋯ ${hidden} line${hidden === 1 ? "" : "s"}`, scope: fold.label ? "" : scope};
+	}
+
+	// The fold command a key stands for where a plugin's folds are. Enter
+	// on the bar over one opens what it hides. A fold under a heading is
+	// shut by Enter on the heading, and by h from anywhere inside it.
+	private headingKey(key: string): "zo" | "zc" | undefined {
+		if (key !== "<CR>" && key !== "h") {
+			return undefined;
+		}
+		const {line} = this.cursor;
+		const shut = this.folds.closedAt(line);
+		if (key === "<CR>" && shut?.given && this.isFoldMarker(line)) {
+			return "zo";
+		}
+		const chain = this.folds.chain(line);
+		const over = shut ? chain[chain.indexOf(shut) - 1] : chain.at(-1);
+		return over?.whole && (key === "h" || line === over.from) ? "zc" : undefined;
 	}
 
 	foldIndent(line: number): number {
@@ -7773,8 +7790,8 @@ export class Editor {
 	}
 
 	// The folds a plugin gives this buffer. Folds made by hand outrank them.
-	private givenFolds(): Array<[number, number, string?]> | undefined {
-		return this.foldmethod === "manual" ? undefined : this.gather<Array<[number, number, string?]>>("folds")[0];
+	private givenFolds(): Folded[] | undefined {
+		return this.foldmethod === "manual" ? undefined : this.gather<Folded[]>("folds")[0];
 	}
 
 	ensureFolds(): void {
@@ -7806,16 +7823,18 @@ export class Editor {
 		const had = this.foldsGiven;
 		this.foldsGiven = given;
 		if (given) {
-			// A plugin's folds start shut. What was opened stays open, however
-			// a change to the text has since divided it.
+			// A plugin's folds start shut unless they say otherwise. After
+			// that what was opened stays open, however a change to the text
+			// has since divided it.
 			const opened = had ? this.folds.list.filter((fold) => !fold.closed) : [];
-			this.folds.set(given.map(([from, to, label]) => ({
+			this.folds.set(given.map(({from, to, label, whole, open}) => ({
 				from,
 				to,
 				label,
+				whole,
 				depth: 0,
 				given: true,
-				closed: !opened.some((fold) => fold.from <= from && to <= fold.to),
+				closed: had ? !opened.some((fold) => fold.from <= from && to <= fold.to) : !open,
 			})));
 			return;
 		}
@@ -7939,8 +7958,8 @@ export class Editor {
 
 	cursorToClosedFold(): void {
 		const fold = this.folds.closedAt(this.cursor.line);
-		if (fold && this.cursor.line > fold.from + 1) {
-			this.cursor = {line: fold.from + 1, col: this.wantCol(fold.from + 1)};
+		if (fold && this.cursor.line > fold.from + kept(fold)) {
+			this.cursor = {line: fold.from + kept(fold), col: this.wantCol(fold.from + kept(fold))};
 		}
 	}
 

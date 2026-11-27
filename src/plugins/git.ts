@@ -20,7 +20,7 @@
 import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
-import type {Between, Buffer, Mark, Plugin, Row, Sign, Where} from "../plugin.ts";
+import type {Between, Buffer, Folded, Mark, Plugin, Row, Sign, Where} from "../plugin.ts";
 import {detectFiletype} from "../syntax.ts";
 
 // Git itself, as much of it as is asked.
@@ -76,7 +76,7 @@ interface Diff {
 	// Worked out when deleted lines are first shown.
 	rows?: Between[];
 	marks?: Mark[];
-	folds?: Array<[number, number]>;
+	folds?: Folded[];
 }
 
 // How many of a commit's files are shown at the most.
@@ -88,11 +88,11 @@ const CONTEXT = 3;
 // The stretches between changes, less the lines that stay beside each
 // change. A closed fold still shows its first line, so that's the last one
 // kept under a change.
-export function unchanged(hunks: Hunk[], count: number): Array<[number, number]> {
-	const folds: Array<[number, number]> = [];
+export function unchanged(hunks: Hunk[], count: number): Folded[] {
+	const folds: Folded[] = [];
 	const fold = (from: number, to: number): void => {
 		if (to - from > 2) {
-			folds.push([from, to]);
+			folds.push({from, to});
 		}
 	};
 	let from = 0;
@@ -250,7 +250,7 @@ export function git(source: Source): Plugin {
 			dim.say(`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}`);
 		};
 
-		const folds = (buffer: Buffer): Array<[number, number]> | undefined => {
+		const folds = (buffer: Buffer): Folded[] | undefined => {
 			const found = diff(buffer);
 			// A file with no changes is read whole.
 			if (!folded(buffer) || !found.hunks.length) {

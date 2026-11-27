@@ -76,6 +76,22 @@ export interface Where {
 	col?: number;
 }
 
+// Lines a plugin folds away, from the line that still shows to the last
+// one hidden. A bar stands for what's hidden while the fold is shut.
+export interface Folded {
+	from: number;
+	to: number;
+	// What the bar says, in place of how many lines it hides.
+	label?: string;
+	// The first line is a heading over the rest and is hidden with them,
+	// so that the bar is all there is of the fold while it's shut. Enter
+	// on the heading or the bar opens and shuts it, and h shuts it from
+	// anywhere inside.
+	whole?: boolean;
+	// It starts open. Others start shut.
+	open?: boolean;
+}
+
 // A place to go, for a list in the tree.
 export interface Place {
 	path: string;
@@ -188,12 +204,9 @@ export interface Plugged {
 	// The rows to draw between a buffer's lines. Asked again only after
 	// the text changes or a redraw is called for, so it needn't be quick.
 	rows?(buffer: Buffer): Between[] | undefined;
-	// Stretches of lines to fold away, each from the line that still shows
-	// to the last one hidden. They stand in for the folds the code's shape
-	// gives, and are asked for as rows are.
-	// A third part is what the bar over the fold says, in place of how
-	// many lines it hides.
-	folds?(buffer: Buffer): Array<[from: number, to: number, label?: string]> | undefined;
+	// Stretches of lines to fold away. They stand in for the folds the
+	// code's shape gives, and are asked for as rows are.
+	folds?(buffer: Buffer): Folded[] | undefined;
 	// What the gutter shows beside each line, and parts of lines to show
 	// as a syntax group. Both are asked as rows are.
 	signs?(buffer: Buffer): Map<number, Sign> | undefined;

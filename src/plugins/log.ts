@@ -9,9 +9,9 @@
 //
 //   <C-g>l   the log
 //   <CR>     on a commit, :show it; on a heading, opens or shuts it
-//   l h      opens a heading; shuts the one the cursor is on or under
+//   h        shuts the heading the cursor is under
 //   ]] [[    the next heading and the last
-import type {Buffer, Mark, Plugin} from "../plugin.ts";
+import type {Buffer, Folded, Mark, Plugin} from "../plugin.ts";
 
 export interface Commit {
 	hash: string;
@@ -119,17 +119,9 @@ interface Logged {
 	marks: Mark[];
 	// The commit on each line.
 	hashes: string[];
-	folds: Array<[number, number, string]>;
-	outline?: Outline;
-}
-
-// The outline as it's drawn: its branches, and what each line of the page
-// is, a heading or something under one.
-interface Outline {
-	sections: Section[];
-	mine: Section;
-	unpushed: Set<string>;
-	rows: Array<{head?: Section; under?: Section}>;
+	folds: Folded[];
+	// The lines that are the branches' headings, in the outline.
+	heads?: number[];
 }
 
 // A branch in the outline: its name, where it stands in words, and its
@@ -293,7 +285,7 @@ export function log(source: Source): Plugin {
 				// Long runs are folded.
 				folds: runs(commits, (index) => named(records[index][3]) !== "" || pushed.has(records[index][0])).map(([from, to]) => {
 					const hidden = to - from;
-					return [at[from], at[to], `${rows[from + 1].replace("●", "┆").padEnd(wide)} ⋯ ${hidden} more commit${hidden === 1 ? "" : "s"}`];
+					return {from: at[from], to: at[to], label: `${rows[from + 1].replace("●", "┆").padEnd(wide)} ⋯ ${hidden} more commit${hidden === 1 ? "" : "s"}`};
 				}),
 			};
 			dim.say(`${records.length}${records.length === MOST ? " newest" : ""} commit${records.length === 1 ? "" : "s"}`);
@@ -363,15 +355,6 @@ export function log(source: Source): Plugin {
 			const others = names.filter((name) => name !== here).map((name) => section(name, true));
 			const sections = [mine, trunk, ...others.filter((each) => each.commits.length), ...others.filter((each) => !each.commits.length)];
 
-			draw({sections, mine, unpushed, rows: []}, 0);
-			dim.say(`${mine.name}: ${mine.text}`);
-			return true;
-		};
-
-		// Writes the outline's page: every heading, and under the open ones
-		// their commits.
-		const draw = (outlined: Outline, line: number): void => {
-			const {sections, mine, unpushed} = outlined;
 			const all = sections.flatMap((each) => [...each.commits, ...(each.more?.commits ?? [])]);
 			const authors = new Map<string, number>();
 			for (const [, , author] of all) {
@@ -384,21 +367,24 @@ export function log(source: Source): Plugin {
 			const lines: string[] = [];
 			const hashes: string[] = [];
 			const marks: Mark[] = [];
-			const rows: Outline["rows"] = [];
-			const write = (each: Section, indent: string, under?: Section): void => {
+			const folds: Folded[] = [];
+			const heads: number[] = [];
+			const write = (each: Section, indent: string): void => {
+				const from = lines.length;
+				// A heading nested in a shut one can't be gone to.
+				if (!indent) {
+					heads.push(from);
+				}
 				const body = each.commits.length > 0 || each.more !== undefined;
 				const said = `${each.name.padEnd(wide)}${each.text}`;
-				const lead = `${indent}${!body ? "  " : each.closed ? "▸ " : "▾ "}`;
+				// A heading with something under it can be shut, and then a
+				// bar stands for it and all it holds.
+				const lead = `${indent}${body ? "▾ " : "  "}`;
 				marks.push([lines.length, "match", lead.length, lead.length + each.name.length], [lines.length, "faint", lead.length + wide, lead.length + said.length]);
-				rows[lines.length] = {head: each, under};
 				lines.push(lead + said);
-				if (each.closed) {
-					return;
-				}
 				for (const [hash, short, author, date, subject] of each.commits) {
 					const line = lines.length;
 					hashes[line] = hash;
-					rows[line] = {under: each};
 					// An arrow marks a commit that isn't pushed yet.
 					let text = `${indent}  ${each === mine && unpushed.has(hash) ? "↑ " : "  "}`;
 					const part = (group: string, value: string, after: string): void => {
@@ -415,52 +401,23 @@ export function log(source: Source): Plugin {
 					lines.push(text);
 				}
 				if (each.more) {
-					write(each.more, `${indent}  `, each);
+					write(each.more, `${indent}  `);
+				}
+				if (body) {
+					folds.push({from, to: lines.length - 1, label: `${indent}▸ ${said}`, whole: true, open: !each.closed});
 				}
 			};
 			sections.forEach((each, index) => {
 				// An empty line sets the branch in hand off from the rest.
 				if (index === 1) {
-					rows[lines.length] = {};
 					lines.push("");
 				}
 				write(each, "");
 			});
-			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true, line});
-			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes, folds: [], outline: {...outlined, rows}};
-		};
-
-		// The outline of the page in hand, and what the cursor's line is in it.
-		const where = (): {outlined: Outline; line: number; head?: Section; under?: Section} | undefined => {
-			const buffer = dim.current();
-			const outlined = buffer.page === LOG ? (buffer.data as {log?: Logged}).log?.outline : undefined;
-			const {line} = dim.cursor();
-			return outlined && {outlined, line, ...outlined.rows[line]};
-		};
-
-		// Opens the heading the cursor is on, or shuts it, as the key asks.
-		// Shutting, from a line under a heading, shuts that heading.
-		const turn = (to: "open" | "shut" | "other"): void | false => {
-			const at = where();
-			if (!at) {
-				return false;
-			}
-			const {head, under, outlined} = at;
-			const body = head !== undefined && (head.commits.length > 0 || head.more !== undefined);
-			if (to !== "shut") {
-				if (!body || (to === "open" && !head.closed)) {
-					return false;
-				}
-				head.closed = !head.closed;
-				draw(outlined, at.line);
-				return;
-			}
-			const which = body && !head.closed ? head : under;
-			if (!which) {
-				return false;
-			}
-			which.closed = true;
-			draw(outlined, outlined.rows.findIndex((row) => row.head === which));
+			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true, line: 0});
+			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes, folds, heads};
+			dim.say(`${mine.name}: ${mine.text}`);
+			return true;
 		};
 
 		const show = (arg: string): void => {
@@ -470,18 +427,19 @@ export function log(source: Source): Plugin {
 			}
 		};
 
-		// Goes to the next branch's heading, or the one before. On any other
-		// page the key is Dim's own.
+		// Goes to the next heading of the outline, or the one before. On any
+		// other page the key is Dim's own.
 		const heading = (forward: boolean): void | false => {
-			const at = where();
-			if (!at) {
+			const buffer = dim.current();
+			const heads = buffer.page === LOG ? (buffer.data as {log?: Logged}).log?.heads : undefined;
+			if (!heads) {
 				return false;
 			}
-			const top = (row: Outline["rows"][number] | undefined, line: number): boolean =>
-				row?.head !== undefined && !row.under && (forward ? line > at.line : line < at.line);
-			const to = forward ? at.outlined.rows.findIndex(top) : at.outlined.rows.findLastIndex(top);
-			if (to >= 0) {
-				dim.go({line: to, col: 0});
+			const {line} = dim.cursor();
+			const to = forward ? heads.find((head) => head > line) : heads.findLast((head) => head < line);
+			if (to !== undefined) {
+				// Typed, as G would be, so that a shut heading stays shut.
+				dim.feed(`${to + 1}G`);
 			}
 		};
 
@@ -510,12 +468,8 @@ export function log(source: Source): Plugin {
 					if (buffer.page !== LOG) {
 						return false;
 					}
-					if (turn("other") === false) {
-						commit(buffer);
-					}
+					commit(buffer);
 				},
-				"l": () => turn("open"),
-				"h": () => turn("shut"),
 			},
 
 			folds: (buffer) => (buffer.page === LOG ? (buffer.data as {log?: Logged}).log?.folds : undefined),

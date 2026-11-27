@@ -6,7 +6,7 @@ import type {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
 import {Folds} from "./folds.ts";
-import type {Anchor} from "./plugin.ts";
+import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
 import type {LoggedEdit, Pos} from "./text.ts";
 
@@ -67,7 +67,7 @@ export class Buffer {
 	foldLines: string[] | undefined;
 	foldsRevision = 0;
 	// The folds a plugin gave when they were last worked out.
-	foldsGiven: Array<[number, number, string?]> | undefined;
+	foldsGiven: Folded[] | undefined;
 	lastFoldLevel = OPEN_ALL_LEVEL;
 
 	// The text's history. The version changes with each change, and is the

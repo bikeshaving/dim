@@ -372,10 +372,12 @@ branch is a heading that says in words where it stands, over its commits:
 - Then your other branches, most recently worked on first, each shut. A
   branch built on another is measured against that one: `1 ahead of work`.
 
-The keys are the sidebar's. Enter on a heading opens it or shuts it, `l`
-opens it, and `h` shuts the heading the cursor is on or under. `]]` and
-`[[` go from heading to heading. Enter on a commit shows it with `:show`,
-and `<C-o>` steps back to the log. On the main branch
+Each branch is a fold under its heading, so the fold keys work as they do
+in code: `zo`, `zc`, `za`, `zR`, `zM`, and `/` finds a commit in a shut
+branch and opens it. Three more keys are for reading. Enter on a heading
+opens it or shuts it, `l` on a shut one opens it, and `h` shuts the branch
+the cursor is in. `]]` and `[[` go from heading to heading. Enter on a
+commit shows it with `:show`, and `<C-o>` steps back to the log. On the main branch
 itself, with nothing of your own, its history is what's open.
 
 A commit's row has its day and subject, and at the pane's right edge,
