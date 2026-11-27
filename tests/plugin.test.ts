@@ -30,6 +30,9 @@ const shown = (editor: Editor): string[] =>
 	editor.screenRows().filter((row) => row.line <= editor.last).map((row) =>
 		row.between ? `| ${row.between.text}` : editor.lines[row.line].slice(row.from, row.to));
 
+// A row of the log in a pane 80 across: the hash ends it at the pane's edge.
+const logged = (lead: string, subject: string, end: string): string => lead + subject.padEnd(80 - lead.length - end.length) + end;
+
 const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 
 test("a plugin's commands run by name, complete, and can't take a name Dim has", () => {
@@ -369,9 +372,9 @@ test(":log shows every branch's commits as a page, and Enter on one shows what i
 	assert.equal(editor.displayName, "[Log]");
 	// Who made a commit is said only where it isn't who made most of them.
 	// A branch's name has the line over its commit.
-	assert.deepEqual(editor.lines, ["  main", "● Nov 24  Second  bbbbbbb", "● Nov 23  First  Bo  aaaaaaa"]);
+	assert.deepEqual(editor.lines, ["  main", logged("● Nov 24  ", "Second", "bbbbbbb"), logged("● Nov 23  ", "First", "Bo  aaaaaaa")]);
 	assert.deepEqual(editor.marksOn(0), [["match", 2, 6]]);
-	assert.deepEqual(editor.marksOn(1), [["lane-0", 0, 2], ["faint", 2, 8], ["faint", 18, 25]]);
+	assert.deepEqual(editor.marksOn(1), [["lane-0", 0, 2], ["faint", 2, 8], ["faint", 73, 80]]);
 	// It's a table: no line is wrapped or numbered.
 	editor.feedKeys(":set number<CR>");
 	assert.equal(editor.gutterWidth(), 0);
@@ -414,7 +417,7 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log<CR>");
 	assert.deepEqual(asked.find((args) => args[0] === "log")?.slice(-4), ["HEAD", "--branches", "--not", "origin/main"]);
-	assert.deepEqual(editor.lines.slice(0, 2), ["  work", "● Nov 24  Subject tip  tip"]);
+	assert.deepEqual(editor.lines.slice(0, 2), ["  work", logged("● Nov 24  ", "Subject tip", "tip")]);
 	assert.equal(editor.lines.length, 7);
 	// The run's first and last commits show, and a bar stands for the rest.
 	assert.deepEqual(editor.folds.list.map((fold) => [fold.from, fold.to, fold.closed]), [[1, 5, true]]);
@@ -427,7 +430,7 @@ test("the log is the work that isn't pushed, with what's pushed marked and long 
 	assert.equal(editor.folds.hasClosed, false);
 	// Asked for more, the log has what's pushed too, under a mark of its own.
 	editor.feedKeys(":log --all<CR>");
-	assert.deepEqual(editor.lines.slice(-2), ["│ origin/main", "◆ Nov 24  Subject base  base"]);
+	assert.deepEqual(editor.lines.slice(-2), ["│ origin/main", logged("◆ Nov 24  ", "Subject base", "base")]);
 });
 
 test("separate branches in the log are set apart by an empty line", () => {
@@ -438,7 +441,7 @@ test("separate branches in the log are set apart by an empty line", () => {
 	};
 	const editor = editorWith({log: logPlugin(source)});
 	editor.feedKeys(":log<CR>");
-	assert.deepEqual(editor.lines, ["  one", "● Nov 24  Subject a2  a2", "● Nov 24  Subject a1  a1", "", "  two", "● Nov 24  Subject b1  b1"]);
+	assert.deepEqual(editor.lines, ["  one", logged("● Nov 24  ", "Subject a2", "a2"), logged("● Nov 24  ", "Subject a1", "a1"), "", "  two", logged("● Nov 24  ", "Subject b1", "b1")]);
 	assert.deepEqual(editor.marksOn(5)[0], ["lane-0", 0, 2]);
 });
 

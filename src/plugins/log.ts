@@ -207,6 +207,7 @@ export function log(source: Source): Plugin {
 			}
 			const usual = [...authors].sort((one, other) => other[1] - one[1])[0][0];
 			const year = records[0][5].slice(0, 4);
+			const across = dim.width();
 			const marks: Mark[] = [];
 			// A commit that nothing above it leads down to starts a branch of
 			// its own, and an empty line sets it off from the one before.
@@ -253,11 +254,12 @@ export function log(source: Source): Plugin {
 					text += value + after;
 				};
 				part("faint", day(date, year));
-				text += `${subject}  `;
-				if (author !== usual) {
-					part("faint", author);
-				}
-				part("faint", short, "");
+				// The hash ends each row at the pane's edge, after whoever made
+				// the commit, and a subject too long to fit before them is cut.
+				const end = author === usual ? short : `${author}  ${short}`;
+				const room = Math.max(8, across - text.length - end.length - 2);
+				text += (subject.length > room ? `${subject.slice(0, room - 1)}…` : subject).padEnd(room + 2);
+				part("faint", end, "");
 				lines[line] = text;
 			});
 			for (let line = 0; line < lines.length; line++) {

@@ -2609,6 +2609,7 @@ export class Editor {
 					this.host.redraw?.();
 				}),
 			feed: (keys) => this.feedKeys(keys),
+			width: () => this.width,
 			series: (paths) => {
 				this.series = paths.map((path) => this.shownName(resolve(this.cwd(), path)));
 			},

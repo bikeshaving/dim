@@ -343,8 +343,9 @@ Dim doesn't open an editor for git.
 
 `:log` shows the work that isn't on the remote's main branch yet, on the
 branch you're on and your others, newest first. Each commit is a row: its
-day and its subject, and after those, faint, its author, where that isn't
-whoever made most of the commits, and its hash. Any branches and tags on a
+day and its subject, and at the pane's right edge, faint, its author, where
+that isn't whoever made most of the commits, and its hash. A subject too
+long to fit before them is cut short; the commit's own page has it whole. Any branches and tags on a
 commit have the line above it to themselves. A branch's commits stay
 together, a line runs down the left for each line of history, and an empty
 line sets one branch off from the next:
@@ -367,7 +368,8 @@ line sets one branch off from the next:
 A run of four or more commits with nothing to mark them out is folded
 between its first and its last, under a bar that says how many it hides;
 Enter, `zo` or `l` on the bar opens it, and `zR` opens them all. Rows aren't
-wrapped or numbered; a long subject runs off the side.
+wrapped or numbered, and they're laid out for the pane as wide as it was
+when the log was made: run `:log` again after resizing it.
 
 `<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log
 and then to your file. What follows `:log` goes to `git log` in place of

@@ -150,6 +150,8 @@ export interface Dim {
 	ask(title: string, choices: string[]): Promise<number | undefined>;
 	// Types keys, as a mapping would.
 	feed(keys: string): void;
+	// How many columns the pane in hand is across.
+	width(): number;
 	// Says which files read one after another as one scroll: past the end
 	// of each, a pane shows the next. None ends it.
 	series(paths: string[]): void;
