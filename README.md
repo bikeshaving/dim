@@ -558,6 +558,9 @@ log. Enter opens a folder or shuts it, `l` opens it, and `h` shuts the
 folder the cursor is in. The fold keys do the same: `zo`, `zc`, `za`,
 `zO` for a folder and all below it, `zM` for every folder shut. A folder
 is read when it's opened, so one that's shut has nothing under it to find.
+In a list (`:grep`, `:refs`) each file is a fold over the places found in
+it, and each folder over its files, shut and opened by the same keys;
+Enter on a file's row still opens the file.
 
 Besides those: `o` or Enter opens a file or folder, `go` opens a file but stays
 in the tree, `s` opens a file in a new pane beside the current one and `i`

@@ -599,6 +599,16 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	editor.feedKeys("gr");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
+	// A file of the list is a fold over its places: h shuts it from one of
+	// them, and l opens it again.
+	const at = editor.tree!.cursor;
+	editor.feedKeys("h");
+	assert.deepEqual(shown(editor), ["▸ a.ts"]);
+	editor.feedKeys("l");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
+	editor.feedKeys("zcza");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "3  three", "2  two"]);
+	editor.tree!.cursor = at;
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.cursor, {line: 2, col: 1});
 	assert.equal(editor.focus, "editor");

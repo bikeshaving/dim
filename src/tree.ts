@@ -163,6 +163,8 @@ export class FileTree {
 	// The folders of a list showing what else they hold.
 	private unfolded = new Set<string>();
 	private others = "more";
+	// The files and folders of a list that are shut over their rows.
+	private closed = new Set<string>();
 
 	constructor(root: string, list: (path: string) => Entry[]) {
 		this.root = root;
@@ -197,13 +199,13 @@ export class FileTree {
 					return {text: `${indent}${arrow}${node.name}${detail}`, name: indent.length + 2, kind: node.kind ?? ""};
 				}
 				if (node.group) {
-					return {text: `${indent}▾ ${node.name}`, name: indent.length + 2, kind: ""};
+					return {text: `${indent}${this.closed.has(node.path) ? "▸" : "▾"} ${node.name}`, name: indent.length + 2, kind: ""};
 				}
 				if (node.line !== undefined) {
 					return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.faint};
 				}
 				if (node.directory) {
-					const arrow = (this.finding && !node.rest) || this.expanded.has(node.path) ? "▾ " : "▸ ";
+					const arrow = (this.finding && !node.rest ? !this.closed.has(node.path) : this.expanded.has(node.path)) ? "▾ " : "▸ ";
 					return {text: `${indent}${arrow}${node.name}/`, name: indent.length + 2, kind: "directory", faint: node.rest};
 				}
 				return {text: `${indent}  ${node.name}${detail}`, name: indent.length + 2, kind: "", faint: node.rest};
@@ -235,6 +237,7 @@ export class FileTree {
 		this.opened = new Set(options.outline ? [options.outline.id] : []);
 		this.below.clear();
 		this.unfolded.clear();
+		this.closed.clear();
 		this.others = options.others ?? "more";
 		this.field = command;
 		this.fieldCursor = command.length;
@@ -463,6 +466,19 @@ export class FileTree {
 			this.outlined(this.outline, this.outline.id, 0, rows);
 		} else if (this.finding) {
 			this.found(rows);
+			// What's under a file or folder that's shut is left out.
+			let under: number | undefined;
+			const shown = rows.filter((row) => {
+				if (row.kind !== "node") {
+					return true;
+				}
+				if (under !== undefined && row.node.depth > under) {
+					return false;
+				}
+				under = this.heads(row.node) && this.closed.has(row.node.path) ? row.node.depth : undefined;
+				return true;
+			});
+			rows.splice(0, rows.length, ...shown);
 		} else {
 			this.walk(this.root, 0, rows);
 		}
@@ -478,24 +494,37 @@ export class FileTree {
 		this.fixView();
 	}
 
+	// Whether the row is a file or folder of a list, over what the list
+	// has in it.
+	private heads(node: TreeNode): boolean {
+		return this.finding && !node.rest && !node.more && node.key === undefined && (node.group === true || node.directory);
+	}
+
+	// Whether the row is one that opens and shuts over rows below it.
+	private opens(node: TreeNode): boolean {
+		return node.key !== undefined ? node.expandable === true : this.heads(node) || (node.directory && !node.more);
+	}
+
 	// Whether the row is open over the rows below it.
 	private open(row: TreeRow | undefined): boolean {
-		if (row?.kind !== "node") {
+		if (row?.kind !== "node" || !this.opens(row.node)) {
 			return false;
 		}
 		const {node} = row;
-		return node.key !== undefined ? node.expandable === true && this.opened.has(node.key)
-			: node.directory && !node.more && (!this.finding || node.rest === true) && this.expanded.has(node.path);
+		return node.key !== undefined ? this.opened.has(node.key) : this.heads(node) ? !this.closed.has(node.path) : this.expanded.has(node.path);
 	}
 
 	// Whether the row has rows below it that it isn't showing.
 	shut(index: number): boolean {
 		const row = this.rows[index];
-		if (row?.kind !== "node" || this.open(row)) {
-			return false;
-		}
-		const {node} = row;
-		return node.key !== undefined ? node.expandable === true : node.directory && !node.more && (!this.finding || node.rest === true);
+		return row?.kind === "node" && this.opens(row.node) && !this.open(row);
+	}
+
+	// Whether Enter on the row opens a file, though the row is one that
+	// opens and shuts: a file of a list, over the places found in it.
+	entered(index: number): boolean {
+		const row = this.rows[index];
+		return row?.kind === "node" && row.node.group === true;
 	}
 
 	// Each open row and the rows below it, as a fold: its buffer shuts
@@ -518,7 +547,9 @@ export class FileTree {
 	close(indexes: number[]): void {
 		for (const index of indexes) {
 			const row = this.rows[index];
-			if (row?.kind === "node") {
+			if (row?.kind === "node" && this.heads(row.node)) {
+				this.closed.add(row.node.path);
+			} else if (row?.kind === "node") {
 				this.expanded.delete(row.node.path);
 				this.opened.delete(row.node.key ?? "");
 			}
@@ -731,6 +762,13 @@ export class FileTree {
 				return undefined;
 			case "<C-p>":
 				return {type: "find"};
+			// Opens a row that's shut.
+			case "zo":
+				if (node && this.closed.delete(node.path)) {
+					this.rebuild();
+					return undefined;
+				}
+				return this.activate(false);
 			case "o":
 			case "<CR>":
 				return this.activate(false);

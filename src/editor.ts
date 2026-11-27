@@ -461,7 +461,7 @@ const TREE = 0;
 
 // The keys that open a fold, and what each is to the tree on a folder
 // that's shut.
-const TREE_OPENERS: Record<string, string> = {"l": "o", "<Right>": "o", "zo": "o", "za": "o", "zA": "O", "zO": "O"};
+const TREE_OPENERS: Record<string, string> = {"l": "zo", "<Right>": "zo", "zo": "zo", "za": "zo", "zA": "O", "zO": "O"};
 
 // The fold keys that work in the tree: those that open and shut.
 const TREE_FOLDS = new Set(["zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zm", "zM", "zr", "zR"]);
@@ -4647,15 +4647,14 @@ export class Editor {
 		// A folder is a fold once it's open, and the fold keys shut it. One
 		// that's shut has nothing under it yet, so the keys that would open
 		// a fold open the folder.
-		const heading = count === undefined ? this.headingKey(key === "o" ? "<CR>" : key) : undefined;
+		const enter = key === "o" || key === "<CR>";
+		const heading = count === undefined && !(enter && tree.entered(this.cursor.line)) ? this.headingKey(enter ? "<CR>" : key) : undefined;
 		if (heading) {
 			return {run: () => this.runFoldCommand(heading, 1)};
 		}
-		const opens = TREE_OPENERS[key];
-		if (opens && tree.shut(this.cursor.line)) {
-			key = opens;
-		}
-		if (TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
+		const opens = tree.shut(this.cursor.line) ? TREE_OPENERS[key] : undefined;
+		key = opens ?? key;
+		if (opens || TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
 			return {run: () => {
 				tree.cursor = this.cursor.line;
 				this.treeDid = tree.run(key, count);
