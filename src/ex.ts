@@ -15,6 +15,7 @@ import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
+import * as Substitute from "./substitute.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
@@ -903,7 +904,8 @@ export const commands: Record<string, Command> = {
 				editor.error("E35: No previous regular expression");
 				return;
 			}
-			editor.substitute(
+			Substitute.substitute(
+				editor,
 				from,
 				to,
 				editor.lastSub.pattern,
@@ -951,7 +953,7 @@ export const commands: Record<string, Command> = {
 			}
 			pattern = editor.lastSearch.pattern;
 		}
-		editor.substitute(from, to, pattern, parts[1] ?? "", flags);
+		Substitute.substitute(editor, from, to, pattern, parts[1] ?? "", flags);
 	},
 
 	delete(editor, {command, arg, from, to}) {

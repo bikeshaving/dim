@@ -27,6 +27,7 @@ import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import * as Plugging from "./plugging.ts";
 import * as Sidebar from "./sidebar.ts";
+import * as Substitute from "./substitute.ts";
 import {FILETYPES} from "./syntax.ts";
 import {firstNonBlank, vimToRegExp} from "./text.ts";
 import * as Windows from "./windows.ts";
@@ -256,7 +257,14 @@ export function exOne(editor: Editor, input: string): void {
 		const pattern = name === "~" && editor.lastSearch
 			? editor.lastSearch.pattern
 			: editor.lastSub.pattern;
-		editor.substitute(from, to, pattern, editor.lastSub.replacement, arg);
+		Substitute.substitute(
+			editor,
+			from,
+			to,
+			pattern,
+			editor.lastSub.replacement,
+			arg,
+		);
 		return;
 	}
 

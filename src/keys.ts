@@ -20,6 +20,7 @@ import * as Language from "./language.ts";
 import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import * as Screen from "./screen.ts";
+import * as Substitute from "./substitute.ts";
 import * as Tabs from "./tabs.ts";
 import {
 	charClass,
@@ -961,7 +962,8 @@ export const normal: Record<string, Key> = {
 					editor.error("E35: No previous regular expression");
 					return;
 				}
-				editor.substitute(
+				Substitute.substitute(
+					editor,
 					editor.cursor.line,
 					editor.cursor.line,
 					editor.lastSub.pattern,
