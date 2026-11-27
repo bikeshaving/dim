@@ -333,17 +333,19 @@ as git writes where one branch left another, `main, since last save` after
 in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
 Dim doesn't open an editor for git.
 
-`:log` shows the commits of every branch in the pane, newest first, each
-with its branches and tags, who made it and when. Down the left a line runs
-for each line of history, in its own colour, so you can see where branches
-left and where they were merged:
+`:log` shows the commits of every branch in the pane, newest first, in
+columns: its hash, its day, and its subject after any branches and tags on
+it. A day is written once, on its newest commit, and who made each commit
+only when more than one person did. Down the left a line runs for each line
+of history, in its own colour, so you can see where branches left and where
+they were merged:
 
 ```
-● 456be6e HEAD -> main Long file  Ann, 2026-11-24
-│ ● 41250f6 topic Topic work  Ann, 2026-11-24
-●─┼─╮ 91bedd2 Merge feature  Ann, 2026-11-24
-│ │ ● bc34164 feature Feature two  Ann, 2026-11-24
-●─┴─╯ 1eebf02 Add a thing  Ann, 2026-11-24
+●      456be6e  2026-11-24  main Long file
+│ ●    41250f6              topic Topic work
+●─┼─╮  91bedd2  2026-11-23  Merge feature
+│ │ ●  bc34164              feature Feature two
+●─┴─╯  1eebf02  2026-11-21  Add a thing
 ```
 
 `<CR>` on a commit shows what it changed, and `<C-o>` goes back to the log

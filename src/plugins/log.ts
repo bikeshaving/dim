@@ -17,6 +17,7 @@ const LOG = "Log";
 const COMMIT = "Commit";
 const MOST = 2000;
 const LANES = 6;
+const SUBJECT = 72;
 
 // What each column of a row joins: the rows above and below, and the
 // columns to either side.
@@ -95,6 +96,12 @@ export function graph(commits: Commit[]): string[] {
 	});
 }
 
+// The branches and tags on a commit, as git lists them, less what says
+// nothing: HEAD beside the branch it's on, and a remote's own HEAD.
+function named(refs: string): string {
+	return refs.split(", ").filter((ref) => ref && !/^[^/]+\/HEAD$/.test(ref)).map((ref) => ref.replace(/^HEAD -> |^tag: /, "")).join(", ");
+}
+
 interface Logged {
 	version: number;
 	marks: Mark[];
@@ -120,6 +127,12 @@ export function log(source: Source): Plugin {
 				return;
 			}
 			const rows = graph(records.map(([hash, parents]) => ({hash, parents: parents.split(" ").filter(Boolean)})));
+			// The page reads in columns: the lines of history, then each
+			// commit's hash, day, author and subject. A day is written once,
+			// on its newest commit, and the author only where there are several.
+			const wide = Math.min(2 * LANES, Math.max(...rows.map((row) => row.length)));
+			const several = new Set(records.map(([, , , , author]) => author)).size > 1;
+			const longest = Math.min(16, Math.max(...records.map(([, , , , author]) => author.length)));
 			const marks: Mark[] = [];
 			const lines = records.map(([, , short, refs, author, date, subject], line) => {
 				const row = rows[line];
@@ -129,20 +142,24 @@ export function log(source: Source): Plugin {
 						marks.push([line, `lane-${(col / 2) % LANES}`, col, col + 2]);
 					}
 				}
-				let text = `${row} `;
-				const part = (group: string, value: string): void => {
+				let text = `${row.padEnd(wide)} `;
+				const part = (group: string, value: string, width = value.length): void => {
 					marks.push([line, group, text.length, text.length + value.length]);
-					text += value;
+					text += `${value.padEnd(width)}  `;
 				};
 				part("faint", short);
-				text += " ";
-				if (refs) {
-					part("match", refs);
-					text += " ";
+				part("faint", date === records[line - 1]?.[5] ? "" : date, date.length);
+				if (several) {
+					part("faint", author.slice(0, longest), longest);
 				}
-				text += `${subject}  `;
-				part("faint", `${author}, ${date}`);
-				return text;
+				const names = named(refs);
+				if (names) {
+					marks.push([line, "match", text.length, text.length + names.length]);
+					text += `${names} `;
+				}
+				// A subject that runs on would wrap and break the lines of history;
+				// the commit's own page has it whole.
+				return text + (subject.length > SUBJECT ? `${subject.slice(0, SUBJECT - 1)}…` : subject);
 			});
 			const buffer = dim.page(LOG, lines.join("\n"));
 			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks};
