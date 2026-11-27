@@ -2236,27 +2236,6 @@ export class Editor {
 		return this as unknown as Record<string, unknown>;
 	}
 
-	// For code loaded over an editor that was made before buffers were
-	// objects. The fields of the buffer in hand were the editor's own then,
-	// and go to that buffer now; an editor made since has nothing to move.
-	rehome(): void {
-		const live = this.fields();
-		const {buffer} = this.windowById(this.shown);
-		for (const name of BUFFER_FIELDS) {
-			if (Object.hasOwn(live, name)) {
-				(buffer as unknown as Record<string, unknown>)[name] = live[name];
-				delete live[name];
-			}
-		}
-		for (const each of new Set([
-			...this.buffers,
-			...this.allWindows().map((window) => window.buffer),
-		])) {
-			Object.setPrototypeOf(each, Buffer.prototype);
-		}
-		this.buffer = buffer;
-	}
-
 	windowById(id: number): EditorWindow {
 		return id === TREE
 			? this.treePane()

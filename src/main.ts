@@ -448,7 +448,6 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
-	editor.rehome();
 	pluginErrors.push(...editor.plug(plugins));
 	editor.message = pluginErrors[0]
 		? {text: pluginErrors[0], error: true}

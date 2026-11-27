@@ -1072,10 +1072,6 @@ export class Syntax {
 			.sort((a, b) => a.from - b.from);
 	}
 
-	contextLines(line: number): number[] {
-		return this.contextRanges(line).map((range) => range.from);
-	}
-
 	foldRanges(): Array<{from: number; to: number; closer: boolean}> {
 		if (!this.tree) {
 			return [];

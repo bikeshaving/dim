@@ -181,16 +181,18 @@ test("editing highlights the same as a fresh parse", () => {
 	}
 });
 
-test("contextLines lists the blocks a line is inside, counting a block's closing line", () => {
+test("contextRanges lists the blocks a line is inside, counting a block's closing line", () => {
 	const syntax = new Syntax();
+	const inside = (line: number): number[] =>
+		syntax.contextRanges(line).map((range) => range.from);
 	syntax.setFiletype("typescript");
 	const lines = ["class A {", "  m() {", "    x();", "  }", "}", "y();"];
 	syntax.update(lines, 1);
-	assert.deepEqual(syntax.contextLines(2), [0, 1]);
-	assert.deepEqual(syntax.contextLines(1), [0]);
-	assert.deepEqual(syntax.contextLines(3), [0, 1]);
-	assert.deepEqual(syntax.contextLines(4), [0]);
-	assert.deepEqual(syntax.contextLines(5), []);
+	assert.deepEqual(inside(2), [0, 1]);
+	assert.deepEqual(inside(1), [0]);
+	assert.deepEqual(inside(3), [0, 1]);
+	assert.deepEqual(inside(4), [0]);
+	assert.deepEqual(inside(5), []);
 });
 
 test("an empty list of lines, like a binary file's preview, parses as one empty line", () => {
