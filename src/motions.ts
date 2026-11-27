@@ -301,14 +301,14 @@ export const motions: Record<string, MotionKey> = {
 		return {
 			kind: find.forward ? "inclusive" : "exclusive",
 			move: (p, c) => {
-				editor.lastFind = find;
+				editor.search.lastFind = find;
 				return Objects.findChar(editor, p, find, c ?? 1, false);
 			},
 		};
 	},
 
 	";"(editor, {key}) {
-		const last = editor.lastFind;
+		const last = editor.search.lastFind;
 		if (!last) {
 			return null;
 		}
@@ -513,18 +513,18 @@ export const motions: Record<string, MotionKey> = {
 			kind: "exclusive",
 			jump: true,
 			move: (p, c) => {
-				if (!editor.lastSearch) {
+				if (!editor.search.last) {
 					editor.error("E35: No previous regular expression");
 					return null;
 				}
 				const forward = key === "n"
-					? editor.lastSearch.forward
-					: !editor.lastSearch.forward;
-				editor.highlight = true;
+					? editor.search.last.forward
+					: !editor.search.last.forward;
+				editor.search.highlight = true;
 				return Objects.findPattern(
 					editor,
 					p,
-					editor.lastSearch.pattern,
+					editor.search.last.pattern,
 					forward,
 					c ?? 1,
 				);
@@ -676,9 +676,9 @@ export const motions: Record<string, MotionKey> = {
 				const pattern = /^\w/.test(word.text) && key.length === 1
 					? `\\<${escapeVim(word.text)}\\>`
 					: escapeVim(word.text);
-				editor.lastSearch = {pattern, forward: key.endsWith("*")};
+				editor.search.last = {pattern, forward: key.endsWith("*")};
 				editor.command.history["/"].push(pattern);
-				editor.highlight = true;
+				editor.search.highlight = true;
 				return Objects.findPattern(
 					editor,
 					{line: p.line, col: word.start},

@@ -131,7 +131,7 @@ export function exOne(editor: Editor, input: string): void {
 			while (end < s.length && (s[end] !== ch || s[end - 1] === "\\")) {
 				end++;
 			}
-			const pattern = s.slice(i + 1, end) || editor.lastSearch?.pattern || "";
+			const pattern = s.slice(i + 1, end) || editor.search.last?.pattern || "";
 			const found = Objects.findPattern(
 				editor,
 				{line: base ?? editor.cursor.line, col: ch === "/" ? Infinity : 0},
@@ -270,19 +270,19 @@ export function exOne(editor: Editor, input: string): void {
 		return;
 	}
 	if (name === "&" || name === "~") {
-		if (!editor.lastSub) {
+		if (!editor.search.lastSub) {
 			editor.error("E35: No previous regular expression");
 			return;
 		}
-		const pattern = name === "~" && editor.lastSearch
-			? editor.lastSearch.pattern
-			: editor.lastSub.pattern;
+		const pattern = name === "~" && editor.search.last
+			? editor.search.last.pattern
+			: editor.search.lastSub.pattern;
 		Substitute.substitute(
 			editor,
 			from,
 			to,
 			pattern,
-			editor.lastSub.replacement,
+			editor.search.lastSub.replacement,
 			arg,
 		);
 		return;
@@ -623,7 +623,7 @@ export function global(
 	while (end < body.length && body[end] !== delimiter) {
 		end += body[end] === "\\" ? 2 : 1;
 	}
-	const pattern = body.slice(0, end) || editor.lastSearch?.pattern;
+	const pattern = body.slice(0, end) || editor.search.last?.pattern;
 	const command = body.slice(end + 1).trim();
 	if (!pattern || !command) {
 		editor.error("Use :g/pattern/command");

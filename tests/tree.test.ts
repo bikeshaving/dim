@@ -310,7 +310,7 @@ test("* finds the next row with the same name, and the pattern carries to the ed
 	assert.equal(editor.focus, "editor");
 	editor.feedKeys("/Hi<CR>");
 	assert.deepEqual(editor.cursor, {line: 0, col: 2});
-	assert.equal(editor.lastSearch?.pattern, "Hi");
+	assert.equal(editor.search.last?.pattern, "Hi");
 });
 
 test("s opens a file beside the current one, and gi opens one below and stays in the tree", () => {

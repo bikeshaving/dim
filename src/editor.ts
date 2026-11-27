@@ -771,6 +771,15 @@ export function keysToText(keys: string[]): string {
 	return keys.map((key) => (key === "<" ? "<lt>" : key)).join("");
 }
 
+export interface SearchState {
+	lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
+	last: {pattern: string; forward: boolean} | undefined;
+	lastSub: {pattern: string; replacement: string} | undefined;
+	highlight: boolean;
+	timer: ReturnType<typeof setTimeout> | undefined;
+	stop: (() => void) | undefined;
+}
+
 export class Editor {
 	// What's outside the editor: files, the clipboard, the language server.
 	host: Host;
@@ -892,10 +901,7 @@ export class Editor {
 	replaying: number;
 	recording: {register: string; keys: string[]} | undefined;
 	lastMacro: string | undefined;
-	lastFind: {ch: string; forward: boolean; till: boolean} | undefined;
-	lastSearch: {pattern: string; forward: boolean} | undefined;
-	lastSub: {pattern: string; replacement: string} | undefined;
-	highlight: boolean;
+	search: SearchState;
 	fileMarks: Map<string, {path: string; line: number; col: number}>;
 	// Where the cursor last was in each file, to go back there on opening it.
 	lastPlaces: Map<string, [number, number]>;
@@ -915,8 +921,6 @@ export class Editor {
 	mapsOff: number;
 	mapTimer: ReturnType<typeof setTimeout> | undefined;
 	sidebar: SidebarState;
-	searchTimer: ReturnType<typeof setTimeout> | undefined;
-	stopSearch: (() => void) | undefined;
 	picker: Picker | undefined;
 	popup: string | undefined;
 	viewing: string | undefined;
@@ -987,7 +991,14 @@ export class Editor {
 		this.copied = undefined;
 		this.dotReplaying = 0;
 		this.replaying = 0;
-		this.highlight = true;
+		this.search = {
+			highlight: true,
+			lastFind: undefined,
+			last: undefined,
+			lastSub: undefined,
+			timer: undefined,
+			stop: undefined,
+		};
 		this.fileMarks =
 			new Map<string, {path: string; line: number; col: number}>();
 		this.lastPlaces = new Map<string, [number, number]>();
@@ -1598,9 +1609,9 @@ export class Editor {
 	runSearch(): void {
 		const tree = this.sidebar.tree;
 		const picker = tree?.finder;
-		clearTimeout(this.searchTimer);
-		this.stopSearch?.();
-		this.stopSearch = undefined;
+		clearTimeout(this.search.timer);
+		this.search.stop?.();
+		this.search.stop = undefined;
 		if (!tree || !picker?.live || !this.host.search) {
 			return;
 		}
@@ -1609,8 +1620,8 @@ export class Editor {
 			tree.setItems([]);
 			return;
 		}
-		this.searchTimer = setTimeout(() => {
-			this.stopSearch = this.host.search!(query, (hits) => {
+		this.search.timer = setTimeout(() => {
+			this.search.stop = this.host.search!(query, (hits) => {
 				if (
 					this.sidebar.tree !== tree ||
 					tree.finder !== picker ||
@@ -1636,7 +1647,7 @@ export class Editor {
 				this.host.redraw?.();
 			});
 		}, SEARCH_DELAY);
-		this.searchTimer.unref?.();
+		this.search.timer.unref?.();
 	}
 
 	// Gives the buffer in hand new text, as its file has it: the text is
@@ -2064,7 +2075,7 @@ export class Editor {
 	}
 
 	searchRegExp(): RegExp | undefined {
-		const pattern = this.command.incPattern ?? this.lastSearch?.pattern;
+		const pattern = this.command.incPattern ?? this.search.last?.pattern;
 		if (pattern === undefined) {
 			return undefined;
 		}
@@ -2367,7 +2378,7 @@ export class Editor {
 			: name === ":"
 ? this.command.history[":"].at(-1)
 			: name === "/"
-? this.lastSearch?.pattern
+? this.search.last?.pattern
 			: name === "." ? this.insert.lastInserted || undefined : undefined;
 		if (fixed !== undefined) {
 			return {text: fixed, linewise: false};
@@ -2480,9 +2491,9 @@ export class Editor {
 			this.runSearch();
 		}
 		if (action) {
-			clearTimeout(this.searchTimer);
-			this.stopSearch?.();
-			this.stopSearch = undefined;
+			clearTimeout(this.search.timer);
+			this.search.stop?.();
+			this.search.stop = undefined;
 		}
 		if (action === "close") {
 			this.picker = undefined;

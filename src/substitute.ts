@@ -105,9 +105,9 @@ export function substitute(
 		editor.error(`E383: Invalid search string: ${pattern}`);
 		return;
 	}
-	editor.lastSearch = {pattern, forward: true};
-	editor.lastSub = {pattern, replacement};
-	editor.highlight = true;
+	editor.search.last = {pattern, forward: true};
+	editor.search.lastSub = {pattern, replacement};
+	editor.search.highlight = true;
 	const expand = (match: string, groups: Array<string | undefined>): string => {
 		let out = "";
 		// \u and \l change the case of the next letter; \U and \L of

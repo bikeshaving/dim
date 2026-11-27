@@ -143,12 +143,12 @@ export function parseOperator(
 			kind: "exclusive",
 			jump: true,
 			move: (from, c) => {
-				const text = pattern || editor.lastSearch?.pattern;
+				const text = pattern || editor.search.last?.pattern;
 				if (!text) {
 					editor.error("E35: No previous regular expression");
 					return null;
 				}
-				editor.lastSearch = {pattern: text, forward};
+				editor.search.last = {pattern: text, forward};
 				return Objects.findPattern(editor, from, text, forward, c ?? 1);
 			},
 		};
@@ -166,7 +166,7 @@ export function matchNear(
 	editor: Editor,
 	forward: boolean,
 ): {start: Pos; end: Pos} | null {
-	const pattern = editor.lastSearch?.pattern;
+	const pattern = editor.search.last?.pattern;
 	if (!pattern) {
 		editor.error("E35: No previous regular expression");
 		return null;

@@ -1334,7 +1334,7 @@ export function mountView(
 			}
 		}
 
-		const search = editor.options.hlsearch && editor.highlight
+		const search = editor.options.hlsearch && editor.search.highlight
 			? editor.searchRegExp()
 			: undefined;
 		if (search) {

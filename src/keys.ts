@@ -858,7 +858,7 @@ export const normal: Record<string, Key> = {
 	"<C-l>"(editor) {
 		return {
 			run: () => {
-				editor.highlight = false;
+				editor.search.highlight = false;
 				editor.host.redraw?.();
 			},
 		};
@@ -958,7 +958,7 @@ export const normal: Record<string, Key> = {
 		return {
 			repeatable: true,
 			run: () => {
-				if (!editor.lastSub) {
+				if (!editor.search.lastSub) {
 					editor.error("E35: No previous regular expression");
 					return;
 				}
@@ -966,8 +966,8 @@ export const normal: Record<string, Key> = {
 					editor,
 					editor.cursor.line,
 					editor.cursor.line,
-					editor.lastSub.pattern,
-					editor.lastSub.replacement,
+					editor.search.lastSub.pattern,
+					editor.search.lastSub.replacement,
 					"",
 				);
 			},
@@ -1129,9 +1129,9 @@ export const visual: Record<string, Key> = {
 				const range = Visual.visualRange(editor);
 				const pattern = escapeVim(editor.rangeText(range).split("\n")[0]);
 				Visual.exitVisual(editor);
-				editor.lastSearch = {pattern, forward: key === "*"};
+				editor.search.last = {pattern, forward: key === "*"};
 				editor.command.history["/"].push(pattern);
-				editor.highlight = true;
+				editor.search.highlight = true;
 				const to = Objects.findPattern(
 					editor,
 					range.linewise ? {line: range.from, col: 0} : range.start,

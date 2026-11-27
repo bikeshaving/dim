@@ -896,13 +896,13 @@ export const commands: Record<string, Command> = {
 	},
 
 	nohlsearch(editor) {
-		editor.highlight = false;
+		editor.search.highlight = false;
 	},
 
 	substitute(editor, {tail, from, to}) {
 		const text = tail.trimStart();
 		if (text === "" || /^[&cegiInp#lr]*$/.test(text)) {
-			if (!editor.lastSub) {
+			if (!editor.search.lastSub) {
 				editor.error("E35: No previous regular expression");
 				return;
 			}
@@ -910,8 +910,8 @@ export const commands: Record<string, Command> = {
 				editor,
 				from,
 				to,
-				editor.lastSub.pattern,
-				editor.lastSub.replacement,
+				editor.search.lastSub.pattern,
+				editor.search.lastSub.replacement,
 				text.replace(/^&/, ""),
 			);
 			return;
@@ -949,11 +949,11 @@ export const commands: Record<string, Command> = {
 		}
 		let pattern = parts[0];
 		if (pattern === "") {
-			if (!editor.lastSearch) {
+			if (!editor.search.last) {
 				editor.error("E35: No previous regular expression");
 				return;
 			}
-			pattern = editor.lastSearch.pattern;
+			pattern = editor.search.last.pattern;
 		}
 		Substitute.substitute(editor, from, to, pattern, parts[1] ?? "", flags);
 	},

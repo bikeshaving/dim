@@ -47,7 +47,7 @@ export function startCmdline(
 				cursor: {...editor.cursor},
 				top: editor.top,
 				skip: editor.skip,
-				highlight: editor.highlight,
+				highlight: editor.search.highlight,
 			}
 			: undefined;
 	editor.command.complete = undefined;
@@ -79,7 +79,7 @@ export function cmdlineKey(editor: Editor, key: string): void {
 		if (key !== "<CR>" && key !== "<C-m>" && key !== "<C-j>") {
 			editor.top = origin.top;
 			editor.skip = origin.skip;
-			editor.highlight = origin.highlight;
+			editor.search.highlight = origin.highlight;
 		}
 		return;
 	}
@@ -98,11 +98,11 @@ export function cmdlineKey(editor: Editor, key: string): void {
 	if (to) {
 		editor.cursor = to;
 		editor.command.incPattern = text;
-		editor.highlight = true;
+		editor.search.highlight = true;
 	} else {
 		editor.top = origin.top;
 		editor.skip = origin.skip;
-		editor.highlight = origin.highlight;
+		editor.search.highlight = origin.highlight;
 	}
 }
 
@@ -321,18 +321,18 @@ export function search(
 	count: number,
 ): void {
 	if (pattern === "") {
-		if (!editor.lastSearch) {
+		if (!editor.search.last) {
 			editor.error("E35: No previous regular expression");
 			return;
 		}
-		pattern = editor.lastSearch.pattern;
+		pattern = editor.search.last.pattern;
 	}
-	editor.lastSearch = {pattern, forward};
+	editor.search.last = {pattern, forward};
 	if (editor.treeFocused && editor.shown !== TREE) {
 		Sidebar.inTree(editor, () => search(editor, pattern, forward, count));
 		return;
 	}
-	editor.highlight = true;
+	editor.search.highlight = true;
 	const to = Objects.findPattern(
 		editor,
 		editor.cursor,
