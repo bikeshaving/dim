@@ -9,6 +9,7 @@ import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import * as Language from "./language.ts";
+import * as Operators from "./operators.ts";
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
@@ -956,7 +957,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	join(editor, {bang, from, to}) {
-		editor.join(from, Math.max(2, to - from + 1), !bang);
+		Operators.join(editor, from, Math.max(2, to - from + 1), !bang);
 	},
 
 	read(editor, {arg, bang, range, line}) {
@@ -993,7 +994,7 @@ export const commands: Record<string, Command> = {
 
 	retab(editor, {arg, bang, range}) {
 		const [start, end] = range ?? [0, editor.last];
-		editor.retab(start, end, arg, bang);
+		Operators.retab(editor, start, end, arg, bang);
 	},
 
 	undo(editor) {

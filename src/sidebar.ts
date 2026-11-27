@@ -20,6 +20,7 @@ import {
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
+import * as Operators from "./operators.ts";
 import type {PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import * as Screen from "./screen.ts";
@@ -597,7 +598,7 @@ export function parseTree(
 	}
 	// Rows are selected and copied as text is. Nothing changes them.
 	if (key === "y") {
-		return editor.parseOperator(key, k, register, count);
+		return Operators.parseOperator(editor, key, k, register, count);
 	}
 	return TREE_NORMAL.has(key)
 		? normalKeys[key](editor, {key, k, count, n: count ?? 1, register})
