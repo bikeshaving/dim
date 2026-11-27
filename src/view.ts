@@ -9,6 +9,7 @@ import {
 import * as Folding from "./folding.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import type {Picker, PickerItem} from "./picker.ts";
+import * as Sidebar from "./sidebar.ts";
 import {detectFiletype, GROUPS, Syntax} from "./syntax.ts";
 import {charWidth, colFromDisplay, displayCol, type ScreenRow} from "./text.ts";
 
@@ -791,7 +792,8 @@ export function mountView(
 		}
 		if (!covered) {
 			const treeHeight = areaHeight + areaTop;
-			editor.setTreeSize(
+			Sidebar.setTreeSize(
+				editor,
 				treeTextWidth,
 				statusShown ? treeHeight - 2 : treeHeight - 1,
 			);
@@ -1172,7 +1174,7 @@ export function mountView(
 			const source = editor.lines[line];
 			const last = at.to >= source.length;
 			// A file's row in the tree ends with how many lines it has.
-			const count = pane === side ? editor.treeCount(line) : "";
+			const count = pane === side ? Sidebar.treeCount(editor, line) : "";
 			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			setClass(
@@ -1540,7 +1542,7 @@ export function mountView(
 		}
 		const drawn = pane;
 		pane = side;
-		editor.withTree(() => renderBuffer());
+		Sidebar.withTree(editor, () => renderBuffer());
 		pane = drawn;
 		const finder = tree.finder;
 		if (finder) {
@@ -2453,7 +2455,7 @@ export function mountView(
 	});
 
 	press(treeQuery, () => {
-		editor.focusTreeFind();
+		Sidebar.focusTreeFind(editor);
 	});
 
 	press(treeRows, (event) => {
@@ -2462,7 +2464,8 @@ export function mountView(
 			undefined;
 		const index = row ? side.rowElements.indexOf(row) : -1;
 		if (index >= 0) {
-			editor.clickTree(
+			Sidebar.clickTree(
+				editor,
 				index,
 				Math.floor(event.clientX - row!.getBoundingClientRect().left),
 				event.detail,
@@ -2517,7 +2520,7 @@ export function mountView(
 		const lines = Math.sign(event.deltaY) * 3;
 		const target = paneAt(event);
 		if (treePane.contains(event.target as Node)) {
-			editor.scrollTree(lines);
+			Sidebar.scrollTree(editor, lines);
 		} else if (target) {
 			editor.withWindow(target.id, () => editor.scrollLines(lines));
 		}

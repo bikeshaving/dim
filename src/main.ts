@@ -38,6 +38,7 @@ import check from "./plugins/check.ts";
 import {git as gitPlugin} from "./plugins/git.ts";
 import github from "./plugins/github.ts";
 import {log as logPlugin} from "./plugins/log.ts";
+import * as Sidebar from "./sidebar.ts";
 import {Syntax} from "./syntax.ts";
 import {FileTree} from "./tree.ts";
 import {mountView} from "./view.ts";
@@ -453,7 +454,7 @@ if (kept) {
 		? {text: pluginErrors[0], error: true}
 		: {text: "Reloaded", error: false};
 } else if (args[0] && isDirectory(args[0])) {
-	editor.openTree(args[0], true);
+	Sidebar.openTree(editor, args[0], true);
 } else {
 	// The first file named is the one shown; the rest wait as buffers.
 	for (const path of args.slice().reverse()) {

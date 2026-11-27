@@ -1,0 +1,646 @@
+// The sidebar: the tree's rows shown as a buffer's lines in a window of
+// their own, the keys that are the tree's there, and what the tree asks of
+// the editor in turn. The tree itself, which knows nothing of the editor,
+// is in tree.ts.
+import {basename, resolve} from "node:path";
+
+import {Buffer} from "./buffer.ts";
+import {
+	type Editor,
+	type EditorWindow,
+	type KeyReader,
+	MAX_RECENT,
+	NO_MARKS,
+	type Parsed,
+	RECENT_BOOST,
+	TREE,
+	TREE_NORMAL,
+	TREE_OPENERS,
+} from "./editor.ts";
+import * as Folding from "./folding.ts";
+import {normal as normalKeys} from "./keys.ts";
+import type {PickerItem} from "./picker.ts";
+import {displayCol, escapeVim} from "./text.ts";
+import {
+	type Entry,
+	FileTree,
+	type FindOptions,
+	TREE_KEYS,
+	type TreeAction,
+} from "./tree.ts";
+
+export function openTree(editor: Editor, dir?: string, fresh = false): void {
+	const list = editor.host.list?.bind(editor.host) ?? ((): Entry[] => []);
+	const root = dir
+		? resolve(editor.cwd(), dir)
+		: (editor.tree?.root ?? editor.cwd());
+	if (!editor.tree || fresh) {
+		editor.tree = new FileTree(root, list);
+	} else if (dir) {
+		editor.tree.setRoot(root);
+		editor.tree.cursor = editor.tree.rootIndex();
+	}
+	editor.tell("refresh");
+	editor.treeOpen = true;
+	editor.focusPane("tree");
+	takeTreeError(editor);
+}
+
+export function closeTree(editor: Editor): void {
+	editor.treeOpen = false;
+	editor.findOpenedTree = false;
+	if (editor.tree?.finder) {
+		editor.tree.stopFind();
+	}
+	editor.focusPane("editor");
+	if (editor.tree) {
+		editor.tree.zoomed = false;
+	}
+}
+
+export function treePane(editor: Editor): EditorWindow {
+	if (!editor.treeWindow) {
+		const buffer = new Buffer(0);
+		buffer.page = "Tree";
+		buffer.tabular = true;
+		const at = {line: 0, col: 0};
+		editor.treeWindow = {
+			id: TREE,
+			buffer,
+			state: {
+				cursor: at,
+				anchor: at,
+				top: 0,
+				left: 0,
+				width: 30,
+				height: 20,
+				paneHeight: 20,
+				lead: 0,
+				want: 0,
+				keepWant: false,
+				scrolled: false,
+				skip: 0,
+				jumps: [],
+				jumpIndex: 0,
+				expanded: [],
+				lastVisual: undefined,
+				openFoldAtCursor: false,
+				alternate: undefined,
+			},
+		};
+	}
+	return editor.treeWindow;
+}
+
+// Writes the tree's rows as the buffer's lines, with the cursor on the
+// row the tree has in hand. The tree's window is the one shown.
+export function drawTree(editor: Editor): void {
+	const tree = editor.tree!;
+	// The tree makes its rows anew whenever anything of them changes.
+	if (editor.treeDrawn !== tree.rows) {
+		editor.treeDrawn = tree.rows;
+		const text = tree.rows.map((row) => tree.rowText(row).text);
+		if (
+			text.length !== editor.lines.length ||
+			text.some((row, line) => row !== editor.lines[line])
+		) {
+			editor.load(text.join("\n"));
+		}
+	}
+	if (editor.cursor.line !== tree.cursor) {
+		const line = Math.max(0, Math.min(editor.last, tree.cursor));
+		const row = tree.rows[line];
+		editor.cursor = {
+			line,
+			col: Math.min(
+				row ? tree.rowText(row).name : 0,
+				Math.max(0, editor.lines[line].length - 1),
+			),
+		};
+		editor.want = displayCol(
+			editor.lines[line],
+			editor.cursor.col,
+			editor.options.tabstop,
+		);
+	}
+	editor.clampCursor();
+}
+
+// Does something in the tree's buffer, and has the tree take the row
+// the cursor is left on.
+export function inTree<T>(editor: Editor, run: () => T): T {
+	const tree = editor.tree!;
+	return editor.withWindow(TREE, () => {
+		drawTree(editor);
+		Folding.settleFolds(editor);
+		const result = run();
+		tree.cursor = Math.max(
+			0,
+			Math.min(tree.rows.length - 1, editor.cursor.line),
+		);
+		return result;
+	});
+}
+
+// How a row of the tree is drawn: what kind of row it is, what a list
+// leaves out, what git says of its file, and the letters a search for
+// a file matched.
+export function treeMarks(
+	editor: Editor,
+	line: number,
+): Array<[string, number, number]> {
+	const tree = editor.tree;
+	const row = tree?.rows[line];
+	if (!tree || !row) {
+		return NO_MARKS;
+	}
+	const info = tree.rowText(row);
+	const end = info.text.length;
+	const marks: Array<[string, number, number]> = [];
+	if (info.kind) {
+		marks.push([info.kind, 0, end]);
+	}
+	if (info.faint) {
+		marks.push(["faint", 0, end]);
+	}
+	if (row.kind === "node") {
+		if (row.node.more) {
+			marks.push(["collapsed", info.name, end]);
+		} else {
+			const tone = editor.fileTone(row.node.path);
+			if (tone) {
+				marks.push([`git-${tone}`, info.name, end]);
+			}
+		}
+		for (const at of row.node.positions ?? []) {
+			marks.push(["match", info.name + at, info.name + at + 1]);
+		}
+	}
+	if (line === editor.cursor.line) {
+		marks.push(["cursorline", 0, end]);
+	}
+	return marks;
+}
+
+// How many lines the file on a row of the tree has, to show at the
+// row's end.
+export function treeCount(editor: Editor, line: number): string {
+	const row = editor.tree?.rows[line];
+	const lines =
+		row?.kind === "node" &&
+		!row.node.directory &&
+		row.node.line === undefined
+			? editor.host.lineCount?.(row.node.path)
+			: undefined;
+	return lines === undefined ? "" : String(lines);
+}
+
+// Does something with the tree's buffer the one in hand, as the view
+// does to draw it.
+export function withTree<T>(editor: Editor, run: () => T): T | undefined {
+	return editor.tree ? inTree(editor, run) : undefined;
+}
+
+export function setTreeSize(
+	editor: Editor,
+	width: number,
+	height: number,
+): void {
+	if (editor.tree) {
+		inTree(editor, () => editor.setSize(width, height));
+	}
+}
+
+// Where the tree's window is in its rows: the first one shown, and
+// the cursor's column.
+export function treeView(editor: Editor): {top: number; col: number} {
+	return editor.tree
+		? inTree(editor, () => {
+			editor.fixView();
+			return {top: editor.top, col: editor.cursor.col};
+		})
+		: {top: 0, col: 0};
+}
+
+export function clickTree(
+	editor: Editor,
+	row: number,
+	column: number,
+	detail: number,
+): void {
+	if (!editor.tree || editor.mode === "cmdline") {
+		return;
+	}
+	if (editor.selecting) {
+		editor.exitVisual();
+	}
+	editor.pending = [];
+	editor.focusPane("tree");
+	treeAction(
+		editor,
+		editor.tree.click(treeView(editor).top + row, column, detail),
+	);
+}
+
+export function scrollTree(editor: Editor, lines: number): void {
+	if (editor.tree) {
+		inTree(editor, () => editor.scrollLines(lines));
+	}
+}
+
+export function takeTreeError(editor: Editor): void {
+	if (editor.tree?.error) {
+		editor.error(editor.tree.error);
+		editor.tree.error = undefined;
+	}
+}
+
+export function treeKey(editor: Editor, key: string): void {
+	const tree = editor.tree!;
+	const waiting = editor.pending.length > 0;
+	// A key that goes to another pane ends a selection first.
+	if (!waiting && key === "<C-w>") {
+		editor.dropSelection();
+	}
+	const selecting = editor.selecting;
+	if (
+		!waiting &&
+		!selecting &&
+		!tree.typing &&
+		(key === "<C-s>" || key === "<C-t>" || key === "<C-q>")
+	) {
+		editor.focusPane("editor");
+		editor.feed(key);
+		return;
+	}
+	const query = tree.finder?.query;
+	let action: TreeAction | undefined;
+	if (tree.typing) {
+		action = tree.findKey(key);
+	} else if (
+		!waiting &&
+		!selecting &&
+		(key === "<Esc>" || key === "<C-c>") &&
+		tree.finder
+	) {
+		tree.stopFind();
+		action = {type: "stop-find"};
+	} else {
+		// Any other key is read as the buffer's.
+		action = inTree(editor, () => {
+			editor.treeDid = undefined;
+			if (selecting) {
+				editor.visualKey(key);
+			} else {
+				editor.normalKey(key);
+			}
+			Folding.settleFolds(editor);
+			// A fold that was shut is a folder shut: its rows go, and are
+			// read again when it's next opened.
+			const shut = editor.folds.list.filter((fold) => fold.closed)
+				.map((fold) => fold.from);
+			if (shut.length) {
+				tree.cursor = editor.cursor.line;
+				tree.close(shut);
+				drawTree(editor);
+				Folding.settleFolds(editor);
+			}
+			editor.clampCursor();
+			editor.fixView();
+			return editor.treeDid;
+		});
+	}
+	treeAction(editor, action);
+	if (tree.finder?.live && tree.finder.query !== query) {
+		editor.runSearch();
+	}
+	if (!waiting && !selecting && (key === "r" || key === "R")) {
+		editor.tell("refresh");
+	}
+}
+
+export function treeAction(
+	editor: Editor,
+	action: TreeAction | undefined,
+): void {
+	takeTreeError(editor);
+	if (!action) {
+		return;
+	}
+	switch (action.type) {
+		case "open":
+			if (action.line !== undefined) {
+				editor.focusPane("editor");
+				if (action.split) {
+					editor.split(action.split);
+				}
+				editor.setJump();
+				if (
+					editor.goTo(
+						editor.displayPath(action.path),
+						action.line,
+						action.col ?? 0,
+					)
+				) {
+					editor.want = displayCol(
+						editor.lines[editor.cursor.line],
+						editor.cursor.col,
+						editor.options.tabstop,
+					);
+				}
+				foundFile(editor, action.path);
+				if (action.stay && editor.treeOpen) {
+					editor.focusPane("tree");
+				}
+				return;
+			}
+			if (action.split) {
+				editor.split(action.split, editor.displayPath(action.path));
+				foundFile(editor, action.path);
+				if (action.stay && editor.treeOpen) {
+					editor.focusPane("tree");
+				}
+				return;
+			}
+			if (editor.tree?.finder) {
+				editor.setJump();
+			}
+			if (editor.openPath(action.path)) {
+				foundFile(editor, action.path);
+				if (!action.stay) {
+					editor.focusPane("editor");
+					if (editor.tree) {
+						editor.tree.zoomed = false;
+					}
+				}
+			}
+			return;
+		case "open-all": {
+			// Each goes in a tab of its own, and the first is the one in
+			// hand. A tab with nothing in it yet takes the first.
+			const {paths} = action;
+			if (!paths.length) {
+				editor.error("No files selected");
+				return;
+			}
+			editor.focusPane("editor");
+			editor.show(editor.currentWindow);
+			let first: number | undefined;
+			for (const path of paths) {
+				if (
+					first === undefined && editor.untouched && editor.windows.length === 1
+				) {
+					editor.edit(editor.displayPath(path), false);
+				} else {
+					editor.newTab(editor.displayPath(path));
+				}
+				first ??= editor.tabIndex;
+			}
+			editor.goTab(first!);
+			foundFile(editor, paths[0]);
+			editor.info(
+				paths.length === 1
+					? `"${editor.displayPath(paths[0])}"`
+					: `${paths.length} files opened, each in a tab (gt goes to the next)`,
+			);
+			return;
+		}
+		case "find":
+			findInTree(editor);
+			return;
+		case "run":
+			if (action.text.startsWith("/")) {
+				findInTree(editor, action.text.slice(1), false);
+			} else if (action.text.startsWith(":")) {
+				editor.ex(action.text.slice(1));
+			} else {
+				editor.error("Start with / to find a file, or : for a command");
+			}
+			return;
+		case "stop-find":
+			if (editor.findOpenedTree) {
+				closeTree(editor);
+			}
+			return;
+		case "close":
+			closeTree(editor);
+			return;
+		case "cmdline":
+			editor.startCmdline(":");
+			return;
+		case "search": {
+			// * and # look for the row's name, as n and N then do.
+			const pattern = escapeVim(action.name);
+			editor.lastSearch = {pattern, forward: action.key === "*"};
+			editor.history["/"].push(pattern);
+			for (let i = 0; i < action.count; i++) {
+				treeKey(editor, "n");
+			}
+			return;
+		}
+		case "window":
+			editor.windowCommand(action.key);
+			return;
+		case "cd":
+			editor.changeDirectory(action.path);
+			return;
+		case "menu": {
+			// The command line, filled in, is the question: Enter does it.
+			const name = (path: string): string =>
+				editor.displayPath(path).replaceAll(" ", "\\ ");
+			const paths = action.paths.map(name);
+			if (!paths.length) {
+				editor.error("No files selected");
+				return;
+			}
+			const [path] = paths;
+			const dir = action.directory
+				? `${path}/`
+				: path.slice(0, path.length - basename(path).length);
+			// Several go into a folder, which the line ends with.
+			editor.startCmdline(
+				":",
+				action.key === "a"
+					? `treeadd ${dir === "./" ? "" : dir}`
+					: action.key === "d"
+? `treedelete ${paths.join(" ")}`
+				: `tree${action.key === "m" ? "move" : "copy"} ${paths.join(" ")} ${paths.length > 1 ? dir || "./" : path}`,
+			);
+			return;
+		}
+		case "undo":
+			editor.undoFiles(action.redo);
+			return;
+	}
+}
+
+export function foundFile(editor: Editor, path: string): void {
+	const tree = editor.tree;
+	if (!tree?.finder || tree.keep) {
+		return;
+	}
+	tree.stopFind();
+	tree.reveal(path);
+	if (editor.findOpenedTree) {
+		closeTree(editor);
+	}
+}
+
+export function focusTreeFind(editor: Editor): void {
+	if (editor.tree?.finder) {
+		editor.tree.focusField();
+		editor.focusPane("tree");
+	} else {
+		findInTree(editor);
+	}
+}
+
+export function findInTree(editor: Editor, query = "", typing = true): void {
+	if (!editor.host.listFiles) {
+		editor.error("This Dim can't list files");
+		return;
+	}
+	const current = editor.filename === undefined
+		? undefined
+		: resolve(editor.cwd(), editor.filename);
+	const rank = new Map(editor.recent.map((path, index) => [path, index]));
+	const items = editor.host.listFiles().map((path, index) => {
+		const full = resolve(editor.cwd(), path);
+		const recent = full === current ? undefined : rank.get(full);
+		const boost = full === current
+			? -RECENT_BOOST
+			: recent === undefined ? 0 : RECENT_BOOST * (1 - recent / MAX_RECENT);
+		const order = full === current ? Infinity : recent ?? MAX_RECENT + index;
+		return {item: {label: path, path: full, boost}, order};
+	});
+	items.sort((a, b) => a.order - b.order);
+	showInTree(editor, `/${query}`, items.map(({item}) => item), {
+		browse: true,
+		typing,
+	});
+}
+
+export function showInTree(
+	editor: Editor,
+	command: string,
+	items: PickerItem[],
+	options: FindOptions = {},
+): FileTree | undefined {
+	const wasOpen = editor.treeOpen;
+	openTree(editor);
+	const tree = editor.tree;
+	if (!tree || !editor.treeOpen) {
+		return undefined;
+	}
+	if (!wasOpen) {
+		editor.findOpenedTree = true;
+	}
+	tree.startFind(command, treeItems(editor, items), options);
+	return tree;
+}
+
+export function treeItems(editor: Editor, items: PickerItem[]): PickerItem[] {
+	return items.flatMap((item) =>
+		(item.path === undefined
+			? []
+			: [{...item, path: resolve(editor.cwd(), item.path)}]));
+}
+
+// The keys of the tree's buffer: the tree's own commands, and of the
+// editor's, those that move the cursor and scroll.
+export function parseTree(
+	editor: Editor,
+	key: string,
+	k: KeyReader,
+	count: number | undefined,
+	register: string | undefined,
+): Parsed | null {
+	const tree = editor.tree!;
+	if (key === "m" || key === "c" || key === "d" || key === "<C-w>") {
+		key += k.next();
+	}
+	// A folder is a fold once it's open, and the fold keys shut it. One
+	// that's shut has nothing under it yet, so the keys that would open
+	// a fold open the folder.
+	const enter = key === "o" || key === "<CR>";
+	const heading =
+		count === undefined &&
+		!(enter && tree.entered(editor.cursor.line))
+			? Folding.headingKey(editor, enter ? "<CR>" : key)
+			: undefined;
+	if (heading) {
+		return {run: () => Folding.runFoldCommand(editor, heading, 1)};
+	}
+	const opens = tree.shut(editor.cursor.line) ? TREE_OPENERS[key] : undefined;
+	key = opens ?? key;
+	if (opens || TREE_KEYS.has(key) || key.startsWith("<C-w>")) {
+		return {
+			run: () => {
+				tree.cursor = editor.cursor.line;
+				editor.treeDid = tree.run(key, count);
+				drawTree(editor);
+			},
+		};
+	}
+	const scroll = editor.parseScroll(key, count);
+	if (scroll) {
+		return scroll;
+	}
+	const motion = editor.parseMotion(key, k);
+	if (motion) {
+		return {run: () => editor.moveBy(motion, count)};
+	}
+	// Rows are selected and copied as text is. Nothing changes them.
+	if (key === "y") {
+		return editor.parseOperator(key, k, register, count);
+	}
+	return TREE_NORMAL.has(key)
+		? normalKeys[key](editor, {key, k, count, n: count ?? 1, register})
+		: null;
+}
+
+export function treeCommand(editor: Editor, name: string, arg: string): void {
+	switch (name) {
+		case "tree":
+			openTree(editor, arg || editor.cwd(), true);
+			return;
+		case "treetoggle":
+			if (editor.treeOpen) {
+				closeTree(editor);
+			} else {
+				openTree(editor, arg || undefined);
+			}
+			return;
+		case "treefocus":
+			if (editor.treeOpen) {
+				editor.focusPane("tree");
+			} else {
+				openTree(editor);
+			}
+			return;
+		case "treeclose":
+			closeTree(editor);
+			return;
+		case "treecwd":
+			openTree(editor, editor.cwd());
+			return;
+		case "treerefresh":
+			editor.tell("refresh");
+			editor.tree?.refreshAll();
+			takeTreeError(editor);
+			return;
+		case "treefind": {
+			if (!editor.filename) {
+				editor.error("No file to find in the tree");
+				return;
+			}
+			const path = resolve(editor.cwd(), editor.filename);
+			openTree(editor);
+			if (editor.tree && !editor.tree.reveal(path)) {
+				editor.error(`${editor.filename} isn't in the tree`);
+			}
+			return;
+		}
+	}
+	editor.error(`E492: Not an editor command: ${name}`);
+}

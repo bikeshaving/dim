@@ -6,6 +6,7 @@ import {basename, dirname, join, resolve} from "node:path";
 import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Sidebar from "./sidebar.ts";
 import {detectFiletype} from "./syntax.ts";
 import {escapeVim, firstNonBlank} from "./text.ts";
 
@@ -618,7 +619,7 @@ export const commands: Record<string, Command> = {
 	},
 
 	oldfiles(editor) {
-		editor.showInTree(
+		Sidebar.showInTree(editor,
 			":oldfiles",
 			editor.recent.map((path) => ({label: editor.displayPath(path), path})),
 			{keep: true},
@@ -1196,7 +1197,7 @@ for (const [name, other] of Object.entries(SAME)) {
 // and the capitalised spellings they once had still work.
 export const own: Record<string, Command> = {
 	files(editor, {arg}) {
-		editor.findInTree(arg, false);
+		Sidebar.findInTree(editor, arg, false);
 	},
 
 	grep(editor, {arg}) {
@@ -1239,7 +1240,8 @@ export const own: Record<string, Command> = {
 			editor.error(`E484: Can't open file ${path}`);
 			return;
 		}
-		editor.showInTree(
+		Sidebar.showInTree(
+			editor,
 			`:${command} ${path}`,
 			[],
 			{
@@ -1309,7 +1311,7 @@ for (const name of [
 	"treerefresh",
 	"treefind",
 ]) {
-	own[name] = (editor, {arg}) => editor.treeCommand(name, arg);
+	own[name] = (editor, {arg}) => Sidebar.treeCommand(editor, name, arg);
 }
 
 for (const action of ["add", "move", "delete", "copy"]) {
@@ -1392,11 +1394,11 @@ for (const action of ["add", "move", "delete", "copy"]) {
 				});
 			});
 		} catch (error) {
-			editor.treeCommand("treerefresh", "");
+			Sidebar.treeCommand(editor, "treerefresh", "");
 			editor.error((error as Error).message);
 			return;
 		}
-		editor.treeCommand("treerefresh", "");
+		Sidebar.treeCommand(editor, "treerefresh", "");
 		const shown = moving ? to : from;
 		if (action !== "delete") {
 			editor.tree?.reveal(resolve(editor.cwd(), shown[0].replace(/\/$/, "")));

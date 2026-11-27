@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {Editor, type Host} from "../src/editor.ts";
+import * as Sidebar from "../src/sidebar.ts";
 import type {Entry} from "../src/tree.ts";
 
 const FILES: Record<string, string> = {
@@ -179,7 +180,7 @@ test("double-clicking a file opens it", () => {
 	const row = editor.tree!.rows.findIndex(
 		(r) => r.kind === "node" && r.node.name === "README.md",
 	);
-	editor.clickTree(row, 3, 2);
+	Sidebar.clickTree(editor, row, 3, 2);
 	assert.equal(editor.filename, "README.md");
 });
 
@@ -442,11 +443,11 @@ test("the tree's rows are a buffer: counts, motions, search and scrolling are th
 	editor.feedKeys("GN");
 	assert.equal(name(), "main.ts");
 	// The window keeps the cursor in view, a few rows from its edge.
-	editor.setTreeSize(30, 3);
+	Sidebar.setTreeSize(editor, 30, 3);
 	editor.feedKeys("G");
-	assert.equal(editor.treeView().top, tree.rows.length - 3);
+	assert.equal(Sidebar.treeView(editor).top, tree.rows.length - 3);
 	editor.feedKeys("gg");
-	assert.equal(editor.treeView().top, 0);
+	assert.equal(Sidebar.treeView(editor).top, 0);
 	// Nothing typed there changes the rows, and the file in hand is as it was.
 	const before = tree.rows.length;
 	editor.feedKeys("ddvjdyyZZ<Esc>");
