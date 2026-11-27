@@ -8,7 +8,8 @@
 //                 :log --all   :log main..   :log -- src/view.ts
 //
 //   <C-g>l   the log
-//   <CR>     on a commit, what it changed
+//   <CR>     on a commit, what it changed; on a shut heading, opens it
+//   ]] [[    the next heading and the last
 import type {Buffer, Mark, Plugin} from "../plugin.ts";
 
 export interface Commit {
@@ -118,7 +119,9 @@ interface Logged {
 	marks: Mark[];
 	// The commit on each line.
 	hashes: string[];
-	folds: Array<[number, number, string]>;
+	folds: Array<[number, number, string, boolean?]>;
+	// The lines that are the branches' headings, in the outline.
+	heads?: number[];
 }
 
 // A branch in the outline: its name, where it stands in words, and its
@@ -364,8 +367,14 @@ export function log(source: Source): Plugin {
 			const lines: string[] = [];
 			const hashes: string[] = [];
 			const marks: Mark[] = [];
-			const folds: Array<[number, number, string]> = [];
-			const write = (each: Section, indent: string, from: number): void => {
+			const folds: Array<[number, number, string, boolean]> = [];
+			const heads: number[] = [];
+			const write = (each: Section, indent: string): void => {
+				const from = lines.length;
+				// A heading nested in a shut one can't be gone to.
+				if (!indent) {
+					heads.push(from);
+				}
 				const body = each.commits.length > 0 || each.more !== undefined;
 				const said = `${each.name.padEnd(wide)}${each.text}`;
 				// A heading with something under it can be shut, and then a
@@ -392,22 +401,21 @@ export function log(source: Source): Plugin {
 					lines.push(text);
 				}
 				if (each.more) {
-					write(each.more, `${indent}  `, lines.length - 1);
+					write(each.more, `${indent}  `);
 				}
 				if (each.closed && body) {
-					folds.push([from, lines.length - 1, `${indent}▸ ${said}`]);
+					folds.push([from, lines.length - 1, `${indent}▸ ${said}`, true]);
 				}
 			};
 			sections.forEach((each, index) => {
-				// An empty line sets each branch off from the last, and is
-				// what shows over a branch that's shut.
-				if (index) {
+				// An empty line sets the branch in hand off from the rest.
+				if (index === 1) {
 					lines.push("");
 				}
-				write(each, "", lines.length - 1);
+				write(each, "");
 			});
 			const buffer = dim.page(LOG, lines.join("\n"), {tabular: true, line: 0});
-			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes, folds};
+			(buffer.data as {log?: Logged}).log = {version: buffer.version, marks, hashes, folds, heads};
 			dim.say(`${mine.name}: ${mine.text}`);
 			return true;
 		};
@@ -416,6 +424,22 @@ export function log(source: Source): Plugin {
 			const asked = arg.match(/'[^']*'|"[^"]*"|\S+/g)?.map((part) => part.replace(/^(['"])(.*)\1$/, "$2"));
 			if (asked || !outline()) {
 				graphed(asked ?? ["HEAD"]);
+			}
+		};
+
+		// Goes to the next heading of the outline, or the one before. On any
+		// other page the key is Dim's own.
+		const heading = (forward: boolean): void | false => {
+			const buffer = dim.current();
+			const heads = buffer.page === LOG ? (buffer.data as {log?: Logged}).log?.heads : undefined;
+			if (!heads) {
+				return false;
+			}
+			const {line} = dim.cursor();
+			const to = forward ? heads.find((head) => head > line) : heads.findLast((head) => head < line);
+			if (to !== undefined) {
+				// Typed, as G would be, so that a shut heading stays shut.
+				dim.feed(`${to + 1}G`);
 			}
 		};
 
@@ -441,6 +465,8 @@ export function log(source: Source): Plugin {
 
 			keys: {
 				"<C-g>l": () => show(""),
+				"]]": () => heading(true),
+				"[[": () => heading(false),
 				// Anywhere else the key is Dim's own.
 				"<CR>": () => {
 					const buffer = dim.current();
