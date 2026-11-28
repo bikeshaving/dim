@@ -73,7 +73,8 @@ const STYLE = `
 	.error { background-color: #d70000; color: white; }
 	.note-error { color: #ff5f5f; }
 	.note-warning { color: #d7af00; }
-	.sign-add, .sign-change { color: #5faf5f; }
+	.sign-add { color: #5faf5f; }
+	.sign-change { color: #d7af00; }
 	.sign-delete, .sign-delete-above { color: #ff5f5f; }
 	.row.ghost, .row.ghost .nr { color: #9c575d; }
 	.status .branch, .cmd .branch { padding-right: 2ch; }
@@ -133,9 +134,9 @@ const STYLE = `
 	::highlight(dim-fold) { color: #808080; }
 	::highlight(dim-collapsed) { color: #af87ff; }
 	::highlight(dim-lane-0) { color: #5f87ff; }
-	::highlight(dim-lane-1) { color: #5faf5f; }
+	::highlight(dim-lane-1) { color: #af87ff; }
 	::highlight(dim-lane-2) { color: #d7af00; }
-	::highlight(dim-lane-3) { color: #ff5f5f; }
+	::highlight(dim-lane-3) { color: #ff87d7; }
 	::highlight(dim-lane-4) { color: #8cf8f7; }
 	::highlight(dim-lane-5) { color: #ff875f; }
 	::highlight(dim-match) { color: #d7af00; font-weight: bold; }
@@ -153,9 +154,11 @@ const STYLE = `
 	::highlight(dim-diff-same) { color: #6c6c6c; }
 
 	/* Neovim's own colours: its default scheme, dark and light. Numbers
-	   and the like are left as plain text there, and here. */
+	   and the like are left as plain text there, and here. Strings are
+	   its magenta, not its green: green is for what was added and red for
+	   what was taken away, and for nothing else but errors. */
 	::highlight(dim-comment) { color: #fce094; }
-	::highlight(dim-string) { color: #b3f6c0; }
+	::highlight(dim-string) { color: #ffcaff; }
 	::highlight(dim-special-syntax) { color: #8cf8f7; }
 	::highlight(dim-identifier) { color: #8cf8f7; }
 	::highlight(dim-statement) { font-weight: bold; }
@@ -169,7 +172,7 @@ const STYLE = `
 
 	@media (prefers-color-scheme: light) {
 		::highlight(dim-comment) { color: #6b5300; }
-		::highlight(dim-string) { color: #005523; }
+		::highlight(dim-string) { color: #470045; }
 		::highlight(dim-special-syntax) { color: #007373; }
 		::highlight(dim-identifier) { color: #007373; }
 		::highlight(dim-preproc) { color: #007373; }
@@ -180,9 +183,9 @@ const STYLE = `
 		::highlight(dim-fold) { color: #6c6c6c; }
 		::highlight(dim-collapsed) { color: #8700d7; }
 		::highlight(dim-lane-0) { color: #005fd7; }
-		::highlight(dim-lane-1) { color: #008700; }
+		::highlight(dim-lane-1) { color: #8700d7; }
 		::highlight(dim-lane-2) { color: #875f00; }
-		::highlight(dim-lane-3) { color: #d70000; }
+		::highlight(dim-lane-3) { color: #af005f; }
 		::highlight(dim-lane-4) { color: #007373; }
 		::highlight(dim-lane-5) { color: #af5f00; }
 		::highlight(dim-match) { color: #875f00; }
@@ -191,7 +194,8 @@ const STYLE = `
 		::highlight(dim-code) { color: #005f87; }
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
-		.sign-add, .sign-change { color: #008700; }
+		.sign-add { color: #008700; }
+		.sign-change { color: #875f00; }
 		.sign-delete, .sign-delete-above { color: #d70000; }
 		.row.ghost, .row.ghost .nr { color: #b04a50; }
 		.row.cursorline { background-color: #e4e4e4; }

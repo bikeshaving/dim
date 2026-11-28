@@ -290,8 +290,9 @@ percent sign.
 ## Git
 
 Inside a git repository, the gutter marks lines that differ from what's
-staged, as you type: a green bar for added or changed lines, and a red line
-where lines were deleted. `]c` and `[c` go to the next and
+staged, as you type: a green bar for added lines, a yellow one for changed
+lines, and a red line where lines were deleted. Green and red mean added and
+deleted wherever they show; nothing else is coloured with them but errors. `]c` and `[c` go to the next and
 previous change. The marks sit in the gutter, so they need line numbers on.
 The branch shows at the bottom right.
 
