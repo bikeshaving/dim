@@ -56,6 +56,8 @@ const STYLE = `
 	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
 	.nr { color: #808080; }
+	.nr-add { color: #5f9f5f; }
+	.nr-change { color: #a08a3c; }
 	.nr.current { color: #d7af00; }
 	.status {
 		display: flex; white-space: pre; height: 1lh; overflow: hidden;
@@ -192,6 +194,8 @@ const STYLE = `
 		::highlight(dim-note-error) { color: #d70000; }
 		::highlight(dim-note-warning) { color: #875f00; }
 		::highlight(dim-code) { color: #005f87; }
+		.nr-add { color: #3f8f3f; }
+		.nr-change { color: #8f7a2f; }
 		.note-error { color: #d70000; }
 		.note-warning { color: #875f00; }
 		.sign-add { color: #008700; }
@@ -888,6 +892,7 @@ export function mountView(
 		const padded = relativenumber && number && current
 			? label.padEnd(gutter - 1)
 			: label.padStart(gutter - 1);
+		const sign = Plugging.sign(editor, line);
 		const notes = editor.fileDiagnostics.length
 			? Language.lineDiagnostics(editor, line)
 			: [];
@@ -896,10 +901,9 @@ export function mountView(
 			: notes.some((note) => note.severity === "warning")
 			? " note-warning"
 			: "";
-		const sign = Plugging.sign(editor, line);
 		return {
 			text: padded,
-			className: `nr${current ? " current" : ""}${severity}`,
+			className: `nr${sign === "add" || sign === "change" ? ` nr-${sign}` : ""}${current ? " current" : ""}${severity}`,
 			sign: sign ? SIGNS[sign] : " ",
 			signClass: sign ? `sign-${sign}` : "sign",
 		};
