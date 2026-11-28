@@ -139,6 +139,8 @@ export interface Buffer {
 export interface Dim {
 	buffers(): Buffer[];
 	current(): Buffer;
+	// The buffer of the pane the cursor came from, when it's still there.
+	previous(): Buffer | undefined;
 	cwd(): string;
 	// Runs an ex command, as typed.
 	run(command: string): void;
@@ -160,12 +162,15 @@ export interface Dim {
 	// A tabular page is columns, a row to a line: its lines aren't wrapped
 	// or numbered.
 	// A hidden page is made or changed without being shown.
+	// An editable page can be typed in and changed like a file, though
+	// it's never saved.
 	page(name: string, text?: string, options?: {
 		filetype?: string;
 		line?: number;
 		beside?: boolean;
 		tabular?: boolean;
 		hidden?: boolean;
+		editable?: boolean;
 	}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.
 	file(path: string): Buffer;

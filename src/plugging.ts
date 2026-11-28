@@ -485,6 +485,13 @@ export function dimFor(editor: Editor, name: string): Dim {
 			return editor.buffers.map((record) => pluginBuffer(editor, record, name));
 		},
 		current: () => pluginBuffer(editor, editor.buffer, name),
+		previous: () => {
+			const id = editor.layout.previous.window;
+			const from = editor.layout.windows.find(
+				(window) => window.id === id && window !== editor.window,
+			);
+			return from && pluginBuffer(editor, from.buffer, name);
+		},
 		cwd: () => editor.cwd(),
 		// What the plugin knows may have changed since it was last asked.
 		run: (command) => {
@@ -506,6 +513,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 			const buffer = had ?? Buffers.blankBuffer(editor);
 			buffer.page = title;
 			buffer.tabular = options?.tabular ?? buffer.tabular ?? false;
+			buffer.editable = options?.editable ?? buffer.editable ?? false;
 			const fill = (): void => {
 				if (text !== undefined) {
 					editor.load(text);

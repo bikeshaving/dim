@@ -1081,6 +1081,11 @@ export class Editor {
 		return this.window.buffer;
 	}
 
+	// A page is its plugin's to write, unless the plugin leaves it open.
+	get fixed(): boolean {
+		return this.buffer.page !== undefined && !this.buffer.editable;
+	}
+
 	get windowCount(): number {
 		return this.layout.windows.length;
 	}
@@ -2032,8 +2037,7 @@ export class Editor {
 	}
 
 	change(): void {
-		// A page is its plugin's to write, and no one else's.
-		if (this.buffer.page !== undefined && !this.plugins.writing) {
+		if (this.fixed && !this.plugins.writing) {
 			throw FIXED;
 		}
 		this.buffer.revisionCounter = nextRevision();
@@ -2107,7 +2111,7 @@ export class Editor {
 	}
 
 	undo(count: number): void {
-		if (this.buffer.page !== undefined) {
+		if (this.fixed) {
 			throw FIXED;
 		}
 		this.closeChange();
@@ -2128,7 +2132,7 @@ export class Editor {
 	}
 
 	redo(count: number): void {
-		if (this.buffer.page !== undefined) {
+		if (this.fixed) {
 			throw FIXED;
 		}
 		this.closeChange();

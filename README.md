@@ -10,18 +10,11 @@ bun run typecheck
 bun run lint
 ```
 
-The code follows the Bike Shaving house rules
-([`@b9g/eslint-config`](https://github.com/bikeshaving/bikeshaving.org/tree/main/eslint-config));
-`bun run lint -- --fix` lays it out.
-
 To work on Dim in Dim, `bun run dev [file]` starts it so that saving a source
 file loads the new code into the editor that's running. Buffers, undo history,
 windows, and programs in the terminal pane carry on; the bottom line says
 `Reloaded`. A field newly added to the editor gets its starting value, but a
 change to how something already built is put together needs a restart.
-
-Dim needs TermDOM 0.2.6 or later. Escape arrives as its own key there; in
-0.2.5 it can merge with the key after it.
 
 ## Layout
 
@@ -537,6 +530,11 @@ step the agent takes. The agent reads files through Dim, so it sees unsaved
 changes, and its edits go into Dim's buffers, saved, so `u` undoes them. When
 it asks permission, Dim lists the choices in the sidebar; closing the list
 refuses. `:agentstop` stops it.
+
+The conversation is a buffer you can write in. Each turn ends with a `You`
+heading; type under it, as many lines as you like, and Enter in normal mode
+sends it. Sent from there, the message goes with a link to the file in the
+pane you came from.
 
 ## Terminal
 

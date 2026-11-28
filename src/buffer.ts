@@ -60,6 +60,8 @@ export class Buffer {
 	// Whether it's a page laid out in columns, one row to a line: its lines
 	// aren't wrapped and aren't numbered.
 	tabular: boolean;
+	// A page whoever reads it may write in, as well as its plugin.
+	editable: boolean;
 	// Where it was being read when its pane went on to another.
 	place: BufferPlace | undefined;
 	// The text, and how its file ends its lines.
@@ -101,6 +103,7 @@ export class Buffer {
 
 	constructor(number: number) {
 		this.tabular = false;
+		this.editable = false;
 		this.place = undefined;
 		this.lines = [""];
 		this.eol = true;

@@ -85,6 +85,10 @@ test(":agent sends the prompt, and the agent reads unsaved text and writes throu
 		"",
 		"Done.",
 		"Bye.",
+		"",
+		"## You",
+		"",
+		"",
 	]);
 	dim.feedKeys(":w<CR>");
 	assert.match(dim.ui.message?.text ?? "", /E382/);
@@ -99,5 +103,33 @@ test("closing the permission list refuses, and the agent reports the step as fai
 	assert.deepEqual(dim.buffer.lines, ["quiet words"]);
 	assert.deepEqual(written, {});
 	dim.feedKeys("<C-w>l");
-	assert.equal(dim.buffer.lines.at(-1), "- ✗ Edit a.txt");
+	assert.equal(dim.buffer.lines.at(-5), "- ✗ Edit a.txt");
+});
+
+test("what's typed under You in the conversation is said with Enter", async (t) => {
+	const {dim} = editor(t);
+	dim.feedKeys(":agent<CR>");
+	assert.equal(dim.windowCount, 2);
+	dim.feedKeys("<C-w>l");
+	assert.deepEqual(dim.buffer.lines, ["## You", "", ""]);
+	// Nothing typed yet: Enter says nothing.
+	dim.feedKeys("<CR>");
+	assert.deepEqual(dim.buffer.lines, ["## You", "", ""]);
+	dim.feedKeys("Gimake it<CR>loud<Esc><CR>");
+	assert.deepEqual(dim.buffer.lines, [
+		"## You",
+		"",
+		"make it",
+		"loud",
+		"",
+		"## Agent",
+	]);
+	await until(() => dim.ui.picker !== undefined);
+	dim.feedKeys("<CR>");
+	await until(() => dim.ui.message?.text === "The agent is done");
+	assert.deepEqual(dim.buffer.lines.slice(-5), ["Bye.", "", "## You", "", ""]);
+	// Elsewhere Enter is the editor's own.
+	dim.feedKeys("<C-w>h");
+	dim.feedKeys("<CR>");
+	assert.equal(dim.buffer.page, undefined);
 });
