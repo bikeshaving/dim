@@ -33,13 +33,17 @@ import type {
 } from "../plugin.ts";
 import {detectFiletype} from "../syntax.ts";
 
-// Git itself, as much of it as is asked.
+// An answer that may still be on its way.
+type Soon<T> = T | Promise<T>;
+
+// Git itself, as much of it as is asked. What's asked whenever a file is
+// opened or saved may be answered later, so that nothing waits on git.
 export interface Source {
 	// A file's text as staged, or as it was where a review began.
-	base(path: string): string | undefined;
-	branch(): string | undefined;
+	base(path: string): Soon<string | undefined>;
+	branch(): Soon<string | undefined>;
 	// Each changed file's two letters, as git status gives them.
-	status(): Map<string, string>;
+	status(): Soon<Map<string, string>>;
 	stage(path: string, patch: (name: string) => string): string | undefined;
 	blame(path: string, line: number): string;
 	run(args: string[]): {output: string; ok: boolean};
@@ -127,20 +131,51 @@ export function git(source: Source): Plugin {
 		const state = dim.data as State;
 		const notes = (buffer: Buffer): Notes => buffer.data as Notes;
 
+		// Git is asked again. While an answer is on its way another isn't
+		// asked for, but once it's here git is asked once more.
+		let asking = false;
+		let again = false;
 		const look = (): void => {
-			state.branch = source.branch();
 			state.review = source.reviewing?.();
-			state.status = source.status();
-			state.looked = (state.looked ?? 0) + 1;
-			// The files a review changed read one after another, as one scroll.
-			dim.series(
-				state.review === undefined
-					? []
-					: [...state.status]
-						.filter(([, code]) => !code.includes("D"))
-						.map(([path]) => path)
-						.sort(),
-			);
+			if (asking) {
+				again = true;
+				return;
+			}
+			const take = (
+				branch: string | undefined,
+				status: Map<string, string>,
+			): void => {
+				state.branch = branch;
+				state.status = status;
+				state.looked = (state.looked ?? 0) + 1;
+				// The files a review changed read one after another, as one
+				// scroll.
+				dim.series(
+					state.review === undefined
+						? []
+						: [...status]
+							.filter(([, code]) => !code.includes("D"))
+							.map(([path]) => path)
+							.sort(),
+				);
+			};
+			const branch = source.branch();
+			const status = source.status();
+			if (!(branch instanceof Promise) && !(status instanceof Promise)) {
+				take(branch, status);
+				return;
+			}
+			asking = true;
+			Promise.all([branch, status])
+				.then(([name, files]) => take(name, files), () => {})
+				.finally(() => {
+					asking = false;
+					if (again) {
+						again = false;
+						look();
+					}
+					dim.redraw();
+				});
 		};
 		if (state.looked === undefined) {
 			look();
@@ -149,15 +184,33 @@ export function git(source: Source): Plugin {
 		const staged = (buffer: Buffer): string[] | undefined => {
 			const data = notes(buffer);
 			const path = buffer.path;
-			if (data.staged?.looked !== state.looked || data.staged?.path !== path) {
-				let text = path === undefined ? undefined : source.base(path);
-				if (text?.includes("\r\n")) {
-					text = text.replaceAll("\r\n", "\n");
+			const had = data.staged;
+			if (had?.looked !== state.looked || had?.path !== path) {
+				const split = (text: string | undefined): string[] | undefined => {
+					const plain = text?.replaceAll("\r\n", "\n");
+					return plain === undefined
+						? undefined
+						: (plain.endsWith("\n") ? plain.slice(0, -1) : plain).split("\n");
+				};
+				const text = path === undefined ? undefined : source.base(path);
+				// Until git answers, the file is compared with what it was
+				// compared with before.
+				const now = {
+					looked: state.looked ?? 0,
+					path,
+					lines: text instanceof Promise
+						? had && had.path === path ? had.lines : undefined
+						: split(text),
+				};
+				data.staged = now;
+				if (text instanceof Promise) {
+					text.then((late) => {
+						if (notes(buffer).staged === now) {
+							now.lines = split(late);
+							dim.redraw();
+						}
+					}, () => {});
 				}
-				const lines = text === undefined
-					? undefined
-					: (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
-				data.staged = {looked: state.looked ?? 0, path, lines};
 			}
 			return data.staged?.lines;
 		};
@@ -457,19 +510,30 @@ export function git(source: Source): Plugin {
 		};
 
 		const changes = (query = ""): void => {
-			state.status = source.status();
-			// A name's colour says whether its file is new or changed.
-			const places = [...state.status]
-				.filter(([, code]) => !code.includes("D"))
-				.map(([path]) => ({path}));
-			if (!places.length) {
-				dim.say("Nothing has changed");
-				return;
+			const list = (status: Map<string, string>): void => {
+				state.status = status;
+				// A name's colour says whether its file is new or changed.
+				const places = [...status]
+					.filter(([, code]) => !code.includes("D"))
+					.map(([path]) => ({path}));
+				if (!places.length) {
+					dim.say("Nothing has changed");
+					return;
+				}
+				dim.list(query ? `changes ${query}` : "changes", places, {
+					keep: source.reviewing?.() !== undefined,
+					others: "unmodified",
+				});
+			};
+			const status = source.status();
+			if (status instanceof Promise) {
+				status.then((late) => {
+					list(late);
+					dim.redraw();
+				}, () => {});
+			} else {
+				list(status);
 			}
-			dim.list(query ? `changes ${query}` : "changes", places, {
-				keep: source.reviewing?.() !== undefined,
-				others: "unmodified",
-			});
 		};
 
 		return {

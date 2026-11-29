@@ -1,4 +1,9 @@
-import {type ChildProcess, execFileSync, spawn} from "node:child_process";
+import {
+	type ChildProcess,
+	execFile,
+	execFileSync,
+	spawn,
+} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 
@@ -12,6 +17,13 @@ export interface SearchHit {
 const MAX_HITS = 3000;
 const MAX_TEXT = 300;
 
+const quiet = (): Record<string, string | undefined> => ({
+	...process.env,
+	GIT_EDITOR: "true",
+	GIT_PAGER: "cat",
+	GIT_TERMINAL_PROMPT: "0",
+});
+
 function git(cwd: string, args: string[], input?: string): string {
 	return execFileSync("git", args, {
 		cwd,
@@ -19,13 +31,21 @@ function git(cwd: string, args: string[], input?: string): string {
 		input,
 		maxBuffer: 1 << 28,
 		stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-		env: {
-			...process.env,
-			GIT_EDITOR: "true",
-			GIT_PAGER: "cat",
-			GIT_TERMINAL_PROMPT: "0",
-		},
+		env: quiet(),
 		timeout: 10000,
+	});
+}
+
+// The same, without waiting: for what's asked whenever a file is opened
+// or saved, which mustn't hold up the keys.
+function gitLater(cwd: string, args: string[]): Promise<string> {
+	return new Promise((done, fail) => {
+		execFile(
+			"git",
+			args,
+			{cwd, encoding: "utf8", maxBuffer: 1 << 28, env: quiet(), timeout: 10000},
+			(error, output) => (error ? fail(error) : done(output)),
+		);
 	});
 }
 
@@ -74,13 +94,13 @@ export class Git {
 		return root ? {root, name: relative(root, full)} : undefined;
 	}
 
-	base(path: string): string | undefined {
+	async base(path: string): Promise<string | undefined> {
 		const place = this.locate(path);
 		if (!place) {
 			return undefined;
 		}
 		try {
-			return git(place.root, [
+			return await gitLater(place.root, [
 				"show",
 				`${this.reviewed?.commit ?? ""}:${place.name}`,
 			]);
@@ -173,23 +193,24 @@ export class Git {
 		});
 	}
 
-	branch(): string | undefined {
+	async branch(): Promise<string | undefined> {
 		const root = this.root();
 		if (!root) {
 			return undefined;
 		}
 		try {
-			return git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).trim();
+			return (await gitLater(root, ["symbolic-ref", "--short", "-q", "HEAD"]))
+				.trim();
 		} catch (_err) {
 			try {
-				return git(root, ["rev-parse", "--short", "HEAD"]).trim();
+				return (await gitLater(root, ["rev-parse", "--short", "HEAD"])).trim();
 			} catch (_err) {
 				return undefined;
 			}
 		}
 	}
 
-	status(): Map<string, string> {
+	async status(): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
 		const root = this.root();
 		if (!root) {
@@ -197,43 +218,49 @@ export class Git {
 		}
 		let text: string;
 		try {
-			text = git(root, [
+			const {reviewed} = this;
+			const listed = gitLater(root, [
 				"status",
 				"--porcelain=v1",
 				"-z",
 				"--untracked-files=all",
 			]);
-			if (this.reviewed) {
+			// Not waited for yet, and not to be thrown where no one is
+			// listening if the review's part fails first.
+			listed.catch(() => {});
+			if (reviewed) {
 				// The other branch may have moved since it was last looked at,
 				// by a push or a fetch, and where this one left it with it.
 				try {
-					this.reviewed.commit = git(root, [
-						"merge-base",
-						this.reviewed.name,
-						"HEAD",
-					]).trim();
+					reviewed.commit = (
+						await gitLater(root, ["merge-base", reviewed.name, "HEAD"])
+					).trim();
 				} catch (_err) {
 					// The branch is gone; the comparison stays where it was.
 				}
 				// Everything that differs from the base, committed or not,
 				// in the codes status uses for unstaged changes.
-				const changed = git(root, [
-					"diff",
-					"--name-status",
-					"--no-renames",
-					"-z",
-					this.reviewed.commit,
-				]).split("\0");
+				const changed = (
+					await gitLater(root, [
+						"diff",
+						"--name-status",
+						"--no-renames",
+						"-z",
+						reviewed.commit,
+					])
+				).split("\0");
 				for (let i = 0; i + 1 < changed.length; i += 2) {
 					out.set(
 						join(root, changed[i + 1]),
 						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
 					);
 				}
-				text = text
+				text = (await listed)
 					.split("\0")
 					.filter((entry) => entry.startsWith("??"))
 					.join("\0");
+			} else {
+				text = await listed;
 			}
 		} catch (_err) {
 			return out;

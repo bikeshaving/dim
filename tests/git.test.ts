@@ -52,15 +52,15 @@ function repo(): {dir: string; git: Git; run: (...args: string[]) => string} {
 	return {dir, git: new Git(() => dir), run};
 }
 
-test("Git reads the staged text, the branch and the status", () => {
+test("Git reads the staged text, the branch and the status", async () => {
 	const {dir, git} = repo();
 	try {
-		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
-		assert.equal(git.branch(), "main");
+		assert.equal(await git.base("a.txt"), "one\ntwo\nthree\n");
+		assert.equal(await git.branch(), "main");
 		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
 		writeFileSync(join(dir, "b.txt"), "new\n");
 		assert.deepEqual(
-			[...git.status()],
+			[...(await git.status())],
 			[[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]],
 		);
 		assert.match(
@@ -73,7 +73,7 @@ test("Git reads the staged text, the branch and the status", () => {
 	}
 });
 
-test("reviewing compares with where the branch left another, not with the index", () => {
+test("reviewing compares with where the branch left another, not with the index", async () => {
 	const {dir, git, run} = repo();
 	try {
 		run("checkout", "-q", "-b", "feature");
@@ -87,14 +87,14 @@ test("reviewing compares with where the branch left another, not with the index"
 		run("commit", "-q", "-m", "on main");
 		run("checkout", "-q", "feature");
 		writeFileSync(join(dir, "d.txt"), "untracked\n");
-		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
-		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
+		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
+		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
 
 		assert.equal(git.review(), "main");
 		assert.equal(git.reviewing(), "main");
-		assert.equal(git.base("a.txt"), "one\ntwo\nthree\n");
-		assert.equal(git.base("b.txt"), undefined);
-		assert.deepEqual([...git.status()].sort(), [
+		assert.equal(await git.base("a.txt"), "one\ntwo\nthree\n");
+		assert.equal(await git.base("b.txt"), undefined);
+		assert.deepEqual([...(await git.status())].sort(), [
 			[join(dir, "a.txt"), " M"],
 			[join(dir, "b.txt"), "??"],
 			[join(dir, "d.txt"), "??"],
@@ -109,10 +109,10 @@ test("reviewing compares with where the branch left another, not with the index"
 		run("commit", "-q", "--allow-empty", "-m", "third");
 		run("add", "d.txt");
 		run("commit", "-q", "-m", "fourth");
-		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
+		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
 		run("branch", "-f", "pushed", "HEAD");
-		assert.deepEqual([...git.status()], []);
-		assert.equal(git.base("d.txt"), "untracked\n");
+		assert.deepEqual([...(await git.status())], []);
+		assert.equal(await git.base("d.txt"), "untracked\n");
 		run("rm", "-q", "--cached", "d.txt");
 		run("commit", "-q", "-m", "fifth");
 		assert.equal(git.review("main"), "main");
@@ -120,19 +120,19 @@ test("reviewing compares with where the branch left another, not with the index"
 		// A review is this run's alone: Dim opened again isn't in one.
 		const later = new Git(() => dir);
 		assert.equal(later.reviewing(), undefined);
-		assert.equal(later.base("a.txt"), "one\n2\nthree\n");
+		assert.equal(await later.base("a.txt"), "one\n2\nthree\n");
 		assert.equal(git.reviewing(), "main");
 
 		git.stopReview();
 		assert.equal(git.reviewing(), undefined);
-		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
-		assert.deepEqual([...git.status()], [[join(dir, "d.txt"), "??"]]);
+		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
+		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 	}
 });
 
-test("staging one change leaves the others unstaged", () => {
+test("staging one change leaves the others unstaged", async () => {
 	const {dir, git, run} = repo();
 	try {
 		const base = ["one", "two", "three"];
@@ -143,7 +143,7 @@ test("staging one change leaves the others unstaged", () => {
 			git.stage("a.txt", (name) => hunkPatch(name, base, lines, second)),
 			undefined,
 		);
-		assert.equal(git.base("a.txt"), "one\n2\nthree\n");
+		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
 		assert.equal(
 			git.stage("a.txt", (name) =>
 				hunkPatch(name, ["one", "2", "three"], lines, first)),
@@ -599,5 +599,58 @@ test("every line of a new file is marked as added", () => {
 	assert.equal(Plugging.sign(editor, 1), "add");
 	// A file git doesn't call new, with nothing to compare it with, has none.
 	editor.open("b.ts");
+	assert.equal(Plugging.sign(editor, 0), undefined);
+});
+
+test("git that answers later holds nothing up, and is asked once at a time", async () => {
+	let asked = 0;
+	let answer: Array<() => void> = [];
+	const later = <T>(value: T): Promise<T> =>
+		new Promise((done) => answer.push(() => done(value)));
+	const settle = async (): Promise<void> => {
+		const waiting = answer;
+		answer = [];
+		for (const each of waiting) {
+			each();
+		}
+		await new Promise((done) => setTimeout(done, 0));
+	};
+	const git: Source = {
+		base: () => later("one\n"),
+		branch: () => later("main"),
+		status: () => {
+			asked++;
+			return later(new Map([["/p/a.ts", " M"]]));
+		},
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const host: Host = {
+		read: () => "one\ntwo\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		cwd: () => "/p",
+	};
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 23);
+	Plugging.plug(editor, {git: gitPlugin(git)});
+	// Opening files asks git, but not again while it's still answering.
+	editor.open("a.ts");
+	editor.feedKeys(":w<CR>:w<CR>");
+	assert.equal(asked, 1);
+	assert.equal(Plugging.pluginStatus(editor), "");
+	assert.equal(Plugging.sign(editor, 1), undefined);
+	// Its answer is taken when it comes, and it's asked the once more.
+	await settle();
+	assert.equal(asked, 2);
+	assert.equal(Plugging.pluginStatus(editor), "main");
+	await settle();
+	assert.equal(asked, 2);
+	// The file's text in git came later too, and the marks with it.
+	Plugging.sign(editor, 1);
+	await settle();
+	assert.equal(Plugging.sign(editor, 1), "add");
 	assert.equal(Plugging.sign(editor, 0), undefined);
 });

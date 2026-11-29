@@ -615,6 +615,9 @@ export function dimFor(editor: Editor, name: string): Dim {
 		},
 		redraw: () => {
 			editor.plugins.generation++;
+			// What a plugin has just learned may fold the text differently,
+			// as it would after a key.
+			Folding.settleFolds(editor);
 			editor.host.redraw?.();
 		},
 		data: (editor.plugins.data[name] ??= {}),
