@@ -294,7 +294,7 @@ Inside a git repository, the gutter marks lines that differ from what's
 staged, as you type: a green bar for added lines, a yellow one for changed
 lines, and a red line where lines were deleted. Green and red mean added and
 deleted wherever they show; nothing else is coloured with them but errors. `]c` and `[c` go to the next and
-previous change. The marks sit in the gutter, so they need line numbers on.
+previous change. A file git calls new has the green bar down every line. The marks sit in the gutter, so they need line numbers on.
 The branch shows on the line at the top of the pane.
 
 - `:diff` shows deleted lines in place, in red above where they were, and

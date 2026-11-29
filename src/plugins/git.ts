@@ -119,6 +119,8 @@ export function unchanged(hunks: Hunk[], count: number): Folded[] {
 }
 
 const UNITS = {s: 1000, m: 60_000, h: 3_600_000};
+// What a new file is compared with.
+const NOTHING: string[] = [];
 
 export function git(source: Source): Plugin {
 	return (dim) => {
@@ -188,7 +190,17 @@ export function git(source: Source): Plugin {
 
 		const diff = (buffer: Buffer): Diff => {
 			const data = notes(buffer);
-			const from = base(buffer);
+			// A file git says is new has nothing to be compared with, so
+			// every line of it is one that was added.
+			const code = buffer.path === undefined
+				? undefined
+				: state.status?.get(buffer.path);
+			const from =
+				base(buffer) ??
+				((state.since ?? "git") === "git" &&
+				(code === "??" || code?.includes("A"))
+					? NOTHING
+					: undefined);
 			const version = buffer.version;
 			if (data.diff?.version !== version || data.diff.base !== from) {
 				const hunks = from ? diffLines(from, buffer.lines as string[]) : [];

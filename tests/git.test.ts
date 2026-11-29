@@ -574,3 +574,30 @@ test("the log is an outline told from the branch in hand, with every other branc
 		rmSync(dir, {recursive: true, force: true});
 	}
 });
+
+test("every line of a new file is marked as added", () => {
+	const git: Source = {
+		base: () => undefined,
+		branch: () => "main",
+		status: () => new Map([["/p/a.ts", "??"]]),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const host: Host = {
+		read: (path) => (path.endsWith("a.ts") ? "one\ntwo\n" : "old\n"),
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		cwd: () => "/p",
+	};
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 23);
+	Plugging.plug(editor, {git: gitPlugin(git)});
+	editor.open("a.ts");
+	assert.equal(Plugging.sign(editor, 0), "add");
+	assert.equal(Plugging.sign(editor, 1), "add");
+	// A file git doesn't call new, with nothing to compare it with, has none.
+	editor.open("b.ts");
+	assert.equal(Plugging.sign(editor, 0), undefined);
+});
