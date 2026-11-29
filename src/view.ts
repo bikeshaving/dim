@@ -61,9 +61,9 @@ const STYLE = `
 	.nr.current { color: #d7af00; }
 	.status {
 		display: flex; white-space: pre; height: 1lh; overflow: hidden;
-		background-color: Highlight; color: HighlightText;
+		background-color: #303030; color: #9e9e9e;
 	}
-	.status.current { font-weight: bold; }
+	.status.current { font-weight: bold; color: CanvasText; }
 	.status .name { flex: 1; overflow: hidden; }
 	.status .ruler { width: 18ch; display: flex; }
 	.cmd { display: flex; white-space: pre; height: 1lh; overflow: hidden; }
@@ -197,6 +197,7 @@ const STYLE = `
 		.nr-add { color: #3f8f3f; }
 		.nr-change { color: #8f7a2f; }
 		.note-error { color: #d70000; }
+		.status { background-color: #e4e4e4; color: #6c6c6c; }
 		.note-warning { color: #875f00; }
 		.sign-add { color: #008700; }
 		.sign-change { color: #875f00; }
