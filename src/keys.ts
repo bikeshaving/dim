@@ -952,15 +952,8 @@ export const normal: Record<string, Key> = {
 		return {run: () => Commands.ex(editor, "q!")};
 	},
 
-	// With plugins binding keys after it, <C-g> says this as soon as it's
-	// typed, and here is only when none does.
 	"<C-g>"(editor) {
 		return {run: () => editor.fileInfo()};
-	},
-
-	// The first <C-g> has said it already.
-	"<C-g><C-g>"() {
-		return {run() {}};
 	},
 
 	"<C-a>"(editor, {key, n}) {

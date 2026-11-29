@@ -3,6 +3,11 @@
 //   :diff [git|saved|opened|5m|off]   show deleted lines in place, compared
 //                                     with what's staged or with the
 //                                     buffer as it was
+//   :diff fold                        fold away what hasn't changed, or
+//                                     show it again
+//   :stage                            stage the change the cursor is on
+//   :revert                           put it back as it was
+//   :blame                            who last changed this line
 //   :changes                          the changed files, in the tree
 //   :review [branch|off]              compare with where this branch left
 //                                     another, as a pull request does
@@ -13,10 +18,6 @@
 //   :git ...                          run git
 //
 //   ]c [c    the next and the last change
-//   <C-g>d   show or hide deleted lines     <C-g>s   the changed files
-//   <C-g>r   put a change back              <C-g>a   stage it
-//   <C-g>b   who last changed this line     <C-g>f   fold away what hasn't
-//                                                    changed, or show it
 import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
@@ -463,6 +464,15 @@ export function git(source: Source): Plugin {
 			commands: {
 				diff(arg) {
 					const unit = /^(\d+)([smh])$/.exec(arg);
+					if (arg === "fold") {
+						state.folded = !folded();
+						dim.say(
+							state.folded
+								? "What hasn't changed is folded away"
+								: "Every line shows again",
+						);
+						return;
+					}
 					if (arg === "off") {
 						state.shown = false;
 						state.since = "git";
@@ -479,7 +489,7 @@ export function git(source: Source): Plugin {
 							Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
 					} else {
 						dim.fail(
-							"Use :diff, :diff saved, :diff opened, :diff 5m, or :diff off",
+							"Use :diff, :diff saved, :diff opened, :diff 5m, :diff fold, or :diff off",
 						);
 						return;
 					}
@@ -495,6 +505,12 @@ export function git(source: Source): Plugin {
 				},
 
 				changes,
+
+				stage,
+
+				revert,
+
+				blame,
 
 				show,
 
@@ -555,24 +571,6 @@ export function git(source: Source): Plugin {
 						dim.fail(text);
 					}
 				},
-			},
-
-			keys: {
-				"<C-g>s": () => changes(),
-				"<C-g>b": blame,
-				"<C-g>d": () => {
-					state.shown = !shown();
-				},
-				"<C-g>f": () => {
-					state.folded = !folded();
-					dim.say(
-						state.folded
-							? "What hasn't changed is folded away"
-							: "Every line shows again",
-					);
-				},
-				"<C-g>r": revert,
-				"<C-g>a": stage,
 			},
 
 			motions: {

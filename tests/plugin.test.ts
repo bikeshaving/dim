@@ -705,10 +705,10 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 		[[7, 11, false], [18, 29, true]],
 	);
 
-	editor.feedKeys("<C-g>f");
+	editor.feedKeys(":diff fold<CR>");
 	assert.equal(editor.buffer.folds.hasClosed, false);
 	// Folding again shuts every stretch, the opened ones too.
-	editor.feedKeys("<C-g>f");
+	editor.feedKeys(":diff fold<CR>");
 	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
 	// A file the branch didn't change is read whole.

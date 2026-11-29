@@ -39,14 +39,6 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["t", "line to top"],
 		["b", "line to bottom"],
 	],
-	"<C-g>": [
-		["s", "changed files"],
-		["a", "stage this change"],
-		["r", "undo this change"],
-		["d", "show deleted lines"],
-		["f", "fold what hasn't changed"],
-		["b", "who changed this line"],
-	],
 	"[": [
 		["z", "start of fold"],
 		["d", "previous error"],

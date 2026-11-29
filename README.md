@@ -187,7 +187,7 @@ unless you type a capital.
 
 Every list of places shows in the tree, in the same way: the search
 results, references (`gr`), symbols (`gO`), errors (`g!`), open buffers
-(`gb`), and changed files (`<C-g>s`). Each line sits under its file, and each
+(`gb`), and changed files (`:changes`). Each line sits under its file, and each
 file under its folders, sorted so the best match is on top. The file you're
 editing stays in view.
 
@@ -289,23 +289,20 @@ deleted wherever they show; nothing else is coloured with them but errors. `]c` 
 previous change. The marks sit in the gutter, so they need line numbers on.
 The branch shows at the bottom right.
 
-`<C-g>` shows the file name and position, as in vim, and then takes one more
-key:
+- `:diff` shows deleted lines in place, in red above where they were, and
+  `:diff off` hides them again.
+- `:diff fold` folds away what hasn't changed, or shows it again.
+- `:stage` stages the change the cursor is on, alone.
+- `:revert` undoes it in the buffer (`u` brings it back).
+- `:blame` shows who last changed the line, and when.
+- `:changes` lists the changed files in the tree.
+- `:log` shows the log.
 
-- `d` shows deleted lines in place, in red above where they were, and hides
-  them again.
-- `f` folds away what hasn't changed, or shows it again.
-- `a` stages that change alone.
-- `r` undoes it in the buffer (`u` brings it back).
-- `b` shows who last changed the line, and when.
-- `s` lists the changed files in the tree.
-- `l` shows the log.
-
-`:diff` shows deleted lines in place too, and picks what the buffer is compared
+`:diff` also picks what the buffer is compared
 with: `:diff` for what's staged, `:diff saved` for the last save, `:diff
 opened` for the file as it was opened, and `:diff 5m` (or `30s`, `2h`) for
-the buffer that long ago. The gutter, `]c` and `<C-g>r` follow the same
-comparison, so `<C-g>r` on a change puts back what was there. `:diff off`
+the buffer that long ago. The gutter, `]c` and `:revert` follow the same
+comparison, so `:revert` on a change puts back what was there. `:diff off`
 goes back to gutter marks against what's staged.
 
 `:show [commit]` shows what a commit changed, read as a review is. First is
@@ -326,13 +323,13 @@ while it's on, and `:review off` ends it. A review lasts until then or until Dim
 closes: opening Dim never starts one.
 
 In a review, deleted lines show in place without `:diff` being asked for
-(`<C-g>d` hides them), and a changed file opens with what hasn't changed folded away,
+(`:diff off` hides them), and a changed file opens with what hasn't changed folded away,
 three lines left on each side of every change, as a pull request's page
 shows it. A tinted bar stands for each hidden stretch, with how many lines
 it hides and the class and function the next change is in, like
 `⋯ 83 lines  class Folds › closedAt(line: number)`. The rest is still
 there: Enter, `zo` or `l` on a bar opens it, `zR` opens them all, and the language
-server reads the whole file either way. `<C-g>f` shows
+server reads the whole file either way. `:diff fold` shows
 every line, or folds them again, in a review or out of one. A file the
 branch didn't change is shown whole.
 
@@ -446,7 +443,7 @@ red. Click or drag it to move.
 
 ## Key hints
 
-Stop halfway through a command like `g`, `z`, `[`, `]`, `<C-w>`, or `<C-g>`,
+Stop halfway through a command like `g`, `z`, `[`, `]`, or `<C-w>`,
 and after a moment a box lists what can come next.
 
 ## Wrapping
@@ -682,7 +679,7 @@ That is all a plugin can add:
 
 - `commands`: ex commands by name. One can be `async`. A plugin can't take
   the name of a command Dim has.
-- `keys`: normal-mode keys, written as in a mapping, such as `"<C-g>d"`.
+- `keys`: normal-mode keys, written as in a mapping, such as `"<Space>d"`.
   They're tried before Dim's own, and one that changes the text repeats
   with `.`. One that returns `false` leaves the key to Dim.
 - `motions`: keys that move the cursor, alone or after an operator. Each is

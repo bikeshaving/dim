@@ -2574,14 +2574,6 @@ export class Editor {
 			parsed = this.parseNormal(new KeyReader(this.keys.pending));
 		} catch (error) {
 			if (error === INCOMPLETE) {
-				// <C-g> says where the cursor is, as in vim, while it waits
-				// for what follows.
-				if (
-					key === "<C-g>" && this.keys.pending.every((typed) =>
-						typed === key || /^\d$/.test(typed))
-				) {
-					this.fileInfo();
-				}
 				return;
 			}
 			this.keys.pending = [];

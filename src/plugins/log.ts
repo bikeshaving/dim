@@ -7,7 +7,6 @@
 //                 the page for each line of history:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
-//   <C-g>l   the log
 //   <CR>     on a commit, :show it; on a heading, opens or shuts it
 //   h        shuts the heading the cursor is under
 //   ]] [[    the next heading and the last
@@ -641,7 +640,6 @@ export function log(source: Source): Plugin {
 			commands: {log: show},
 
 			keys: {
-				"<C-g>l": () => show(""),
 				"]]": () => heading(true),
 				"[[": () => heading(false),
 				// Anywhere else the key is Dim's own.
