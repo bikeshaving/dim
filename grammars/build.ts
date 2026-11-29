@@ -96,7 +96,12 @@ for (const [name, source] of Object.entries(sources)) {
 		}
 		run("git", ["checkout", "--quiet", source.version], root);
 	}
-	const dir = existsSync(root) ? grammarDir(root, name) : undefined;
+	let dir = existsSync(root) ? grammarDir(root, name) : undefined;
+	// Some keep only the grammar, and leave its parser to be made.
+	if (!dir && existsSync(join(root, "grammar.js"))) {
+		run(cli, ["generate"], root);
+		dir = grammarDir(root, name);
+	}
 	const wasm = join(work, `${name}.wasm`);
 	if (!dir || !run(cli, ["build", "--wasm", "-o", wasm, dir])) {
 		console.log(`${name}: failed`);

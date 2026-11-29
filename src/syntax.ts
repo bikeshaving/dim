@@ -102,6 +102,112 @@ const GRAMMARS: Record<string, string> = {
 	dtd: "dtd",
 	gitignore: "gitignore",
 	gitattributes: "gitattributes",
+	astro: "astro",
+	gleam: "gleam",
+	odin: "odin",
+	nim: "nim",
+	crystal: "crystal",
+	d: "d",
+	fortran: "fortran",
+	ada: "ada",
+	pascal: "pascal",
+	asm: "asm",
+	verilog: "verilog",
+	vhdl: "vhdl",
+	glsl: "glsl",
+	wgsl: "wgsl",
+	hlsl: "hlsl",
+	matlab: "matlab",
+	tex: "latex",
+	bib: "bibtex",
+	typst: "typst",
+	rst: "rst",
+	vim: "vim",
+	awk: "awk",
+	jq: "jq",
+	tcl: "tcl",
+	racket: "racket",
+	scheme: "scheme",
+	fennel: "fennel",
+	janet: "janet_simple",
+	elisp: "elisp",
+	purescript: "purescript",
+	rescript: "rescript",
+	haxe: "haxe",
+	twig: "twig",
+	jinja: "jinja",
+	liquid: "liquid",
+	handlebars: "glimmer",
+	pug: "pug",
+	json5: "json5",
+	kdl: "kdl",
+	ron: "ron",
+	nu: "nu",
+	just: "just",
+	meson: "meson",
+	ninja: "ninja",
+	bzl: "starlark",
+	gomod: "gomod",
+	gotmpl: "gotmpl",
+	gitrebase: "git_rebase",
+	sshconfig: "ssh_config",
+	http: "http",
+	thrift: "thrift",
+	bicep: "bicep",
+	puppet: "puppet",
+	tla: "tlaplus",
+	wat: "wat",
+	llvm: "llvm",
+	gdscript: "gdscript",
+	luau: "luau",
+	rego: "rego",
+	cue: "cue",
+	jsonnet: "jsonnet",
+	dot: "dot",
+	mermaid: "mermaid",
+	heex: "heex",
+	eelixir: "eex",
+	templ: "templ",
+	blade: "blade",
+	csv: "csv",
+	hack: "hack",
+	requirements: "requirements",
+	capnp: "capnp",
+	slint: "slint",
+	qml: "qmljs",
+	typespec: "typespec",
+	pkl: "pkl",
+	nickel: "nickel",
+	org: "org",
+	agda: "agda",
+	sml: "sml",
+	vala: "vala",
+	cairo: "cairo",
+	move: "move",
+	v: "v",
+	roc: "roc",
+	less: "less",
+	sass: "sass",
+	haml: "haml",
+	razor: "razor",
+	smali: "smali",
+	po: "po",
+	ledger: "ledger",
+	beancount: "beancount",
+	gn: "gn",
+	bitbake: "bitbake",
+	kconfig: "kconfig",
+	dts: "devicetree",
+	ld: "linkerscript",
+	udevrules: "udev",
+	hyprlang: "hyprlang",
+	squirrel: "squirrel",
+	pony: "pony",
+	uxntal: "uxntal",
+	yuck: "yuck",
+	firrtl: "firrtl",
+	func: "func",
+	tmux: "tmux",
 };
 
 const GRAMMAR_DIR = fileURLToPath(new URL("../grammars/", import.meta.url));
@@ -249,6 +355,186 @@ const EXTENSIONS: Record<string, string> = {
 	m: "objc",
 	mm: "objc",
 	dtd: "dtd",
+	astro: "astro",
+	gleam: "gleam",
+	odin: "odin",
+	nim: "nim",
+	nims: "nim",
+	nimble: "nim",
+	cr: "crystal",
+	d: "d",
+	di: "d",
+	f90: "fortran",
+	f95: "fortran",
+	f03: "fortran",
+	f08: "fortran",
+	f: "fortran",
+	for: "fortran",
+	adb: "ada",
+	ads: "ada",
+	pas: "pascal",
+	dpr: "pascal",
+	lpr: "pascal",
+	s: "asm",
+	asm: "asm",
+	v: "verilog",
+	sv: "verilog",
+	svh: "verilog",
+	vh: "verilog",
+	vhd: "vhdl",
+	vhdl: "vhdl",
+	glsl: "glsl",
+	vert: "glsl",
+	frag: "glsl",
+	geom: "glsl",
+	comp: "glsl",
+	wgsl: "wgsl",
+	hlsl: "hlsl",
+	fx: "hlsl",
+	tex: "tex",
+	sty: "tex",
+	cls: "tex",
+	bib: "bib",
+	typ: "typst",
+	rst: "rst",
+	vim: "vim",
+	awk: "awk",
+	jq: "jq",
+	tcl: "tcl",
+	rkt: "racket",
+	scm: "scheme",
+	ss: "scheme",
+	sld: "scheme",
+	fnl: "fennel",
+	janet: "janet",
+	el: "elisp",
+	purs: "purescript",
+	res: "rescript",
+	resi: "rescript",
+	hx: "haxe",
+	twig: "twig",
+	jinja: "jinja",
+	jinja2: "jinja",
+	j2: "jinja",
+	liquid: "liquid",
+	hbs: "handlebars",
+	handlebars: "handlebars",
+	pug: "pug",
+	jade: "pug",
+	json5: "json5",
+	kdl: "kdl",
+	ron: "ron",
+	nu: "nu",
+	just: "just",
+	ninja: "ninja",
+	bzl: "bzl",
+	star: "bzl",
+	bazel: "bzl",
+	tmpl: "gotmpl",
+	gotmpl: "gotmpl",
+	http: "http",
+	rest: "http",
+	thrift: "thrift",
+	bicep: "bicep",
+	pp: "puppet",
+	tla: "tla",
+	wat: "wat",
+	wast: "wat",
+	ll: "llvm",
+	gd: "gdscript",
+	luau: "luau",
+	rego: "rego",
+	cue: "cue",
+	jsonnet: "jsonnet",
+	libsonnet: "jsonnet",
+	dot: "dot",
+	gv: "dot",
+	mmd: "mermaid",
+	mermaid: "mermaid",
+	heex: "heex",
+	eex: "eelixir",
+	templ: "templ",
+	csv: "csv",
+	hack: "hack",
+	hck: "hack",
+	capnp: "capnp",
+	slint: "slint",
+	qml: "qml",
+	tsp: "typespec",
+	pkl: "pkl",
+	ncl: "nickel",
+	org: "org",
+	agda: "agda",
+	sml: "sml",
+	sig: "sml",
+	vala: "vala",
+	vapi: "vala",
+	cairo: "cairo",
+	move: "move",
+	vv: "v",
+	vsh: "v",
+	roc: "roc",
+	less: "less",
+	sass: "sass",
+	haml: "haml",
+	razor: "razor",
+	cshtml: "razor",
+	smali: "smali",
+	po: "po",
+	pot: "po",
+	ledger: "ledger",
+	journal: "ledger",
+	beancount: "beancount",
+	bean: "beancount",
+	gn: "gn",
+	gni: "gn",
+	bb: "bitbake",
+	bbappend: "bitbake",
+	bbclass: "bitbake",
+	dts: "dts",
+	dtsi: "dts",
+	ld: "ld",
+	lds: "ld",
+	rules: "udevrules",
+	nut: "squirrel",
+	pony: "pony",
+	tal: "uxntal",
+	yuck: "yuck",
+	fir: "firrtl",
+	fc: "func",
+	ino: "cpp",
+	cu: "cpp",
+	cuh: "cpp",
+	hxx: "cpp",
+	tpp: "cpp",
+	mdx: "markdown",
+	xhtml: "html",
+	ejs: "eruby",
+	tfvars: "terraform",
+	podspec: "ruby",
+	rbi: "ruby",
+	jbuilder: "ruby",
+	ipynb: "json",
+	webmanifest: "json",
+	geojson: "json",
+	xsd: "xml",
+	xsl: "xml",
+	xslt: "xml",
+	csproj: "xml",
+	xaml: "xml",
+	rss: "xml",
+	atom: "xml",
+	pyw: "python",
+	ksh: "sh",
+	psm1: "ps1",
+	psd1: "ps1",
+	sbt: "scala",
+	phtml: "php",
+	zon: "zig",
+	service: "dosini",
+	timer: "dosini",
+	socket: "dosini",
+	desktop: "dosini",
 };
 
 // Files known by their whole name.
@@ -273,6 +559,38 @@ const NAMES: Record<string, string> = {
 	".gitconfig": "dosini",
 	".editorconfig": "dosini",
 	".npmrc": "dosini",
+	".vimrc": "vim",
+	vimrc: "vim",
+	".emacs": "elisp",
+	justfile: "just",
+	".justfile": "just",
+	"meson.build": "meson",
+	"meson_options.txt": "meson",
+	"meson.options": "meson",
+	build: "bzl",
+	"build.bazel": "bzl",
+	workspace: "bzl",
+	"workspace.bazel": "bzl",
+	"module.bazel": "bzl",
+	tiltfile: "bzl",
+	"go.mod": "gomod",
+	"git-rebase-todo": "gitrebase",
+	ssh_config: "sshconfig",
+	sshd_config: "sshconfig",
+	"requirements.txt": "requirements",
+	kconfig: "kconfig",
+	"hyprland.conf": "hyprlang",
+	".tmux.conf": "tmux",
+	"tmux.conf": "tmux",
+	podfile: "ruby",
+	fastfile: "ruby",
+	brewfile: "ruby",
+	vagrantfile: "ruby",
+	".zshenv": "sh",
+	".bash_aliases": "sh",
+	".env": "sh",
+	".clang-format": "yaml",
+	".clang-tidy": "yaml",
 };
 
 const SHEBANGS: Array<[RegExp, string]> = [
@@ -292,6 +610,9 @@ export function detectFiletype(
 	const base = (filename ?? "").match(/[^/\\]+$/)?.[0].toLowerCase();
 	if (base && NAMES[base]) {
 		return NAMES[base];
+	}
+	if (base?.endsWith(".blade.php")) {
+		return "blade";
 	}
 	const extension = (base ?? "").match(/\.([^.]+)$/)?.[1];
 	if (extension && EXTENSIONS[extension]) {
@@ -347,6 +668,19 @@ const FENCE_NAMES: Record<string, string> = {
 	hcl: "terraform",
 	powershell: "ps1",
 	ex: "elixir",
+	latex: "tex",
+	bibtex: "bib",
+	starlark: "bzl",
+	bazel: "bzl",
+	hbs: "handlebars",
+	"emacs-lisp": "elisp",
+	systemverilog: "verilog",
+	tlaplus: "tla",
+	graphviz: "dot",
+	qmljs: "qml",
+	nushell: "nu",
+	assembly: "asm",
+	nasm: "asm",
 };
 
 // The text a parser reads, kept as the buffer's lines.
@@ -455,7 +789,7 @@ const WORD = /^[A-Za-z_]+$/;
 const VALUES = /^(true|false|null|nil|none|undefined|nullptr)$/i;
 const DEFINES = /^(function|method|generator_function|func|constructor|singleton_method|sub|proc)(_\w+)?_(definition|declaration|item|signature|statement)$|^(function|method|function_signature|method_signature|abstract_method_signature|function_signature_item|local_function|function_definition_statement)$/;
 const NAMES_TYPE = /^(class|struct|enum|interface|trait|union|type_alias|object|record|module|namespace|protocol|impl|mod)(_\w+)?_(declaration|definition|item|specifier|statement)$|^(class|module|type_spec|type_alias_declaration|struct_item|enum_item|trait_item)$/;
-const LITERAL = /^(number|integer|float|int|decimal|hex|octal|binary|imaginary|rational|complex|boolean|bool|nil|null|none|date|time|local_date|local_time|offset_date_time|local_date_time|unit|color)(_literal|_value|_scalar)?$|^[a-z_]+_literal$|^(simple_|bare_)?symbol$|^keyword_literal$/;
+const LITERAL = /^(number|integer|float|int|decimal|hex|octal|binary|imaginary|rational|complex|boolean|bool|nil|null|none|date|time|local_date|local_time|offset_date_time|local_date_time|unit|color)(_literal|_value|_scalar)?$|^[a-z_]+_literal$|^(simple_|bare_)symbol$|^keyword_literal$/;
 const STRINGY = /string|^heredoc_(body|content)$|quoted?_scalar$|^block_scalar$|^(quoted_)?attribute_value$|^AttValue$|^(char|character|rune)(_literal)?$|^raw_text_literal$|^code_span$|^(indented|fenced)_code_block$|^quoted_(key|content|argument)$|^(str|char|regex)_lit$/;
 const NOT_STRING = /^string_scalar$|_type$|^string_array$|_start$|_end$|_delimiter$/;
 const CODE_INSIDE = /interpolation|^template_substitution$|^command_substitution$|^format_expression$|^embedded/;
@@ -571,12 +905,16 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group |
 		// A word is a keyword, unless it is all there is to a node that has
 		// a group of its own: the int of a type, the NULL of a null.
 		if (WORD.test(type)) {
-			return parent in TYPES
+			return Object.hasOwn(TYPES, parent)
 				? undefined
 				: VALUES.test(type) ? "constant" : "statement";
 		}
 		if (/^#\w+$/.test(type)) {
 			return "preproc";
+		}
+		// A command in TeX.
+		if (/^\\[A-Za-z]+$/.test(type)) {
+			return "statement";
 		}
 		if (/^@[\w-]+$/.test(type)) {
 			return "statement";
@@ -592,9 +930,24 @@ function groupOf({type, named, field, parent, leaf}: Seen): Group |
 	if (/comment/i.test(type)) {
 		return "comment";
 	}
-	const known = TYPES[type];
-	if (known) {
-		return known;
+	// Not what a plain object has of its own, like a node called constructor.
+	if (Object.hasOwn(TYPES, type)) {
+		return TYPES[type];
+	}
+	// Pascal names each keyword's node after it: kBegin, kEnd.
+	if (leaf && /^k[A-Z][a-z]+$/.test(type)) {
+		return /^k(Assign|Add|Sub|Mul|Div|Fdiv|Eq|Neq|Lt|Gt|Lte|Gte|Dot|At|Hat)$/.test(
+			type,
+		)
+			? undefined
+			: "statement";
+	}
+	if (/^literal(String|Number)$/.test(type)) {
+		return type === "literalString" ? "string" : "constant";
+	}
+	// The word a line of tmux's configuration starts with.
+	if (leaf && type === "command") {
+		return "statement";
 	}
 	if (type.startsWith("keyword_")) {
 		return "statement";
@@ -1179,7 +1532,21 @@ export class Syntax {
 					const field = cursor.currentFieldName;
 					const inside =
 						!WHOLE.has(type) && cursor.gotoFirstChildForIndex(first);
-					const group = groupOf({type, named, field, parent, leaf: !inside});
+					let group = groupOf({type, named, field, parent, leaf: !inside});
+					// A node with a name that is the word it holds is a keyword,
+					// where a grammar gives its keywords nodes of their own.
+					if (
+						group === undefined &&
+						named &&
+						!inside &&
+						start.row === end.row &&
+						end.column - start.column === type.length &&
+						WORD.test(type) &&
+						this.input.lines[start.row]
+							.slice(start.column, end.column).toLowerCase() === type
+					) {
+						group = "statement";
+					}
 					if (group !== undefined && group !== false) {
 						fill(start, end, group ?? undefined);
 					}

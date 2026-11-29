@@ -122,13 +122,15 @@ command, or a whole insert) compose into one undo step.
   paste.
 - The mouse works like vim's `mouse=a`: click to move, drag to select, and
   double-click or triple-click to select a word or a line.
-- Syntax highlighting for some sixty languages, found by file name,
+- Syntax highlighting for some hundred and seventy languages, found by file name,
   extension or `#!` line: JavaScript, TypeScript, JSX, CSS, SCSS, HTML,
   Vue, Svelte, JSON, Markdown, Python, Rust, Go, C, C++, C#, Java, Kotlin,
   Scala, Swift, Dart, Ruby, PHP, Perl, Lua, shell, fish, PowerShell,
   Elixir, Erlang, Haskell, OCaml, F#, Elm, Clojure, Lisp, Julia, R, Zig,
   Nix, SQL, GraphQL, YAML, TOML, XML, INI, Makefiles, CMake, Dockerfiles,
-  Terraform, patches and more. One small set of rules colours them all,
+  Terraform, patches, and a hundred more, from Ada, Astro, Crystal, D,
+  Fortran, Gleam, LaTeX, Nim, Odin, Pascal, Typst and Verilog to Bazel,
+  Just, KDL, Jinja and Handlebars. One small set of rules colours them all,
   by what each piece of the code is: keywords are bold, and comments,
   strings, types, and the names of functions where they are defined have
   a colour each, taken from Neovim's default scheme. Scripts and styles in HTML, and fenced code

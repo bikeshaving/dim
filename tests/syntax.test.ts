@@ -265,7 +265,7 @@ test("a Python template string doesn't throw off what follows it", () => {
 });
 
 test("every filetype has a grammar that loads and reads text", () => {
-	assert.ok(FILETYPES.length >= 60, String(FILETYPES.length));
+	assert.ok(FILETYPES.length >= 165, String(FILETYPES.length));
 	for (const filetype of FILETYPES) {
 		const syntax = new Syntax();
 		syntax.setFiletype(filetype);
@@ -361,4 +361,33 @@ test("highlights by what a node is, whatever the language", () => {
 		doc.includes("2:\"hi\"=string") && doc.includes("2:# c=comment"),
 		JSON.stringify(doc),
 	);
+});
+
+test("languages with keywords as nodes of their own are highlighted", () => {
+	const pascal = groups("pascal", ["begin", "  x := 'hi';", "end."]);
+	assert.ok(pascal.includes("0:begin=statement"));
+	assert.ok(pascal.includes("1:'hi'=string"));
+	assert.ok(!pascal.includes("1::==statement"));
+	const d = groups("d", ["import std.stdio;", "void main() {}"]);
+	assert.ok(d.includes("0:import=statement"));
+	const tex = groups("tex", ["\\section{Hi} % note"]);
+	assert.ok(tex.includes("0:\\section=statement"));
+	assert.ok(tex.includes("0:% note=comment"));
+	// A name in a Lisp isn't a constant.
+	const scheme = groups("scheme", ["(define x 12)"]);
+	assert.deepEqual(scheme, ["0:12=constant"]);
+	// A node called constructor has no group of Object's.
+	assert.ok(
+		groups("haskell", ["data T = A | B"]).every((each) =>
+			!each.includes("native code")),
+	);
+});
+
+test("new kinds of file are known", () => {
+	assert.equal(detectFiletype("a.gleam", ""), "gleam");
+	assert.equal(detectFiletype("paper.tex", ""), "tex");
+	assert.equal(detectFiletype("BUILD.bazel", ""), "bzl");
+	assert.equal(detectFiletype("justfile", ""), "just");
+	assert.equal(detectFiletype("view.blade.php", ""), "blade");
+	assert.equal(detectFiletype("sketch.ino", ""), "cpp");
 });
