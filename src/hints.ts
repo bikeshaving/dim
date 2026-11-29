@@ -46,7 +46,6 @@ export const HINTS: Record<string, Array<[string, string]>> = {
 		["d", "show deleted lines"],
 		["f", "fold what hasn't changed"],
 		["b", "who changed this line"],
-		["<C-g>", "file info"],
 	],
 	"[": [
 		["z", "start of fold"],

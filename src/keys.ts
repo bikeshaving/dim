@@ -952,20 +952,9 @@ export const normal: Record<string, Key> = {
 		return {run: () => Commands.ex(editor, "q!")};
 	},
 
-	"<C-g><C-g>"(editor) {
-		return {
-			run: () => {
-				const name = editor.buffer.filename ?? "[No Name]";
-				const percent = Math.floor(
-					((editor.window.cursor.line + 1) * 100) / editor.buffer.lines.length,
-				);
-				editor.info(
-					`"${name}"${editor.buffer.modified ? " [Modified]" : ""} ${editor.buffer.lines.length} line${
-						editor.buffer.lines.length === 1 ? "" : "s"
-					} --${percent}%--`,
-				);
-			},
-		};
+	// The first <C-g> has said it already.
+	"<C-g><C-g>"() {
+		return {run() {}};
 	},
 
 	"<C-a>"(editor, {key, n}) {

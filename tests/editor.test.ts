@@ -1680,3 +1680,8 @@ test("a command typed from visual mode keeps its selection showing until it runs
 	dim.feedKeys(":");
 	assert.equal(Visual.shownSelection(dim), undefined);
 });
+
+test("<C-g> says where the cursor is without a second key", () => {
+	const editor = edit("one\ntwo", "j<C-g>");
+	assert.equal(editor.ui.message?.text, '"[No Name]" 2 lines --100%--');
+});

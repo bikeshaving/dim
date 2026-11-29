@@ -289,7 +289,8 @@ deleted wherever they show; nothing else is coloured with them but errors. `]c` 
 previous change. The marks sit in the gutter, so they need line numbers on.
 The branch shows at the bottom right.
 
-`<C-g>` then:
+`<C-g>` shows the file name and position, as in vim, and then takes one more
+key:
 
 - `d` shows deleted lines in place, in red above where they were, and hides
   them again.
@@ -299,7 +300,6 @@ The branch shows at the bottom right.
 - `b` shows who last changed the line, and when.
 - `s` lists the changed files in the tree.
 - `l` shows the log.
-- `<C-g>` shows the file name and position, which `<C-g>` alone does in vim.
 
 `:diff` shows deleted lines in place too, and picks what the buffer is compared
 with: `:diff` for what's staged, `:diff saved` for the last save, `:diff

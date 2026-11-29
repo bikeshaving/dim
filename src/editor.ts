@@ -2542,6 +2542,18 @@ export class Editor {
 		return buffer;
 	}
 
+	fileInfo(): void {
+		const {lines, filename, modified} = this.buffer;
+		const percent = Math.floor(
+			((this.window.cursor.line + 1) * 100) / lines.length,
+		);
+		this.info(
+			`"${filename ?? "[No Name]"}"${modified ? " [Modified]" : ""} ${lines.length} line${
+				lines.length === 1 ? "" : "s"
+			} --${percent}%--`,
+		);
+	}
+
 	normalKey(key: string): void {
 		if (key === "<Esc>" || key === "<C-c>") {
 			if (this.keys.pending.length === 0 && key === "<C-c>") {
@@ -2562,6 +2574,14 @@ export class Editor {
 			parsed = this.parseNormal(new KeyReader(this.keys.pending));
 		} catch (error) {
 			if (error === INCOMPLETE) {
+				// <C-g> says where the cursor is, as in vim, while it waits
+				// for what follows.
+				if (
+					key === "<C-g>" && this.keys.pending.every((typed) =>
+						typed === key || /^\d$/.test(typed))
+				) {
+					this.fileInfo();
+				}
 				return;
 			}
 			this.keys.pending = [];
