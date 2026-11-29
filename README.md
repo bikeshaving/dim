@@ -162,10 +162,11 @@ you're in comes last.
 
 In the search box, `<C-n>` and `<C-p>` or the arrows move between files,
 Enter opens one, `<C-v>` opens it beside your file, and `<C-x>` below.
-`<Tab>` moves into the results, where the tree's own keys work, and `/` or
-`<Tab>` goes back to the box. `<C-l>` goes to your file and keeps the search, and
-`<C-w>h` comes back. Esc puts the tree back as it was, and closes it if the
-search opened it. After you open a file, the tree shows it in place.
+Esc or `<Tab>` leaves the box for the results, as Esc leaves insert mode:
+what was found stays, the tree's own keys move through it, and `/` goes back
+to the box. A second Esc puts the tree back as it was, and closes it if the
+search opened it. `<C-l>` goes to your file and keeps the search, and
+`<C-w>h` comes back. After you open a file, the tree shows it in place.
 
 `:deps [file]` shows what a JavaScript or TypeScript file imports, and
 `:dependents [file]` shows the files that import it; with no file, they ask

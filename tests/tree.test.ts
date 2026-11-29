@@ -255,16 +255,28 @@ test("recent files come first, and the file you're in comes last", () => {
 	]);
 });
 
-test("Esc leaves the search, and closes the tree when the search opened it", () => {
+test("Esc leaves the box with what was found, and a second puts the tree back", () => {
 	const editor = new Editor(host());
 	editor.open("README.md");
-	editor.feedKeys("<C-p>dd<Esc>");
+	editor.feedKeys("<C-p>ts<Esc>");
+	// What was found stays, and the tree's own keys move through it.
+	assert.equal(editor.sidebar.open, true);
+	assert.equal(editor.sidebar.tree!.typing, false);
+	assert.equal(editor.sidebar.tree!.finder?.query, "ts");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "main.ts");
+	editor.feedKeys("jj");
+	assert.equal(editor.sidebar.tree!.selected()?.name, "a.ts");
+	// The second closes the tree, since the search opened it.
+	editor.feedKeys("<Esc>");
 	assert.equal(editor.sidebar.open, false);
 	assert.deepEqual(editor.buffer.lines, ["# Hi"]);
-	editor.feedKeys(":tree<CR>/main<Esc>");
+	editor.feedKeys(":tree<CR>/main<Esc><Esc>");
 	assert.equal(editor.sidebar.open, true);
 	assert.equal(editor.sidebar.tree!.finder, undefined);
 	assert.deepEqual(labels(editor), ["src/", "package.json", "README.md"]);
+	// With nothing typed there's nothing to keep.
+	editor.feedKeys("/<Esc>");
+	assert.equal(editor.sidebar.tree!.finder, undefined);
 });
 
 test("Tab goes from the search into the tree, where tree keys work, and / goes back", () => {

@@ -474,6 +474,12 @@ export class FileTree {
 			case "<Esc>":
 			case "<C-c>":
 			case "<C-g>":
+				// As it leaves insert mode in a file: what was found stays, for
+				// the tree's own keys, and a second Esc puts the tree back.
+				if (parseField(this.field).arg.trim()) {
+					this.typing = false;
+					break;
+				}
 				this.stopFind();
 				return {type: "stop-find"};
 			case "<CR>":
