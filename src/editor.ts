@@ -1682,7 +1682,7 @@ export class Editor {
 		}
 		this.buffer.lines = content.split("\n");
 		this.buffer.version = ++this.versionCounter;
-		this.buffer.revisionCounter = nextRevision();
+		this.touch();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
 		this.buffer.lastFoldLevel = OPEN_ALL_LEVEL;
 		Folding.dropFolds(this.buffer);
@@ -2148,11 +2148,22 @@ export class Editor {
 		}
 	}
 
+	// The text is about to change. What's kept by its revision goes stale,
+	// and the language server is told, whichever buffer it is and whether
+	// or not it's showing.
+	touch(): void {
+		const {buffer} = this;
+		buffer.revisionCounter = nextRevision();
+		if (buffer.filename !== undefined) {
+			this.host.textChanged?.(buffer.filename, () => buffer.lines.join("\n"));
+		}
+	}
+
 	change(): void {
 		if (this.fixed && !this.plugins.writing) {
 			throw FIXED;
 		}
-		this.buffer.revisionCounter = nextRevision();
+		this.touch();
 		if (!this.buffer.stepBase) {
 			this.buffer.stepBase = this.buffer.lines.slice();
 			this.buffer.stepCursor = {...this.window.cursor};
@@ -2269,7 +2280,7 @@ export class Editor {
 	}
 
 	applyEdit(edit: Edit): void {
-		this.buffer.revisionCounter = nextRevision();
+		this.touch();
 		const before = this.buffer.lines;
 		this.buffer.lines = edit.apply(this.buffer.lines.join("\n")).split("\n");
 		this.buffer.moveMarks(edit, before);

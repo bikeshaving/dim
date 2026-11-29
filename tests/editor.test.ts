@@ -1796,3 +1796,25 @@ test(":cdo runs a command at each place of a list, and :cfdo in each file", () =
 	assert.equal(whole.host.files.get("b.ts"), "X\nbar\n");
 	assert.match(edit("a", ":cdo d<CR>").ui.message?.text ?? "", /E42/);
 });
+
+test("the language server hears of a change to any buffer, each with its own text", () => {
+	const host = fakeHost({"a.ts": "one\n", "b.ts": "two\n"});
+	const told = new Map<string, () => string>();
+	host.textChanged = (path, text) => told.set(path, text);
+	const editor = new Editor(host);
+	editor.options.hidden = true;
+	editor.open("a.ts");
+	told.clear();
+	// A change, then another file before the first could be sent.
+	editor.feedKeys("x:e b.ts<CR>x");
+	assert.equal(told.get("a.ts")?.(), "ne");
+	assert.equal(told.get("b.ts")?.(), "wo");
+	// Buffers that aren't showing change too.
+	told.clear();
+	editor.feedKeys(":bufdo normal Ax<CR>:b a.ts<CR>");
+	assert.equal(told.get("a.ts")?.(), "nex");
+	assert.equal(told.get("b.ts")?.(), "wox");
+	told.clear();
+	editor.feedKeys("u");
+	assert.equal(told.get("a.ts")?.(), "ne");
+});

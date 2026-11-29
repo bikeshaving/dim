@@ -809,11 +809,13 @@ export class Lsp {
 	clients: Client[];
 	servers: Record<string, Server>;
 	serverFor: (path: string) => Server | undefined;
-	updateTimer: ReturnType<typeof setTimeout> | undefined;
+	// A file's changed text waiting to be sent, by its path.
+	updateTimers: Map<string, ReturnType<typeof setTimeout>>;
 	onDiagnostics: (path: string, items: Diagnostic[]) => void;
 
 	constructor(servers: Record<string, Server> = SERVERS) {
 		this.clients = [];
+		this.updateTimers = new Map<string, ReturnType<typeof setTimeout>>();
 		this.onDiagnostics = () => {};
 		this.servers = servers;
 		this.serverFor = (path) => this.servers[extname(path).toLowerCase()];
@@ -1013,19 +1015,23 @@ export class Lsp {
 	}
 
 	update(file: string, text: () => string): void {
-		clearTimeout(this.updateTimer);
+		// Each file waits on its own, so that a change to one isn't lost to
+		// a change to another.
+		const path = resolve(file);
+		clearTimeout(this.updateTimers.get(path));
 		if (!this.clients.length) {
 			return;
 		}
-		this.updateTimer = setTimeout(() => {
-			const path = resolve(file);
+		const timer = setTimeout(() => {
+			this.updateTimers.delete(path);
 			const server = this.serverFor(path);
 			if (server) {
 				this.clientFor(path, server)
 					.update(path, server.languageId(extname(path).toLowerCase()), text());
 			}
 		}, UPDATE_DELAY);
-		this.updateTimer.unref();
+		timer.unref();
+		this.updateTimers.set(path, timer);
 	}
 
 	ask(

@@ -469,6 +469,7 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
+	fillFields(lsp, new Lsp());
 	pluginErrors.push(...Plugging.plug(editor, plugins));
 	editor.ui.message = pluginErrors[0]
 		? {text: pluginErrors[0], error: true}

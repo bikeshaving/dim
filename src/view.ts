@@ -2306,25 +2306,6 @@ export function mountView(
 		setStyle(popupBox, "top", `${top}lh`);
 	}
 
-	let sentRevision = editor.buffer.revisionCounter;
-	let sentFile = editor.buffer.filename;
-
-	function tellServer(): void {
-		if (
-			editor.buffer.revisionCounter === sentRevision &&
-			editor.buffer.filename === sentFile
-		) {
-			return;
-		}
-		sentRevision = editor.buffer.revisionCounter;
-		sentFile = editor.buffer.filename;
-		if (editor.buffer.filename !== undefined) {
-			editor.host.textChanged?.(editor.buffer.filename, () =>
-				editor.buffer.lines.join("\n"),
-			);
-		}
-	}
-
 	function render(): void {
 		const placed = layout();
 		const current = pane;
@@ -2370,7 +2351,6 @@ export function mountView(
 		renderPicker(editor.ui.picker);
 		renderHints();
 		renderPopup();
-		tellServer();
 		const typing =
 			editor.ui.picker || (editor.treeFocused && editor.sidebar.tree?.typing);
 		setClass(root, typing ? "dim cmdline" : `dim ${editor.mode}`);
