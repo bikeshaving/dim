@@ -233,7 +233,10 @@ test("the gutter marks changed lines and ]c [c move between them", () => {
 
 test("<C-g> shows, undoes and stages one change", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
-	editor.feedKeys("j<C-g>d");
+	editor.feedKeys("j<C-g>");
+	// The first key says where the cursor is, as it does in vim.
+	assert.match(editor.ui.message?.text ?? "", /3 lines --66%--$/);
+	editor.feedKeys("d");
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c"]);
 	editor.feedKeys("<C-g>d");
 	assert.deepEqual(shown(editor), ["a", "B", "c"]);
