@@ -458,19 +458,15 @@ export function mountView(
 		"div",
 		"pane edit",
 		tabLine,
-		windowArea,
 		coverStatus,
+		windowArea,
 		termPane,
 	);
 	const sideDivider = element("div", "divider");
 	const main = element("div", "main", treePane, sideDivider, editPane);
 	const left = element("span", "left");
 	const showcmd = element("span", "showcmd");
-	const position = element("span", "position");
-	const percent = element("span", "");
-	const cmdBranch = element("span", "branch");
-	const rulerBox = element("span", "ruler", position, percent);
-	const cmd = element("div", "cmd", left, cmdBranch, showcmd, rulerBox);
+	const cmd = element("div", "cmd", left, showcmd);
 	const root = element("div", "dim", main, cmd);
 	root.style.setProperty("position", "relative");
 	setStyle(pickerBox, "display", "none");
@@ -489,7 +485,7 @@ export function mountView(
 	const earlier = [...document.body.childNodes];
 	document.body.append(root);
 	if (running) {
-		termPane.moveBefore(running, termStatus);
+		termPane.append(running);
 	}
 	for (const node of earlier) {
 		node.remove();
@@ -586,7 +582,7 @@ export function mountView(
 		minimap.className = "minimap";
 		setStyle(minimap, "display", "none");
 		const body = element("div", "edit-body", rows, minimap, context);
-		const box = element("div", "window", body, status);
+		const box = element("div", "window", status, body);
 		const divider = element("div", "divider");
 		windowArea.append(box, divider);
 		const made: Pane = {
@@ -631,13 +627,10 @@ export function mountView(
 		press(status, () => {
 			const moved = (event: MouseEvent): number =>
 				Math.floor(event.clientY - status.getBoundingClientRect().top);
-			if (Windows.hasEdge(editor, id, "bottom")) {
+			// The line is the edge between this pane and the one over it.
+			if (Windows.hasEdge(editor, id, "top")) {
 				drag = (event) => {
-					Windows.moveEdge(editor, id, "bottom", moved(event));
-				};
-			} else if (editor.term.pane?.open) {
-				drag = (event) => {
-					editor.term.rows = editor.term.shownRows - moved(event);
+					Windows.moveEdge(editor, id, "top", moved(event));
 				};
 			} else {
 				focus();
@@ -731,8 +724,6 @@ export function mountView(
 		areaTop = editor.tabCount > 1 ? 1 : 0;
 		setStyle(tabLine, "display", areaTop ? "flex" : "none");
 		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
-		const statusShown =
-			split || terminal !== undefined || editor.windowCount > 1;
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker
 			? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45)))
@@ -748,7 +739,7 @@ export function mountView(
 		setStyle(treePane, "width", `${treeTextWidth}ch`);
 		setStyle(sideDivider, "display", split ? "block" : "none");
 		setStyle(editPane, "display", zoomed ? "none" : "flex");
-		setStyle(coverStatus, "display", covered && statusShown ? "flex" : "none");
+		setStyle(coverStatus, "display", covered ? "flex" : "none");
 		const rects = Windows.windowRects(
 			editor,
 			Math.max(1, width - (split ? treeWidth : 0)),
@@ -768,7 +759,7 @@ export function mountView(
 				panes.set(rect.id, target);
 			}
 			target.rect = rect;
-			target.height = Math.max(1, rect.height - (statusShown ? 1 : 0));
+			target.height = Math.max(1, rect.height - 1);
 			setStyle(target.box, "display", covered ? "none" : "flex");
 			setStyle(target.box, "left", `${rect.x}ch`);
 			setStyle(target.box, "top", `${rect.y}lh`);
@@ -782,7 +773,6 @@ export function mountView(
 			setStyle(target.divider, "left", `${rect.x - 1}ch`);
 			setStyle(target.divider, "top", `${rect.y}lh`);
 			setStyle(target.divider, "height", `${rect.height}lh`);
-			setStyle(target.status, "display", statusShown ? "flex" : "none");
 			setClass(
 				target.rows,
 				Windows.withWindow(editor, rect.id, () => editor.wraps)
@@ -815,11 +805,7 @@ export function mountView(
 		}
 		if (!covered) {
 			const treeHeight = areaHeight + areaTop;
-			Sidebar.setTreeSize(
-				editor,
-				treeTextWidth,
-				statusShown ? treeHeight - 2 : treeHeight - 1,
-			);
+			Sidebar.setTreeSize(editor, treeTextWidth, treeHeight - 2);
 			side.rowElements = rowsOf(
 				treeRows,
 				side.rowElements,
@@ -1688,7 +1674,7 @@ export function mountView(
 			created.setAttribute("type", "application/x-pty");
 			embedRun = terminal.run;
 			watchProgram(created, terminal.run);
-			termPane.prepend(created);
+			termPane.append(created);
 			created.setAttribute("src", terminal.command);
 			embed = created;
 		}
@@ -1716,7 +1702,10 @@ export function mountView(
 				? "status current"
 				: "status",
 		);
-		const name = `${editor.buffer.displayName}${editor.buffer.modified ? " [+]" : ""}`;
+		// In a series it says which of the files this is.
+		const at = Series.seriesAt(editor);
+		const place = at < 0 ? "" : `  ${at + 1} of ${editor.seriesHere.length}`;
+		const name = `${editor.buffer.displayName}${editor.buffer.modified ? " [+]" : ""}${place}`;
 		const width = pane.rect.width;
 		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH
 			? RULER_WIDTH
@@ -1765,10 +1754,6 @@ export function mountView(
 	}
 
 	function renderCmd(): void {
-		const split =
-			(editor.sidebar.open && editor.sidebar.tree !== undefined) ||
-			editor.term.pane?.open === true ||
-			editor.windowCount > 1;
 		if (editor.mode === "cmdline") {
 			const {type, text: value, cursor} = editor.command.line;
 			const line = `${type}${value} `;
@@ -1777,10 +1762,7 @@ export function mountView(
 				leftKey = `:${line}`;
 			}
 			caret = {node: left.firstChild!, offset: 1 + cursor};
-			setText(cmdBranch, "");
 			setText(showcmd, "");
-			setText(position, "");
-			setText(percent, "");
 			return;
 		}
 		const nodes: Array<HTMLElement | Text> = [];
@@ -1795,28 +1777,11 @@ export function mountView(
 			normal: editor.terminalFocused ? "-- TERMINAL --" : "",
 			cmdline: "",
 		}[editor.mode];
-		const branch = editor.ui.picker || split
-			? ""
-			: Plugging.pluginStatus(editor);
-		let showBranch = true;
-		let showRuler = !split;
 		let showKeys = true;
 		if (message) {
 			const width = Math.max(1, Math.floor(window.innerWidth));
-			const room = (): number => width -
-				(showKeys ? SHOWCMD_WIDTH : 0) -
-				(showRuler ? RULER_WIDTH : 0) -
-				(showBranch && branch ? branch.length + 2 : 0);
-			for (const drop of [
-				() => (showBranch = false),
-				() => (showRuler = false),
-				() => (showKeys = false),
-			]) {
-				if (message.text.length <= room()) {
-					break;
-				}
-				drop();
-			}
+			const room = (): number => width - (showKeys ? SHOWCMD_WIDTH : 0);
+			showKeys = message.text.length <= room();
 			const fit = Math.max(1, room());
 			const half = Math.floor((fit - 3) / 2);
 			const text = message.text.length > fit
@@ -1833,10 +1798,7 @@ export function mountView(
 				editor.window.cursor.line,
 			);
 			if (note) {
-				const room = Math.max(
-					1,
-					Math.floor(window.innerWidth) - (split ? 11 : 29),
-				);
+				const room = Math.max(1, Math.floor(window.innerWidth) - SHOWCMD_WIDTH);
 				const text = note.message.split("\n")[0].slice(0, room);
 				nodes.push(span(text, `note-${note.severity}`));
 				key = `?${note.severity}${text}`;
@@ -1852,18 +1814,7 @@ export function mountView(
 		}
 		const pending = editor.keys.pending;
 		setText(showcmd, pending.join("").slice(-10));
-		setText(cmdBranch, showBranch ? branch : "");
 		setStyle(showcmd, "display", showKeys ? "block" : "none");
-		setStyle(rulerBox, "display", showRuler ? "flex" : "none");
-		setStyle(cmdBranch, "display", showBranch && branch ? "block" : "none");
-		if (split) {
-			setText(position, "");
-			setText(percent, "");
-		} else {
-			const info = Screen.ruler(editor);
-			setText(position, info.position);
-			setText(percent, info.percent);
-		}
 	}
 
 	let previewPath: string | undefined;
@@ -2540,6 +2491,14 @@ export function mountView(
 		}
 	});
 
+	// The terminal's line is the edge between it and the panes over it.
+	press(termStatus, () => {
+		drag = (event) => {
+			editor.term.rows =
+				editor.term.shownRows -
+				Math.floor(event.clientY - termStatus.getBoundingClientRect().top);
+		};
+	});
 	press(sideDivider, () => {
 		drag = (event) => {
 			const width =

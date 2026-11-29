@@ -234,8 +234,13 @@ the pane and throws its changes away. `:qa` quits everything, and `:wqa` or
 and `<C-w>=` makes every pane the same size again. `:resize 10` sets the
 height, `:resize +3` and `:resize -3` change it, and `:vertical resize`
 does the same for the width. You can also drag the border between two panes
-or a pane's status line. As in vim, a split or a close makes the panes even
-again.
+or the line at the top of the lower one. As in vim, a split or a close makes
+the panes even again.
+
+Every pane has a line across its top, where vim has one at the bottom of
+some: the file's name, `[+]` if it's changed, the branch, and where the
+cursor is and how far down. The line at the bottom of the screen is left for
+what you type and what Dim has to say.
 
 ## Buffers
 
@@ -287,7 +292,7 @@ staged, as you type: a green bar for added lines, a yellow one for changed
 lines, and a red line where lines were deleted. Green and red mean added and
 deleted wherever they show; nothing else is coloured with them but errors. `]c` and `[c` go to the next and
 previous change. The marks sit in the gutter, so they need line numbers on.
-The branch shows at the bottom right.
+The branch shows on the line at the top of the pane.
 
 - `:diff` shows deleted lines in place, in red above where they were, and
   `:diff off` hides them again.
@@ -339,8 +344,8 @@ and above the first line of each, as you scroll up, the end of the one
 before. `j`, `k`, `<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one
 into the next without the pane jumping, and `]f` and `[f` go straight to the
 next file and the last. Each name is a bar across the pane that says which
-of the files it is (`3 of 7`), and the message line says the same of the
-file the cursor goes into. The cursor is always in a real file, so everything
+of the files it is (`3 of 7`), and the line at the top of the pane always
+says the same of the file the cursor is in. The cursor is always in a real file, so everything
 that works in a file works here; `gg`, `G`, and a search stay inside it.
 
 Beside the file's name, the status line says what the buffer is compared
@@ -545,7 +550,7 @@ vim's terminal: `<C-w>k` goes up to the file, `<C-w>j` comes back down,
 `<C-w>w` and `<C-w>p` move between panes, `<C-w>:` opens Dim's command line,
 `<C-w>.` sends a Ctrl-W to the program, and `<C-w>q` closes the terminal.
 The panel sits below every pane, and `<C-w>s`, `<C-w>v`, and the other pane
-keys work from it. Drag the status line just above it to make it taller or
+keys work from it. Drag the line at its top to make it taller or
 shorter. From inside it, `<C-w>+`, `<C-w>-`, `<C-w>_`, and `:resize` change
 its height, and `<C-w>=` puts it back to 40% of the screen.
 `<C-t>` in the file hides and shows the panel without stopping the

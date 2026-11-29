@@ -249,7 +249,7 @@ export function resizeWindow(
 export function edge(
 	editor: Editor,
 	id: number,
-	side: "left" | "bottom",
+	side: "left" | "top" | "bottom",
 ): {node: Split; index: number} | undefined {
 	const split = side === "left" ? "row" : "column";
 	let found: {node: Split; index: number} | undefined;
@@ -259,7 +259,7 @@ export function edge(
 		}
 		for (let index = 0; index < node.children.length; index++) {
 			if (walk(node.children[index])) {
-				const before = side === "left" ? index - 1 : index;
+				const before = side === "bottom" ? index : index - 1;
 				if (
 					!found &&
 					node.split === split &&
@@ -280,7 +280,7 @@ export function edge(
 export function hasEdge(
 	editor: Editor,
 	id: number,
-	side: "left" | "bottom",
+	side: "left" | "top" | "bottom",
 ): boolean {
 	return edge(editor, id, side) !== undefined;
 }
@@ -288,7 +288,7 @@ export function hasEdge(
 export function moveEdge(
 	editor: Editor,
 	id: number,
-	side: "left" | "bottom",
+	side: "left" | "top" | "bottom",
 	by: number,
 ): void {
 	windowRects(editor, editor.layout.area.width, editor.layout.area.height);
