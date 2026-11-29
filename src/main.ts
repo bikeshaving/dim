@@ -469,6 +469,16 @@ if (kept) {
 		}
 	}
 	fillFields(editor, new Editor(host));
+	// A buffer made before buffers kept whole paths has its name as a
+	// field of its own, which hides the one worked out from the path.
+	for (const buffer of editor.buffers) {
+		if (Object.hasOwn(buffer, "filename")) {
+			const name = buffer.filename;
+			delete (buffer as {filename?: string}).filename;
+			buffer.cwd = () => editor.cwd();
+			buffer.filename = name;
+		}
+	}
 	fillFields(lsp, new Lsp());
 	pluginErrors.push(...Plugging.plug(editor, plugins));
 	editor.ui.message = pluginErrors[0]

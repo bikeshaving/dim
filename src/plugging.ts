@@ -376,9 +376,7 @@ export function pluginBuffer(
 		// What only reads the buffer reads it where it is. The rest works
 		// through the window in hand, which is lent to the buffer meanwhile.
 		get path() {
-			return record.filename === undefined
-				? undefined
-				: resolve(dim.cwd(), record.filename);
+			return record.path;
 		},
 		get page() {
 			return record.page;

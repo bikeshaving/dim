@@ -958,7 +958,7 @@ export class Editor {
 	files: FileChanges;
 
 	constructor(host: Host) {
-		const buffer = new Buffer(1);
+		const buffer = new Buffer(1, () => this.cwd());
 		this.buffers = [buffer];
 		this.bufferCounter = 1;
 		this.repeat = {
@@ -1367,9 +1367,7 @@ export class Editor {
 	}
 
 	openPath(path: string): boolean {
-		if (
-			this.buffer.filename && resolve(this.cwd(), this.buffer.filename) === path
-		) {
+		if (this.buffer.filename && this.buffer.path === path) {
 			return true;
 		}
 		if (

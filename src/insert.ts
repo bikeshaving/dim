@@ -358,9 +358,9 @@ export function completeFile(editor: Editor): void {
 	const dir = word.slice(0, slash + 1);
 	const name = word.slice(slash + 1);
 	const {home} = editor.host;
-	const base = editor.buffer.filename === undefined
+	const base = editor.buffer.path === undefined
 		? editor.cwd()
-		: dirname(resolve(editor.cwd(), editor.buffer.filename));
+		: dirname(editor.buffer.path);
 	let entries: Entry[] = [];
 	for (const root of dir.startsWith("~/") && home
 		? [home + dir.slice(1)]

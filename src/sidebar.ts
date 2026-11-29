@@ -526,9 +526,7 @@ export function findInTree(editor: Editor, query = "", typing = true): void {
 		editor.error("This Dim can't list files");
 		return;
 	}
-	const current = editor.buffer.filename === undefined
-		? undefined
-		: resolve(editor.cwd(), editor.buffer.filename);
+	const current = editor.buffer.path;
 	const rank = new Map(
 		editor.session.recent.map((path, index) => [path, index]),
 	);
@@ -660,11 +658,11 @@ export function treeCommand(editor: Editor, name: string, arg: string): void {
 			takeTreeError(editor);
 			return;
 		case "treefind": {
-			if (!editor.buffer.filename) {
+			if (!editor.buffer.path) {
 				editor.error("No file to find in the tree");
 				return;
 			}
-			const path = resolve(editor.cwd(), editor.buffer.filename);
+			const path = editor.buffer.path;
 			openTree(editor);
 			if (editor.sidebar.tree && !editor.sidebar.tree.reveal(path)) {
 				editor.error(`${editor.buffer.filename} isn't in the tree`);

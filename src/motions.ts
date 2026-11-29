@@ -2,7 +2,6 @@
 // says where the cursor goes from a place, and what an operator takes when
 // the motion follows one: whole lines, or the text up to or through where
 // it lands.
-import {resolve} from "node:path";
 
 import type {Buffer} from "./buffer.ts";
 import type {Editor, KeyReader, Motion} from "./editor.ts";
@@ -726,7 +725,7 @@ export const motions: Record<string, MotionKey> = {
 				if (
 					file &&
 					(editor.buffer.filename === undefined ||
-						resolve(editor.cwd(), editor.buffer.filename) !== file.path)
+						editor.buffer.path !== file.path)
 				) {
 					editor.setJump();
 					if (

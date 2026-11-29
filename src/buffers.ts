@@ -25,7 +25,7 @@ export function bufferFor(editor: Editor, path: string): Buffer | undefined {
 		(other) =>
 			other !== buffer &&
 		typeof other.filename === "string" &&
-		resolve(editor.cwd(), other.filename) === full,
+		other.path === full,
 	);
 }
 
@@ -116,9 +116,7 @@ export function findBuffer(editor: Editor, arg: string): Buffer | undefined {
 	const named = editor.buffers.filter(
 		(buffer) => typeof buffer.filename === "string",
 	);
-	const exact = named.filter(
-		(buffer) => resolve(editor.cwd(), buffer.filename as string) === full,
-	);
+	const exact = named.filter((buffer) => buffer.path === full);
 	const matches = exact.length
 		? exact
 		: named.filter((buffer) => (buffer.filename as string).includes(arg));
@@ -232,9 +230,7 @@ export function listBuffers(editor: Editor): void {
 }
 
 export function openBufferPicker(editor: Editor, query = ""): void {
-	const current = editor.buffer.filename === undefined
-		? undefined
-		: resolve(editor.cwd(), editor.buffer.filename);
+	const current = editor.buffer.path;
 	const rank = new Map(
 		editor.session.recent.map((path, index) => [path, index]),
 	);
@@ -257,7 +253,7 @@ export function openBufferPicker(editor: Editor, query = ""): void {
 }
 
 export function blankBuffer(editor: Editor): Buffer {
-	const buffer = new Buffer(++editor.bufferCounter);
+	const buffer = new Buffer(++editor.bufferCounter, () => editor.cwd());
 	buffer.folds.enabled = editor.options.foldenable;
 	buffer.foldmethod = editor.buffer.foldmethod;
 	editor.buffers.push(buffer);

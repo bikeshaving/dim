@@ -1317,7 +1317,8 @@ test("files: :saveas, :w with a range, :w >>, :cd, :source, :autocmd and :find",
 	assert.equal(host.files.get("part.txt"), "two\none\n");
 	editor.feedKeys(":cd sub<CR>");
 	assert.equal(cwd, "/work/sub");
-	assert.equal(editor.buffer.filename, "../b.txt");
+	// A file outside the directory is shown by its whole path.
+	assert.equal(editor.buffer.filename, "/work/b.txt");
 	editor.feedKeys(":cd -<CR>");
 	assert.equal(editor.buffer.filename, "b.txt");
 	editor.feedKeys(":cd<CR>");

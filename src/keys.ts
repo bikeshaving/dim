@@ -405,9 +405,9 @@ export const normal: Record<string, Key> = {
 		return {
 			run: () => {
 				editor.buffer.marks.set(name, {...editor.window.cursor});
-				if (name < "a" && editor.buffer.filename !== undefined) {
+				if (name < "a" && editor.buffer.path !== undefined) {
 					editor.session.fileMarks.set(name, {
-						path: resolve(editor.cwd(), editor.buffer.filename),
+						path: editor.buffer.path,
 						...editor.window.cursor,
 					});
 				}
@@ -733,9 +733,9 @@ export const normal: Record<string, Key> = {
 					name = home + name.slice(1);
 				}
 				const roots = [
-					editor.buffer.filename === undefined
+					editor.buffer.path === undefined
 						? editor.cwd()
-						: dirname(resolve(editor.cwd(), editor.buffer.filename)),
+						: dirname(editor.buffer.path),
 					editor.cwd(),
 				];
 				const stem = name.replace(/\.(js|jsx|mjs)$/, "");

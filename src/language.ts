@@ -246,8 +246,7 @@ export function formatLines(
 
 export function isCurrentFile(editor: Editor, path: string): boolean {
 	return editor.buffer.filename !== undefined &&
-		resolve(editor.cwd(), path) ===
-		resolve(editor.cwd(), editor.buffer.filename);
+		resolve(editor.cwd(), path) === editor.buffer.path;
 }
 
 export function applyLines(editor: Editor, edits: TextEdit[]): boolean {

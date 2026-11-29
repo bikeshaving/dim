@@ -515,11 +515,6 @@ export function changeDirectory(editor: Editor, arg: string): void {
 	const now = editor.cwd();
 	const moved = (path: string): string =>
 		(isAbsolute(path) ? path : relative(now, resolve(old, path)));
-	for (const buffer of editor.buffers) {
-		if (typeof buffer.filename === "string") {
-			buffer.filename = moved(buffer.filename);
-		}
-	}
 	for (const window of Windows.allWindows(editor)) {
 		window.jumps = window.jumps.map((jump) =>
 			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));

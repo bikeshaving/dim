@@ -2,6 +2,8 @@
 // the file it came from, its history, its folds, its marks. The editor works
 // on one buffer at a time, the one in hand, and reads that buffer's fields
 // as its own.
+import {isAbsolute, relative, resolve} from "node:path";
+
 import type {Edit} from "@b9g/revise/edit.js";
 import {EditHistory} from "@b9g/revise/history.js";
 
@@ -58,10 +60,12 @@ export interface BufferPlace {
 export class Buffer {
 	// The number :ls shows and :b takes.
 	number: number;
-	// The file it's the text of, or the name it has as a page a plugin
-	// made. A buffer with neither has no name.
-	filename: string | undefined;
+	// The file it's the text of, by its whole path, or the name it has as
+	// a page a plugin made. A buffer with neither has no name.
+	path: string | undefined;
 	page: string | undefined;
+	// The directory its file's name is read from, and shown from.
+	cwd: () => string;
 	// Whether it's a page laid out in columns, one row to a line: its lines
 	// aren't wrapped and aren't numbered.
 	tabular: boolean;
@@ -108,7 +112,8 @@ export class Buffer {
 	// What plugins keep on the buffer.
 	ext: Ext | undefined;
 
-	constructor(number: number) {
+	constructor(number: number, cwd: () => string = () => "/") {
+		this.cwd = cwd;
 		this.tabular = false;
 		this.editable = false;
 		this.place = undefined;
@@ -135,6 +140,23 @@ export class Buffer {
 		this.joinUndo = false;
 		this.ext = undefined;
 		this.number = number;
+	}
+
+	// The file's name as it's shown, and as the host is asked for it: from
+	// the working directory when the file is inside it, and whole when it
+	// isn't. A name given is read from the working directory.
+	get filename(): string | undefined {
+		if (this.path === undefined) {
+			return undefined;
+		}
+		const near = relative(this.cwd(), this.path);
+		return near && !near.startsWith("..") && !isAbsolute(near)
+			? near
+			: this.path;
+	}
+
+	set filename(name: string | undefined) {
+		this.path = name === undefined ? undefined : resolve(this.cwd(), name);
 	}
 
 	get last(): number {
