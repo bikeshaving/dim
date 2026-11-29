@@ -98,6 +98,8 @@ export class Buffer {
 	groupBefore: number;
 	groupVersions: WeakMap<Edit, {before: number; after: number}>;
 	changeOpen: boolean;
+	// The next change is one step of undo with the one before it.
+	joinUndo: boolean;
 	// What plugins keep on the buffer.
 	ext: Ext | undefined;
 
@@ -125,6 +127,7 @@ export class Buffer {
 		this.groupBefore = 0;
 		this.groupVersions = new WeakMap<Edit, {before: number; after: number}>();
 		this.changeOpen = false;
+		this.joinUndo = false;
 		this.ext = undefined;
 		this.number = number;
 	}

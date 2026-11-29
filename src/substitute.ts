@@ -91,6 +91,10 @@ export function substitute(
 	replacement: string,
 	flags: string,
 ): void {
+	if (replacement.startsWith("\\=")) {
+		editor.error("Dim has no expressions, so :s can't put \\= in");
+		return;
+	}
 	const global = flags.includes("g");
 	let source = pattern;
 	if (flags.includes("i")) {

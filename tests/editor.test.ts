@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 
+import * as Commands from "../src/commands.ts";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Language from "../src/language.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
 import * as Screen from "../src/screen.ts";
+import * as Sidebar from "../src/sidebar.ts";
 import {detectIndent} from "../src/text.ts";
 import * as Visual from "../src/visual.ts";
 
@@ -1261,7 +1263,7 @@ test("ex addresses take a search, and more commands run on lines", () => {
 		edit("a\nb", ":set nocompatible mouse=a tw=40<CR>:2d<CR>").buffer.lines,
 		["a"],
 	);
-	assert.deepEqual(edit("a\nb", "yy:@\"<CR>").ui.message?.error, true);
+	assert.deepEqual(edit("zz\nb", "yy:@\"<CR>").ui.message?.error, true);
 	assert.deepEqual(edit("2d\nb\nc", "yy:@\"<CR>").buffer.lines, ["2d", "c"]);
 });
 
@@ -1684,4 +1686,113 @@ test("a command typed from visual mode keeps its selection showing until it runs
 test("<C-g> says where the cursor is without a second key", () => {
 	const editor = edit("one\ntwo", "j<C-g>");
 	assert.equal(editor.ui.message?.text, '"[No Name]" 2 lines --100%--');
+});
+
+test(":append, :insert and :change take the lines after them as text", () => {
+	const run = (text: string, command: string): string[] => {
+		const editor = edit(text, "");
+		Commands.ex(editor, command);
+		return editor.buffer.lines;
+	};
+	assert.deepEqual(run("a\nb", "1append\nx\ny\n.\n$d"), ["a", "x", "y"]);
+	assert.deepEqual(run("a\nb", "0append\ntop"), ["top", "a", "b"]);
+	assert.deepEqual(run("a\nb", "2insert\nx"), ["a", "x", "b"]);
+	assert.deepEqual(run("a\nb\nc", "1,2change\nX"), ["X", "c"]);
+	// Typed alone they open a line, and Esc ends the text.
+	assert.deepEqual(edit("a\nb", ":1a<CR>x<Esc>").buffer.lines, ["a", "x", "b"]);
+	assert.deepEqual(edit("a\nb", ":2i<CR>x<Esc>").buffer.lines, ["a", "x", "b"]);
+	assert.deepEqual(edit("a\nb\nc", ":1,2c<CR>x<Esc>").buffer.lines, ["x", "c"]);
+});
+
+test(":sort takes a pattern, and :pu, :k, :* and :l their vim forms", () => {
+	assert.deepEqual(edit("a 3\nb 1\nc 2", ":sort /. /<CR>").buffer.lines, [
+		"b 1",
+		"c 2",
+		"a 3",
+	]);
+	assert.deepEqual(edit("1 c\n2 a\n3 b", ":sort /[a-z]/ r<CR>").buffer.lines, [
+		"2 a",
+		"3 b",
+		"1 c",
+	]);
+	assert.deepEqual(edit("0x1f\n0xa\n0x2", ":sort x<CR>").buffer.lines, [
+		"0x2",
+		"0xa",
+		"0x1f",
+	]);
+	assert.deepEqual(edit("a\nb", ":2y<CR>:0pu<CR>").buffer.lines, [
+		"b",
+		"a",
+		"b",
+	]);
+	assert.deepEqual(edit("a\nb", ":1y<CR>:2pu!<CR>").buffer.lines, [
+		"a",
+		"a",
+		"b",
+	]);
+	assert.deepEqual(edit(
+		"a\nb\nc",
+		":2ka<CR>:'ad<CR>",
+	).buffer.lines, ["a", "c"]);
+	assert.deepEqual(edit("a\nb\nc", "Vj<Esc>G:*d<CR>").buffer.lines, ["c"]);
+	assert.equal(edit("a\tb", ":l<CR>").ui.message?.text, "a^Ib$");
+	assert.match(
+		edit("a\nb\nc\nd", ":2z=3<CR>").ui.popup ?? "",
+		/a\n-+\nb\n-+\nc/,
+	);
+});
+
+test(":undojoin makes the next change one step with the last", () => {
+	assert.deepEqual(edit("a\nb\nc", ":d<CR>:undojoin<CR>:d<CR>u").buffer.lines, [
+		"a",
+		"b",
+		"c",
+	]);
+	assert.deepEqual(edit("a\nb\nc", ":d<CR>:d<CR>u").buffer.lines, ["b", "c"]);
+});
+
+test("what needs Vimscript is refused, not misread", () => {
+	const said = (keys: string): string => {
+		const editor = edit("a", keys);
+		assert.deepEqual(editor.buffer.lines, ["a"]);
+		return editor.ui.message?.error ? editor.ui.message.text : "";
+	};
+	assert.match(said(":s/a/\\=1/<CR>"), /no expressions/);
+	assert.match(said(":echo 1+1<CR>"), /no expressions/);
+	assert.match(said(":execute 'd'<CR>"), /no Vimscript/);
+	assert.match(said(":if 1<CR>"), /no Vimscript/);
+	assert.equal(edit("a", ":echo 'hi'<CR>").ui.message?.text, "hi");
+});
+
+test(":cdo runs a command at each place of a list, and :cfdo in each file", () => {
+	const places = [
+		{path: "a.ts", line: 1, col: 0, label: "foo"},
+		{path: "a.ts", line: 3, col: 0, label: "foo"},
+		{path: "b.ts", line: 0, col: 0, label: "foo"},
+	];
+	const open = (): {editor: Editor; host: FakeHost} => {
+		const host = fakeHost({
+			"a.ts": "one\nfoo\ntwo\nfoo\n",
+			"b.ts": "foo\nbar\n",
+		});
+		host.listFiles = () => ["a.ts", "b.ts"];
+		const editor = new Editor(host);
+		Screen.setSize(editor, 80, 24);
+		editor.options.hidden = true;
+		Commands.ex(editor, "edit a.ts");
+		Sidebar.showInTree(editor, ":grep foo", places, {keep: true});
+		return {editor, host};
+	};
+	// A place keeps to its line as the ones above it go.
+	const each = open();
+	Commands.ex(each.editor, "cdo d");
+	assert.deepEqual(each.editor.buffers.map((buffer) => buffer.lines), [
+		["one", "two"],
+		["bar"],
+	]);
+	const whole = open();
+	Commands.ex(whole.editor, "cfdo %s/foo/X/g | update");
+	assert.equal(whole.host.files.get("a.ts"), "one\nX\ntwo\nX\n");
+	assert.equal(whole.host.files.get("b.ts"), "X\nbar\n");
+	assert.match(edit("a", ":cdo d<CR>").ui.message?.text ?? "", /E42/);
 });

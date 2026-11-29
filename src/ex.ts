@@ -18,7 +18,7 @@ import * as Sidebar from "./sidebar.ts";
 import * as Substitute from "./substitute.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Tabs from "./tabs.ts";
-import {escapeVim, firstNonBlank} from "./text.ts";
+import {escapeVim, firstNonBlank, vimToRegExp} from "./text.ts";
 import * as Visual from "./visual.ts";
 import * as Windows from "./windows.ts";
 
@@ -37,6 +37,8 @@ export interface Ex {
 	range: [number, number] | undefined;
 	from: number;
 	to: number;
+	// The line given was 0: above the first line.
+	zero: boolean;
 }
 
 export type Command = (editor: Editor, ex: Ex) => void;
@@ -102,6 +104,11 @@ export const COMMANDS: Array<[string, number]> = [
 	["right", 2],
 	["print", 1],
 	["number", 2],
+	["list", 1],
+	["z", 1],
+	["append", 1],
+	["insert", 1],
+	["change", 1],
 	["setlocal", 4],
 	["setglobal", 4],
 	["find", 3],
@@ -139,6 +146,7 @@ export const COMMANDS: Array<[string, number]> = [
 	["oldfiles", 2],
 	["browse", 3],
 	["undo", 1],
+	["undojoin", 5],
 	["redo", 3],
 	["qall", 2],
 	["quitall", 5],
@@ -481,7 +489,12 @@ export const commands: Record<string, Command> = {
 	},
 
 	echo(editor, {arg}) {
-		editor.info(arg.replace(/^(["'])(.*)\1$/, "$2"));
+		const text = /^(["'])(.*)\1$/.exec(arg)?.[2] ?? /^-?\d*$/.exec(arg)?.[0];
+		if (text === undefined) {
+			editor.error("Dim has no expressions; :echo shows text in quotes");
+			return;
+		}
+		editor.info(text);
 	},
 
 	center(editor, {command, arg, from, to}) {
@@ -502,10 +515,11 @@ export const commands: Record<string, Command> = {
 	},
 
 	print(editor, {command, from, to}) {
+		// :list shows what can't be seen: a tab, and where each line ends.
 		const rows = editor.buffer.lines.slice(from, to + 1).map((text, index) =>
 			command === "number"
 				? `${String(from + index + 1).padStart(3)} ${text}`
-				: text);
+				: command === "list" ? `${text.replaceAll("\t", "^I")}$` : text);
 		if (rows.length === 1) {
 			editor.info(rows[0]);
 		} else {
@@ -515,6 +529,84 @@ export const commands: Record<string, Command> = {
 			line: to,
 			col: firstNonBlank(editor.buffer.lines[to]),
 		};
+	},
+
+	z(editor, {arg, range, to}) {
+		// Shows the lines about a line: after it, or with - before it, with
+		// . around it, with ^ the ones before those, and with = around it
+		// between rules.
+		const parts = /^([-+^.=]?)\s*(\d*)$/.exec(arg);
+		if (!parts) {
+			editor.error(`E144: Non-numeric argument to :z: ${arg}`);
+			return;
+		}
+		const kind = parts[1] || "+";
+		const count = Number(parts[2]) || Math.max(1, editor.window.height - 3);
+		const at = range || kind !== "+"
+			? to
+			: Math.min(to + 1, editor.buffer.last);
+		const first = Math.max(
+			0,
+			kind === "+"
+				? at
+				: kind === "-"
+					? at - count + 1
+					: kind === "^"
+					? at - 2 * count + 1
+					: at - Math.floor((count - 1) / 2),
+		);
+		const last = Math.min(editor.buffer.last, first + count - 1);
+		const rule = "-".repeat(Math.min(72, Screen.textWidth(editor)));
+		editor.ui.popup = [
+			"```",
+			...editor.buffer.lines.slice(first, last + 1).flatMap((text, index) =>
+				(kind === "=" && first + index === at ? [rule, text, rule] : [text])),
+			"```",
+		].join("\n");
+		const line = kind === "=" ? at : last;
+		editor.window.cursor = {
+			line,
+			col: firstNonBlank(editor.buffer.lines[line]),
+		};
+	},
+
+	append(editor, {command, from, to, zero}) {
+		// The lines that follow the command are its text. Typed alone, it
+		// opens a line to type them on, and Esc ends them.
+		const text = Commands.typedText(editor);
+		if (command === "change") {
+			editor.change();
+			editor.buffer.lines.splice(from, to - from + 1, ...(text ?? [""]));
+			if (!editor.buffer.lines.length) {
+				editor.buffer.lines.push("");
+			}
+			const line = Math.min(
+				editor.buffer.last,
+				from + Math.max(0, (text?.length ?? 1) - 1),
+			);
+			editor.window.cursor = {line, col: 0};
+			if (!text) {
+				Insert.startInsert(editor, 1);
+			}
+			return;
+		}
+		const below = command === "append" && !zero;
+		if (!text) {
+			editor.window.cursor = {line: to, col: 0};
+			Operators.openLine(editor, below);
+			Insert.startInsert(editor, 1);
+			return;
+		}
+		if (text.length) {
+			const at = below ? to + 1 : to;
+			Visual.insertLines(editor, at, text);
+			editor.window.cursor = {line: at + text.length - 1, col: 0};
+		}
+	},
+
+	undojoin(editor) {
+		editor.closeChange();
+		editor.buffer.joinUndo = editor.buffer.undoHistory.undoStack.length > 0;
 	},
 
 	setlocal(editor, {arg}) {
@@ -1005,7 +1097,7 @@ export const commands: Record<string, Command> = {
 		Operators.join(editor, from, Math.max(2, to - from + 1), !bang);
 	},
 
-	read(editor, {arg, bang, range, line}) {
+	read(editor, {arg, bang, range, zero}) {
 		const at = range ? range[1] : editor.window.cursor.line;
 		let lines: string[] | undefined;
 		if (bang || arg.startsWith("!")) {
@@ -1022,7 +1114,7 @@ export const commands: Record<string, Command> = {
 			lines = text?.replace(/\n$/, "").split("\n");
 		}
 		if (lines?.length) {
-			const first = line.trim().startsWith("0") ? 0 : at + 1;
+			const first = zero ? 0 : at + 1;
 			Visual.insertLines(editor, first, lines);
 			editor.window.cursor = {
 				line: first,
@@ -1031,14 +1123,17 @@ export const commands: Record<string, Command> = {
 		}
 	},
 
-	put(editor, {arg, to}) {
+	put(editor, {arg, to, zero, bang}) {
 		const register = editor.getRegister(arg || '"');
 		if (!register) {
 			editor.error(`E353: Nothing in register ${arg || '"'}`);
 			return;
 		}
-		Visual.insertLines(editor, to + 1, register.text.split("\n"));
-		const line = to + register.text.split("\n").length;
+		// :pu! and :0pu put the text above.
+		const at = zero || bang ? to : to + 1;
+		const text = register.text.replace(/\n$/, "").split("\n");
+		Visual.insertLines(editor, at, text);
+		const line = at + text.length - 1;
 		editor.window.cursor = {
 			line,
 			col: firstNonBlank(editor.buffer.lines[line]),
@@ -1069,21 +1164,50 @@ export const commands: Record<string, Command> = {
 
 	sort(editor, {arg, bang, range}) {
 		const [first, final] = range ?? [0, editor.buffer.last];
-		const flags = /^([inur]*)$/.exec(arg.replaceAll(" ", ""));
-		if (!flags) {
+		// Flags, and a pattern between any marks that aren't letters: lines
+		// are sorted by what follows its match, or with r by the match.
+		const parts =
+			/^([inurx\s]*)(?:([^\sa-zA-Z"|])(.*?)\2)?([inurx\s]*)$/.exec(arg);
+		if (!parts) {
 			editor.error(`E474: Invalid argument: ${arg}`);
 			return;
 		}
-		const has = (flag: string): boolean => flags[1].includes(flag);
-		const key = (line: string): string =>
-			(has("i") ? line.toLowerCase() : line);
-		const number = (line: string): number =>
-			Number(/-?\d+/.exec(line)?.[0] ?? -Infinity);
+		const flags = parts[1] + parts[4];
+		const has = (flag: string): boolean => flags.includes(flag);
+		let pattern: RegExp | undefined;
+		if (parts[2] !== undefined) {
+			const source = parts[3] || editor.search.last?.pattern || "";
+			try {
+				pattern = vimToRegExp(source, editor.options, false);
+			} catch (_err) {
+				editor.error(`E383: Invalid search string: ${source}`);
+				return;
+			}
+		}
+		const key = (line: string): string => {
+			let text = line;
+			if (pattern) {
+				pattern.lastIndex = 0;
+				const match = pattern.exec(line);
+				text = !match
+					? ""
+					: has("r") ? match[0] : line.slice(match.index + match[0].length);
+			}
+			return has("i") ? text.toLowerCase() : text;
+		};
+		const number = (line: string): number => {
+			const digits = (has("x") ? /-?(?:0x)?[0-9a-f]+/i : /-?\d+/).exec(
+				key(line),
+			)?.[0];
+			return digits === undefined
+				? -Infinity
+				: Number(has("x") ? digits.replace(/^(-?)(?:0x)?/i, "$10x") : digits);
+		};
 		let sorted = editor.buffer.lines.slice(first, final + 1).sort((a, b) =>
-			has("n")
+			has("n") || has("x")
 				? number(a) - number(b)
 				: key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-		if (bang || has("r")) {
+		if (bang) {
 			sorted.reverse();
 		}
 		if (has("u")) {
@@ -1231,6 +1355,9 @@ const SAME: Record<string, string> = {
 	tcd: "cd",
 	chdir: "cd",
 	k: "mark",
+	insert: "append",
+	change: "append",
+	list: "print",
 	later: "earlier",
 	bunload: "bwipeout",
 	sleep: "checktime",

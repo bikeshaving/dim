@@ -104,16 +104,25 @@ command, or a whole insert) compose into one undo step.
   `\{n,m}`, `\@=` and its kin), highlighted, and shown as you type.
 - `:w :q :wq :x :qa :wqa :wa :e :sav :f :sp :vs :new :vnew :ene :on :clo :set
   :s :d :y :j :> :< :pu :u :red :noh :g :v :sort :m :t :normal :r :reg :marks
-  :delm :k :jumps :pwd :cd :so :ce :le :ri :p :nu := :find :mes :his :echo
-  :windo :bufdo :tabdo`, line ranges (`%`, `.`, `$`, `'a`, `'<,'>`, `+N`,
-  `/pattern/`), `|` between commands, command history, and `<Tab>` to
-  finish a command, file, option or buffer name.
+  :delm :k :jumps :pwd :cd :so :ce :le :ri :p :nu :l :z := :find :mes :his
+  :echo :a :i :c :undoj :windo :bufdo :tabdo`, line ranges (`%`, `*`, `.`,
+  `$`, `'a`, `'<,'>`, `+N`, `/pattern/`), `|` between commands, command
+  history, and `<Tab>` to finish a command, file, option or buffer name.
+- `:a`, `:i` and `:c` open a line to type on, and Esc ends the text. Given
+  with other commands, one to a line, they take the lines after them as
+  their text, up to a line that's only a dot.
+- `:sort` takes `n x i u`, `!` to reverse, and a pattern: lines sort by
+  what follows its match, or with `r` by the match itself.
+- What needs Vimscript says so: `\=` in `:s`, `:echo` of anything but
+  quoted text, `:execute`, `:if` and the rest.
 - `:s` takes `g i I c n e`: `c` asks at each match (`y n a q l`). `\u \U \l
   \L \e` in the replacement change case.
 - `:earlier 5m` and `:later 30s` move the text through its own history by
   the clock; without a unit they count undo steps.
 - `:cnext`, `:cprev`, `:cc`, `:copen`, `:clist` (and `]q` `[q`) step through
   the list in the tree, whatever made it.
+- `:cdo` runs a command at every place in that list, and `:cfdo` once in
+  every file of it: `:grep old`, then `:cfdo %s/old/new/g | update`.
 - Tabs: tabs show 2 columns wide (`:set ts=8` for vim's width). Dim matches each file's indentation when it opens (tabs, or 2 or 4
   spaces), and Backspace removes a whole indent step of spaces. `:retab`
   converts between tabs and spaces, and `:set list` shows tabs and trailing

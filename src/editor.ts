@@ -434,7 +434,7 @@ export const OWN_COMMANDS = [
 export const MODIFIERS = /^(?:sil(?:e(?:nt?)?)?!?|noa(?:utocmd)?|keepj(?:umps)?|keepa(?:lt)?|kee(?:pmarks)?|lockm(?:arks)?|conf(?:irm)?|verb(?:ose)?|nos(?:wapfile)?|uns(?:ilent)?)\s+/;
 
 // Commands whose argument may hold a | of its own.
-export const KEEPS_BAR = /^[\s:%\d.,$;+-]*(?:'[a-zA-Z<>[\]][\s,;\d.$+-]*)*(?:(?:g|global|v|vglobal|norm\w*|[nvxi]?(?:nore|un)?map|au\w*|com\w*|windo|bufdo|tabdo|argdo|[ic]?(?:nore)?ab\w*)!?(?:\s|\/|$)|!|r\w*\s*!|w\w*\s*!)/;
+export const KEEPS_BAR = /^[\s:%\d.,$;+-]*(?:'[a-zA-Z<>[\]][\s,;\d.$+-]*)*(?:(?:g|global|v|vglobal|norm\w*|[nvxi]?(?:nore|un)?map|au\w*|com\w*|windo|bufdo|tabdo|argdo|[cl]f?do|[ic]?(?:nore)?ab\w*)!?(?:\s|\/|$)|!|r\w*\s*!|w\w*\s*!)/;
 
 // What goes each side of text for a key: an opening bracket pads with
 // spaces, a closing one doesn't, and anything else goes on both sides.
@@ -1124,6 +1124,7 @@ export class Editor {
 			autocmds: [],
 			firing: 0,
 			listAt: -1,
+			following: undefined,
 			subConfirm: undefined,
 			lastDir: undefined,
 			listOf: undefined,
@@ -2213,10 +2214,18 @@ export class Editor {
 			this.buffer.version = this.buffer.groupBefore;
 			return;
 		}
-		this.buffer.undoHistory.append(group);
+		// After :undojoin the change is one step with the one before it.
+		const joined = this.buffer.joinUndo
+			? this.buffer.undoHistory.undoStack.pop()
+			: undefined;
+		this.buffer.joinUndo = false;
+		const step = joined ? joined.compose(group) : group;
+		this.buffer.undoHistory.append(step);
 		this.buffer.undoHistory.checkpoint();
-		this.buffer.groupVersions.set(group, {
-			before: this.buffer.groupBefore,
+		this.buffer.groupVersions.set(step, {
+			before:
+				(joined && this.buffer.groupVersions.get(joined)?.before) ??
+				this.buffer.groupBefore,
 			after: this.buffer.version,
 		});
 	}

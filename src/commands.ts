@@ -51,11 +51,28 @@ export interface ExState {
 	lastDir: string | undefined;
 	listAt: number;
 	listOf: Picker | undefined;
+	// The lines still to run of commands given several at once.
+	following: string[] | undefined;
 }
 
 // A | ends one command and starts the next; the rest are skipped once
 // one fails.
 export function ex(editor: Editor, input: string): void {
+	if (input.includes("\n")) {
+		// Several commands, one to a line. :append and its kind take the
+		// lines after them as their text.
+		const outer = editor.ex.following;
+		const lines = input.split("\n");
+		editor.ex.following = lines;
+		try {
+			while (lines.length) {
+				ex(editor, lines.shift()!);
+			}
+		} finally {
+			editor.ex.following = outer;
+		}
+		return;
+	}
 	if (KEEPS_BAR.test(input) || !input.includes("|")) {
 		exOne(editor, input);
 		return;
@@ -68,6 +85,21 @@ export function ex(editor: Editor, input: string): void {
 			return;
 		}
 	}
+}
+
+// The text typed for :append, :insert or :change: the lines after it, up
+// to one that's only a dot. There's none when the command came alone.
+export function typedText(editor: Editor): string[] | undefined {
+	const lines = editor.ex.following;
+	if (!lines?.length) {
+		return undefined;
+	}
+	const end = lines.indexOf(".");
+	const text = lines.splice(0, end < 0 ? lines.length : end + 1);
+	if (end >= 0) {
+		text.pop();
+	}
+	return text;
 }
 
 // Runs a file of ex commands, one to a line; a line starting with " is
@@ -92,6 +124,9 @@ export function source(editor: Editor, path: string): string | undefined {
 	editor.ui.message = undefined;
 	return failed;
 }
+
+// Vimscript's commands, which Dim leaves out with the language.
+const SCRIPT = /^(?:exe(?:c(?:u(?:te?)?)?)?|if|el(?:se)?|elseif?|en(?:dif?)?|fu(?:n(?:c(?:t(?:i(?:on?)?)?)?)?)?|endf(?:u(?:n(?:c(?:t(?:i(?:on?)?)?)?)?)?)?|cal?l?|wh(?:i(?:le?)?)?|endw(?:h(?:i(?:le?)?)?)?|for|endfo?r?|try?|cat(?:ch?)?|endt(?:ry?)?|ev(?:al?)?|retu(?:rn?)?|unl(?:et?)?|cons?t?|echom(?:sg?)?|echoe(?:rr?)?)$/;
 
 export function exOne(editor: Editor, input: string): void {
 	let s = input.replace(/^[\s:]+/, "");
@@ -168,6 +203,16 @@ export function exOne(editor: Editor, input: string): void {
 	if (s[0] === "%") {
 		range = [0, editor.buffer.last];
 		i = 1;
+	} else if (s[0] === "*") {
+		// The lines last selected, as '<,'> is.
+		const first = editor.buffer.getMark("<");
+		const last = editor.buffer.getMark(">");
+		if (!first || !last) {
+			editor.error("E20: Mark not set");
+			return;
+		}
+		range = [first.line, last.line];
+		i = 1;
 	} else {
 		const first = address();
 		if (invalid) {
@@ -187,10 +232,13 @@ export function exOne(editor: Editor, input: string): void {
 			range = [first, first];
 		}
 	}
+	// Line 0 is above the first line, for commands that put text in.
+	let zero = false;
 	if (range) {
 		if (range[0] > range[1]) {
 			range = [range[1], range[0]];
 		}
+		zero = range[1] === -1;
 		if (range[0] < -1 || range[1] > editor.buffer.last) {
 			editor.error("E16: Invalid range");
 			return;
@@ -207,8 +255,8 @@ export function exOne(editor: Editor, input: string): void {
 		const text = rest[1] === ":"
 			? editor.command.history[":"].at(-2)
 			: editor.getRegister(rest[1] ?? '"')?.text;
-		for (const line of text?.split("\n") ?? []) {
-			ex(editor, line);
+		if (text) {
+			ex(editor, text.replace(/\n$/, ""));
 		}
 		return;
 	}
@@ -216,7 +264,8 @@ export function exOne(editor: Editor, input: string): void {
 		ex(editor, `${s.slice(0, i)}number`);
 		return;
 	}
-	const nameMatch = /^(?:[a-zA-Z]+|[<>]+|&|~)/.exec(rest);
+	// :ka marks a line as :k a does.
+	const nameMatch = /^(?:k(?=[a-zA-Z]\s*$)|[a-zA-Z]+|[<>]+|&|~)/.exec(rest);
 	const name = nameMatch?.[0] ?? "";
 	let after = rest.slice(name.length);
 	const bang = after.startsWith("!");
@@ -327,7 +376,15 @@ export function exOne(editor: Editor, input: string): void {
 		);
 		return;
 	}
-	const typed = {line: s, tail: rest.slice(name.length), bang, range, from, to};
+	const typed = {
+		line: s,
+		tail: rest.slice(name.length),
+		bang,
+		range,
+		from,
+		to,
+		zero,
+	};
 	if (Object.hasOwn(ownCommands, own)) {
 		ownCommands[own](editor, {...typed, command: own, arg});
 		return;
@@ -354,7 +411,11 @@ export function exOne(editor: Editor, input: string): void {
 		arg = expanded;
 	}
 	if (command === undefined || !Object.hasOwn(vimCommands, command)) {
-		editor.error(`E492: Not an editor command: ${s}`);
+		editor.error(
+			SCRIPT.test(name)
+				? `Dim has no Vimscript, so there's no :${name}`
+				: `E492: Not an editor command: ${s}`,
+		);
 		return;
 	}
 	vimCommands[command](editor, {...typed, command, arg});
@@ -518,6 +579,51 @@ export function listCommand(
 	if (editor.ex.listOf !== finder) {
 		editor.ex.listOf = finder;
 		editor.ex.listAt = -1;
+	}
+	if (is("do", 2) || is("fdo", 3)) {
+		// :cdo runs a command at every place in the list, and :cfdo once in
+		// every file of it.
+		const files = parts[1][0] === "f";
+		if (!places.length) {
+			editor.error("E42: No list yet; :grep, :refs or :errors makes one");
+			return true;
+		}
+		if (!arg) {
+			editor.error("E471: Argument required");
+			return true;
+		}
+		// Lines a command adds or removes shift the places below it.
+		const shifts = new Map<string, number>();
+		for (const [index, item] of places.entries()) {
+			const shift = shifts.get(item.path!);
+			if (files && shift !== undefined) {
+				continue;
+			}
+			if (
+				!editor.goTo(
+					editor.shownName(item.path!),
+					files ? 0 : Math.max(0, item.line! + (shift ?? 0)),
+					files ? 0 : (item.col ?? 0),
+				)
+			) {
+				break;
+			}
+			editor.ex.listAt = index;
+			Windows.focusPane(editor, "editor");
+			const {buffer} = editor;
+			const size = buffer.lines.length;
+			editor.ui.message = undefined;
+			ex(editor, arg);
+			shifts.set(
+				item.path!,
+				(shift ?? 0) +
+				(editor.buffer === buffer ? buffer.lines.length - size : 0),
+			);
+			if ((editor.ui.message as Message | undefined)?.error) {
+				break;
+			}
+		}
+		return true;
 	}
 	let to: number;
 	if (name === "cc" || name === "ll") {
