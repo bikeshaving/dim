@@ -48,9 +48,8 @@ import {
 } from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
-import {EditHistory} from "@b9g/revise/history.js";
 
-import {Buffer, nextRevision, OPEN_ALL_LEVEL} from "./buffer.ts";
+import {Buffer, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
 import type {CommandLineState} from "./cmdline.ts";
@@ -99,7 +98,6 @@ import {
 	displayCol,
 	firstNonBlank,
 	isChar,
-	lineEdit,
 	type LoggedEdit,
 	type Pos,
 	vimToRegExp,
@@ -930,7 +928,6 @@ export class Editor {
 	// The buffers there are. The one in hand is the window's.
 	buffers: Buffer[];
 	bufferCounter: number;
-	versionCounter: number;
 	repeat: RepeatState;
 	// The window in hand: every command works on its buffer, at its cursor.
 	window: EditorWindow;
@@ -964,7 +961,6 @@ export class Editor {
 		const buffer = new Buffer(1);
 		this.buffers = [buffer];
 		this.bufferCounter = 1;
-		this.versionCounter = 0;
 		this.repeat = {
 			changeList: [],
 			changeAt: 0,
@@ -1672,30 +1668,9 @@ export class Editor {
 	// Gives the buffer in hand new text, as its file has it: the text is
 	// unchanged from here, and its history starts over.
 	load(content: string): void {
-		this.buffer.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
-		if (this.buffer.dos) {
-			content = content.replaceAll("\r\n", "\n");
-		}
-		this.buffer.eol = content.endsWith("\n");
-		if (this.buffer.eol) {
-			content = content.slice(0, -1);
-		}
-		this.buffer.lines = content.split("\n");
-		this.buffer.version = ++this.versionCounter;
-		this.touch();
+		this.buffer.load(content);
+		this.told();
 		this.options.foldlevel = OPEN_ALL_LEVEL;
-		this.buffer.lastFoldLevel = OPEN_ALL_LEVEL;
-		Folding.dropFolds(this.buffer);
-		if (this.buffer.ext) {
-			this.buffer.ext.dropped += this.buffer.editLog.length;
-		}
-		this.buffer.undoHistory = new EditHistory();
-		this.buffer.editLog = [];
-		this.buffer.initialText = this.buffer.lines.join("\n");
-		this.buffer.stepBase = undefined;
-		this.buffer.group = undefined;
-		this.buffer.changeOpen = false;
-		this.buffer.savedVersion = this.buffer.version;
 	}
 
 	feedKeys(text: string): void {
@@ -2148,33 +2123,26 @@ export class Editor {
 		}
 	}
 
-	// The text is about to change. What's kept by its revision goes stale,
-	// and the language server is told, whichever buffer it is and whether
+	// The language server hears of a change to the buffer in hand, whether
 	// or not it's showing.
-	touch(): void {
+	told(): void {
 		const {buffer} = this;
-		buffer.revisionCounter = nextRevision();
 		if (buffer.filename !== undefined) {
 			this.host.textChanged?.(buffer.filename, () => buffer.lines.join("\n"));
 		}
 	}
 
+	// The buffer keeps its own text and history. What the editor adds is
+	// the cursor, the list of places changed, and telling whoever listens.
 	change(): void {
 		if (this.fixed && !this.plugins.writing) {
 			throw FIXED;
 		}
-		this.touch();
-		if (!this.buffer.stepBase) {
-			this.buffer.stepBase = this.buffer.lines.slice();
-			this.buffer.stepCursor = {...this.window.cursor};
-		}
-		if (this.buffer.changeOpen) {
+		const began = this.buffer.change(this.window.cursor);
+		this.told();
+		if (!began) {
 			return;
 		}
-		this.buffer.changeOpen = true;
-		this.buffer.groupBefore = this.buffer.version;
-		this.buffer.version = ++this.versionCounter;
-		this.buffer.marks.set(".", {...this.window.cursor});
 		const last = this.repeat.changeList.at(-1);
 		if (
 			!last ||
@@ -2193,52 +2161,17 @@ export class Editor {
 	}
 
 	commitStep(): void {
-		const base = this.buffer.stepBase;
-		if (!base) {
-			return;
+		const edit = this.buffer.commitStep();
+		if (edit) {
+			Plugging.tell(this, "changed", edit);
 		}
-		this.buffer.stepBase = undefined;
-		const edit = lineEdit(base, this.buffer.lines, this.buffer.stepCursor);
-		if (!edit) {
-			return;
-		}
-		this.buffer.editLog.push({time: Date.now(), edit});
-		this.buffer.moveMarks(edit, base);
-		this.buffer.group = this.buffer.group
-			? this.buffer.group.compose(edit)
-			: edit;
-		Plugging.tell(this, "changed", edit);
 	}
 
 	closeChange(): void {
-		this.commitStep();
-		if (!this.buffer.changeOpen) {
-			return;
+		const edit = this.buffer.closeChange();
+		if (edit) {
+			Plugging.tell(this, "changed", edit);
 		}
-		this.buffer.changeOpen = false;
-		const group = this.buffer.group;
-		this.buffer.group = undefined;
-		if (
-			!group ||
-			group.operations().every((operation) => operation.type === "retain")
-		) {
-			this.buffer.version = this.buffer.groupBefore;
-			return;
-		}
-		// After :undojoin the change is one step with the one before it.
-		const joined = this.buffer.joinUndo
-			? this.buffer.undoHistory.undoStack.pop()
-			: undefined;
-		this.buffer.joinUndo = false;
-		const step = joined ? joined.compose(group) : group;
-		this.buffer.undoHistory.append(step);
-		this.buffer.undoHistory.checkpoint();
-		this.buffer.groupVersions.set(step, {
-			before:
-				(joined && this.buffer.groupVersions.get(joined)?.before) ??
-				this.buffer.groupBefore,
-			after: this.buffer.version,
-		});
 	}
 
 	undo(count: number): void {
@@ -2247,18 +2180,12 @@ export class Editor {
 		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
-			const inverse = this.buffer.undoHistory.undo();
-			if (!inverse) {
+			const edit = this.buffer.undo();
+			if (!edit) {
 				this.info("Already at oldest change");
 				return;
 			}
-			const original = this.buffer.undoHistory.redoStack[this.buffer.undoHistory.redoStack.length -
-				1];
-			this.applyEdit(inverse);
-			this.buffer.version =
-				this.buffer.groupVersions.get(
-					original,
-				)?.before ?? ++this.versionCounter;
+			this.applied(edit);
 		}
 	}
 
@@ -2268,38 +2195,19 @@ export class Editor {
 		}
 		this.closeChange();
 		for (let i = 0; i < count; i++) {
-			const edit = this.buffer.undoHistory.redo();
+			const edit = this.buffer.redo();
 			if (!edit) {
 				this.info("Already at newest change");
 				return;
 			}
-			this.applyEdit(edit);
-			this.buffer.version =
-				this.buffer.groupVersions.get(edit)?.after ?? ++this.versionCounter;
+			this.applied(edit);
 		}
 	}
 
-	applyEdit(edit: Edit): void {
-		this.touch();
-		const before = this.buffer.lines;
-		this.buffer.lines = edit.apply(this.buffer.lines.join("\n")).split("\n");
-		this.buffer.moveMarks(edit, before);
-		this.buffer.editLog.push({time: Date.now(), edit});
-		const first = edit
-			.operations()
-			.find((operation) => operation.type !== "retain");
-		if (first) {
-			let offset = first.start;
-			let line = 0;
-			while (
-				line < this.buffer.lines.length - 1 &&
-				offset > this.buffer.lines[line].length
-			) {
-				offset -= this.buffer.lines[line].length + 1;
-				line++;
-			}
-			this.window.cursor = {line, col: offset};
-		}
+	// The buffer in hand has had an edit: the cursor goes to it.
+	applied(edit: Edit): void {
+		this.told();
+		this.window.cursor = this.buffer.startOf(edit) ?? this.window.cursor;
 		Plugging.tell(this, "changed", edit);
 	}
 

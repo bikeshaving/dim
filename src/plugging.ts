@@ -373,31 +373,32 @@ export function pluginBuffer(
 	const on = <T>(run: (editor: Editor) => T): T =>
 		Buffers.withBuffer(dim, record, () => run(dim));
 	return {
+		// What only reads the buffer reads it where it is. The rest works
+		// through the window in hand, which is lent to the buffer meanwhile.
 		get path() {
-			return on((editor) =>
-				(editor.buffer.filename === undefined
-					? undefined
-					: resolve(editor.cwd(), editor.buffer.filename)));
+			return record.filename === undefined
+				? undefined
+				: resolve(dim.cwd(), record.filename);
 		},
 		get page() {
-			return on((editor) => editor.buffer.page);
+			return record.page;
 		},
 		get filetype() {
-			return on((editor) => editor.buffer.filetype);
+			return record.filetype;
 		},
 		get lines() {
-			return on((editor) => editor.buffer.lines);
+			return record.lines;
 		},
 		get modified() {
-			return on((editor) => editor.buffer.modified);
+			return record.modified;
 		},
 		get version() {
 			return on((editor) => logged(editor));
 		},
 		get data() {
-			return on((editor) => (extra(editor.buffer).data[name] ??= {}));
+			return (extra(record).data[name] ??= {});
 		},
-		text: () => on((editor) => editor.buffer.lines.join("\n")),
+		text: () => record.lines.join("\n"),
 		since: (version) => on((editor) => editsSince(editor, version)),
 		at: (time) => on((editor) => {
 			const found = editor.buffer.editLog.findIndex(

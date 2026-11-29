@@ -10,6 +10,7 @@ import {Folds} from "./folds.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
 import {
+	lineEdit,
 	type LoggedEdit,
 	movedOffset,
 	offsetOf,
@@ -28,6 +29,10 @@ let revisions = Date.now();
 export function nextRevision(): number {
 	return ++revisions;
 }
+
+// The same for versions, which a buffer goes back to when a change is
+// undone.
+let versions = Date.now();
 
 // What a buffer holds for plugins: the lines they asked to have followed,
 // each one's own notes, and their answers, kept until something changes.
@@ -152,6 +157,154 @@ export class Buffer {
 	get displayName(): string {
 		return this.filename ??
 			(this.page !== undefined ? `[${this.page}]` : "[No Name]");
+	}
+
+	// Gives the buffer new text, as its file has it: the text is unchanged
+	// from here, and its history starts over.
+	load(content: string): void {
+		this.dos = content.includes("\r\n") && !/(^|[^\r])\n/.test(content);
+		if (this.dos) {
+			content = content.replaceAll("\r\n", "\n");
+		}
+		this.eol = content.endsWith("\n");
+		if (this.eol) {
+			content = content.slice(0, -1);
+		}
+		this.lines = content.split("\n");
+		this.version = ++versions;
+		this.revisionCounter = nextRevision();
+		this.lastFoldLevel = OPEN_ALL_LEVEL;
+		this.folds.set([]);
+		this.foldLines = undefined;
+		this.foldsGiven = undefined;
+		if (this.ext) {
+			this.ext.dropped += this.editLog.length;
+		}
+		this.undoHistory = new EditHistory();
+		this.editLog = [];
+		this.initialText = this.lines.join("\n");
+		this.stepBase = undefined;
+		this.group = undefined;
+		this.changeOpen = false;
+		this.savedVersion = this.version;
+	}
+
+	// The lines are about to be changed, with the cursor where it is. They
+	// are kept to work the edit out from, and a step of undo begins unless
+	// one is under way: whether one began is the answer.
+	change(cursor: Pos): boolean {
+		this.revisionCounter = nextRevision();
+		if (!this.stepBase) {
+			this.stepBase = this.lines.slice();
+			this.stepCursor = {...cursor};
+		}
+		if (this.changeOpen) {
+			return false;
+		}
+		this.changeOpen = true;
+		this.groupBefore = this.version;
+		this.version = ++versions;
+		this.marks.set(".", {...cursor});
+		return true;
+	}
+
+	// Works out the edit the lines have had since they were last looked
+	// at, and adds it to the step of undo under way.
+	commitStep(): Edit | undefined {
+		const base = this.stepBase;
+		if (!base) {
+			return undefined;
+		}
+		this.stepBase = undefined;
+		const edit = lineEdit(base, this.lines, this.stepCursor);
+		if (!edit) {
+			return undefined;
+		}
+		this.editLog.push({time: Date.now(), edit});
+		this.moveMarks(edit, base);
+		this.group = this.group ? this.group.compose(edit) : edit;
+		return edit;
+	}
+
+	// Ends the step of undo under way. Gives the edit that was still to
+	// be worked out, when there was one.
+	closeChange(): Edit | undefined {
+		const edit = this.commitStep();
+		if (!this.changeOpen) {
+			return edit;
+		}
+		this.changeOpen = false;
+		const group = this.group;
+		this.group = undefined;
+		if (
+			!group ||
+			group.operations().every((operation) => operation.type === "retain")
+		) {
+			this.version = this.groupBefore;
+			return edit;
+		}
+		// After :undojoin the change is one step with the one before it.
+		const joined = this.joinUndo ? this.undoHistory.undoStack.pop() : undefined;
+		this.joinUndo = false;
+		const step = joined ? joined.compose(group) : group;
+		this.undoHistory.append(step);
+		this.undoHistory.checkpoint();
+		this.groupVersions.set(step, {
+			before:
+				(joined && this.groupVersions.get(joined)?.before) ?? this.groupBefore,
+			after: this.version,
+		});
+		return edit;
+	}
+
+	// Takes back the last step of undo, and gives the edit that did it.
+	undo(): Edit | undefined {
+		const inverse = this.undoHistory.undo();
+		if (!inverse) {
+			return undefined;
+		}
+		const original = this.undoHistory.redoStack.at(-1);
+		this.applyEdit(inverse);
+		this.version =
+			(original && this.groupVersions.get(original)?.before) ?? ++versions;
+		return inverse;
+	}
+
+	// Makes again the step last taken back.
+	redo(): Edit | undefined {
+		const edit = this.undoHistory.redo();
+		if (!edit) {
+			return undefined;
+		}
+		this.applyEdit(edit);
+		this.version = this.groupVersions.get(edit)?.after ?? ++versions;
+		return edit;
+	}
+
+	// Changes the text by an edit, outside any step of undo.
+	applyEdit(edit: Edit): void {
+		this.revisionCounter = nextRevision();
+		const before = this.lines;
+		this.lines = edit.apply(this.lines.join("\n")).split("\n");
+		this.moveMarks(edit, before);
+		this.editLog.push({time: Date.now(), edit});
+	}
+
+	// Where an edit's first change is, in the text as it now stands.
+	startOf(edit: Edit): Pos | undefined {
+		const first = edit
+			.operations()
+			.find((operation) => operation.type !== "retain");
+		if (!first) {
+			return undefined;
+		}
+		let offset = first.start;
+		let line = 0;
+		while (line < this.lines.length - 1 && offset > this.lines[line].length) {
+			offset -= this.lines[line].length + 1;
+			line++;
+		}
+		return {line, col: offset};
 	}
 
 	text(): string {
