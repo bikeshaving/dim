@@ -7,6 +7,10 @@
 //
 //   <C-q>   starts :agent on the command line
 //
+// The agent can drive Dim as well as talk: it's given tools that run ex
+// commands and type keys in the pane beside the conversation, where they
+// can be watched, and one to see where it is. It's asked about once.
+//
 // The conversation is a buffer. What's typed under its last "You" is the
 // next thing to say, and Enter in normal mode there says it.
 import {relative, resolve} from "node:path";
@@ -14,7 +18,7 @@ import {pathToFileURL} from "node:url";
 
 import {Edit} from "@b9g/revise/edit.js";
 
-import type {AgentClient, AgentUpdate, PromptPart} from "../acp.ts";
+import type {AgentClient, AgentUpdate, PromptPart, Tool} from "../acp.ts";
 import type {Anchor, Buffer, Plugin} from "../plugin.ts";
 
 export interface Handle {
@@ -39,7 +43,42 @@ interface State {
 	// The line each step has, so it can be marked as it goes. It stays
 	// with its text, whatever is changed above it.
 	tools?: Record<string, {at: Anchor; title: string; status: string}>;
+	// Whether the agent may drive Dim, once that's been answered.
+	drives?: boolean;
 }
+
+const takes = (description: string): object => ({
+	type: "object",
+	properties: {text: {type: "string", description}},
+	required: ["text"],
+});
+
+// What the agent is told it can do to Dim.
+const TOOLS: Tool[] = [
+	{
+		name: "run",
+		description:
+			"Runs ex commands in Dim, the vim-like editor the user is watching, as if typed after a colon, one to a line. They act on the live buffer in the pane beside this conversation, unsaved changes included; each is a step of undo, and nothing is saved until :w or :update. Vim's ex commands work: ranges (%, ., $, 'a, /pat/), :s, :g, :v, :normal, :m, :t, :d, :y, :pu and registers, :sort, :e {file}, :b. Prefer them to rewriting text: :40,80m 12 moves lines without retyping them, and :g/pat/d or :%s does in one command what many edits would. :grep {text} lists matches, and :cfdo {command} | update then runs a command in every file listed. :a, :i and :c take the lines after them as text, up to a line that is only a dot. There is no Vimscript: no :execute, :if, variables, or \\= in :s. Returns what Dim said, then where the cursor is.",
+		inputSchema: takes("The commands, without the colon."),
+	},
+	{
+		name: "keys",
+		description:
+			"Types keys in Dim in normal mode, as vim would take them, in the pane beside this conversation. Special keys are written <Esc>, <CR>, <Tab>, <C-w>. Use it to move as the user would, so they can follow: gd, ]c, /text<CR>, gg. Returns where the cursor is.",
+		inputSchema: takes("The keys."),
+	},
+	{
+		name: "look",
+		description:
+			"Shows the file in the pane beside this conversation, the cursor, and the lines about it. Give a file's name to go to it first, with :{line} after it for a line.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				file: {type: "string", description: "A file to open, if any."},
+			},
+		},
+	},
+];
 
 const PAGE = "Agent";
 const YOU = "## You";
@@ -142,9 +181,87 @@ export function agent(source: Source): Plugin {
 			}
 		};
 
+		// Where the cursor is and the lines about it, as the agent is shown
+		// them.
+		const view = (): string => {
+			const buffer = dim.current();
+			const {line, col} = dim.cursor();
+			const first = Math.max(0, line - 12);
+			const name = buffer.path === undefined
+				? `[${buffer.page ?? "No Name"}]`
+				: relative(dim.cwd(), buffer.path);
+			return [
+				`${name}${buffer.modified ? " [+]" : ""}, line ${line + 1} of ${buffer.lines.length}, column ${col + 1}`,
+				...buffer
+					.lines.slice(first, line + 13)
+					.map((each, index) =>
+						`${first + index === line ? ">" : " "}${String(first + index + 1).padStart(5)}  ${each}`,
+					),
+			].join("\n");
+		};
+
+		// What the agent does, it does in the pane the conversation is
+		// beside, whichever of them the cursor is in.
+		const beside = (act: () => string): string => {
+			const away = dim.current().page === PAGE && dim.previous() !== undefined;
+			if (away) {
+				dim.run("wincmd p");
+			}
+			try {
+				return act();
+			} finally {
+				if (away) {
+					dim.run("wincmd p");
+				}
+			}
+		};
+
 		// The agent reads through Dim, so it sees text that isn't saved yet,
 		// and what it writes is a change that can be undone.
 		state.client = {
+			tools: () => TOOLS,
+			async call(name, args) {
+				// Driving Dim is all the user can do in it, the shell included,
+				// so it's theirs to allow.
+				state.drives ??=
+					(await dim.ask(
+						"Let the agent drive Dim? It can do here whatever you can",
+						["Yes", "No"],
+					)) === 0;
+				if (!state.drives) {
+					throw new Error("The user doesn't want Dim driven");
+				}
+				const given = String(args.text ?? "");
+				const answer = beside(() => {
+					if (name === "run") {
+						const said = dim.run(given);
+						// What a command shows over the buffer goes to the agent,
+						// and needn't stay in the way.
+						dim.show("");
+						if (said?.failed) {
+							throw new Error(said.text);
+						}
+						return `${said ? `${said.text}\n\n` : ""}${view()}`;
+					}
+					if (name === "keys") {
+						dim.feed(`<Esc>${given}`);
+						return view();
+					}
+					if (name === "look") {
+						const place = /^(.*?)(?::(\d+))?$/.exec(String(args.file ?? ""))!;
+						if (place[1]) {
+							dim.go({
+								path: resolve(dim.cwd(), place[1]),
+								line: Math.max(0, Number(place[2] ?? 1) - 1),
+							});
+						}
+						return view();
+					}
+					throw new Error(`Dim has no tool called ${name}`);
+				});
+				dim.redraw();
+				return answer;
+			},
 			read(path) {
 				const buffer = dim
 					.buffers()
@@ -236,6 +353,8 @@ export function agent(source: Source): Plugin {
 			state.tail = "start";
 			state.tools = {};
 			state.handle ??= source.connect({
+				tools: () => state.client?.tools() ?? [],
+				call: async (name, args) => state.client!.call(name, args),
 				read: (path) => state.client?.read(path),
 				write: (path, content) => state.client?.write(path, content),
 				permit: async (title, choices) => state.client?.permit(title, choices),

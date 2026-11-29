@@ -13,7 +13,34 @@ const ask = (method, params) => new Promise((done) => {
 const update = (sessionId, value) =>
 	send({method: "session/update", params: {sessionId, update: value}});
 
+// Asks Dim's own tools, as a message of MCP in an envelope.
+const mcp = async (sessionId, method, params) =>
+	(await ask("mcp/message", {
+		serverId: "dim",
+		requestId: `r${nextId}`,
+		sessionId,
+		method,
+		params,
+	})).result.result;
+
 async function prompt(id, {sessionId, prompt: parts}) {
+	const drive = /^drive (\w+) (.*)$/s.exec(parts[0].text);
+	if (drive) {
+		const {tools} = await mcp(sessionId, "tools/list", {});
+		const said = await mcp(sessionId, "tools/call", {
+			name: drive[1],
+			arguments: {text: drive[2]},
+		});
+		update(sessionId, {
+			sessionUpdate: "agent_message_chunk",
+			content: {
+				type: "text",
+				text: `${tools.map((tool) => tool.name).join(" ")}\n${said.isError ? "failed: " : ""}${said.content[0].text}`,
+			},
+		});
+		send({id, result: {stopReason: "end_turn"}});
+		return;
+	}
 	const link = parts.find((part) => part.type === "resource_link");
 	const path = fileURLToPath(link.uri);
 	update(sessionId, {
@@ -77,7 +104,10 @@ process.stdin.on("data", (chunk) => {
 		if (message.method === "initialize") {
 			send({
 				id: message.id,
-				result: {protocolVersion: 1, agentCapabilities: {}},
+				result: {
+					protocolVersion: 1,
+					agentCapabilities: {mcpCapabilities: {acp: true}},
+				},
 			});
 		} else if (message.method === "session/new") {
 			send({id: message.id, result: {sessionId: "s1"}});

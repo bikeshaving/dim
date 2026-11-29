@@ -13,6 +13,7 @@ import {
 	type Bound,
 	type Editor,
 	type KeyReader,
+	type Message,
 	NO_MARKS,
 	OWN_COMMANDS,
 	parseKeys,
@@ -496,12 +497,19 @@ export function dimFor(editor: Editor, name: string): Dim {
 		// What the plugin knows may have changed since it was last asked.
 		run: (command) => {
 			editor.plugins.generation++;
+			editor.ui.message = undefined;
+			const shown = editor.ui.popup;
 			Commands.ex(editor, command);
+			const said = editor.ui.message as Message | undefined;
+			const over = editor.ui.popup !== shown ? editor.ui.popup : undefined;
+			return over || said
+				? {text: over || said!.text, failed: said?.error ?? false}
+				: undefined;
 		},
 		say: (text) => editor.info(text),
 		fail: (text) => editor.error(text),
 		show: (text) => {
-			editor.ui.popup = text;
+			editor.ui.popup = text || undefined;
 		},
 		cursor: () => ({...editor.window.cursor}),
 		go: ({path, line, col}) => {

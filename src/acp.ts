@@ -12,7 +12,17 @@ export type AgentUpdate =
 	{kind: "tool"; id: string; title?: string; status?: string; path?: string} |
 	{kind: "plan"; entries: Array<{content: string; status: string}>};
 
+// Something of Dim's the agent can call, as an MCP tool.
+export interface Tool {
+	name: string;
+	description: string;
+	inputSchema: object;
+}
+
 export interface AgentClient {
+	// What the agent can call, and a call: its answer, or a throw.
+	tools(): Tool[];
+	call(name: string, args: Record<string, unknown>): Promise<string>;
 	read(path: string): string | undefined;
 	write(path: string, content: string): void;
 	permit(title: string, choices: PermissionChoice[]): Promise<
@@ -65,7 +75,20 @@ export class Agent {
 				terminal: false,
 			},
 			clientInfo: {name: "dim", version: "0.0.0"},
-		}).then(() => this.request("session/new", {cwd, mcpServers: []}))
+		}).then((result) => {
+			// Dim's tools are served to the agent over this same pipe, when
+			// it's an agent that can call them there.
+			const can = (result as {
+				agentCapabilities?: {mcpCapabilities?: {acp?: boolean}};
+			} | null)?.agentCapabilities;
+			const served = can?.mcpCapabilities ?? {};
+			return this.request("session/new", {
+				cwd,
+				mcpServers: served.acp
+					? [{type: "acp", name: "dim", serverId: "dim"}]
+					: [],
+			});
+		})
 			.then((result) => (result as {sessionId: string}).sessionId);
 		this.session.catch(() => {});
 	}
@@ -210,6 +233,45 @@ export class Agent {
 			} else if (method === "fs/write_text_file") {
 				this.client.write(String(params.path), String(params.content));
 				this.send({id, result: null});
+			} else if (method === "mcp/message") {
+				// A message of the Model Context Protocol in an envelope: the
+				// answer goes back in one, a failure of the tool's as well.
+				const inner = (params.params ?? {}) as {
+					name?: string;
+					arguments?: Record<string, unknown>;
+				};
+				let result: unknown;
+				if (params.method === "server/discover") {
+					result = {
+						supportedVersions: ["2026-07-28"],
+						capabilities: {tools: {}},
+						serverInfo: {name: "dim", version: "0.0.0"},
+					};
+				} else if (params.method === "tools/list") {
+					result = {tools: this.client.tools()};
+				} else if (params.method === "tools/call") {
+					try {
+						const text = await this.client.call(
+							String(inner.name),
+							inner.arguments ?? {},
+						);
+						result = {content: [{type: "text", text}]};
+					} catch (error) {
+						result = {
+							content: [{type: "text", text: (error as Error).message}],
+							isError: true,
+						};
+					}
+				} else {
+					this.send({
+						id,
+						result: {
+							error: {code: -32601, message: `Dim has no ${params.method}`},
+						},
+					});
+					return;
+				}
+				this.send({id, result: {result}});
 			} else if (method === "session/request_permission") {
 				const call = (params.toolCall ?? {}) as {title?: string};
 				const choices = ((params.options ?? []) as Array<{

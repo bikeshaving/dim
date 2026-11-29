@@ -142,11 +142,13 @@ export interface Dim {
 	// The buffer of the pane the cursor came from, when it's still there.
 	previous(): Buffer | undefined;
 	cwd(): string;
-	// Runs an ex command, as typed.
-	run(command: string): void;
+	// Runs an ex command, as typed, or several, one to a line. Gives what
+	// Dim said in answer, on its message line or over the buffer.
+	run(command: string): {text: string; failed: boolean} | undefined;
 	say(text: string): void;
 	fail(text: string): void;
-	// Shows longer text over the buffer, read as Markdown.
+	// Shows longer text over the buffer, read as Markdown. No text takes
+	// down what's there.
 	show(text: string): void;
 	// Where the cursor is.
 	cursor(): {line: number; col: number};

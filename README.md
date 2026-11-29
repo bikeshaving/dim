@@ -550,6 +550,16 @@ heading; type under it, as many lines as you like, and Enter in normal mode
 sends it. Sent from there, the message goes with a link to the file in the
 pane you came from.
 
+The agent can also drive Dim, where you can watch. It's given three tools:
+`run` for ex commands, `keys` to type as you would, and `look` to see the
+file, the cursor and the lines about it. They act in the pane beside the
+conversation, on the live buffer: `:g/console\.log/d`, `:40,80m 12`, `:grep`
+then `:cfdo`. Each change is a step of undo, and nothing is saved until the
+agent says `:w`. Dim asks once whether to allow it, since driving Dim is
+everything you can do in it, the shell included. The tools travel over the
+same pipe as the conversation, to an agent that can call them there, as
+`claude-agent-acp` can.
+
 ## Terminal
 
 `<C-t>` opens your shell in a panel below the file, and `:term [command]`
