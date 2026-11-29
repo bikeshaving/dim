@@ -29,22 +29,19 @@ function git(cwd: string, args: string[], input?: string): string {
 	});
 }
 
+// What :grep looks for: the text as typed, and in either case unless
+// some of it is in capitals.
 export function searchPattern(
 	query: string,
 ): {source: string; ignoreCase: boolean} | undefined {
-	const words = query.trim().split(/\s+/).filter(Boolean);
-	if (!words.length) {
+	const text = query.trim();
+	if (!text) {
 		return undefined;
 	}
-	const escape = (text: string): string =>
-		text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const source = words
-		.map((word) =>
-			(word.startsWith("'") && word.length > 1
-				? escape(word.slice(1))
-				: [...word].map(escape).join(".*")))
-		.join(".*");
-	return {source, ignoreCase: !/[A-Z]/.test(query)};
+	return {
+		source: text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+		ignoreCase: !/[A-Z]/.test(text),
+	};
 }
 
 export class Git {

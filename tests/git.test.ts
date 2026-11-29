@@ -30,10 +30,10 @@ test("diffLines finds added, changed and deleted lines", () => {
 	);
 });
 
-test("search patterns are fuzzy, and a quote makes a word exact", () => {
-	assert.deepEqual(searchPattern("fld"), {source: "f.*l.*d", ignoreCase: true});
-	assert.deepEqual(searchPattern("'a.b Cd"), {
-		source: "a\\.b.*C.*d",
+test("search patterns are the text as typed, in either case unless it has capitals", () => {
+	assert.deepEqual(searchPattern("fld"), {source: "fld", ignoreCase: true});
+	assert.deepEqual(searchPattern(" a.b Cd "), {
+		source: "a\\.b Cd",
 		ignoreCase: false,
 	});
 	assert.equal(searchPattern("  "), undefined);

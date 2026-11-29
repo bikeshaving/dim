@@ -416,14 +416,21 @@ export class Picker {
 	}
 
 	filter(): void {
-		const query = this.live
-			? this.query.replace(/\s+|(^|\s)'/g, "")
-			: this.query.trim();
+		const query = this.query.trim();
+		// A live list is of lines that hold the text as typed.
+		const held = (text: string): ReturnType<typeof fuzzyMatch> => {
+			const at = /[A-Z]/.test(query)
+				? text.indexOf(query)
+				: text.toLowerCase().indexOf(query);
+			return at < 0
+				? undefined
+				: {score: 0, positions: [...query].map((_, index) => at + index)};
+		};
 		const matches: PickerMatch[] = [];
 		for (const item of this.items) {
 			const from = item.matchFrom ?? 0;
 			const match = this.live
-				? fuzzyMatch(query, from ? item.label.slice(from) : item.label)
+				? held(from ? item.label.slice(from) : item.label)
 				: matchWords(query, item.label);
 			if (match) {
 				const score = match.score + (query ? item.boost ?? 0 : 0);

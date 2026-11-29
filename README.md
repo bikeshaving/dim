@@ -180,8 +180,8 @@ one.
 
 `<C-s>` or `:grep [text]` searches the text of every file as you type, with
 `git grep` when there is a repository and by reading the files when there
-isn't. The search is fuzzy: `fdtx` finds `foldText`, and the closest matches
-come first. Start a word with `'` to match it exactly, as in fzf.
+isn't. It finds the text as you typed it, spaces and all, in either case
+unless you type a capital.
 
 ## Lists in the tree
 
