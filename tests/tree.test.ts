@@ -672,3 +672,15 @@ test("Enter on a selection in the tree opens every file selected", () => {
 	assert.equal(Tabs.tabLabels(editor).length, 5);
 	assert.equal(editor.buffer.filename, "README.md");
 });
+
+test("Enter opens a folder of a list again after shutting it", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>/ts<Tab>k");
+	const tree = editor.sidebar.tree!;
+	assert.equal(tree.selected()?.name, "src");
+	const open = labels(editor);
+	editor.feedKeys("<CR>");
+	assert.deepEqual(labels(editor), ["src/", "… 2 more"]);
+	editor.feedKeys("<CR>");
+	assert.deepEqual(labels(editor), open);
+});

@@ -11,6 +11,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import {readFile} from "node:fs/promises";
 import {homedir} from "node:os";
 import {
 	delimiter,
@@ -65,6 +66,8 @@ const stop = new AbortController();
 const MAX_COUNTED = 4 << 20;
 const lineCounts =
 	new Map<string, {stamp: string; count: number | undefined}>();
+const counting = new Set<string>();
+let counted: ReturnType<typeof setTimeout> | undefined;
 
 const MAX_FILES = 50000;
 const stateDir = join(
@@ -170,6 +173,10 @@ const host: Host = {
 		seen.set(resolve(path), modified(path));
 	},
 	exists: existsSync,
+	// The count a file had when last read, at once. A file not yet read,
+	// or changed since, is read in the background, and the tree is drawn
+	// again when its count is known: opening a folder never waits on the
+	// files in it.
 	lineCount(path) {
 		let stat;
 		try {
@@ -185,10 +192,14 @@ const host: Host = {
 		if (cached?.stamp === stamp) {
 			return cached.count;
 		}
-		let count: number | undefined;
-		if (stat.size <= MAX_COUNTED) {
-			try {
-				const data = readFileSync(path);
+		if (stat.size > MAX_COUNTED) {
+			lineCounts.set(path, {stamp, count: undefined});
+			return undefined;
+		}
+		if (!counting.has(path)) {
+			counting.add(path);
+			readFile(path).then((data) => {
+				let count: number | undefined;
 				if (!data.subarray(0, 8000).includes(0)) {
 					count = data.length && data[data.length - 1] !== 10 ? 1 : 0;
 					for (let at = data.indexOf(10);
@@ -197,12 +208,18 @@ const host: Host = {
 						count++;
 					}
 				}
-			} catch (_err) {
-				count = undefined;
-			}
+				return count;
+			}, () => undefined).then((count) => {
+				counting.delete(path);
+				lineCounts.set(path, {stamp, count});
+				// One drawing for all that were counted together.
+				counted ??= setTimeout(() => {
+					counted = undefined;
+					render();
+				}, 16);
+			});
 		}
-		lineCounts.set(path, {stamp, count});
-		return count;
+		return cached?.count;
 	},
 	list(path) {
 		return readdirSync(path, {withFileTypes: true}).map((entry) => ({

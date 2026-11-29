@@ -1230,6 +1230,11 @@ export class FileTree {
 			};
 		}
 		if (row.node.directory) {
+			// A folder of a list that was shut opens again.
+			if (!split && this.closed.delete(row.node.path)) {
+				this.rebuild();
+				return undefined;
+			}
 			if (!split && (!this.finding || row.node.rest)) {
 				this.toggle(row.node);
 			}
