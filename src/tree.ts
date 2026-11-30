@@ -51,6 +51,10 @@ export interface FindOptions {
 	outline?: OutlineNode;
 	// What to call the files the list leaves out: "more" unless said.
 	others?: string;
+	// Pages to show in place of files when they're chosen, by path.
+	pages?: Map<string, string>;
+	// Called once the list is taken down, or another takes its place.
+	closed?: () => void;
 }
 
 export type TreeRow =
@@ -206,6 +210,8 @@ export class FileTree {
 	typing: boolean;
 	browse: boolean;
 	keep: boolean;
+	pages: Map<string, string> | undefined;
+	ended: (() => void) | undefined;
 	name: string;
 	fixed: boolean;
 	list: (path: string) => Entry[];
@@ -380,6 +386,9 @@ export class FileTree {
 		options: FindOptions = {},
 	): void {
 		const {name, arg} = parseField(command);
+		this.end();
+		this.pages = options.pages;
+		this.ended = options.closed;
 		this.finder = new Picker(`:${name}`, [], true);
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
@@ -470,6 +479,15 @@ export class FileTree {
 		this.keep = false;
 		this.fixed = false;
 		this.rebuild();
+		this.end();
+	}
+
+	// Tells whoever made the list that it's gone.
+	end(): void {
+		const {ended} = this;
+		this.pages = undefined;
+		this.ended = undefined;
+		ended?.();
 	}
 
 	findKey(key: string): TreeAction | undefined {

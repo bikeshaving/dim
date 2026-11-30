@@ -3,7 +3,6 @@
 // sticky lines over the top.
 import {type Editor, MAX_STICKY} from "./editor.ts";
 import * as Folding from "./folding.ts";
-import * as Series from "./series.ts";
 import {
 	charWidth,
 	colFromDisplay,
@@ -35,13 +34,18 @@ export function textWidth(editor: Editor): number {
 
 export function setSize(editor: Editor, width: number, height: number): void {
 	editor.window.width = Math.max(1, width);
-	editor.window.paneHeight = Math.max(1, height);
-	Series.setLead(editor.window, editor.window.lead || 0);
+	editor.window.height = Math.max(1, height);
 	fixView(editor);
 }
 
+export function scrollRows(editor: Editor, count: number): void {
+	editor.window.scrolled = true;
+	editor.window.top = Folding.moveRows(editor.buffer, editor.window.top, count);
+	editor.window.skip = 0;
+}
+
 export function scrollLines(editor: Editor, count: number): void {
-	Series.scrollRows(editor, count);
+	scrollRows(editor, count);
 	fixView(editor);
 }
 
@@ -111,17 +115,6 @@ export function fixView(editor: Editor): void {
 		0,
 		Math.min(editor.window.skip, lineHeight(editor, editor.window.top) - 1),
 	);
-	if (editor.window.lead) {
-		// A lead is what's above a file's first line, in a series.
-		const stays =
-			editor.window.top === 0 &&
-			editor.window.skip === 0 &&
-			Series.seriesAt(editor) >= 0;
-		Series.setLead(
-			editor.window,
-			stays ? editor.window.lead - Series.neighbours(editor).spare : 0,
-		);
-	}
 	if (editor.window.scrolled) {
 		const {screen, low, high} = cursorRows(editor, scrolloff);
 		const row = Math.max(low, Math.min(high, cursorRow(editor)));
@@ -167,7 +160,7 @@ export function fixView(editor: Editor): void {
 }
 
 export function scrollToCursor(editor: Editor, scrolloff: number): void {
-	let height = Math.max(1, editor.window.height);
+	const height = Math.max(1, editor.window.height);
 	const {line} = editor.window.cursor;
 	const part = rowIn(editor, line, editor.window.cursor.col);
 	const size = lineHeight(editor, line);
@@ -177,11 +170,6 @@ export function scrollToCursor(editor: Editor, scrolloff: number): void {
 		editor.window.skip +
 		end +
 		rowsAfter(editor, line, scrolloff);
-	// What's above the file's first line gives way before its text moves.
-	while (bottom > height - 1 && editor.window.lead > 0) {
-		Series.setLead(editor.window, editor.window.lead - 1);
-		height = editor.window.height;
-	}
 	while (bottom > height - 1 && editor.window.top < line) {
 		bottom -= lineHeight(editor, editor.window.top) - editor.window.skip;
 		editor.window.top = Folding.nextRow(editor.buffer, editor.window.top);

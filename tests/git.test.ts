@@ -528,16 +528,18 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// The fold keys do the same.
 		editor.feedKeys("zo4jza");
 		assert.deepEqual(shut(), [false, false, true, true, true]);
-		// A commit is shown as a review is: what it says of itself, then
-		// each file as it left it, compared with the file as it found it.
+		// A commit is shown as what it says of itself, with its files in
+		// the tree: each as it left it, compared with the file as it found it.
 		editor.feedKeys("j<CR>");
 		const short = run("rev-parse", "--short", "main").trim();
 		assert.equal(editor.buffer.displayName, `[${short}]`);
 		assert.match(editor.buffer.lines.join("\n"), /Main moves/);
-		assert.deepEqual(editor.seriesHere, [short, `${short}:m.txt`]);
 		assert.equal(Plugging.pluginStatus(editor), `commit ${short}`);
-		// Past the end of the first page is the file, every line of it new.
-		editor.feedKeys("Gj");
+		assert.equal(editor.layout.focus, "tree");
+		assert.equal(editor.sidebar.tree?.name, "show");
+		// Chosen in the tree is the file, every line of it new.
+		editor.feedKeys("<CR>");
+		assert.equal(editor.layout.focus, "editor");
 		assert.equal(editor.buffer.displayName, `[${short}:m.txt]`);
 		assert.deepEqual(editor.buffer.lines, ["Main moves"]);
 		assert.equal(Plugging.sign(editor, 0), "add");
@@ -664,7 +666,7 @@ test("on a commit's page of a file, % is the file, and :e % opens it where the c
 	const editor = new Editor(host);
 	Screen.setSize(editor, 80, 23);
 	Plugging.plug(editor, {git: gitPlugin(git)});
-	editor.feedKeys(":show<CR>]fjj");
+	editor.feedKeys(":show<CR><CR>jj");
 	assert.equal(editor.buffer.page, "abc1234:a.ts");
 	assert.deepEqual(editor.window.cursor, {line: 2, col: 0});
 	editor.feedKeys(":e %<CR>");

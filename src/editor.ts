@@ -19,7 +19,6 @@
 //   tabs.ts        tabs, each a layout of windows
 //   screen.ts      the buffer on the screen: rows, wrapping, scrolling
 //   folding.ts     folds as the editor keeps them
-//   series.ts      files read one after another as one scroll
 //   motions.ts     the keys that move the cursor
 //   objects.ts     the scans behind motions, and text objects
 //   operators.ts   operators, and what they do to a range
@@ -84,7 +83,6 @@ import type {PluginState} from "./plugging.ts";
 import type {Between, Plugged, Row} from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import type {ScreenState} from "./screen.ts";
-import * as Series from "./series.ts";
 import * as Sidebar from "./sidebar.ts";
 import type {SidebarState} from "./sidebar.ts";
 import * as Substitute from "./substitute.ts";
@@ -468,25 +466,6 @@ export function globRegExp(glob: string): RegExp {
 				`(?:${list.replaceAll(";", "|")})`));
 	return new RegExp(`(?:^|/)(?:${parts.join("|")})$`);
 }
-
-// Part of another file of a series, as a pane shows it above or below the
-// file in hand: so many rows from a line down, under its name or not.
-export interface Glimpse {
-	path: string;
-	buffer: Buffer;
-	top: number;
-	rows: number;
-	named: boolean;
-}
-
-export const DOWN_KEYS = new Set([
-	"j",
-	"<Down>",
-	"<C-d>",
-	"<C-f>",
-	"<PageDown>",
-]);
-export const UP_KEYS = new Set(["k", "<Up>", "<C-u>", "<C-b>", "<PageUp>"]);
 
 export const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
@@ -982,8 +961,6 @@ export class Editor {
 			skip: 0,
 			width: 80,
 			height: 23,
-			lead: 0,
-			paneHeight: 23,
 			want: 0,
 			keepWant: false,
 			scrolled: false,
@@ -1029,7 +1006,6 @@ export class Editor {
 			data: {},
 			generation: 0,
 			telling: false,
-			series: new Map<string, string[]>(),
 			pickerClosed: undefined,
 		};
 		this.blockToEnd = false;
@@ -1196,16 +1172,6 @@ export class Editor {
 
 	get windowCount(): number {
 		return this.layout.windows.length;
-	}
-
-	// The series the buffer in hand is part of, if it's in one.
-	get seriesHere(): string[] {
-		const name = this.buffer.filename ?? this.buffer.page;
-		return (name !== undefined &&
-			[...this.plugins.series.values()].find((series) =>
-				series.includes(name),
-			)) ||
-			[];
 	}
 
 	get tabCount(): number {
@@ -2709,9 +2675,9 @@ export class Editor {
 					},
 				};
 			case "<C-e>":
-				return {run: () => Series.scrollRows(this, n)};
+				return {run: () => Screen.scrollRows(this, n)};
 			case "<C-y>":
-				return {run: () => Series.scrollRows(this, -n)};
+				return {run: () => Screen.scrollRows(this, -n)};
 			case "zz":
 			case "z.":
 			case "zt":
@@ -2806,12 +2772,6 @@ export class Editor {
 			: undefined;
 		if (heading) {
 			return {run: () => Folding.runFoldCommand(this, heading, 1)};
-		}
-		const across = count === undefined && register === undefined
-			? Series.acrossSeries(this, key)
-			: undefined;
-		if (across) {
-			return {run: across};
 		}
 		const bound = this.keys.own
 			? []

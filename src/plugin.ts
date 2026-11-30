@@ -95,6 +95,8 @@ export interface Folded {
 // A place to go, for a list in the tree.
 export interface Place {
 	path: string;
+	// A page to show when the place is chosen, in place of its file.
+	page?: string;
 	line?: number;
 	col?: number;
 	label?: string;
@@ -185,18 +187,16 @@ export interface Dim {
 	feed(keys: string): void;
 	// How many columns the pane in hand is across.
 	width(): number;
-	// Says which files read one after another as one scroll: past the end
-	// of each, a pane shows the next. None ends it. A page can be one of
-	// them, by its name, and a plugin can keep several series, each under
-	// a name of its own.
-	series(paths: string[], name?: string): void;
 	// Shows places in the tree, under the command that listed them. With
 	// no places, a list the command made before is taken down. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
+	// It can say what to do once it's taken down, by a key or by another
+	// list taking its place.
 	list(command: string, places: Place[], options?: {
 		keep?: boolean;
 		others?: string;
+		closed?: () => void;
 	}): void;
 	// Shows a menu.
 	pick(title: string, choices: Choice[]): void;

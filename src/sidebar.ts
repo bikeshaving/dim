@@ -5,6 +5,7 @@
 import {basename, resolve} from "node:path";
 
 import {Buffer} from "./buffer.ts";
+import * as Buffers from "./buffers.ts";
 import * as CommandLine from "./cmdline.ts";
 import * as Commands from "./commands.ts";
 import {
@@ -98,8 +99,6 @@ export function treePane(editor: Editor): EditorWindow {
 			left: 0,
 			width: 30,
 			height: 20,
-			paneHeight: 20,
-			lead: 0,
 			want: 0,
 			keepWant: false,
 			scrolled: false,
@@ -303,7 +302,7 @@ export function treeKey(editor: Editor, key: string): void {
 	} else if (
 		!waiting &&
 		!selecting &&
-		(key === "<Esc>" || key === "<C-c>") &&
+		(key === "<Esc>" || key === "<C-c>" || (key === "q" && !tree.typing)) &&
 		tree.finder
 	) {
 		tree.stopFind();
@@ -348,6 +347,23 @@ export function treeAction(
 ): void {
 	takeTreeError(editor);
 	if (!action) {
+		return;
+	}
+	// A list may show a page of its own in place of a file.
+	const pages = editor.sidebar.tree?.pages;
+	const name = pages && action.type === "open" && !action.split
+		? pages.get(action.path)
+		: undefined;
+	const page = name === undefined
+		? undefined
+		: editor.buffers.find((each) => each.page === name);
+	if (page) {
+		Windows.focusPane(editor, "editor");
+		editor.setJump();
+		Buffers.useBuffer(editor, page);
+		if (action.type === "open" && action.stay && editor.sidebar.open) {
+			Windows.focusPane(editor, "tree");
+		}
 		return;
 	}
 	switch (action.type) {

@@ -40,12 +40,7 @@ export interface EditorWindow {
 	left: number;
 	skip: number;
 	width: number;
-	// The rows the file in hand has, which is the pane's rows less the
-	// lead: the rows at the top given to the files before it in a series
-	// and to its own name. There's a lead only while its first line shows.
 	height: number;
-	lead: number;
-	paneHeight: number;
 	want: number;
 	keepWant: boolean;
 	scrolled: boolean;

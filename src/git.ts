@@ -93,13 +93,14 @@ export class Git {
 		return root ? {root, name: relative(root, full)} : undefined;
 	}
 
-	async base(path: string): Promise<string | undefined> {
+	// A file's text as staged, or as a commit has it.
+	async base(path: string, commit = ""): Promise<string | undefined> {
 		const place = this.locate(path);
 		if (!place) {
 			return undefined;
 		}
 		try {
-			return await gitLater(place.root, ["show", `:${place.name}`]);
+			return await gitLater(place.root, ["show", `${commit}:${place.name}`]);
 		} catch (_err) {
 			return undefined;
 		}
@@ -205,7 +206,9 @@ export class Git {
 		}
 	}
 
-	async status(): Promise<Map<string, string>> {
+	// Each changed file's two letters. Against a commit, they're for
+	// everything that differs from it, committed since or not.
+	async status(commit?: string): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
 		const root = this.root();
 		if (!root) {
@@ -213,12 +216,38 @@ export class Git {
 		}
 		let text: string;
 		try {
-			text = await gitLater(root, [
+			const listed = gitLater(root, [
 				"status",
 				"--porcelain=v1",
 				"-z",
 				"--untracked-files=all",
 			]);
+			// Not waited for yet, and not to be thrown where no one is
+			// listening if the other part fails first.
+			listed.catch(() => {});
+			if (commit) {
+				const changed = (
+					await gitLater(root, [
+						"diff",
+						"--name-status",
+						"--no-renames",
+						"-z",
+						commit,
+					])
+				).split("\0");
+				for (let i = 0; i + 1 < changed.length; i += 2) {
+					out.set(
+						join(root, changed[i + 1]),
+						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
+					);
+				}
+				text = (await listed)
+					.split("\0")
+					.filter((entry) => entry.startsWith("??"))
+					.join("\0");
+			} else {
+				text = await listed;
+			}
 		} catch (_err) {
 			return out;
 		}

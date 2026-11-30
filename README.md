@@ -217,7 +217,7 @@ it and show another list.
 The keys are the same as for finding a file. Enter goes to the place,
 `<C-v>` opens it beside your file, and `<C-x>` or `<C-s>` below. Lists of
 lines stay open after you pick one, so `<C-w>h` takes you back to go through
-the rest, and Esc closes them. Lists of files close once you open one.
+the rest, and Esc or `q` closes them. Lists of files close once you open one.
 
 ## Panes
 
@@ -324,44 +324,41 @@ the buffer that long ago. The gutter, `]c` and `:revert` follow the same
 comparison, so `:revert` on a change puts back what was there. `:diff off`
 goes back to gutter marks against what's staged.
 
-`:show [commit]` shows what a commit changed, read as a review is. First is
-a page with what the commit says of itself and the files it touched; under
-it comes each file as the commit left it, compared with the file as the
-commit found it, with deleted lines in place and what didn't change folded
-away. They read as one scroll, `]f` and `[f` go from file to file, and the
-status line says `commit 4986c12e`. These are copies to read, not your
-files: nothing typed changes them, and the language server doesn't know
-them. On one of them `%` is the file itself, so `:e %` opens your own copy
-at the line you were reading, and `q` closes the pages and goes back to
-where you were. A file the commit deleted is named on the first page and
-not shown.
-With no name it shows the commit you're on.
+`:show [commit]` shows what a commit changed. The pane shows what the
+commit says of itself and the files it touched, and the tree lists those
+files. Choosing one shows it as the commit left it, compared with the file
+as the commit found it, with deleted lines in place and what didn't change
+folded away. The status line says `commit 4986c12e`. These are copies to
+read, not your files: nothing typed changes them, and the language server
+doesn't know them. On one of them `%` is the file itself, so `:e %` opens
+your own copy at the line you were reading. `q` on any of them closes the
+commit and goes back to where you were. A file the commit deleted is named
+on the first page and not listed. With no name it shows the commit you're
+on.
 
-`:review [branch]` shows what your branch changes since it left another
-one: a pull request, as its reviewer sees it. With no name it compares with
-the remote's main branch. It's `:show` for the whole branch, and reads the
-same way. The first page says what's compared and lists the changed files.
-After it comes a page for each file as it is now, saved or not, with deleted
-lines in place and what hasn't changed folded away, three lines left on each
-side of every change. A tinted bar stands for each hidden stretch, with how
-many lines it hides and the class and function the next change is in, like
+`:review [branch]` starts a review of what your branch changes since it
+left another one: a pull request, as its reviewer sees it. With no name it
+compares with the remote's main branch. The pane shows the branch's commits
+(Enter on one shows it), and the tree lists the files the branch changed.
+
+Choosing a file opens the file itself, which you can edit as always. While
+the review lasts, every file is compared with where the branch left the
+other one, not with what's staged: the gutter, `]c`, and the status line,
+which says `review vs main`. Deleted lines show in place, and what hasn't
+changed is folded away, three lines left on each side of every change. A
+tinted bar stands for each hidden stretch, with how many lines it hides and
+the class and function the next change is in, like
 `⋯ 83 lines  class Folds › closedAt(line: number)`. Enter, `zo` or `l` on a
-bar opens it, and `zR` opens them all.
+bar opens it, `zR` opens them all, and `:diff fold` shows every line or
+folds them again. Staging is off during a review.
 
-The pages read as one scroll, in the order of the files' names. `j`, `k`,
-`<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one into the next,
-`]f` and `[f` go straight to the next file and the last, and a click on a
-file's rows goes to it. Each name is a bar across the pane that says which
-of the pages it is (`3 of 8`).
+The review lasts as long as its list is in the tree. `q` in the list ends
+it, and so does `q` on the log, `:review off`, or another list taking the
+tree. Then every file is as it was before. `:review` again reads the branch
+afresh.
 
-The pages are for reading. Your files aren't changed by a review: they look
-and work as they always do, and so do the gutter, `:diff` and staging.
-`:e %` opens the file the cursor is in, at the same line, and `q` on any of
-the pages closes the review and goes back to where you were. There's
-nothing else to end. `:review` again reads the branch afresh.
-
-`:diff fold` folds away what hasn't changed in a file itself, or shows every
-line again.
+Out of a review, `:diff fold` folds away what hasn't changed since what's
+staged, or shows every line again.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other

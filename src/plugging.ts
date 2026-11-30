@@ -45,9 +45,6 @@ export interface PluginState {
 	// Goes up whenever a plugin's answers may have changed.
 	generation: number;
 	telling: boolean;
-	// The files and pages that read one after another as one scroll, which
-	// plugins name: each series under the plugin's name and its own.
-	series: Map<string, string[]>;
 }
 
 // Takes these plugins, by name, in place of any it had. Each is a
@@ -576,7 +573,15 @@ export function dimFor(editor: Editor, name: string): Dim {
 					label: place.label ?? editor.displayPath(place.path),
 					...place,
 				})),
-				options,
+				{
+					...options,
+					pages: new Map(
+						places.flatMap((place) =>
+							(place.page === undefined
+								? []
+								: [[resolve(editor.cwd(), place.path), place.page]])),
+					),
+				},
 			);
 		},
 		file: (path) => {
@@ -597,15 +602,6 @@ export function dimFor(editor: Editor, name: string): Dim {
 		}),
 		feed: (keys) => editor.feedKeys(keys),
 		width: () => editor.window.width,
-		series: (paths, series = "") => {
-			editor.plugins.series.set(
-				`${name}\u0000${series}`,
-				paths.map((path) =>
-					(editor.buffers.some((each) => each.page === path)
-						? path
-						: editor.shownName(resolve(editor.cwd(), path)))),
-			);
-		},
 		pick: (title, choices) =>
 			editor.openPicker(
 				title,
