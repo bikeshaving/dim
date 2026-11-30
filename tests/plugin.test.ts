@@ -717,6 +717,9 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 
 	editor.feedKeys(":e a.txt<CR>:review off<CR>");
 	assert.equal(editor.buffer.folds.hasClosed, false);
+	// The list of what it changed goes with it, and it says it's over.
+	assert.equal(editor.sidebar.tree?.finder, undefined);
+	assert.equal(editor.ui.message?.text, "The review is over");
 });
 
 test("the files a review changed read as one scroll: each shows under the last, and keys cross between them", () => {

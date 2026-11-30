@@ -187,7 +187,8 @@ export interface Dim {
 	// them, by its name, and a plugin can keep several series, each under
 	// a name of its own.
 	series(paths: string[], name?: string): void;
-	// Shows places in the tree, under the command that listed them. A
+	// Shows places in the tree, under the command that listed them. With
+	// no places, a list the command made before is taken down. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
 	list(command: string, places: Place[], options?: {

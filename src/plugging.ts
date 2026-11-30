@@ -554,9 +554,21 @@ export function dimFor(editor: Editor, name: string): Dim {
 			return pluginBuffer(editor, buffer, name);
 		},
 		list: (command, places, options) => {
+			const typed = command.startsWith(":") ? command : `:${command}`;
+			const tree = editor.sidebar.tree;
+			if (!places.length) {
+				// Nothing to list takes down the list the command made before.
+				if (
+					tree?.finder &&
+					tree.name === typed.slice(1).split(" ")[0].toLowerCase()
+				) {
+					tree.stopFind();
+				}
+				return;
+			}
 			Sidebar.showInTree(
 				editor,
-				command.startsWith(":") ? command : `:${command}`,
+				typed,
 				places.map((place) => ({
 					label: place.label ?? editor.displayPath(place.path),
 					...place,

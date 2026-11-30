@@ -616,7 +616,9 @@ export function git(source: Source): Plugin {
 					// The tree is read again, and git with it.
 					dim.run("treerefresh");
 					if (arg === "off") {
-						dim.say("Comparing with what's staged again");
+						// The list of what the review changed goes with it.
+						dim.list("changes", []);
+						dim.say("The review is over");
 					} else {
 						changes();
 					}
