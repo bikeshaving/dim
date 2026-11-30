@@ -350,7 +350,7 @@ export function git(source: Source): Plugin {
 				`${arg.trim() || "HEAD"}^{commit}`,
 			])?.trim();
 			if (!commit) {
-				dim.fail(`There's no commit called ${arg.trim()}`);
+				dim.fail(`No such commit: ${arg.trim()}`);
 				return;
 			}
 			const short =
@@ -493,7 +493,7 @@ export function git(source: Source): Plugin {
 			}
 			if ((state.since ?? "git") !== "git") {
 				dim.fail(
-					":diff git first; only a change from what's staged can be staged",
+					"Can't stage while comparing with something else. Run :diff git first",
 				);
 				return;
 			}
@@ -525,7 +525,7 @@ export function git(source: Source): Plugin {
 					.filter(([, code]) => !code.includes("D"))
 					.map(([path]) => ({path}));
 				if (!places.length) {
-					dim.say("Nothing has changed");
+					dim.say("No changed files");
 					return;
 				}
 				dim.list(query ? `changes ${query}` : "changes", places, {
@@ -552,15 +552,15 @@ export function git(source: Source): Plugin {
 						state.folded = !folded();
 						dim.say(
 							state.folded
-								? "What hasn't changed is folded away"
-								: "Every line shows again",
+								? "Diff: unchanged lines folded"
+								: "Diff: unchanged lines unfolded",
 						);
 						return;
 					}
 					if (arg === "off") {
 						state.shown = false;
 						state.since = "git";
-						dim.say("Changes show in the gutter alone again");
+						dim.say("Diff off");
 						return;
 					}
 					if (
@@ -580,12 +580,14 @@ export function git(source: Source): Plugin {
 					state.shown = true;
 					const {since} = state;
 					const what = since === "git"
-						? source.reviewing?.() ?? "what's staged"
+						? source.reviewing?.() ?? "staged"
 						: since === "saved"
-						? "the last save"
-						: since === "opened" ? "the file as it opened" : `${arg} ago`;
+						? "last save"
+						: since === "opened" ? "file as opened" : `${arg} ago`;
 					const count = diff(dim.current()).hunks.length;
-					dim.say(`${count} change${count === 1 ? "" : "s"} since ${what}`);
+					dim.say(
+						`Diff on: ${count} change${count === 1 ? "" : "s"} vs ${what}`,
+					);
 				},
 
 				changes,
@@ -635,7 +637,7 @@ export function git(source: Source): Plugin {
 					if (arg === "off") {
 						// The list of what the review changed goes with it.
 						dim.list("changes", []);
-						dim.say("The review is over");
+						dim.say("Review ended");
 					} else {
 						changes();
 					}

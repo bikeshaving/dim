@@ -1547,10 +1547,7 @@ test("history, places and undo come back in the next run", () => {
 	second.feedKeys(":<Up>");
 	assert.equal(second.command.line.text, "set undofile");
 	second.feedKeys("<Esc><C-r>:diff opened<CR>");
-	assert.equal(
-		second.ui.message?.text,
-		"0 changes since the file as it opened",
-	);
+	assert.equal(second.ui.message?.text, "Diff on: 0 changes vs file as opened");
 	files.set("a.txt", "changed\n");
 	const third = make();
 	third.feedKeys(":set undofile<CR>");

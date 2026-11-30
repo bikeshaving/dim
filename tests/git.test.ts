@@ -257,7 +257,7 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 	const {editor} = gitEditor("a\nb\nc\nd\ne\n", "a\nB\nc\n");
 	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c", "-d", "-e"]);
-	assert.equal(editor.ui.message?.text, "2 changes since what's staged");
+	assert.equal(editor.ui.message?.text, "Diff on: 2 changes vs staged");
 	editor.feedKeys("j");
 	assert.deepEqual(
 		[editor.window.cursor.line, Screen.cursorRow(editor)],
@@ -301,7 +301,7 @@ test(":diff saved and :diff opened compare with the buffer's own history", () =>
 	editor.feedKeys("ddix<Esc>:w<CR>jdd:diff saved<CR>");
 	assert.deepEqual(editor.buffer.lines, ["xb"]);
 	assert.deepEqual(shown(editor), ["xb", "-c"]);
-	assert.equal(editor.ui.message?.text, "1 change since the last save");
+	assert.equal(editor.ui.message?.text, "Diff on: 1 change vs last save");
 	assert.equal(Plugging.pluginStatus(editor), "main, since last save");
 	editor.feedKeys(":diff opened<CR>");
 	assert.deepEqual(shown(editor), ["-a", "-b", "-c", "xb"]);
