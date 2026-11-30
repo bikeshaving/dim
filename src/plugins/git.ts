@@ -656,6 +656,12 @@ export function git(source: Source): Plugin {
 					const unit = /^(\d+)([smh])$/.exec(arg);
 					if (arg === "fold") {
 						state.folded = !folded();
+						// Asked for, the folds are all shut, those opened before
+						// among them.
+						if (state.folded) {
+							dim.redraw();
+							dim.feed("zM");
+						}
 						dim.say(
 							state.folded
 								? "Diff: unchanged lines folded"

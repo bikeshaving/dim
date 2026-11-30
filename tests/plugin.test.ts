@@ -808,12 +808,16 @@ test(":review lists the files the branch changed, and they show their changes un
 	// Esc on the review's own list leaves it be; :review off ends it.
 	editor.feedKeys("<Esc>");
 	assert.equal(tree.name, "review");
+	editor.feedKeys("<C-w>lggzo");
+	assert.deepEqual(closed(), [[18, 29]]);
 	editor.feedKeys(":review off<CR>");
 	assert.equal(tree.finder, undefined);
 	assert.deepEqual(closed(), []);
 
-	// Started again, the review is as it was left.
+	// Started again, the review is as it was left: a fold that was opened
+	// isn't shut again.
 	editor.feedKeys(":review<CR>");
+	assert.deepEqual(closed(), [[18, 29]]);
 	assert.equal(tree.name, "review");
 	assert.equal(tree.closed.has("/p/sub"), true);
 	assert.equal(tree.cursor, 3);

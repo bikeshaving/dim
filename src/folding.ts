@@ -221,11 +221,12 @@ export function computeFolds(editor: Editor): void {
 	editor.buffer.foldsGiven = given;
 	if (given) {
 		// A plugin's folds start shut unless they say otherwise. After
-		// that what was opened stays open, however a change to the text
-		// has since divided it.
+		// that what was opened stays open: however the text or what it's
+		// compared with has since redrawn the folds, and though they went
+		// away for a while and came back.
 		const opened = had
 			? editor.buffer.folds.list.filter((fold) => !fold.closed)
-			: [];
+			: editor.buffer.foldsOpened;
 		editor.buffer.folds.set(
 			given.map(({from, to, label, whole, open}) => ({
 				from,
@@ -234,12 +235,17 @@ export function computeFolds(editor: Editor): void {
 				whole,
 				depth: 0,
 				given: true,
-				closed: open === undefined && had
-					? !opened.some((fold) => fold.from <= from && to <= fold.to)
+				closed: open === undefined && opened
+					? !opened.some((fold) => fold.from <= to && from <= fold.to)
 					: !open,
 			})),
 		);
 		return;
+	}
+	if (had) {
+		editor.buffer.foldsOpened = editor.buffer.folds.list
+			.filter((fold) => !fold.closed)
+			.map(({from, to}) => ({from, to}));
 	}
 	// Whether a plugin's fold was open says nothing of the code's own.
 	const known = new Map(
