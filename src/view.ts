@@ -107,6 +107,9 @@ const STYLE = `
 	.picker .prompt { flex: none; white-space: pre; overflow: hidden; border-bottom: 1px solid #585858; }
 	.picker .list { flex: 1; min-height: 0; overflow: hidden; }
 	.tabline { flex: none; height: 1lh; display: flex; white-space: pre; overflow: hidden; background-color: #262626; }
+	.tabline .tabs { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+	.tabline .branch { padding-right: 2ch; }
+	.tabline .ruler { width: 18ch; display: flex; }
 	.tabline .tab { font-weight: lighter; }
 	.tabline .tab.current { font-weight: normal; background-color: Canvas; }
 	.windows { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
@@ -454,7 +457,15 @@ export function mountView(
 	const termStatus = element("div", "status");
 	const termPane = element("div", "pane term", termStatus);
 	setStyle(termPane, "display", "none");
-	const tabLine = element("div", "tabline");
+	// The tab line, which is also the file line of a tab with one pane:
+	// the tab in hand names the file, and what else its line would say
+	// is at the right.
+	const tabList = element("span", "tabs");
+	const tabBranch = element("span", "branch");
+	const tabPosition = element("span", "position");
+	const tabPercent = element("span", "");
+	const tabRuler = element("span", "ruler", tabPosition, tabPercent);
+	const tabLine = element("div", "tabline", tabList, tabBranch, tabRuler);
 	const editPane = element(
 		"div",
 		"pane edit",
@@ -503,6 +514,10 @@ export function mountView(
 	let areaHeight = 0;
 	let areaTop = 0;
 	let tabsKey: string | undefined;
+	// Whether the tab line stands in for the one pane's file line, and
+	// what that line would have named.
+	let merged = false;
+	let mergedName = "";
 	let pickerFirst = 0;
 	let leftKey: string | undefined;
 
@@ -746,6 +761,7 @@ export function mountView(
 			Math.max(1, width - (split ? treeWidth : 0)),
 			areaHeight,
 		);
+		merged = areaTop > 0 && rects.length === 1 && !covered;
 		const ids = new Set(rects.map((rect) => rect.id));
 		for (const old of [...panes.values()]) {
 			if (!ids.has(old.id)) {
@@ -760,7 +776,8 @@ export function mountView(
 				panes.set(rect.id, target);
 			}
 			target.rect = rect;
-			target.height = Math.max(1, rect.height - 1);
+			target.height = Math.max(1, rect.height - (merged ? 0 : 1));
+			setStyle(target.status, "display", merged ? "none" : "flex");
 			setStyle(target.box, "display", covered ? "none" : "flex");
 			setStyle(target.box, "left", `${rect.x}ch`);
 			setStyle(target.box, "top", `${rect.y}lh`);
@@ -1708,14 +1725,37 @@ export function mountView(
 		const place = at < 0 ? "" : `  ${at + 1} of ${editor.seriesHere.length}`;
 		const name = `${editor.buffer.displayName}${editor.buffer.modified ? " [+]" : ""}${place}`;
 		const width = pane.rect.width;
-		const ruler = width >= name.length + RULER_WIDTH || width >= 2 * RULER_WIDTH
+		// On the tab line, the other tabs take room too.
+		const taken = merged
+			? Tabs.tabLabels(editor).reduce(
+				(sum, label, index) =>
+					sum +
+					String(index + 1).length +
+					3 +
+					(label.current
+						? name.length
+						: label.name.length + (label.modified ? 2 : 0)),
+				0,
+			)
+			: name.length;
+		const ruler = width >= taken + RULER_WIDTH || width >= 2 * RULER_WIDTH
 			? RULER_WIDTH
 			: 0;
 		// What plugins have to say about the buffer, its branch among it.
 		const shown = Plugging.pluginStatus(editor);
-		const branch = shown && width >= name.length + shown.length + 2 + ruler
+		const branch = shown && width >= taken + shown.length + 2 + ruler
 			? shown
 			: "";
+		const info = Screen.ruler(editor);
+		setStyle(tabBranch, "display", merged && branch ? "inline" : "none");
+		setStyle(tabRuler, "display", merged && ruler ? "flex" : "none");
+		if (merged) {
+			mergedName = name;
+			setText(tabBranch, branch);
+			setText(tabPosition, info.position);
+			setText(tabPercent, info.percent);
+			return;
+		}
 		const room = Math.max(1, width - ruler);
 		setText(
 			pane.name,
@@ -1728,7 +1768,6 @@ export function mountView(
 			"display",
 			ruler ? "flex" : "none",
 		);
-		const info = Screen.ruler(editor);
 		setText(pane.position, info.position);
 		setText(pane.percent, info.percent);
 	}
@@ -1738,13 +1777,18 @@ export function mountView(
 			tabsKey = undefined;
 			return;
 		}
-		const labels = Tabs.tabLabels(editor);
+		// The tab in hand says all its file line would: the path, not only
+		// the name.
+		const labels = Tabs.tabLabels(editor).map((label) =>
+			(merged && label.current
+				? {...label, name: mergedName, modified: false}
+				: label));
 		const key = JSON.stringify(labels);
 		if (key === tabsKey) {
 			return;
 		}
 		tabsKey = key;
-		tabLine.replaceChildren(
+		tabList.replaceChildren(
 			...labels.map((label, index) => {
 				const node = element("span", label.current ? "tab current" : "tab");
 				node.textContent = ` ${index + 1} ${label.name}${label.modified ? " +" : ""} `;

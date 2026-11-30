@@ -282,7 +282,9 @@ one, and `<C-w>T` moves the current pane into a new tab. `gt` and `gT` (or
 `<C-PageDown>` and `<C-PageUp>`) go to the next and previous tab, and `3gt`
 goes to the third. When there's more than one tab, a line at the top lists
 them, with `+` on tabs with unsaved changes, and a click on a tab goes to
-it. `:q` in a tab's last pane closes the tab, and so does `:tabclose`.
+it. In a tab with one pane that line is the file's line too: the current
+tab shows the file's path, and the branch and position are at the right.
+`:q` in a tab's last pane closes the tab, and so does `:tabclose`.
 `:tabonly` closes the others, `:tabmove 0` moves the current tab first, and
 `:tabs` lists every tab and its panes. Tabs share the buffers, the tree,
 and the terminal.
