@@ -487,6 +487,12 @@ export function treeAction(
 		case "window":
 			Windows.windowCommand(editor, action.key);
 			return;
+		case "tab":
+			Tabs.goTab(editor, action.index);
+			if (editor.sidebar.open) {
+				Windows.focusPane(editor, "tree");
+			}
+			return;
 		case "cd":
 			Commands.changeDirectory(editor, action.path);
 			return;
@@ -628,6 +634,18 @@ export function parseTree(
 				tree.cursor = editor.window.cursor.line;
 				editor.sidebar.did = tree.run(key, count);
 				drawTree(editor);
+			},
+		};
+	}
+	// The tree is every tab's, so the keys that change tab work in it. The
+	// change waits until the key is done with the tree's own window.
+	if (key === "gt" || key === "gT") {
+		const index = key === "gT"
+			? editor.layout.tabIndex - (count ?? 1)
+			: count === undefined ? editor.layout.tabIndex + 1 : count - 1;
+		return {
+			run: () => {
+				editor.sidebar.did = {type: "tab", index};
 			},
 		};
 	}

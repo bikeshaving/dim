@@ -697,6 +697,12 @@ test("t opens a file in a tab of its own, and T does without leaving the tree", 
 	assert.equal(editor.layout.tabIndex, 1);
 	assert.equal(editor.layout.focus, "tree");
 	assert.equal(editor.layout.tabs[2].windows[0].buffer.filename, "README.md");
+	// The tree is every tab's, and the keys that change tab work in it.
+	editor.feedKeys("gt");
+	assert.equal(editor.layout.tabIndex, 2);
+	editor.feedKeys("gT");
+	assert.equal(editor.layout.tabIndex, 1);
+	assert.equal(editor.layout.focus, "tree");
 	// A folder has no tab to open in.
 	editor.feedKeys("ggt");
 	assert.equal(editor.layout.tabs.length, 3);

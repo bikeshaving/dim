@@ -603,7 +603,8 @@ Enter on a file's row still opens the file.
 Besides those: `o` or Enter opens a file or folder, `go` opens a file but stays
 in the tree, `s` opens a file in a new pane beside the current one and `i`
 opens it below (`gs` and `gi` stay in the tree), `t` opens it in a tab of
-its own (`T` stays in the tree and the tab you're in), `O` opens a folder and every folder in it, `x` closes the parent
+its own (`T` stays in the tree and the tab you're in; `gt` and `gT` change tab
+from the tree too), `O` opens a folder and every folder in it, `x` closes the parent
 folder, `X` closes every folder below. `p` goes to the parent, `P` to the
 root, `K` and `J` to the first and last sibling. `C` makes a folder the root,
 `-` moves the root up (`U` keeps the old root open), `r` and `R` refresh.

@@ -79,6 +79,8 @@ export type TreeAction =
 	{type: "stop-find"} |
 	{type: "run"; text: string} |
 	{type: "window"; key: string} |
+	// Another tab, by its place among them.
+	{type: "tab"; index: number} |
 	// m then a, m, d or c: add under, move, delete or copy the row's file.
 	{type: "menu"; key: string; paths: string[]; directory: boolean} |
 	// Takes back the last change made to the files, or makes it again.
