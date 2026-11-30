@@ -352,6 +352,27 @@ export function treeAction(
 	}
 	switch (action.type) {
 		case "open":
+			if (action.split === "tab") {
+				if (editor.host.isDirectory?.(action.path)) {
+					return;
+				}
+				const from = editor.layout.tabIndex;
+				Tabs.newTab(editor, editor.displayPath(action.path));
+				if (action.line !== undefined) {
+					editor.goTo(
+						editor.displayPath(action.path),
+						action.line,
+						action.col ?? 0,
+					);
+				}
+				if (action.stay) {
+					Tabs.goTab(editor, from);
+					if (editor.sidebar.open) {
+						Windows.focusPane(editor, "tree");
+					}
+				}
+				return;
+			}
 			if (action.line !== undefined) {
 				Windows.focusPane(editor, "editor");
 				if (action.split) {

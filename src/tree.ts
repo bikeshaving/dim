@@ -65,7 +65,8 @@ export type TreeAction =
 		type: "open";
 		path: string;
 		stay: boolean;
-		split?: "row" | "column";
+		// A pane beside or below to open it in, or a tab of its own.
+		split?: "row" | "column" | "tab";
 		line?: number;
 		col?: number;
 	} |
@@ -134,6 +135,8 @@ export const TREE_KEYS = new Set([
 	"gs",
 	"i",
 	"gi",
+	"t",
+	"T",
 	"O",
 	"x",
 	"X",
@@ -1043,6 +1046,10 @@ export class FileTree {
 					command.startsWith("g"),
 					command.endsWith("s") ? "row" : "column",
 				);
+			// In a tab of its own; T leaves the cursor where it is.
+			case "t":
+			case "T":
+				return this.activate(command === "T", "tab");
 			case "O":
 				if (node?.directory) {
 					this.openRecursive(node.path);
@@ -1198,7 +1205,10 @@ export class FileTree {
 		return undefined;
 	}
 
-	activate(stay: boolean, split?: "row" | "column"): TreeAction | undefined {
+	activate(
+		stay: boolean,
+		split?: "row" | "column" | "tab",
+	): TreeAction | undefined {
 		const row = this.rows[this.cursor];
 		if (row?.kind === "up") {
 			this.up(false);

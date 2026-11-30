@@ -684,3 +684,20 @@ test("Enter opens a folder of a list again after shutting it", () => {
 	editor.feedKeys("<CR>");
 	assert.deepEqual(labels(editor), open);
 });
+
+test("t opens a file in a tab of its own, and T does without leaving the tree", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":tree<CR>jt");
+	assert.equal(editor.layout.tabs.length, 2);
+	assert.equal(editor.layout.tabIndex, 1);
+	assert.equal(editor.buffer.filename, "package.json");
+	assert.equal(editor.layout.focus, "editor");
+	editor.feedKeys("<C-w>hjT");
+	assert.equal(editor.layout.tabs.length, 3);
+	assert.equal(editor.layout.tabIndex, 1);
+	assert.equal(editor.layout.focus, "tree");
+	assert.equal(editor.layout.tabs[2].windows[0].buffer.filename, "README.md");
+	// A folder has no tab to open in.
+	editor.feedKeys("ggt");
+	assert.equal(editor.layout.tabs.length, 3);
+});
