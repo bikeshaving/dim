@@ -114,6 +114,9 @@ export class Buffer {
 	// The file a page is a version of, by its whole path: what % stands
 	// for there.
 	of: string | undefined;
+	// It was asked for by name, with :e, and so is read as any file is:
+	// whole, and alone in its pane, whatever a review would make of it.
+	plain: boolean;
 
 	constructor(number: number, cwd: () => string = () => "/") {
 		this.cwd = cwd;
@@ -143,6 +146,7 @@ export class Buffer {
 		this.joinUndo = false;
 		this.ext = undefined;
 		this.of = undefined;
+		this.plain = false;
 		this.number = number;
 	}
 

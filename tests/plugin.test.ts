@@ -746,6 +746,10 @@ test("the files a review changed read as one scroll: each shows under the last, 
 			"other.txt": "x\n",
 		},
 	);
+	// A review's files are each alone in the pane until it's asked for
+	// with all.
+	assert.deepEqual(editor.seriesHere, []);
+	editor.feedKeys(":review main all<CR><C-w>l");
 	assert.deepEqual(editor.seriesHere, ["a.txt", "b.txt"]);
 
 	// The first file is 11 rows folded, and the next starts under its name.
@@ -801,6 +805,20 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	editor.feedKeys("[f");
 	assert.equal(editor.buffer.filename, "a.txt");
 	assert.deepEqual(editor.window.cursor, {line: 0, col: 0});
+
+	// A file asked for by name is read as any file is: whole, and alone.
+	// Reached as the review reaches it, it's part of the review again.
+	assert.equal(editor.buffer.folds.hasClosed, true);
+	editor.feedKeys(":e %<CR>");
+	assert.equal(editor.buffer.filename, "a.txt");
+	assert.deepEqual(editor.seriesHere, []);
+	assert.equal(editor.buffer.folds.hasClosed, false);
+	editor.feedKeys(":e b.txt<CR>");
+	assert.deepEqual(editor.seriesHere, []);
+	editor.feedKeys(":changes<CR>gg/a.txt<CR><CR>");
+	assert.equal(editor.buffer.filename, "a.txt");
+	assert.deepEqual(editor.seriesHere, ["a.txt", "b.txt"]);
+	assert.equal(editor.buffer.folds.hasClosed, true);
 
 	// A file that's no part of the review is alone in its pane.
 	editor.feedKeys(":e other.txt<CR>");

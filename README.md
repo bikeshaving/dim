@@ -340,8 +340,8 @@ With no name it shows the commit you're on.
 of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
 `:changes` all show what the branch changes: a pull request, as its reviewer
 sees it. With no name it picks the remote's main branch. Staging is off
-while it's on, and `:review off` ends it. A review lasts until then or until Dim
-closes: opening Dim never starts one.
+while it's on. `:review` again ends it, and so does `:review off`. A review
+lasts until then or until Dim closes: opening Dim never starts one.
 
 In a review, deleted lines show in place without `:diff` being asked for
 (`:diff off` hides them), and a changed file opens with what hasn't changed folded away,
@@ -352,9 +352,13 @@ it hides and the class and function the next change is in, like
 there: Enter, `zo` or `l` on a bar opens it, `zR` opens them all, and the language
 server reads the whole file either way. `:diff fold` shows
 every line, or folds them again, in a review or out of one. A file the
-branch didn't change is shown whole.
+branch didn't change is shown whole. So is one you ask for by name:
+`:e %` shows the file you're in as any file is, every line of it, with the
+changes marked in the gutter, and `:e` of another file does the same.
+Choosing the file in `:changes` shows it as the review does again.
 
-The files a review changed read as one scroll, in the order of their names.
+With `all` after the branch, or alone (`:review main all`, `:review all`),
+the files a review changed read as one scroll, in the order of their names.
 Under the last line of each comes the name of the next and then its text,
 and above the first line of each, as you scroll up, the end of the one
 before. `j`, `k`, `<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one
@@ -422,6 +426,7 @@ remote says is its main one, on the remote your branch follows or any other
 there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
 names. `:review` with no name compares with the same branch.
+A file asked for by name with `:e` leaves the scroll and is alone in its pane.
 
 ## GitHub
 

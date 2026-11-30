@@ -9,8 +9,11 @@
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
 //   :changes                          the changed files, in the tree
-//   :review [branch|off]              compare with where this branch left
-//                                     another, as a pull request does
+//   :review [branch] [all]            compare with where this branch left
+//                                     another, as a pull request does;
+//                                     with all, its files read as one
+//                                     scroll. :review again, or :review
+//                                     off, ends it
 //   :show [commit]                    what a commit changed, read as a
 //                                     review is: its files one after
 //                                     another as it left them, with what
@@ -69,6 +72,9 @@ interface State {
 	// so in a review and not otherwise.
 	shown?: boolean;
 	folded?: boolean;
+	// Whether the files a review changed read one after another, as one
+	// scroll.
+	scroll?: boolean;
 }
 
 interface Notes {
@@ -150,10 +156,8 @@ export function git(source: Source): Plugin {
 				state.branch = branch;
 				state.status = status;
 				state.looked = (state.looked ?? 0) + 1;
-				// The files a review changed read one after another, as one
-				// scroll.
 				dim.series(
-					state.review === undefined
+					state.review === undefined || !state.scroll
 						? []
 						: [...status]
 							.filter(([, code]) => !code.includes("D"))
@@ -326,10 +330,10 @@ export function git(source: Source): Plugin {
 		// A commit's pages are read as a review is, whatever else is so.
 		const folded = (buffer?: Buffer): boolean => (buffer &&
 			notes(buffer).found !== undefined) ||
-			(state.folded ?? state.review !== undefined);
+			(state.folded ?? (state.review !== undefined && !buffer?.plain));
 		const shown = (buffer?: Buffer): boolean => (buffer &&
 			notes(buffer).found !== undefined) ||
-			(state.shown ?? state.review !== undefined);
+			(state.shown ?? (state.review !== undefined && !buffer?.plain));
 
 		// Shows what a commit changed: a page for what it says of itself,
 		// then one for each file as the commit left it, compared with the
@@ -607,6 +611,15 @@ export function git(source: Source): Plugin {
 					// Each review starts with deleted lines in place and what
 					// hasn't changed folded away.
 					state.folded = state.shown = undefined;
+					// The command that starts a review ends it.
+					if (arg === "" && source.reviewing?.() !== undefined) {
+						arg = "off";
+					}
+					const words = arg.split(/\s+/).filter(Boolean);
+					state.scroll = words.at(-1) === "all";
+					if (state.scroll) {
+						arg = words.slice(0, -1).join(" ");
+					}
 					if (arg === "off") {
 						source.stopReview();
 					} else {

@@ -880,7 +880,8 @@ export const commands: Record<string, Command> = {
 		// cursor was in the page.
 		const {of} = editor.buffer;
 		const {line} = editor.window.cursor;
-		Commands.edit(editor, arg, bang);
+		// A file asked for by name is read whole, out of any review's scroll.
+		Commands.edit(editor, arg, bang, arg !== "");
 		if (of !== undefined && editor.buffer.path === of) {
 			const at = Math.min(line, editor.buffer.last);
 			editor.window.cursor = {

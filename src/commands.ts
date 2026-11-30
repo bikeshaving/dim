@@ -468,7 +468,12 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 	return true;
 }
 
-export function edit(editor: Editor, arg: string, bang: boolean): void {
+export function edit(
+	editor: Editor,
+	arg: string,
+	bang: boolean,
+	plain = false,
+): void {
 	const path = arg || editor.buffer.filename;
 	if (!path) {
 		editor.error("E32: No file name");
@@ -492,6 +497,11 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 		return;
 	}
 	editor.open(path);
+	// However it was read before, it's read now as it was asked for.
+	if (editor.buffer.plain !== plain) {
+		editor.buffer.plain = plain;
+		Folding.refold(editor);
+	}
 }
 
 export function changeDirectory(editor: Editor, arg: string): void {
