@@ -654,6 +654,16 @@ export function mountView(
 		});
 		press(rows, (event) => {
 			focus();
+			// In a series, a click on another file's rows goes to that file.
+			if (
+				Series.goToRow(
+					editor,
+					Math.floor(event.clientY) -
+					Math.floor(rows.getBoundingClientRect().top),
+				)
+			) {
+				render();
+			}
 			const at = pointer(event);
 			if (event.detail >= 2) {
 				editor.selectAt(at.line, at.column, event.detail);

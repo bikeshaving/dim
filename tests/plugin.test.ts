@@ -776,6 +776,18 @@ test("the files a review changed read as one scroll: each shows under the last, 
 	assert.equal(editor.window.lead, 0);
 	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
 
+	// A click on a row of the other file goes to it, and the pane stays
+	// as it is; one on the file in hand goes nowhere.
+	assert.equal(Series.goToRow(editor, 3), false);
+	assert.equal(Series.goToRow(editor, 13), true);
+	assert.equal(editor.buffer.filename, "b.txt");
+	assert.equal(editor.window.lead, 12);
+	assert.equal(Series.goToRow(editor, 11), false);
+	assert.equal(Series.goToRow(editor, 5), true);
+	assert.equal(editor.buffer.filename, "a.txt");
+	assert.equal(editor.window.lead, 0);
+	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
+
 	// ]f starts the next file at the top of the pane, under its name, and
 	// scrolling up from there brings back the end of the one before.
 	editor.feedKeys("]f");

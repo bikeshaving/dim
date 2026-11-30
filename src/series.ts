@@ -180,6 +180,38 @@ export function cross(editor: Editor, forward: boolean, jump = false): void {
 	);
 }
 
+// Makes the file that shows at a row of the pane the one in hand, when
+// it's a neighbour's row or the name over one. The pane stays as it is.
+// Says whether it went anywhere.
+export function goToRow(editor: Editor, row: number): boolean {
+	const {above, below} = neighbours(editor);
+	const lead = editor.window.lead || 0;
+	let steps = 0;
+	if (row < lead - 1) {
+		let end = lead - 1;
+		for (let i = above.length - 1; i >= 0 && !steps; i--) {
+			end -= above[i].rows + (above[i].named ? 1 : 0);
+			if (row >= end) {
+				steps = i - above.length;
+			}
+		}
+	} else {
+		let start =
+			lead +
+			Screen.screenRows(editor)
+				.filter((each) => each.line <= editor.buffer.last)
+				.length;
+		for (let i = 0; i < below.length && row >= start; i++) {
+			steps = i + 1;
+			start += below[i].rows + 1;
+		}
+	}
+	for (let i = Math.abs(steps); i > 0; i--) {
+		cross(editor, steps > 0);
+	}
+	return steps !== 0;
+}
+
 // A key that would stop at the end of a file in a series goes on into
 // the next one, and ]f and [f go there from anywhere.
 export function acrossSeries(
