@@ -42,6 +42,17 @@ export interface OutlineNode {
 	children?: () => OutlineNode[];
 }
 
+// How a list was when it went: the folders shut, the rows of others
+// shown, and where the cursor was.
+interface Kept {
+	closed: Set<string>;
+	unfolded: Set<string>;
+	cursor: number;
+}
+
+// How each tree's base lists were when they were ended, by their commands.
+const remembered = new WeakMap<FileTree, Map<string, Kept>>();
+
 export interface FindOptions {
 	browse?: boolean;
 	keep?: boolean;
@@ -215,12 +226,8 @@ export class FileTree {
 	keep: boolean;
 	pages: Map<string, string> | undefined;
 	base:
-		{
-			command: string;
-			items: PickerItem[];
-			options: FindOptions;
-			kept?: {closed: Set<string>; unfolded: Set<string>; cursor: number};
-		} | undefined;
+		{command: string; items: PickerItem[]; options: FindOptions; kept?: Kept} |
+		undefined;
 
 	name: string;
 	fixed: boolean;
@@ -398,8 +405,14 @@ export class FileTree {
 		const {name, arg} = parseField(command);
 		this.keepBase();
 		this.pages = options.pages;
+		// A base list is as it was left: when it comes back from under
+		// another list, and when it's started again after it was ended.
+		const kept = options.base
+			? (this.base?.command === command ? this.base.kept : undefined) ??
+				remembered.get(this)?.get(command)
+			: undefined;
 		if (options.base) {
-			this.base = {command, items, options};
+			this.base = {command, items, options, kept};
 		}
 		this.finder = new Picker(`:${name}`, [], true);
 		this.finder.live = options.live === true;
@@ -421,6 +434,12 @@ export class FileTree {
 			this.finder.setQuery(arg);
 		}
 		this.setItems(items);
+		if (kept) {
+			this.closed = new Set(kept.closed);
+			this.unfolded = new Set(kept.unfolded);
+			this.rebuild();
+			this.cursor = Math.min(kept.cursor, this.rows.length - 1);
+		}
 		if (options.typing) {
 			this.focusField();
 		}
@@ -506,14 +525,7 @@ export class FileTree {
 		this.pages = undefined;
 		// A base list comes back when the list over it goes.
 		if (this.base) {
-			const {kept} = this.base;
 			this.startFind(this.base.command, this.base.items, this.base.options);
-			if (kept) {
-				this.closed = kept.closed;
-				this.unfolded = kept.unfolded;
-				this.rebuild();
-				this.cursor = Math.min(kept.cursor, this.rows.length - 1);
-			}
 		} else {
 			this.rebuild();
 		}
@@ -522,6 +534,12 @@ export class FileTree {
 	// Ends the base list, and tells whoever made it.
 	endBase(): void {
 		const closed = this.base?.options.closed;
+		this.keepBase();
+		if (this.base?.kept) {
+			const mine = remembered.get(this) ?? new Map<string, Kept>();
+			remembered.set(this, mine);
+			mine.set(this.base.command, this.base.kept);
+		}
 		this.base = undefined;
 		this.stopFind();
 		closed?.();

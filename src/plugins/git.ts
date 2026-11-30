@@ -70,6 +70,8 @@ interface State {
 	// A review: the branch this one is compared with, and the commit where
 	// it left it. Every file is compared with that while it lasts.
 	review?: {name: string; commit: string};
+	// The branch whose review last showed its log.
+	logged?: string;
 	// Whether deleted lines show in place, above where they were, and
 	// whether what hasn't changed is folded away. Until either is said, it's
 	// so in a review and not otherwise.
@@ -484,7 +486,12 @@ export function git(source: Source): Plugin {
 				state.status = status;
 				state.looked = (state.looked ?? 0) + 1;
 				listReview();
-				dim.run(`log ${fork.name}..`);
+				// The branch's commits are shown when its review first starts.
+				// Started again, it's as it was left.
+				if (state.logged !== fork.name) {
+					state.logged = fork.name;
+					dim.run(`log ${fork.name}..`);
+				}
 				dim.say(
 					`Review vs ${fork.name}: ${status.size} file${status.size === 1 ? "" : "s"} changed. q ends it`,
 				);

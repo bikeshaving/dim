@@ -785,7 +785,8 @@ test(":review lists the files the branch changed, and they show their changes un
 
 	// Hiding the tree leaves the review on, and its list is there when
 	// the tree comes back.
-	editor.feedKeys(":review<CR><CR>");
+	editor.feedKeys(":review<CR>k<CR>");
+	assert.equal(editor.buffer.filename, "a.txt");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	tree.closed.add("/p/sub");
 	tree.cursor = 3;
@@ -810,4 +811,10 @@ test(":review lists the files the branch changed, and they show their changes un
 	editor.feedKeys(":review off<CR>");
 	assert.equal(tree.finder, undefined);
 	assert.deepEqual(closed(), []);
+
+	// Started again, the review is as it was left.
+	editor.feedKeys(":review<CR>");
+	assert.equal(tree.name, "review");
+	assert.equal(tree.closed.has("/p/sub"), true);
+	assert.equal(tree.cursor, 3);
 });
