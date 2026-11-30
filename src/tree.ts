@@ -215,7 +215,12 @@ export class FileTree {
 	keep: boolean;
 	pages: Map<string, string> | undefined;
 	base:
-		{command: string; items: PickerItem[]; options: FindOptions} | undefined;
+		{
+			command: string;
+			items: PickerItem[];
+			options: FindOptions;
+			kept?: {closed: Set<string>; unfolded: Set<string>; cursor: number};
+		} | undefined;
 
 	name: string;
 	fixed: boolean;
@@ -391,6 +396,7 @@ export class FileTree {
 		options: FindOptions = {},
 	): void {
 		const {name, arg} = parseField(command);
+		this.keepBase();
 		this.pages = options.pages;
 		if (options.base) {
 			this.base = {command, items, options};
@@ -473,7 +479,20 @@ export class FileTree {
 			!row.node.rest;
 	}
 
+	// A base list that's showing is about to go: which of its folders
+	// were shut, and where the cursor was, are kept for when it's back.
+	keepBase(): void {
+		if (this.base && this.finder && this.field === this.base.command) {
+			this.base.kept = {
+				closed: new Set(this.closed),
+				unfolded: new Set(this.unfolded),
+				cursor: this.cursor,
+			};
+		}
+	}
+
 	stopFind(): void {
+		this.keepBase();
 		this.finder = undefined;
 		this.outline = undefined;
 		this.listed = [];
@@ -487,7 +506,14 @@ export class FileTree {
 		this.pages = undefined;
 		// A base list comes back when the list over it goes.
 		if (this.base) {
+			const {kept} = this.base;
 			this.startFind(this.base.command, this.base.items, this.base.options);
+			if (kept) {
+				this.closed = kept.closed;
+				this.unfolded = kept.unfolded;
+				this.rebuild();
+				this.cursor = Math.min(kept.cursor, this.rows.length - 1);
+			}
 		} else {
 			this.rebuild();
 		}

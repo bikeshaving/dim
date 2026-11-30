@@ -787,12 +787,17 @@ test(":review lists the files the branch changed, and they show their changes un
 	// the tree comes back.
 	editor.feedKeys(":review<CR><CR>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	tree.closed.add("/p/sub");
+	tree.cursor = 3;
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(editor.sidebar.open, false);
 	assert.equal(Plugging.pluginStatus(editor), "review vs main");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(tree.name, "review");
+	// And as it was: the folders that were shut, and the cursor.
+	assert.equal(tree.closed.has("/p/sub"), true);
+	assert.equal(tree.cursor, 3);
 	// Another list borrows the tree, and gives it back when it closes.
 	editor.feedKeys(":changes<CR>");
 	assert.equal(tree.name, "changes");
