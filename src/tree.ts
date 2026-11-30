@@ -53,7 +53,10 @@ export interface FindOptions {
 	others?: string;
 	// Pages to show in place of files when they're chosen, by path.
 	pages?: Map<string, string>;
-	// Called once the list is taken down, or another takes its place.
+	// The list stands in for the tree until it's ended: another list or
+	// hiding the tree leaves it to come back, and q on it ends it. Then
+	// this is called.
+	base?: boolean;
 	closed?: () => void;
 }
 
@@ -211,7 +214,9 @@ export class FileTree {
 	browse: boolean;
 	keep: boolean;
 	pages: Map<string, string> | undefined;
-	ended: (() => void) | undefined;
+	base:
+		{command: string; items: PickerItem[]; options: FindOptions} | undefined;
+
 	name: string;
 	fixed: boolean;
 	list: (path: string) => Entry[];
@@ -386,9 +391,10 @@ export class FileTree {
 		options: FindOptions = {},
 	): void {
 		const {name, arg} = parseField(command);
-		this.end();
 		this.pages = options.pages;
-		this.ended = options.closed;
+		if (options.base) {
+			this.base = {command, items, options};
+		}
 		this.finder = new Picker(`:${name}`, [], true);
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
@@ -478,16 +484,21 @@ export class FileTree {
 		this.browse = false;
 		this.keep = false;
 		this.fixed = false;
-		this.rebuild();
-		this.end();
+		this.pages = undefined;
+		// A base list comes back when the list over it goes.
+		if (this.base) {
+			this.startFind(this.base.command, this.base.items, this.base.options);
+		} else {
+			this.rebuild();
+		}
 	}
 
-	// Tells whoever made the list that it's gone.
-	end(): void {
-		const {ended} = this;
-		this.pages = undefined;
-		this.ended = undefined;
-		ended?.();
+	// Ends the base list, and tells whoever made it.
+	endBase(): void {
+		const closed = this.base?.options.closed;
+		this.base = undefined;
+		this.stopFind();
+		closed?.();
 	}
 
 	findKey(key: string): TreeAction | undefined {

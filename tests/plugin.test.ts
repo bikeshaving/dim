@@ -783,9 +783,25 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.deepEqual(closed(), []);
 	assert.equal(shown(editor).includes("| as it was"), false);
 
-	// So does another list taking its place, and :review off.
+	// Hiding the tree leaves the review on, and its list is there when
+	// the tree comes back.
 	editor.feedKeys(":review<CR><CR>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	editor.feedKeys(":treetoggle<CR>");
+	assert.equal(editor.sidebar.open, false);
+	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	editor.feedKeys(":treetoggle<CR>");
+	assert.equal(tree.name, "review");
+	// Another list borrows the tree, and gives it back when it closes.
+	editor.feedKeys(":changes<CR>");
+	assert.equal(tree.name, "changes");
+	editor.feedKeys("<Esc>");
+	assert.equal(tree.name, "review");
+	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	// Esc on the review's own list leaves it be; :review off ends it.
+	editor.feedKeys("<Esc>");
+	assert.equal(tree.name, "review");
 	editor.feedKeys(":review off<CR>");
 	assert.equal(tree.finder, undefined);
 	assert.deepEqual(closed(), []);

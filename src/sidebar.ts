@@ -61,7 +61,11 @@ export function openTree(editor: Editor, dir?: string, fresh = false): void {
 		? resolve(editor.cwd(), dir)
 		: (editor.sidebar.tree?.root ?? editor.cwd());
 	if (!editor.sidebar.tree || fresh) {
+		const base = editor.sidebar.tree?.base;
 		editor.sidebar.tree = new FileTree(root, list);
+		if (base) {
+			editor.sidebar.tree.startFind(base.command, base.items, base.options);
+		}
 	} else if (dir) {
 		editor.sidebar.tree.setRoot(root);
 		editor.sidebar.tree.cursor = editor.sidebar.tree.rootIndex();
@@ -305,7 +309,14 @@ export function treeKey(editor: Editor, key: string): void {
 		(key === "<Esc>" || key === "<C-c>" || (key === "q" && !tree.typing)) &&
 		tree.finder
 	) {
-		tree.stopFind();
+		// q on a base list ends it; on any other, the list only closes.
+		if (
+			key === "q" && tree.base && parseBase(tree.base.command) === tree.name
+		) {
+			tree.endBase();
+		} else {
+			tree.stopFind();
+		}
 		action = {type: "stop-find"};
 	} else {
 		// Any other key is read as the buffer's.
@@ -606,6 +617,11 @@ export function showInTree(
 	}
 	tree.startFind(command, treeItems(editor, items), options);
 	return tree;
+}
+
+// The name a list's command gives it.
+export function parseBase(command: string): string {
+	return command.replace(/^:/, "").split(" ")[0].toLowerCase();
 }
 
 export function treeItems(editor: Editor, items: PickerItem[]): PickerItem[] {

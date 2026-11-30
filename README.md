@@ -352,10 +352,12 @@ the class and function the next change is in, like
 bar opens it, `zR` opens them all, and `:diff fold` shows every line or
 folds them again. Staging is off during a review.
 
-The review lasts as long as its list is in the tree. `q` in the list ends
-it, and so does `q` on the log, `:review off`, or another list taking the
-tree. Then every file is as it was before. `:review` again reads the branch
-afresh.
+The review lasts until you end it: `q` in its list, `q` on its log, or
+`:review off`. Then every file is as it was before. Until then the review's
+list stands in for the tree. Hiding the tree keeps the review, and the list
+is there when the tree comes back. Another list, like `:grep`'s, borrows the
+tree and gives it back to the review when it closes. `:review` again reads
+the branch afresh.
 
 Out of a review, `:diff fold` folds away what hasn't changed since what's
 staged, or shows every line again.

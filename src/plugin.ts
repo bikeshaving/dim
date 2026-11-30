@@ -191,11 +191,14 @@ export interface Dim {
 	// no places, a list the command made before is taken down. A
 	// list that's kept stays when a place is chosen from it, and the files
 	// it leaves out are called "more" unless another word is given.
-	// It can say what to do once it's taken down, by a key or by another
-	// list taking its place.
+	// A base list stands in for the tree until it's ended: another list
+	// over it, or the tree hidden, leaves it to come back. q on it ends
+	// it, and so does listing nothing under its command; closed is called
+	// then.
 	list(command: string, places: Place[], options?: {
 		keep?: boolean;
 		others?: string;
+		base?: boolean;
 		closed?: () => void;
 	}): void;
 	// Shows a menu.

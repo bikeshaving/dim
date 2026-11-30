@@ -346,17 +346,7 @@ export function git(source: Source): Plugin {
 			dim.redraw();
 		};
 
-		// A review lasts as long as its list does, but for a commit shown
-		// from its log: that takes the tree for a while and gives it back.
-		let holding = false;
-		const hold = (run: () => void): void => {
-			holding = true;
-			try {
-				run();
-			} finally {
-				holding = false;
-			}
-		};
+		// A review's list stands in for the tree until the review is ended.
 		const listReview = (): void => {
 			const fork = state.review;
 			dim.list(
@@ -367,8 +357,9 @@ export function git(source: Source): Plugin {
 				{
 					keep: true,
 					others: "unmodified",
+					base: true,
 					closed() {
-						if (state.review === fork && !holding) {
+						if (state.review === fork) {
 							settle();
 						}
 					},
@@ -450,17 +441,7 @@ export function git(source: Source): Plugin {
 					{line: 0},
 				),
 			).label = label;
-			hold(() =>
-				dim.list("show", places, {
-					keep: true,
-					others: "untouched",
-					// A review doesn't outlast the list that stood in for its own.
-					closed() {
-						if (state.review && !holding) {
-							settle();
-						}
-					},
-				}));
+			dim.list("show", places, {keep: true, others: "untouched"});
 			dim.say(
 				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q closes`,
 			);
@@ -651,7 +632,7 @@ export function git(source: Source): Plugin {
 					others: "unmodified",
 				});
 			};
-			const status = source.status();
+			const status = source.status(state.review?.commit);
 			if (status instanceof Promise) {
 				status.then((late) => {
 					list(late);
@@ -756,15 +737,15 @@ export function git(source: Source): Plugin {
 						dim.list("review", []);
 					} else if (notes(buffer).label === undefined) {
 						return false;
-					} else if (state.review) {
-						// A commit shown from a review's log gives way to the
-						// review again.
-						hold(listReview);
-						dim.page("Log");
-						dim.say(`Review vs ${state.review.name}. q ends it`);
-						return undefined;
 					} else {
 						dim.list("show", []);
+						// A commit shown from a review's log gives way to the
+						// review again.
+						if (state.review) {
+							dim.page("Log");
+							dim.say(`Review vs ${state.review.name}. q ends it`);
+							return undefined;
+						}
 					}
 					if (state.from) {
 						dim.go(state.from);

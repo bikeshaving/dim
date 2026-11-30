@@ -559,6 +559,13 @@ export function dimFor(editor: Editor, name: string): Dim {
 			if (!places.length) {
 				// Nothing to list takes down the list the command made before.
 				if (
+					tree?.base &&
+					Sidebar.parseBase(tree.base.command) === Sidebar.parseBase(typed)
+				) {
+					tree.endBase();
+					return;
+				}
+				if (
 					tree?.finder &&
 					tree.name === typed.slice(1).split(" ")[0].toLowerCase()
 				) {
