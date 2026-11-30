@@ -350,20 +350,6 @@ export function treeAction(
 	if (!action) {
 		return;
 	}
-	act(editor, action);
-	// A file chosen in the tree or a list is read as the list would have
-	// it, though it was asked for by name before.
-	if (
-		action.type === "open" &&
-		editor.buffer.plain &&
-		editor.buffer.path === action.path
-	) {
-		editor.buffer.plain = false;
-		Folding.refold(editor);
-	}
-}
-
-function act(editor: Editor, action: TreeAction): void {
 	switch (action.type) {
 		case "open":
 			if (action.split === "tab") {

@@ -9,11 +9,10 @@
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
 //   :changes                          the changed files, in the tree
-//   :review [branch] [all]            compare with where this branch left
-//                                     another, as a pull request does;
-//                                     with all, its files read as one
-//                                     scroll. :review again, or :review
-//                                     off, ends it
+//   :review [branch]                  what this branch changes since it
+//                                     left another, as a pull request
+//                                     shows it: pages to read, one for
+//                                     each file. q closes them
 //   :show [commit]                    what a commit changed, read as a
 //                                     review is: its files one after
 //                                     another as it left them, with what
@@ -44,7 +43,7 @@ type Soon<T> = T | Promise<T>;
 // Git itself, as much of it as is asked. What's asked whenever a file is
 // opened or saved may be answered later, so that nothing waits on git.
 export interface Source {
-	// A file's text as staged, or as it was where a review began.
+	// A file's text as staged.
 	base(path: string): Soon<string | undefined>;
 	branch(): Soon<string | undefined>;
 	// Each changed file's two letters, as git status gives them.
@@ -52,9 +51,10 @@ export interface Source {
 	stage(path: string, patch: (name: string) => string): string | undefined;
 	blame(path: string, line: number): string;
 	run(args: string[]): {output: string; ok: boolean};
-	review?(name?: string): string | undefined;
-	stopReview?(): void;
-	reviewing?(): string | undefined;
+	// Where this branch left another, the main one unless one is named.
+	fork?(name?: string): {name: string; commit: string};
+	// A file's text as it is on disk.
+	read?(path: string): string | undefined;
 }
 
 // What a buffer is compared with: git, or a point in its own history.
@@ -62,19 +62,17 @@ type Since = "git" | "saved" | "opened" | number;
 
 interface State {
 	branch?: string;
-	review?: string;
 	status?: Map<string, string>;
 	// Goes up each time git is read again; what was read before is stale.
 	looked?: number;
 	since?: Since;
 	// Whether deleted lines show in place, above where they were, and
-	// whether what hasn't changed is folded away. Until either is said, it's
-	// so in a review and not otherwise.
+	// whether what hasn't changed is folded away.
 	shown?: boolean;
 	folded?: boolean;
-	// Whether the files a review changed read one after another, as one
-	// scroll.
-	scroll?: boolean;
+	// Where the cursor was when a commit's pages or a review's were asked
+	// for: where q on one of them goes back to.
+	from?: {path: string; line: number; col: number};
 }
 
 interface Notes {
@@ -86,9 +84,9 @@ interface Notes {
 		path: string | undefined;
 		lines: string[] | undefined;
 	};
-	// A page that's a file as a commit left it: the commit, and the file's
-	// lines as the commit found it, which the page is compared with.
-	commit?: string;
+	// A page that's a file as a commit left it or as a review finds it:
+	// what its status line says, and the lines it's compared with.
+	label?: string;
 	found?: string[];
 	past?: {version: number; lines: string[] | undefined};
 	diff?: Diff;
@@ -144,7 +142,6 @@ export function git(source: Source): Plugin {
 		let asking = false;
 		let again = false;
 		const look = (): void => {
-			state.review = source.reviewing?.();
 			if (asking) {
 				again = true;
 				return;
@@ -156,14 +153,6 @@ export function git(source: Source): Plugin {
 				state.branch = branch;
 				state.status = status;
 				state.looked = (state.looked ?? 0) + 1;
-				dim.series(
-					state.review === undefined || !state.scroll
-						? []
-						: [...status]
-							.filter(([, code]) => !code.includes("D"))
-							.map(([path]) => path)
-							.sort(),
-				);
 			};
 			const branch = source.branch();
 			const status = source.status();
@@ -186,6 +175,8 @@ export function git(source: Source): Plugin {
 		if (state.looked === undefined) {
 			look();
 		}
+		// No file is part of a scroll: only pages are.
+		dim.series([]);
 
 		const staged = (buffer: Buffer): string[] | undefined => {
 			const data = notes(buffer);
@@ -327,22 +318,55 @@ export function git(source: Source): Plugin {
 			return {rows: found.rows, marks: found.marks};
 		};
 
-		// A commit's pages are read as a review is, whatever else is so.
+		// A commit's pages and a review's are read with what didn't change
+		// folded away and deleted lines in place, whatever else is so.
 		const folded = (buffer?: Buffer): boolean => (buffer &&
-			notes(buffer).found !== undefined) ||
-			(state.folded ?? (state.review !== undefined && !buffer?.plain));
+			notes(buffer).found !== undefined) || (state.folded ?? false);
 		const shown = (buffer?: Buffer): boolean => (buffer &&
-			notes(buffer).found !== undefined) ||
-			(state.shown ?? (state.review !== undefined && !buffer?.plain));
+			notes(buffer).found !== undefined) || (state.shown ?? false);
+
+		const said = (args: string[]): string | undefined => {
+			const {output, ok} = source.run(args);
+			return ok ? output : undefined;
+		};
+
+		// Shows files as pages that read as one scroll: a first page that
+		// says what they are, then each file's text, compared with what it
+		// was before.
+		const scroll = (
+			name: string,
+			label: string,
+			summary: string,
+			files: Array<{path: string; text: string; before: string | undefined}>,
+		): void => {
+			const here = dim.current();
+			if (here.path !== undefined) {
+				state.from = {path: here.path, ...dim.cursor()};
+			}
+			const root = said(["rev-parse", "--show-toplevel"])?.trim();
+			const titles = [name];
+			notes(dim.page(name, summary, {hidden: true})).label = label;
+			for (const {path, text, before} of files) {
+				const title = `${name}:${path}`;
+				const page = dim.page(title, text, {
+					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
+					hidden: true,
+					of: root && join(root, path),
+				});
+				notes(page).label = label;
+				notes(page).found = before === undefined
+					? []
+					: before.replace(/\n$/, "").split("\n");
+				titles.push(title);
+			}
+			dim.series(titles, name === "review" ? "review" : "show");
+			dim.page(name, undefined, {line: 0});
+		};
 
 		// Shows what a commit changed: a page for what it says of itself,
 		// then one for each file as the commit left it, compared with the
 		// file as it was before. They read as one scroll.
 		const show = (arg: string): void => {
-			const said = (args: string[]): string | undefined => {
-				const {output, ok} = source.run(args);
-				return ok ? output : undefined;
-			};
 			const commit = said([
 				"rev-parse",
 				"--verify",
@@ -364,18 +388,7 @@ export function git(source: Source): Plugin {
 					: ["show", "--name-status", "--no-renames", "--format=", commit],
 			) ?? "")
 				.split("\n").filter(Boolean).map((line) => line.split("\t"));
-			const root = said(["rev-parse", "--show-toplevel"])?.trim();
-			const titles = [short];
-			notes(
-				dim.page(
-					short,
-					(said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(
-						/\n+$/,
-						"",
-					),
-					{hidden: true},
-				),
-			).commit = short;
+			const files = [];
 			for (const [code, path] of listed.slice(0, FILES)) {
 				const text = code === "D"
 					? undefined
@@ -384,26 +397,108 @@ export function git(source: Source): Plugin {
 				if (text === undefined || text.includes("\0")) {
 					continue;
 				}
-				const before = parent && code !== "A"
-					? said(["show", `${parent}:${path}`])
-					: undefined;
-				const title = `${short}:${path}`;
-				const page = dim.page(title, text, {
-					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
-					hidden: true,
-					of: root && join(root, path),
+				files.push({
+					path,
+					text,
+					before: parent && code !== "A"
+						? said(["show", `${parent}:${path}`])
+						: undefined,
 				});
-				notes(page).commit = short;
-				notes(page).found = before === undefined
-					? []
-					: before.replace(/\n$/, "").split("\n");
-				titles.push(title);
 			}
-			dim.series(titles, "show");
-			dim.page(short, undefined, {line: 0});
+			scroll(
+				short,
+				`commit ${short}`,
+				(said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(
+					/\n+$/,
+					"",
+				),
+				files,
+			);
 			dim.say(
 				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}`,
 			);
+		};
+
+		// Shows what the branch changes since it left another, as a pull
+		// request does: the files as they are now, saved or not, compared
+		// with what they were there.
+		const review = (arg: string): void => {
+			// A pull request is GitHub's to fetch.
+			if (/^#?\d+$/.test(arg)) {
+				dim.run(`pr ${arg.replace("#", "")}`);
+				return;
+			}
+			if (!source.fork) {
+				dim.fail("Git isn't available here");
+				return;
+			}
+			let fork: {name: string; commit: string};
+			try {
+				fork = source.fork(arg || undefined);
+			} catch (error) {
+				dim.fail((error as Error).message);
+				return;
+			}
+			const lines = (text: string | undefined): string[] =>
+				(text ?? "").split("\n").filter(Boolean);
+			const fresh = lines(
+				said([
+					"ls-files",
+					"--others",
+					"--exclude-standard",
+					"--full-name",
+					":/",
+				]),
+			);
+			const listed = [
+				...lines(said(["diff", "--name-status", "--no-renames", fork.commit]))
+					.map((line) => line.split("\t")),
+				...fresh.map((path) => ["A", path]),
+			].sort((a, b) => (a[1] < b[1] ? -1 : 1));
+			if (!listed.length) {
+				dim.say(`No changes since ${fork.name}`);
+				return;
+			}
+			const root = said(["rev-parse", "--show-toplevel"])?.trim() ?? "";
+			const open = new Map(
+				dim.buffers().map((buffer) => [buffer.path, buffer]),
+			);
+			const files = [];
+			for (const [code, path] of listed.slice(0, FILES)) {
+				const full = join(root, path);
+				const text = code === "D"
+					? undefined
+					: open.get(full)?.text() ?? source.read?.(full);
+				if (text === undefined || text.includes("\0")) {
+					continue;
+				}
+				files.push({
+					path,
+					text,
+					before: code === "A"
+						? undefined
+						: said(["show", `${fork.commit}:${path}`]),
+				});
+			}
+			const count = `${listed.length} file${listed.length === 1 ? "" : "s"} changed`;
+			scroll(
+				"review",
+				`review vs ${fork.name}`,
+				[
+					`Review: ${state.branch ?? "this branch"} compared with ${fork.name}`,
+					"",
+					`${count}. These pages are for reading, not editing.`,
+					"",
+					"  :e %    open the file the cursor is in, at this line",
+					"  ]f [f   next file, previous file",
+					"  q       close the review",
+					"",
+					(said(["diff", "--stat", fork.commit]) ?? "").replace(/\n+$/, ""),
+					...fresh.map((path) => ` ${path} (new file)`),
+				].join("\n"),
+				files,
+			);
+			dim.say(`Review: ${count} vs ${fork.name}. q closes`);
 		};
 
 		const folds = (buffer: Buffer): Folded[] | undefined => {
@@ -529,7 +624,6 @@ export function git(source: Source): Plugin {
 					return;
 				}
 				dim.list(query ? `changes ${query}` : "changes", places, {
-					keep: source.reviewing?.() !== undefined,
 					others: "unmodified",
 				});
 			};
@@ -580,7 +674,7 @@ export function git(source: Source): Plugin {
 					state.shown = true;
 					const {since} = state;
 					const what = since === "git"
-						? source.reviewing?.() ?? "staged"
+						? "staged"
 						: since === "saved"
 						? "last save"
 						: since === "opened" ? "file as opened" : `${arg} ago`;
@@ -600,48 +694,7 @@ export function git(source: Source): Plugin {
 
 				show,
 
-				review(arg) {
-					if (!source.review || !source.stopReview) {
-						dim.fail("Git isn't available here");
-						return;
-					}
-					// A pull request is GitHub's to fetch.
-					if (/^#?\d+$/.test(arg)) {
-						dim.run(`pr ${arg.replace("#", "")}`);
-						return;
-					}
-					// Each review starts with deleted lines in place and what
-					// hasn't changed folded away.
-					state.folded = state.shown = undefined;
-					// The command that starts a review ends it.
-					if (arg === "" && source.reviewing?.() !== undefined) {
-						arg = "off";
-					}
-					const words = arg.split(/\s+/).filter(Boolean);
-					state.scroll = words.at(-1) === "all";
-					if (state.scroll) {
-						arg = words.slice(0, -1).join(" ");
-					}
-					if (arg === "off") {
-						source.stopReview();
-					} else {
-						try {
-							source.review(arg || undefined);
-						} catch (error) {
-							dim.fail((error as Error).message);
-							return;
-						}
-					}
-					// The tree is read again, and git with it.
-					dim.run("treerefresh");
-					if (arg === "off") {
-						// The list of what the review changed goes with it.
-						dim.list("changes", []);
-						dim.say("Review ended");
-					} else {
-						changes();
-					}
-				},
+				review,
 
 				git(arg) {
 					const args =
@@ -670,6 +723,22 @@ export function git(source: Source): Plugin {
 				},
 			},
 
+			keys: {
+				// On a commit's pages or a review's, q closes them: back to
+				// where they were asked for.
+				q() {
+					if (notes(dim.current()).label === undefined) {
+						return false;
+					}
+					if (state.from) {
+						dim.go(state.from);
+					} else {
+						dim.run("bdelete");
+					}
+					return undefined;
+				},
+			},
+
 			motions: {
 				"]c": (buffer, from, count) => step(buffer, from, true, count),
 				"[c": (buffer, from, count) => step(buffer, from, false, count),
@@ -690,18 +759,15 @@ export function git(source: Source): Plugin {
 			},
 
 			// The branch, and what the buffer is compared with when that isn't
-			// what's staged. A review is written as git writes it: three dots,
-			// for where the branch left the other.
+			// what's staged.
 			status(buffer) {
-				const {commit} = notes(buffer);
-				if (commit) {
-					return `commit ${commit}`;
+				const {label} = notes(buffer);
+				if (label) {
+					return label;
 				}
 				const since = state.since ?? "git";
 				if (since === "git") {
-					return state.branch && state.review
-						? `${state.review}...${state.branch}`
-						: state.branch;
+					return state.branch;
 				}
 				const when = since === "saved"
 					? "last save"

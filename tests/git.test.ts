@@ -73,7 +73,7 @@ test("Git reads the staged text, the branch and the status", async () => {
 	}
 });
 
-test("reviewing compares with where the branch left another, not with the index", async () => {
+test("a branch is compared with where it left another", async () => {
 	const {dir, git, run} = repo();
 	try {
 		run("checkout", "-q", "-b", "feature");
@@ -90,41 +90,19 @@ test("reviewing compares with where the branch left another, not with the index"
 		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
 		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
 
-		assert.equal(git.review(), "main");
-		assert.equal(git.reviewing(), "main");
-		assert.equal(await git.base("a.txt"), "one\ntwo\nthree\n");
-		assert.equal(await git.base("b.txt"), undefined);
-		assert.deepEqual([...(await git.status())].sort(), [
-			[join(dir, "a.txt"), " M"],
-			[join(dir, "b.txt"), "??"],
-			[join(dir, "d.txt"), "??"],
-		]);
-		assert.match(git.stage("a.txt", () => "") ?? "", /review off/);
-		assert.throws(() => git.review("nowhere"), /Can't compare with nowhere/);
-
-		// The other branch catching up, as a push makes a remote's do, leaves
-		// nothing to review.
-		run("branch", "pushed");
-		assert.equal(git.review("pushed"), "pushed");
-		run("commit", "-q", "--allow-empty", "-m", "third");
-		run("add", "d.txt");
-		run("commit", "-q", "-m", "fourth");
-		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
-		run("branch", "-f", "pushed", "HEAD");
-		assert.deepEqual([...(await git.status())], []);
-		assert.equal(await git.base("d.txt"), "untracked\n");
-		run("rm", "-q", "--cached", "d.txt");
-		run("commit", "-q", "-m", "fifth");
-		assert.equal(git.review("main"), "main");
-
-		// A review is this run's alone: Dim opened again isn't in one.
-		const later = new Git(() => dir);
-		assert.equal(later.reviewing(), undefined);
-		assert.equal(await later.base("a.txt"), "one\n2\nthree\n");
-		assert.equal(git.reviewing(), "main");
-
-		git.stopReview();
-		assert.equal(git.reviewing(), undefined);
+		// Where the branch left main, which is what a review compares with.
+		const fork = git.fork();
+		assert.equal(fork.name, "main");
+		assert.equal(
+			git.run(["show", `${fork.commit}:a.txt`]).output,
+			"one\ntwo\nthree\n",
+		);
+		assert.equal(git.fork("main").commit, fork.commit);
+		assert.throws(() => git.fork("nowhere"), /Can't compare with nowhere/);
+		assert.equal(git.read("d.txt"), "untracked\n");
+		assert.equal(git.read("none.txt"), undefined);
+		// Nothing else is changed by asking: what's staged is still what
+		// files are compared with.
 		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
 		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
 	} finally {
@@ -431,7 +409,7 @@ test("the main branch is the one the remote says it has, whatever either is call
 		execFileSync("git", ["clone", "-q", "-o", "upstream", dir, away]);
 		const there = new Git(() => away);
 		assert.equal(there.main(), "upstream/master");
-		assert.equal(there.review(), "upstream/master");
+		assert.equal(there.fork().name, "upstream/master");
 		// A name git is set to give first branches is tried before the usual ones.
 		run("branch", "trunk");
 		run("config", "init.defaultBranch", "trunk");

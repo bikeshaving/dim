@@ -113,8 +113,6 @@ export interface Buffer {
 	readonly path: string | undefined;
 	// The page's name, when the buffer is a page and not a file.
 	readonly page: string | undefined;
-	// Whether it was asked for by name, to be read whole as any file is.
-	readonly plain: boolean;
 	readonly filetype: string;
 	readonly lines: readonly string[];
 	// Whether the text differs from its file's.

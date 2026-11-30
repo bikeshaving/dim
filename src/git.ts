@@ -68,7 +68,6 @@ export class Git {
 	roots: Map<string, string | undefined>;
 	search: ChildProcess | undefined;
 	cwd: () => string;
-	reviewed: {name: string; commit: string} | undefined;
 
 	constructor(cwd: () => string) {
 		this.roots = new Map<string, string | undefined>();
@@ -100,27 +99,24 @@ export class Git {
 			return undefined;
 		}
 		try {
-			return await gitLater(place.root, [
-				"show",
-				`${this.reviewed?.commit ?? ""}:${place.name}`,
-			]);
+			return await gitLater(place.root, ["show", `:${place.name}`]);
 		} catch (_err) {
 			return undefined;
 		}
 	}
 
-	// While reviewing, the base of every comparison is where this branch
-	// left the named one, not the index.
-	review(name?: string): string | undefined {
+	// Where this branch left another: the named one, or the main one.
+	fork(name?: string): {name: string; commit: string} {
 		const root = this.root();
 		if (!root) {
 			throw new Error("Not in a git repository");
 		}
 		for (const ref of name ? [name] : this.mainBranches(root)) {
 			try {
-				const commit = git(root, ["merge-base", ref, "HEAD"]).trim();
-				this.reviewed = {name: ref, commit};
-				return this.reviewed.name;
+				return {
+					name: ref,
+					commit: git(root, ["merge-base", ref, "HEAD"]).trim(),
+				};
 			} catch (_err) {
 				continue;
 			}
@@ -132,14 +128,13 @@ export class Git {
 		);
 	}
 
-	// A review lasts until it's ended or Dim closes: it's never on unless
-	// it was asked for in this run.
-	stopReview(): void {
-		this.reviewed = undefined;
-	}
-
-	reviewing(): string | undefined {
-		return this.reviewed?.name;
+	// A file's text as it is on disk.
+	read(path: string): string | undefined {
+		try {
+			return readFileSync(resolve(this.cwd(), path), "utf8");
+		} catch (_err) {
+			return undefined;
+		}
 	}
 
 	// The branches work may be measured against, likeliest first. None is
@@ -218,50 +213,12 @@ export class Git {
 		}
 		let text: string;
 		try {
-			const {reviewed} = this;
-			const listed = gitLater(root, [
+			text = await gitLater(root, [
 				"status",
 				"--porcelain=v1",
 				"-z",
 				"--untracked-files=all",
 			]);
-			// Not waited for yet, and not to be thrown where no one is
-			// listening if the review's part fails first.
-			listed.catch(() => {});
-			if (reviewed) {
-				// The other branch may have moved since it was last looked at,
-				// by a push or a fetch, and where this one left it with it.
-				try {
-					reviewed.commit = (
-						await gitLater(root, ["merge-base", reviewed.name, "HEAD"])
-					).trim();
-				} catch (_err) {
-					// The branch is gone; the comparison stays where it was.
-				}
-				// Everything that differs from the base, committed or not,
-				// in the codes status uses for unstaged changes.
-				const changed = (
-					await gitLater(root, [
-						"diff",
-						"--name-status",
-						"--no-renames",
-						"-z",
-						reviewed.commit,
-					])
-				).split("\0");
-				for (let i = 0; i + 1 < changed.length; i += 2) {
-					out.set(
-						join(root, changed[i + 1]),
-						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
-					);
-				}
-				text = (await listed)
-					.split("\0")
-					.filter((entry) => entry.startsWith("??"))
-					.join("\0");
-			} else {
-				text = await listed;
-			}
 		} catch (_err) {
 			return out;
 		}
@@ -284,9 +241,6 @@ export class Git {
 		const place = this.locate(path);
 		if (!place) {
 			return `${path} isn't in a git repository`;
-		}
-		if (this.reviewed) {
-			return ":review off first; a change can't be staged against another branch";
 		}
 		try {
 			git(

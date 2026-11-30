@@ -332,101 +332,42 @@ away. They read as one scroll, `]f` and `[f` go from file to file, and the
 status line says `commit 4986c12e`. These are copies to read, not your
 files: nothing typed changes them, and the language server doesn't know
 them. On one of them `%` is the file itself, so `:e %` opens your own copy
-at the line you were reading. A file the commit deleted is named on the
-first page and not shown.
+at the line you were reading, and `q` closes the pages and goes back to
+where you were. A file the commit deleted is named on the first page and
+not shown.
 With no name it shows the commit you're on.
 
-`:review [branch]` compares with where your branch left another one instead
-of with what's staged, so the gutter, `]c`, `:diff`, the tree's marks, and
-`:changes` all show what the branch changes: a pull request, as its reviewer
-sees it. With no name it picks the remote's main branch. Staging is off
-while it's on. `:review` again ends it, and so does `:review off`. A review
-lasts until then or until Dim closes: opening Dim never starts one.
+`:review [branch]` shows what your branch changes since it left another
+one: a pull request, as its reviewer sees it. With no name it compares with
+the remote's main branch. It's `:show` for the whole branch, and reads the
+same way. The first page says what's compared and lists the changed files.
+After it comes a page for each file as it is now, saved or not, with deleted
+lines in place and what hasn't changed folded away, three lines left on each
+side of every change. A tinted bar stands for each hidden stretch, with how
+many lines it hides and the class and function the next change is in, like
+`⋯ 83 lines  class Folds › closedAt(line: number)`. Enter, `zo` or `l` on a
+bar opens it, and `zR` opens them all.
 
-In a review, deleted lines show in place without `:diff` being asked for
-(`:diff off` hides them), and a changed file opens with what hasn't changed folded away,
-three lines left on each side of every change, as a pull request's page
-shows it. A tinted bar stands for each hidden stretch, with how many lines
-it hides and the class and function the next change is in, like
-`⋯ 83 lines  class Folds › closedAt(line: number)`. The rest is still
-there: Enter, `zo` or `l` on a bar opens it, `zR` opens them all, and the language
-server reads the whole file either way. `:diff fold` shows
-every line, or folds them again, in a review or out of one. A file the
-branch didn't change is shown whole. So is one you ask for by name:
-`:e %` shows the file you're in as any file is, every line of it, with the
-changes marked in the gutter, and `:e` of another file does the same.
-Choosing the file in `:changes` shows it as the review does again.
+The pages read as one scroll, in the order of the files' names. `j`, `k`,
+`<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one into the next,
+`]f` and `[f` go straight to the next file and the last, and a click on a
+file's rows goes to it. Each name is a bar across the pane that says which
+of the pages it is (`3 of 8`).
 
-With `all` after the branch, or alone (`:review main all`, `:review all`),
-the files a review changed read as one scroll, in the order of their names.
-Under the last line of each comes the name of the next and then its text,
-and above the first line of each, as you scroll up, the end of the one
-before. `j`, `k`, `<C-d>`, `<C-u>`, `<C-e>`, `<C-y>` and the wheel go from one
-into the next without the pane jumping, and `]f` and `[f` go straight to the
-next file and the last. Each name is a bar across the pane that says which
-of the files it is (`3 of 7`), and the line at the top of the pane always
-says the same of the file the cursor is in. The cursor is always in a real file, so everything
-that works in a file works here; `gg`, `G`, and a search stay inside it.
+The pages are for reading. Your files aren't changed by a review: they look
+and work as they always do, and so do the gutter, `:diff` and staging.
+`:e %` opens the file the cursor is in, at the same line, and `q` on any of
+the pages closes the review and goes back to where you were. There's
+nothing else to end. `:review` again reads the branch afresh.
 
-Beside the file's name, the status line says what the buffer is compared
-with whenever that isn't what's staged: `origin/main...yours` in a review,
-as git writes where one branch left another, `main, since last save` after
-`:diff saved`, and `main, since 14:05` after `:diff 5m`.
-
-`:git args` runs any git command, such as `:git commit -m "Fix it"` or
-`:git log --oneline`. Short output shows on the command line and long output
-in a popup. `:git` alone shows a short status. `commit` needs `-m`, since
-Dim doesn't open an editor for git.
-
-`:log` is an outline of your branches, told from the one you're on. Each
-branch is a heading that says in words where it stands, over its commits:
-
-```
-▾ maintenance                    9 ahead of origin/main, 3 behind, 2 not pushed
-  ↑ Nov 26  Read string openers that follow one another once        4986c12e
-  ↑ Nov 26  Hold the full-size pixels images keep to a gigabyte     5c4529aa
-    Nov 26  End a GIF whose codes name entries its table does not…  4f0f2636
-
-▸ origin/main                    3 commits maintenance doesn't have
-▸ input-hold-timeouts            22 ahead of origin/main
-▸ fix/clipboard-reply-keys       1 ahead of origin/main, 4 behind
-```
-
-- First is the branch you're on, open: the commits it has that the main
-  branch doesn't, newest first, with an arrow on those not pushed yet.
-- Then the main branch, shut. Inside are the commits it has that yours
-  doesn't, and under those its earlier history, shut again.
-- Then your other branches, most recently worked on first, each shut. A
-  branch built on another is measured against that one: `1 ahead of work`.
-
-Each branch is a fold under its heading, so the fold keys work as they do
-in code: `zo`, `zc`, `za`, `zR`, `zM`, and `/` finds a commit in a shut
-branch and opens it. Three more keys are for reading. Enter on a heading
-opens it or shuts it, `l` on a shut one opens it, and `h` shuts the branch
-the cursor is in. `]]` and `[[` go from heading to heading. Enter on a
-commit shows it with `:show`, and `<C-o>` steps back to the log. On the main branch
-itself, with nothing of your own, its history is what's open.
-
-A commit's row has its day and subject, and at the pane's right edge,
-faint, its author, where that isn't whoever made most of the commits, and
-its hash. A subject too long to fit is cut short. Rows aren't wrapped or
-numbered, and they're laid out for the pane as wide as it was when the log
-was made: run `:log` again after resizing it.
-
-What follows `:log` goes to `git log`, and the page is then a graph of what
-git lists, with a line down the left for each line of history: `:log --all`
-for every branch, `:log HEAD` for this branch's whole history,
-`:log main..`, `:log -- src/view.ts`. There, branches and tags have the
-line above their commit, commits on the main branch are drawn `◆` and the
-rest `●`, and a run of four or more plain commits is folded between its
-first and last. It shows the newest 2000 commits at most.
+`:diff fold` folds away what hasn't changed in a file itself, or shows every
+line again.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other
 there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
 names. `:review` with no name compares with the same branch.
-A file asked for by name with `:e` leaves the scroll and is alone in its pane.
 
 ## GitHub
 

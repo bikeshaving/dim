@@ -381,9 +381,6 @@ export function pluginBuffer(
 		get page() {
 			return record.page;
 		},
-		get plain() {
-			return record.plain;
-		},
 		get filetype() {
 			return record.filetype;
 		},

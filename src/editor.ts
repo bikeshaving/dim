@@ -1202,7 +1202,6 @@ export class Editor {
 	get seriesHere(): string[] {
 		const name = this.buffer.filename ?? this.buffer.page;
 		return (name !== undefined &&
-			!this.buffer.plain &&
 			[...this.plugins.series.values()].find((series) =>
 				series.includes(name),
 			)) ||

@@ -333,12 +333,10 @@ test(":review with a number checks out that pull request and compares with its b
 		stage: () => undefined,
 		blame: () => "",
 		run: () => ({output: "", ok: true}),
-		review(name?: string) {
+		fork(name?: string) {
 			reviewed.push(name);
-			return name;
+			return {name: name ?? "main", commit: "abc"};
 		},
-		stopReview: () => {},
-		reviewing: () => reviewed.at(-1)?.replace("origin/", ""),
 	};
 	const editor = editorWith(
 		{git: gitPlugin(source), github},
@@ -364,7 +362,6 @@ test(":review with a number checks out that pull request and compares with its b
 		"git rev-parse --verify --quiet",
 	]);
 	assert.deepEqual(reviewed, ["origin/main"]);
-	assert.equal(Plugging.pluginStatus(editor), "main...feature");
 });
 
 test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {
@@ -655,10 +652,9 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
-test("a review folds away what hasn't changed, and what's opened stays open as the text changes", () => {
+test(":diff fold folds away what hasn't changed, and what's opened stays open as the text changes", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
-	let reviewing: string | undefined = "main";
 	const source = {
 		base: (path: string) =>
 			(path.endsWith("a.txt")
@@ -669,11 +665,6 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 		stage: () => undefined,
 		blame: () => "",
 		run: () => ({output: "", ok: true}),
-		review: (name?: string) => (reviewing = name ?? "main"),
-		stopReview() {
-			reviewing = undefined;
-		},
-		reviewing: () => reviewing,
 	};
 	const text = `${lines.join("\n")}\n`;
 	const editor = editorWith(
@@ -687,13 +678,13 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 
 	// Three lines stay on each side of the change; a fold's first line shows,
 	// and a bar stands for the rest.
-	editor.feedKeys("<Esc>");
+	editor.feedKeys(":diff<CR>:diff fold<CR>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	assert.deepEqual(Folding.foldBar(
 		editor,
 		1,
 	), {count: "⋯ 11 lines", scope: ""});
-	// What the branch deleted shows in place, without :diff being asked for.
+	// What was deleted shows in place.
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);
 	editor.feedKeys("gg");
@@ -711,118 +702,118 @@ test("a review folds away what hasn't changed, and what's opened stays open as t
 	editor.feedKeys(":diff fold<CR>");
 	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
-	// A file the branch didn't change is read whole.
+	// A file that hasn't changed is read whole.
 	editor.feedKeys(":w<CR>:e same.txt<CR>");
 	assert.equal(editor.buffer.folds.hasClosed, false);
-
-	editor.feedKeys(":e a.txt<CR>:review off<CR>");
-	assert.equal(editor.buffer.folds.hasClosed, false);
-	// The list of what it changed goes with it, and it says it's over.
-	assert.equal(editor.sidebar.tree?.finder, undefined);
-	assert.equal(editor.ui.message?.text, "Review ended");
 });
 
-test("the files a review changed read as one scroll: each shows under the last, and keys cross between them", () => {
+test(":review shows what the branch changed as pages that read as one scroll, and leaves the files alone", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
+	const asked: Array<string | undefined> = [];
 	const source = {
-		base: (path: string) =>
-			(path.endsWith("a.txt") ? `${before.join("\n")}\n` : undefined),
+		base: () => undefined,
 		branch: () => "feature",
-		status: () =>
-			new Map([["b.txt", "A "], ["a.txt", " M"], ["gone.txt", " D"]]),
+		status: () => new Map<string, string>(),
 		stage: () => undefined,
 		blame: () => "",
-		run: () => ({output: "", ok: true}),
-		review: () => "main",
-		stopReview: () => {},
-		reviewing: () => "main",
+		run(args: string[]) {
+			const said = args[0] === "rev-parse"
+				? "/p\n"
+				: args[0] === "ls-files"
+				? "b.txt\n"
+				: args[1] === "--name-status"
+				? "M\ta.txt\nD\tgone.txt\n"
+				: args[1] === "--stat"
+				? " a.txt | 2 +-\n"
+				: args[0] === "show" ? `${before.join("\n")}\n` : "";
+			return {output: said, ok: true};
+		},
+		fork(name?: string) {
+			asked.push(name);
+			if (name === "nowhere") {
+				throw new Error("Can't compare with nowhere");
+			}
+			return {name: name ?? "main", commit: "abc"};
+		},
+		read: (path: string) =>
+			(path === "/p/b.txt" ? "one\ntwo\nthree\n" : undefined),
 	};
 	const editor = editorWith(
 		{git: gitPlugin(source)},
-		{
-			"a.txt": `${lines.join("\n")}\n`,
-			"b.txt": "one\ntwo\nthree\n",
-			"other.txt": "x\n",
-		},
+		{"a.txt": `${lines.join("\n")}\n`, "other.txt": "x\n"},
 	);
-	// A review's files are each alone in the pane until it's asked for
-	// with all.
-	assert.deepEqual(editor.seriesHere, []);
-	editor.feedKeys(":review main all<CR><C-w>l");
-	assert.deepEqual(editor.seriesHere, ["a.txt", "b.txt"]);
+	editor.feedKeys(":review nowhere<CR>");
+	assert.equal(editor.ui.message?.text, "Can't compare with nowhere");
 
-	// The first file is 11 rows folded, and the next starts under its name.
-	editor.feedKeys("<Esc>");
-	const glimpsed = (): unknown => {
-		const {above, below} = Series.neighbours(editor);
-		return [above, below].map((parts) =>
-			parts.map(({path, top, rows, named}) => [path, top, rows, named]));
-	};
-	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
+	// The first page says what the review is and how to leave it.
+	editor.feedKeys("5G:review<CR>");
+	assert.deepEqual(asked, ["nowhere", undefined]);
+	assert.equal(editor.buffer.page, "review");
+	assert.equal(editor.buffer.lines[0], "Review: feature compared with main");
+	assert.equal(
+		editor.buffer.lines.includes("  q       close the review"),
+		true,
+	);
+	assert.equal(editor.buffer.lines.at(-1), " b.txt (new file)");
+	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	assert.equal(
+		editor.ui.message?.text,
+		"Review: 3 files changed vs main. q closes",
+	);
+	assert.deepEqual(editor.seriesHere, [
+		"review",
+		"review:a.txt",
+		"review:b.txt",
+	]);
+	// The file itself is as it was: nothing of it is folded.
+	const file = editor.buffers.find((each) => each.filename === "a.txt")!;
+	assert.equal(file.folds.hasClosed, false);
+
+	// Each file is a page with what didn't change folded away, and what
+	// was deleted in place.
+	editor.feedKeys("]f");
+	assert.equal(editor.buffer.page, "review:a.txt");
+	assert.deepEqual(
+		editor
+			.buffer.folds.list.filter((fold) => fold.closed)
+			.map((fold) => [fold.from, fold.to]),
+		[[0, 11], [18, 29]],
+	);
+	assert.equal(shown(editor).includes("| as it was"), true);
+
+	// A click on a row of the next file goes to it; one on the file in
+	// hand goes nowhere.
+	editor.feedKeys("<C-e>");
 	assert.equal(editor.window.lead, 0);
-
-	// Past the end is the next file, which stays where it was on the pane.
-	editor.feedKeys("Gj");
-	assert.equal(editor.buffer.filename, "b.txt");
-	assert.deepEqual(editor.window.cursor, {line: 0, col: 0});
-	assert.equal(editor.window.lead, 12);
-	// The message line says which file it is now.
-	assert.equal(editor.ui.message?.text, '"b.txt" 3 lines, 2 of 2');
-	assert.equal(editor.window.height, 11);
-	assert.deepEqual(glimpsed(), [[["a.txt", 0, 11, false]], []]);
-
-	// And back: the first file's last row, with the second still under it.
-	editor.feedKeys("k");
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.equal(editor.window.cursor.line, 19);
-	assert.equal(editor.ui.message?.text, '"a.txt" 30 lines, 1 of 2');
-	assert.equal(editor.window.lead, 0);
-	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
-
-	// A click on a row of the other file goes to it, and the pane stays
-	// as it is; one on the file in hand goes nowhere.
 	assert.equal(Series.goToRow(editor, 3), false);
 	assert.equal(Series.goToRow(editor, 13), true);
-	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(editor.window.lead, 12);
-	assert.equal(Series.goToRow(editor, 11), false);
+	assert.equal(editor.buffer.page, "review:b.txt");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "three"]);
 	assert.equal(Series.goToRow(editor, 5), true);
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.equal(editor.window.lead, 0);
-	assert.deepEqual(glimpsed(), [[], [["b.txt", 0, 3, true]]]);
+	assert.equal(editor.buffer.page, "review:a.txt");
 
-	// ]f starts the next file at the top of the pane, under its name, and
-	// scrolling up from there brings back the end of the one before.
-	editor.feedKeys("]f");
-	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(editor.window.lead, 1);
-	editor.feedKeys("3<C-y>");
-	assert.equal(editor.window.lead, 4);
-	assert.deepEqual(glimpsed(), [[["a.txt", 17, 3, false]], []]);
-	editor.feedKeys("4<C-e>");
-	assert.equal(editor.window.lead, 0);
-	editor.feedKeys("[f");
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.deepEqual(editor.window.cursor, {line: 0, col: 0});
+	// Past the end is the next file, and k from its top comes back.
+	editor.feedKeys("Gj");
+	assert.equal(editor.buffer.page, "review:b.txt");
+	assert.equal(editor.ui.message?.text, '"review:b.txt" 3 lines, 3 of 3');
+	editor.feedKeys("k");
+	assert.equal(editor.buffer.page, "review:a.txt");
 
-	// A file asked for by name is read as any file is: whole, and alone.
-	// Reached as the review reaches it, it's part of the review again.
-	assert.equal(editor.buffer.folds.hasClosed, true);
-	editor.feedKeys(":e %<CR>");
+	// :e % is the file itself, at the line the cursor was on, and it's no
+	// part of the scroll.
+	editor.feedKeys("16G:e %<CR>");
 	assert.equal(editor.buffer.filename, "a.txt");
+	assert.equal(editor.window.cursor.line, 15);
 	assert.deepEqual(editor.seriesHere, []);
 	assert.equal(editor.buffer.folds.hasClosed, false);
-	editor.feedKeys(":e b.txt<CR>");
-	assert.deepEqual(editor.seriesHere, []);
-	editor.feedKeys(":changes<CR>gg/a.txt<CR><CR>");
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.deepEqual(editor.seriesHere, ["a.txt", "b.txt"]);
-	assert.equal(editor.buffer.folds.hasClosed, true);
 
-	// A file that's no part of the review is alone in its pane.
-	editor.feedKeys(":e other.txt<CR>");
-	assert.deepEqual(glimpsed(), [[], []]);
-	editor.feedKeys("j");
+	// q on a page closes the review: back where it was asked for.
+	editor.feedKeys(":e other.txt<CR>:review main<CR>]f");
+	assert.equal(editor.buffer.page, "review:a.txt");
+	editor.feedKeys("q");
+	assert.equal(editor.buffer.filename, "other.txt");
+	// And q in a file is still what it is anywhere.
+	editor.feedKeys("qaq");
 	assert.equal(editor.buffer.filename, "other.txt");
 });
