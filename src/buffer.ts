@@ -111,6 +111,9 @@ export class Buffer {
 	joinUndo: boolean;
 	// What plugins keep on the buffer.
 	ext: Ext | undefined;
+	// The file a page is a version of, by its whole path: what % stands
+	// for there.
+	of: string | undefined;
 
 	constructor(number: number, cwd: () => string = () => "/") {
 		this.cwd = cwd;
@@ -139,6 +142,7 @@ export class Buffer {
 		this.changeOpen = false;
 		this.joinUndo = false;
 		this.ext = undefined;
+		this.of = undefined;
 		this.number = number;
 	}
 

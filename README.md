@@ -329,7 +329,9 @@ commit found it, with deleted lines in place and what didn't change folded
 away. They read as one scroll, `]f` and `[f` go from file to file, and the
 status line says `commit 4986c12e`. These are copies to read, not your
 files: nothing typed changes them, and the language server doesn't know
-them. A file the commit deleted is named on the first page and not shown.
+them. On one of them `%` is the file itself, so `:e %` opens your own copy
+at the line you were reading. A file the commit deleted is named on the
+first page and not shown.
 With no name it shows the commit you're on.
 
 `:review [branch]` compares with where your branch left another one instead

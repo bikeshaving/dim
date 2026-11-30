@@ -172,6 +172,9 @@ export interface Dim {
 		beside?: boolean;
 		tabular?: boolean;
 		hidden?: boolean;
+		// The file the page is a version of. There % is that file, so
+		// :e % goes to the file itself, at the line the cursor was on.
+		of?: string;
 		editable?: boolean;
 	}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.

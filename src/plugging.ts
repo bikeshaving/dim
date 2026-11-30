@@ -521,6 +521,9 @@ export function dimFor(editor: Editor, name: string): Dim {
 			buffer.page = title;
 			buffer.tabular = options?.tabular ?? buffer.tabular ?? false;
 			buffer.editable = options?.editable ?? buffer.editable ?? false;
+			if (options?.of !== undefined) {
+				buffer.of = resolve(editor.cwd(), options.of);
+			}
 			const fill = (): void => {
 				if (text !== undefined) {
 					editor.load(text);

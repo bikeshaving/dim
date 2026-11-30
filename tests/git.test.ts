@@ -654,3 +654,48 @@ test("git that answers later holds nothing up, and is asked once at a time", asy
 	assert.equal(Plugging.sign(editor, 1), "add");
 	assert.equal(Plugging.sign(editor, 0), undefined);
 });
+
+test("on a commit's page of a file, % is the file, and :e % opens it where the cursor was", () => {
+	const files: Record<string, string> = {"a.ts": "one\ntwo\nthree\nfour\n"};
+	const answers: Record<string, string> = {
+		"rev-parse --verify --quiet HEAD^{commit}": "abc1234def\n",
+		"rev-parse --short abc1234def": "abc1234\n",
+		"rev-parse --show-toplevel": "/p\n",
+		"show --name-status --no-renames --format= abc1234def": "M\ta.ts\n",
+		"show --stat --format=fuller abc1234def": "commit abc1234def\n",
+		"show abc1234def:a.ts": "one\ntwo\nold three\n",
+	};
+	const git: Source = {
+		base: () => undefined,
+		branch: () => "main",
+		status: () => new Map(),
+		stage: () => undefined,
+		blame: () => "",
+		run: (args) => {
+			const output = answers[args.join(" ")];
+			return {output: output ?? "", ok: output !== undefined};
+		},
+	};
+	const host: Host = {
+		read: (path) => files[path],
+		write: () => {},
+		exists: (path) => path in files,
+		quit: () => {},
+		cwd: () => "/p",
+	};
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 23);
+	Plugging.plug(editor, {git: gitPlugin(git)});
+	editor.feedKeys(":show<CR>]fjj");
+	assert.equal(editor.buffer.page, "abc1234:a.ts");
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 0});
+	editor.feedKeys(":e %<CR>");
+	// The file itself, which can be changed, and the page is still a page.
+	assert.equal(editor.buffer.filename, "a.ts");
+	assert.equal(editor.buffer.page, undefined);
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 0});
+	editor.feedKeys("x");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "hree", "four"]);
+	assert.equal(editor.buffer.modified, true);
+	assert.ok(editor.buffers.some((buffer) => buffer.page === "abc1234:a.ts"));
+});

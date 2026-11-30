@@ -1390,8 +1390,12 @@ export class Editor {
 				if (escaped) {
 					return escaped;
 				}
+				// On a page that's a version of a file, % is the file.
 				const name = sign === "%"
-					? this.buffer.filename
+					? this.buffer.filename ??
+						(this.buffer.of === undefined
+							? undefined
+							: this.displayPath(this.buffer.of))
 					: Buffers.bufferByNumber(
 						this,
 						this.window.alternate,
@@ -1491,9 +1495,11 @@ export class Editor {
 				Buffers.useBuffer(this, other);
 				return;
 			}
+			// A page stays the page it is: a file never opens over one.
 			if (
 				Buffers.bufferShared(this) ||
 				this.buffer.filename !== undefined ||
+				this.buffer.page !== undefined ||
 				this.buffer.modified
 			) {
 				Buffers.useBuffer(this, Buffers.blankBuffer(this));

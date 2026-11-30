@@ -18,6 +18,8 @@
 //   :git ...                          run git
 //
 //   ]c [c    the next and the last change
+import {join} from "node:path";
+
 import {Edit} from "@b9g/revise/edit.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
@@ -358,6 +360,7 @@ export function git(source: Source): Plugin {
 					: ["show", "--name-status", "--no-renames", "--format=", commit],
 			) ?? "")
 				.split("\n").filter(Boolean).map((line) => line.split("\t"));
+			const root = said(["rev-parse", "--show-toplevel"])?.trim();
 			const titles = [short];
 			notes(
 				dim.page(
@@ -384,6 +387,7 @@ export function git(source: Source): Plugin {
 				const page = dim.page(title, text, {
 					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
 					hidden: true,
+					of: root && join(root, path),
 				});
 				notes(page).commit = short;
 				notes(page).found = before === undefined

@@ -876,7 +876,18 @@ export const commands: Record<string, Command> = {
 			}
 			return;
 		}
+		// From a page that's a version of a file, the file opens where the
+		// cursor was in the page.
+		const {of} = editor.buffer;
+		const {line} = editor.window.cursor;
 		Commands.edit(editor, arg, bang);
+		if (of !== undefined && editor.buffer.path === of) {
+			const at = Math.min(line, editor.buffer.last);
+			editor.window.cursor = {
+				line: at,
+				col: firstNonBlank(editor.buffer.lines[at]),
+			};
+		}
 	},
 
 	ls(editor) {
