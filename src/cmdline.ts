@@ -231,6 +231,7 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			}
 			if (cmd.type === ":") {
 				Commands.ex(editor, text);
+				editor.ui.listed = editor.ui.popup;
 			} else {
 				search(editor, text, cmd.type === "/", editor.command.count ?? 1);
 			}

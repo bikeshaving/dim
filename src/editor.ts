@@ -891,6 +891,9 @@ export interface Shown {
 	messageLog: string[];
 	picker: Picker | undefined;
 	popup: string | undefined;
+	// The popup that answers a command typed at the command line, which
+	// rises from that line and not from the cursor.
+	listed?: string;
 	viewing: string | undefined;
 }
 

@@ -82,6 +82,10 @@ const STYLE = `
 		position: absolute; z-index: 1; max-width: 72ch; max-height: 60vh; overflow: hidden;
 		border: 1px solid #585858; background-color: Canvas; padding: 0 1ch;
 	}
+	.popup.listed {
+		width: 100%; max-width: none; box-sizing: border-box; border-width: 1px 0 0;
+		padding: 0;
+	}
 	.intro-area {
 		position: absolute; top: 0; left: 0; width: 100%; height: 100%;
 		display: flex; align-items: center; justify-content: center;
@@ -2247,6 +2251,20 @@ export function mountView(
 		if (popupKey !== text) {
 			popupKey = text;
 			fillPopup(text);
+		}
+		// What a command typed at the command line lists is shown over that
+		// line, across the screen.
+		const listed = text === editor.ui.listed;
+		setClass(popupBox, listed ? "popup listed" : "popup");
+		if (listed) {
+			const rows = Math.floor(popupBox.getBoundingClientRect().height);
+			setStyle(popupBox, "left", "0ch");
+			setStyle(
+				popupBox,
+				"top",
+				`${Math.max(0, Math.floor(window.innerHeight) - 1 - rows)}lh`,
+			);
+			return;
 		}
 		if (!caret) {
 			return;
