@@ -11,19 +11,12 @@ import * as Screen from "./screen.ts";
 import {displayCol} from "./text.ts";
 import type {EditorWindow} from "./windows.ts";
 
-// The fold a line is shut in. Lines a plugin hides aren't in a fold: what
-// is done to a line beside them isn't done to them.
-function shutFold(buffer: Buffer, line: number): Fold | undefined {
-	const fold = buffer.folds.closedAt(line);
-	return fold?.hides ? undefined : fold;
-}
-
 export function foldStart(buffer: Buffer, line: number): number {
-	return shutFold(buffer, line)?.from ?? line;
+	return buffer.folds.closedAt(line)?.from ?? line;
 }
 
 export function foldEnd(buffer: Buffer, line: number): number {
-	return shutFold(buffer, line)?.to ?? line;
+	return buffer.folds.closedAt(line)?.to ?? line;
 }
 
 export function rowStart(buffer: Buffer, line: number): number {
@@ -45,30 +38,16 @@ export function nextRow(buffer: Buffer, line: number): number {
 	return rowEnd(buffer, line) + 1;
 }
 
-// The line some rows up or down. The cursor walks into hidden lines a
-// line at a time, and they show as it does; the view steps over them as
-// one row.
-export function moveRows(
-	buffer: Buffer,
-	line: number,
-	count: number,
-	walk = false,
-): number {
+export function moveRows(buffer: Buffer, line: number, count: number): number {
 	if (!buffer.folds.hasClosed) {
 		return Math.max(0, Math.min(buffer.last, line + count));
 	}
-	const hides = (at: number): boolean =>
-		walk && buffer.folds.closedAt(at)?.hides === true;
 	let at = rowStart(buffer, Math.max(0, Math.min(buffer.last, line)));
-	for (let i = 0; i < count; i++) {
-		if (hides(at) && at < buffer.last) {
-			at++;
-		} else if (rowEnd(buffer, at) < buffer.last) {
-			at = nextRow(buffer, at);
-		}
+	for (let i = 0; i < count && rowEnd(buffer, at) < buffer.last; i++) {
+		at = nextRow(buffer, at);
 	}
 	for (let i = 0; i < -count && at > 0; i++) {
-		at = hides(at - 1) ? at - 1 : rowStart(buffer, at - 1);
+		at = rowStart(buffer, at - 1);
 	}
 	return at;
 }
@@ -128,9 +107,7 @@ export function foldBar(
 			editor.buffer.revisionCounter,
 		);
 		scope = editor.buffer.parsed.contextRanges(fold.to + 1)
-			.filter((block) =>
-				block.from >= fold.from + kept(fold) && block.from <= fold.to,
-			)
+			.filter((block) => block.from > fold.from && block.from <= fold.to)
 			.map((block) =>
 				editor.buffer.lines[block.from].trim().replace(/\s*[{(:[]$/, ""),
 			)
@@ -244,12 +221,26 @@ export function computeFolds(editor: Editor): void {
 	editor.buffer.foldsGiven = given;
 	if (given) {
 		// A plugin's folds start shut unless they say otherwise. After
-		// that what was opened stays open, however the folds are redrawn.
+		// that what was opened stays open: however the text or what it's
+		// compared with has since redrawn the folds, and though they went
+		// away for a while and came back.
 		const opened = had
 			? editor.buffer.folds.list.filter((fold) => !fold.closed)
-			: undefined;
+			: editor.buffer.foldsOpened;
+		// A fold cut in two to show a part of it is given back in its parts.
+		const cuts = editor.buffer.foldSplits ?? [];
+		const parts = given.flatMap((fold) => {
+			const inside = fold.label === undefined && !fold.whole
+				? cuts.filter((cut) => cut > fold.from && cut <= fold.to)
+					.sort((a, b) => a - b)
+				: [];
+			const ends = [...inside.map((cut) => cut - 1), fold.to];
+			return [fold.from, ...inside]
+				.map((from, i) => ({...fold, from, to: ends[i]}))
+				.filter((part) => part.to > part.from);
+		});
 		editor.buffer.folds.set(
-			given.map(({from, to, label, whole, open}) => ({
+			parts.map(({from, to, label, whole, open}) => ({
 				from,
 				to,
 				label,
@@ -261,7 +252,13 @@ export function computeFolds(editor: Editor): void {
 					: !open,
 			})),
 		);
+		joinShut(editor.buffer);
 		return;
+	}
+	if (had) {
+		editor.buffer.foldsOpened = editor.buffer.folds.list
+			.filter((fold) => !fold.closed)
+			.map(({from, to}) => ({from, to}));
 	}
 	// Whether a plugin's fold was open says nothing of the code's own.
 	const known = new Map(
@@ -288,139 +285,35 @@ export function computeFolds(editor: Editor): void {
 	editor.buffer.folds.set(folds);
 }
 
-// The lines a plugin hides in this buffer.
-function givenHidden(editor: Editor): Folded[] | undefined {
-	return editor.window.id === TREE
-		? undefined
-		: Plugging.gather<Folded[]>(editor, "hidden")[0];
-}
-
-// How many lines are shown on each side of the cursor where it comes to
-// hidden lines, and how few lines are worth hiding.
-const BESIDE = 3;
-const LEAST = 3;
-
-// Hides what a plugin hides, but for the lines that have been shown.
-export function computeHidden(editor: Editor): void {
-	const {buffer} = editor;
-	const given = givenHidden(editor);
-	if (given && !buffer.hiddenGiven) {
-		buffer.shownLines = buffer.lines.slice();
-		buffer.shownRevision = buffer.revisionCounter;
-	}
-	buffer.hiddenGiven = given;
-	const shown = (buffer.shown ?? []).toSorted((a, b) => a.from - b.from);
-	const hiding: Fold[] = [];
-	for (const {from, to} of given ?? []) {
-		let at = from;
-		const hide = (end: number): void => {
-			if (end - at + 1 >= LEAST) {
-				hiding.push({
-					from: at,
-					to: end,
-					depth: 0,
-					closed: true,
-					given: true,
-					whole: true,
-					hides: true,
-				});
-			}
-		};
-		for (const each of shown) {
-			if (each.to >= at && each.from <= to) {
-				hide(each.from - 1);
-				at = Math.max(at, each.to + 1);
-			}
+// Two parts of one fold that are both shut are one fold again.
+export function joinShut(buffer: Buffer): void {
+	const {list} = buffer.folds;
+	const cuts = buffer.foldSplits ?? [];
+	for (let i = list.length - 1; i > 0; i--) {
+		const [above, below] = [list[i - 1], list[i]];
+		if (
+			above.given &&
+			above.closed &&
+			below.closed &&
+			below.from === above.to + 1 &&
+			cuts.includes(below.from)
+		) {
+			cuts.splice(cuts.indexOf(below.from), 1);
+			above.to = below.to;
+			list.splice(i, 1);
 		}
-		hide(to);
 	}
-	buffer.folds.hiding = hiding;
 	buffer.folds.rebuild();
 }
 
-// Shows hidden lines, and keeps them shown.
-function show(editor: Editor, from: number, to: number): void {
-	const {buffer} = editor;
-	const apart = (buffer.shown ?? []).filter((each) => {
-		if (each.to < from - 1 || each.from > to + 1) {
-			return true;
-		}
-		from = Math.min(from, each.from);
-		to = Math.max(to, each.to);
-		return false;
-	});
-	buffer.shown = [...apart, {from, to}];
-	computeHidden(editor);
-}
-
-// Hides again every line that was shown, but for those about the cursor.
-export function hideAgain(editor: Editor): void {
-	const {line} = editor.window.cursor;
-	editor.buffer.shown = undefined;
-	computeHidden(editor);
-	if (editor.buffer.folds.closedAt(line)?.hides) {
-		show(editor, line - BESIDE, line + BESIDE);
-	}
-}
-
-// Keeps what's hidden in step with the text and with the plugin, and
-// shows the lines the cursor has come to: those it crossed to get there
-// when it didn't come far, and a few on each side.
-function settleHidden(editor: Editor): void {
-	const {buffer, window} = editor;
-	if (buffer.shownLines && buffer.shownRevision !== buffer.revisionCounter) {
-		buffer.shownRevision = buffer.revisionCounter;
-		const change = patchLines(buffer.shownLines, buffer.lines);
-		const grown = change ? change.nextLast - change.oldLast : 0;
-		if (change && grown) {
-			buffer.shown = buffer.shown?.map((each) => ({
-				from: each.from > change.oldLast ? each.from + grown : each.from,
-				to: each.to >= change.oldLast ? each.to + grown : each.to,
-			}));
-		}
-	}
-	if (givenHidden(editor) !== buffer.hiddenGiven) {
-		computeHidden(editor);
-	}
-	if (!buffer.hiddenGiven) {
-		buffer.shownLines = undefined;
-	}
-	const {line} = window.cursor;
-	if (buffer.folds.closedAt(line)?.hides) {
-		const last = window.settled ?? line;
-		const near = Math.abs(line - last) <= window.height;
-		// Coming up into hidden lines, they show where the bar was: the
-		// line the cursor left stays on its row, and what's below it.
-		const held =
-			near &&
-			last > line &&
-			window.top <= last &&
-			!buffer.folds.closedAt(window.top);
-		const rows = held ? Screen.rowsBetween(editor, window.top, last) : 0;
-		show(
-			editor,
-			Math.min(line, near ? last : line) - BESIDE,
-			Math.max(line, near ? last : line) + BESIDE,
-		);
-		while (
-			held &&
-			window.top < line &&
-			Screen.rowsBetween(editor, window.top, last) > rows
-		) {
-			window.top = nextRow(buffer, window.top);
-		}
-	}
-}
-
-// How many hidden lines are shown when no count says how many, and no
+// How many lines of a fold are shown when no count says how many, and no
 // block of the code does.
 const SHOWN = 20;
 
-// Shows a part of a stretch of hidden lines: the lines at its top, or
-// the lines at its bottom. As many lines as the count, or else to where
-// the block ends that its top is in, or back to where the block starts
-// that the line after it is in. It's the next stretch down from the
-// cursor, or the last one up.
+// Shows a part of a plugin's shut fold and leaves the rest shut: the
+// lines under its top, or the lines over its bottom. As many lines as the
+// count, or else to where the block ends that the top is in, or back to
+// where the block starts that the line after the fold is in.
 export function showPart(
 	editor: Editor,
 	down: boolean,
@@ -428,11 +321,16 @@ export function showPart(
 ): void {
 	const {buffer} = editor;
 	const {line} = editor.window.cursor;
-	const fold = down
-		? buffer.folds.closed.find((each) => each.hides && each.from >= line)
-		: buffer.folds.closed.findLast((each) => each.hides && each.to <= line);
+	const plain = (fold: Fold | undefined): fold is Fold =>
+		!!fold?.given && fold.closed && fold.label === undefined && !fold.whole;
+	const here = buffer.folds.closedAt(line);
+	const fold = plain(here)
+		? here
+		: down
+			? buffer.folds.closed.find((each) => plain(each) && each.from >= line)
+			: buffer.folds.closed.findLast((each) => plain(each) && each.to <= line);
 	if (!fold) {
-		editor.error("No hidden lines");
+		editor.error("E490: No fold found");
 		return;
 	}
 	const {from, to} = fold;
@@ -440,31 +338,55 @@ export function showPart(
 	if (count === undefined && editor.syntax && buffer.filetype) {
 		buffer.parsed.setFiletype(buffer.filetype);
 		buffer.parsed.update(buffer.lines, buffer.revisionCounter);
-		blocks = buffer.parsed.contextRanges(down ? from : to + 1);
+		blocks = buffer.parsed.contextRanges(down ? from + 1 : to + 1);
 	}
+	// The first line of the part that stays shut, or of the part shown.
+	let cut: number;
 	if (down) {
 		const ends = blocks
 			.map((block) => block.end)
-			.filter((end) => end >= from && end < to);
-		show(
-			editor,
-			from,
-			count === undefined && ends.length
-				? Math.min(...ends)
-				: from + (count ?? SHOWN) - 1,
-		);
+			.filter((end) => end > from && end < to);
+		cut = from + (count ?? (ends.length ? Math.min(...ends) - from : SHOWN));
+		if (to - cut < 3) {
+			fold.closed = false;
+		} else {
+			fold.from = cut;
+			if (cut - 1 > from) {
+				buffer.folds.list.push({
+					from,
+					to: cut - 1,
+					depth: 0,
+					given: true,
+					closed: false,
+				});
+			}
+		}
 	} else {
 		const starts = blocks
 			.map((block) => block.from)
-			.filter((start) => start > from && start <= to);
-		show(
-			editor,
-			count === undefined && starts.length
-				? Math.max(...starts)
-				: to + 1 - (count ?? SHOWN),
-			to,
-		);
+			.filter((start) => start > from + 1 && start <= to);
+		cut = count === undefined && starts.length
+			? Math.max(...starts)
+			: to + 1 - (count ?? SHOWN);
+		if (cut - 1 - from < 3) {
+			fold.closed = false;
+		} else {
+			fold.to = cut - 1;
+			if (to > cut) {
+				buffer.folds.list.push({
+					from: cut,
+					to,
+					depth: 0,
+					given: true,
+					closed: false,
+				});
+			}
+		}
 	}
+	if (fold.closed) {
+		(buffer.foldSplits ??= []).push(cut);
+	}
+	buffer.folds.rebuild();
 }
 
 export function syncFolds(editor: Editor): void {
@@ -480,6 +402,10 @@ export function syncFolds(editor: Editor): void {
 		return;
 	}
 	editor.buffer.folds.shift(change);
+	const grown = change.nextLast - change.oldLast;
+	editor.buffer.foldSplits = editor.buffer.foldSplits
+		?.filter((cut) => cut < change.first || cut > change.oldLast)
+		.map((cut) => (cut > change.oldLast ? cut + grown : cut));
 	if (editor.buffer.foldmethod !== "manual") {
 		computeFolds(editor);
 	}
@@ -502,7 +428,6 @@ export function refold(editor: Editor): void {
 export function settleFolds(editor: Editor): void {
 	syncFolds(editor);
 	refold(editor);
-	settleHidden(editor);
 	const insert = editor.mode === "insert" || editor.mode === "replace";
 	if (insert || editor.window.openFoldAtCursor) {
 		if (editor.buffer.folds.closedAt(editor.window.cursor.line)) {
@@ -519,7 +444,6 @@ export function settleFolds(editor: Editor): void {
 		}
 	}
 	editor.window.openFoldAtCursor = false;
-	editor.window.settled = editor.window.cursor.line;
 	if (
 		editor.buffer.foldLines &&
 		!editor.buffer.foldsGiven &&

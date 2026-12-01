@@ -11,9 +11,6 @@ export interface Fold {
 	label?: string;
 	// Shut, nothing of it shows but its bar: not its first line either.
 	whole?: boolean;
-	// Not a fold but lines a plugin hides, which no fold key opens or
-	// shuts: they show when the cursor comes to them.
-	hides?: boolean;
 }
 
 // How many of a fold's lines still show above its bar while it's shut.
@@ -125,13 +122,9 @@ export class Folds {
 	enabled: boolean;
 	closed: Fold[];
 	hidden: number;
-	// The stretches of lines a plugin hides, which are shut beside the
-	// folds that are.
-	hiding: Fold[];
 
 	constructor() {
 		this.list = [];
-		this.hiding = [];
 		this.enabled = true;
 		this.closed = [];
 		this.hidden = 0;
@@ -158,7 +151,8 @@ export class Folds {
 	rebuild(): void {
 		this.list.sort((a, b) => a.from - b.from || b.to - a.to);
 		const stack: Fold[] = [];
-		const shut: Fold[] = [];
+		this.closed = [];
+		this.hidden = 0;
 		let end = -1;
 		for (const fold of this.list) {
 			while (stack.length && stack[stack.length - 1].to < fold.from) {
@@ -167,16 +161,6 @@ export class Folds {
 			stack.push(fold);
 			fold.depth = stack.length;
 			if (this.enabled && fold.closed && fold.from > end) {
-				shut.push(fold);
-				end = fold.to;
-			}
-		}
-		this.closed = [];
-		this.hidden = 0;
-		end = -1;
-		for (const fold of [...shut, ...this.hiding ?? []]
-			.sort((a, b) => a.from - b.from)) {
-			if (fold.from > end) {
 				this.closed.push(fold);
 				this.hidden += fold.to - fold.from - kept(fold);
 				end = fold.to;

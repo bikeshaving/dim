@@ -3,8 +3,8 @@
 //   :diff [git|saved|opened|5m|off]   show deleted lines in place, compared
 //                                     with what's staged or with the
 //                                     buffer as it was
-//   :diff hide, :diff all             hide what hasn't changed, or show
-//                                     every line
+//   :diff fold                        fold away what hasn't changed, or
+//                                     show it again
 //   :stage                            stage the change the cursor is on
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
@@ -117,12 +117,13 @@ const FILES = 200;
 const CONTEXT = 3;
 
 // The stretches between changes, less the lines that stay beside each
-// change: each from the line after the last one kept under a change.
+// change. A closed fold still shows its first line, so that's the last one
+// kept under a change.
 export function unchanged(hunks: Hunk[], count: number): Folded[] {
 	const folds: Folded[] = [];
 	const fold = (from: number, to: number): void => {
 		if (to - from > 2) {
-			folds.push({from: from + 1, to});
+			folds.push({from, to});
 		}
 	};
 	let from = 0;
@@ -324,7 +325,7 @@ export function git(source: Source): Plugin {
 			return {rows: found.rows, marks: found.marks};
 		};
 
-		// A commit's pages are read with what didn't change hidden and
+		// A commit's pages are read with what didn't change folded away and
 		// deleted lines in place, whatever else is so.
 		const folded = (buffer?: Buffer): boolean => (buffer &&
 			notes(buffer).found !== undefined) ||
@@ -506,7 +507,7 @@ export function git(source: Source): Plugin {
 			}
 		};
 
-		const hidden = (buffer: Buffer): Folded[] | undefined => {
+		const folds = (buffer: Buffer): Folded[] | undefined => {
 			const found = diff(buffer);
 			// A file with no changes is read whole.
 			if (!folded(buffer) || !found.hunks.length) {
@@ -651,21 +652,22 @@ export function git(source: Source): Plugin {
 			commands: {
 				diff(arg) {
 					const unit = /^(\d+)([smh])$/.exec(arg);
-					if (arg === "hide" || arg === "all") {
-						state.folded = arg === "hide";
-						// Asked for, the lines that were shown since are hidden too.
+					if (arg === "fold") {
+						state.folded = !folded();
+						// Asked for, the folds are all shut, those opened before
+						// among them.
 						if (state.folded) {
 							dim.redraw();
-							dim.feed("zX");
+							dim.feed("zM");
 						}
 						dim.say(
 							state.folded
-								? "Diff: hiding unchanged lines"
-								: "Diff: showing all lines",
+								? "Diff: unchanged lines folded"
+								: "Diff: unchanged lines unfolded",
 						);
 						return;
 					}
-					// Off is all of it off: no deleted lines, and nothing hidden.
+					// Off is all of it off: no deleted lines, and nothing folded.
 					if (arg === "off") {
 						state.shown = state.folded = false;
 						state.since = "git";
@@ -682,7 +684,7 @@ export function git(source: Source): Plugin {
 							Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
 					} else {
 						dim.fail(
-							"Use :diff, :diff saved, :diff opened, :diff 5m, :diff hide, :diff all, or :diff off",
+							"Use :diff, :diff saved, :diff opened, :diff 5m, :diff fold, or :diff off",
 						);
 						return;
 					}
@@ -776,7 +778,7 @@ export function git(source: Source): Plugin {
 
 			rows: (buffer) => (shown(buffer) ? inline(buffer).rows : undefined),
 
-			hidden,
+			folds,
 
 			marks: (buffer) => (shown(buffer) ? inline(buffer).marks : undefined),
 

@@ -243,10 +243,6 @@ export interface Plugged {
 	// Stretches of lines to fold away. They stand in for the folds the
 	// code's shape gives, and are asked for as rows are.
 	folds?(buffer: Buffer): Folded[] | undefined;
-	// Stretches of lines to hide, from the first hidden to the last. They
-	// aren't folds: the code's own folds work among them, and they show
-	// where the cursor comes to them. Asked for as rows are.
-	hidden?(buffer: Buffer): Folded[] | undefined;
 	// What the gutter shows beside each line, and parts of lines to show
 	// as a syntax group. Both are asked as rows are.
 	signs?(buffer: Buffer): Map<number, Sign> | undefined;

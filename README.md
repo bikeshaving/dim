@@ -309,9 +309,8 @@ previous change. A file git calls new has the green bar down every line. The mar
 The branch shows on the line at the top of the pane.
 
 - `:diff` shows deleted lines in place, in red above where they were.
-- `:diff hide` also hides what hasn't changed, and `:diff all` shows every
-  line again.
-- `:diff off` turns all of it off: no deleted lines, and nothing hidden. In
+- `:diff fold` also folds away what hasn't changed, or shows it again.
+- `:diff off` turns all of it off: no deleted lines, and nothing folded. In
   a review that's the file as it is, with only the gutter saying what
   changed, and `:diff` brings the review's view back.
 - `:stage` stages the change the cursor is on, alone.
@@ -348,27 +347,18 @@ Choosing a file opens the file itself, which you can edit as always. While
 the review lasts, every file is compared with where the branch left the
 other one, not with what's staged: the gutter, `]c`, and the status line,
 which says `review vs main`. Deleted lines show in place, and what hasn't
-changed is hidden, three lines left on each side of every change. A tinted
-bar stands for each hidden stretch, with how many lines it hides and the
-class and function the next change is in, like
-`⋯ 83 lines  class Folds › closedAt(line: number)`.
-
-Hidden lines aren't folds. The code's own folds work among them, and no
-fold key opens or shuts them. They show when the cursor comes to them:
-walk into a bar with `j` or `k` and the lines appear as you go, a few ahead
-of the cursor. Jump into one, with a search or `:120` or to a definition,
-and the lines about where you land show, with the rest still hidden on each
-side. `]c` and `[c` go from change to change and show nothing more. What's
-been shown stays shown, through edits and through the review ending and
-starting again.
-
-`zJ` and `zK` show more at once: `zJ` the top of the next bar down, to the
-end of the block the lines above it are in, and `zK` the bottom of the last
-bar up, back to where the block of the lines below it starts. With a count
-they show that many lines, as `200zJ` does, and with no block to go by they
-show twenty. `zX` or `:diff hide` hides again everything that was shown,
-but for the lines about the cursor, and `:diff all` shows the whole file.
-Staging is off during a review.
+changed is folded away, three lines left on each side of every change. A
+tinted bar stands for each hidden stretch, with how many lines it hides and
+the class and function the next change is in, like
+`⋯ 83 lines  class Folds › closedAt(line: number)`. Enter, `zo` or `l` on a
+bar opens it, `zR` opens them all, and `:diff fold` shows every line or
+folds them again. `zJ` and `zK` open part of a bar and leave the rest
+folded: `zJ` shows more below the lines above the bar, to the end of the
+block they're in, and `zK` shows more above the lines below it, back to
+where their block starts. With a count they show that many lines, as
+`200zJ` does, and with no block to go by they show twenty. Off a bar, `zJ`
+works on the next bar down and `zK` on the last one up. Staging is off
+during a review.
 
 The review lasts until you end it: `q` in its list, `q` on its log, or
 `:review off`. Then every file is as it was before. Until then the review's
@@ -377,8 +367,8 @@ is there when the tree comes back. Another list, like `:grep`'s, borrows the
 tree and gives it back to the review when it closes. `:review` again reads
 the branch afresh.
 
-Out of a review, `:diff hide` hides what hasn't changed since what's
-staged, and `:diff all` shows every line again.
+Out of a review, `:diff fold` folds away what hasn't changed since what's
+staged, or shows every line again.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other

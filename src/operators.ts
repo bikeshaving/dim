@@ -116,7 +116,7 @@ export function parseOperator(
 				apply({
 					linewise: true,
 					from,
-					to: Folding.moveRows(editor.buffer, from, n - 1, true),
+					to: Folding.moveRows(editor.buffer, from, n - 1),
 				});
 			},
 		};
