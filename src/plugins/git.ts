@@ -667,10 +667,11 @@ export function git(source: Source): Plugin {
 						);
 						return;
 					}
+					// Off is all of it off: no deleted lines, and nothing hidden.
 					if (arg === "off") {
-						state.shown = false;
+						state.shown = state.folded = false;
 						state.since = "git";
-						dim.say("Diff off");
+						dim.say("Diff off: the file as it is, every line");
 						return;
 					}
 					if (
@@ -688,6 +689,9 @@ export function git(source: Source): Plugin {
 						return;
 					}
 					state.shown = true;
+					if (state.folded === false) {
+						state.folded = undefined;
+					}
 					const {since} = state;
 					const what = since === "git"
 						? state.review?.name ?? "staged"

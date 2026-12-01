@@ -875,4 +875,11 @@ test("zJ and zK show a part of what a review hides, and zX hides it again", () =
 	// zX hides again all that was shown.
 	editor.feedKeys("zX");
 	assert.deepEqual(shut(), [[1, 46], [54, 99]]);
+	// :diff off is all of it off, and :diff is the review's view again.
+	editor.feedKeys(":diff off<CR>");
+	assert.deepEqual(shut(), []);
+	assert.equal(shown(editor).includes("| as it was"), false);
+	editor.feedKeys(":diff<CR>");
+	assert.equal(shut().length, 2);
+	assert.equal(shown(editor).includes("| as it was"), true);
 });

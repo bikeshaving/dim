@@ -308,10 +308,12 @@ deleted wherever they show; nothing else is coloured with them but errors. `]c` 
 previous change. A file git calls new has the green bar down every line. The marks sit in the gutter, so they need line numbers on.
 The branch shows on the line at the top of the pane.
 
-- `:diff` shows deleted lines in place, in red above where they were, and
-  `:diff off` hides them again.
-- `:diff hide` hides what hasn't changed, and `:diff all` shows every line
-  again.
+- `:diff` shows deleted lines in place, in red above where they were.
+- `:diff hide` also hides what hasn't changed, and `:diff all` shows every
+  line again.
+- `:diff off` turns all of it off: no deleted lines, and nothing hidden. In
+  a review that's the file as it is, with only the gutter saying what
+  changed, and `:diff` brings the review's view back.
 - `:stage` stages the change the cursor is on, alone.
 - `:revert` undoes it in the buffer (`u` brings it back).
 - `:blame` shows who last changed the line, and when.
