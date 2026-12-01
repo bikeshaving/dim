@@ -90,6 +90,9 @@ export interface Folded {
 	whole?: boolean;
 	// It starts open. Others start shut.
 	open?: boolean;
+	// Opened, it stays open: no fold key shuts it again, only being asked
+	// for again does.
+	once?: boolean;
 }
 
 // A place to go, for a list in the tree.

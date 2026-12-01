@@ -309,7 +309,7 @@ previous change. A file git calls new has the green bar down every line. The mar
 The branch shows on the line at the top of the pane.
 
 - `:diff` shows deleted lines in place, in red above where they were.
-- `:diff fold` also folds away what hasn't changed, or shows it again.
+- `:diff fold` also folds away what hasn't changed.
 - `:diff off` turns all of it off: no deleted lines, and nothing folded. In
   a review that's the file as it is, with only the gutter saying what
   changed, and `:diff` brings the review's view back.
@@ -351,8 +351,9 @@ changed is folded away, three lines left on each side of every change. A
 tinted bar stands for each hidden stretch, with how many lines it hides and
 the class and function the next change is in, like
 `⋯ 83 lines  class Folds › closedAt(line: number)`. Enter, `zo` or `l` on a
-bar opens it, `zR` opens them all, and `:diff fold` shows every line or
-folds them again. `zJ` and `zK` open part of a bar and leave the rest
+bar opens it, and `zR` opens them all. Once opened, a stretch stays open:
+`zc` and `zM` don't fold it again. `zU` or `:diff fold` does, for every
+stretch at once. `zJ` and `zK` open part of a bar and leave the rest
 folded: `zJ` shows more below the lines above the bar, to the end of the
 block they're in, and `zK` shows more above the lines below it, back to
 where their block starts. With a count they show that many lines, as
@@ -368,7 +369,7 @@ tree and gives it back to the review when it closes. `:review` again reads
 the branch afresh.
 
 Out of a review, `:diff fold` folds away what hasn't changed since what's
-staged, or shows every line again.
+staged, and `:diff off` shows every line again.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other

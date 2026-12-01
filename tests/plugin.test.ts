@@ -695,9 +695,14 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 		[[7, 11, false], [18, 29, true]],
 	);
 
-	editor.feedKeys(":diff fold<CR>");
+	// Opened, a stretch isn't a fold to shut again: zc and zM leave it.
+	editor.feedKeys("9Gzc");
+	assert.deepEqual(closed(), [[18, 29]]);
+	editor.feedKeys("zM");
+	assert.deepEqual(closed(), [[18, 29]]);
+	editor.feedKeys("zR");
 	assert.equal(editor.buffer.folds.hasClosed, false);
-	// Folding again shuts every stretch, the opened ones too.
+	// Asked for again, every stretch is shut, the opened ones too.
 	editor.feedKeys(":diff fold<CR>");
 	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
@@ -862,8 +867,11 @@ test("zJ and zK show a part of a review's fold, and leave the rest shut", () => 
 	assert.deepEqual(shut(), [[0, 6], [78, 99]]);
 	editor.feedKeys("5zK");
 	assert.deepEqual(shut(), [[78, 99]]);
-	// Shut again, the parts are one fold as they were.
+	// zM leaves what was opened open; zU folds what hasn't changed again,
+	// and the parts are one fold as they were.
 	editor.feedKeys("zM");
+	assert.deepEqual(shut(), [[78, 99]]);
+	editor.feedKeys("zU");
 	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
 	// :diff off is all of it off, and :diff is the review's view again.
 	editor.feedKeys(":diff off<CR>");

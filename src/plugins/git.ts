@@ -3,8 +3,7 @@
 //   :diff [git|saved|opened|5m|off]   show deleted lines in place, compared
 //                                     with what's staged or with the
 //                                     buffer as it was
-//   :diff fold                        fold away what hasn't changed, or
-//                                     show it again
+//   :diff fold                        fold away what hasn't changed
 //   :stage                            stage the change the cursor is on
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
@@ -123,7 +122,7 @@ export function unchanged(hunks: Hunk[], count: number): Folded[] {
 	const folds: Folded[] = [];
 	const fold = (from: number, to: number): void => {
 		if (to - from > 2) {
-			folds.push({from, to});
+			folds.push({from, to, once: true});
 		}
 	};
 	let from = 0;
@@ -652,19 +651,13 @@ export function git(source: Source): Plugin {
 			commands: {
 				diff(arg) {
 					const unit = /^(\d+)([smh])$/.exec(arg);
+					// Asked for, the folds are all shut, those opened before
+					// among them.
 					if (arg === "fold") {
-						state.folded = !folded();
-						// Asked for, the folds are all shut, those opened before
-						// among them.
-						if (state.folded) {
-							dim.redraw();
-							dim.feed("zM");
-						}
-						dim.say(
-							state.folded
-								? "Diff: unchanged lines folded"
-								: "Diff: unchanged lines unfolded",
-						);
+						state.folded = true;
+						dim.redraw();
+						dim.feed("zU");
+						dim.say("Diff: unchanged lines folded");
 						return;
 					}
 					// Off is all of it off: no deleted lines, and nothing folded.

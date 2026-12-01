@@ -11,6 +11,9 @@ export interface Fold {
 	label?: string;
 	// Shut, nothing of it shows but its bar: not its first line either.
 	whole?: boolean;
+	// A fold that stays open once it's opened, and whether it has been.
+	once?: boolean;
+	spent?: boolean;
 }
 
 // How many of a fold's lines still show above its bar while it's shut.
@@ -160,6 +163,11 @@ export class Folds {
 			}
 			stack.push(fold);
 			fold.depth = stack.length;
+			if (fold.once && fold.spent) {
+				fold.closed = false;
+			} else if (fold.once && !fold.closed) {
+				fold.spent = true;
+			}
 			if (this.enabled && fold.closed && fold.from > end) {
 				this.closed.push(fold);
 				this.hidden += fold.to - fold.from - kept(fold);

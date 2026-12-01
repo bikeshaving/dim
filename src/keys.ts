@@ -1011,6 +1011,7 @@ const SAME: Record<string, string> = {
 	zX: "zo",
 	zm: "zo",
 	zM: "zo",
+	zU: "zo",
 	zr: "zo",
 	zR: "zo",
 	zn: "zo",

@@ -240,11 +240,12 @@ export function computeFolds(editor: Editor): void {
 				.filter((part) => part.to > part.from);
 		});
 		editor.buffer.folds.set(
-			parts.map(({from, to, label, whole, open}) => ({
+			parts.map(({from, to, label, whole, open, once}) => ({
 				from,
 				to,
 				label,
 				whole,
+				once,
 				depth: 0,
 				given: true,
 				closed: open === undefined && opened
@@ -283,6 +284,17 @@ export function computeFolds(editor: Editor): void {
 			fold.depth > editor.options.foldlevel;
 	}
 	editor.buffer.folds.set(folds);
+}
+
+// Shuts again the folds that stay open once they're opened.
+export function foldAgain(editor: Editor): void {
+	for (const fold of editor.buffer.folds.list) {
+		if (fold.once) {
+			fold.spent = false;
+			fold.closed = true;
+		}
+	}
+	joinShut(editor.buffer);
 }
 
 // Two parts of one fold that are both shut are one fold again.
@@ -357,6 +369,7 @@ export function showPart(
 					to: cut - 1,
 					depth: 0,
 					given: true,
+					once: fold.once,
 					closed: false,
 				});
 			}
@@ -378,6 +391,7 @@ export function showPart(
 					to,
 					depth: 0,
 					given: true,
+					once: fold.once,
 					closed: false,
 				});
 			}
@@ -687,6 +701,9 @@ export function runFoldCommand(
 			return;
 		case "zM":
 			setLevel(0);
+			return;
+		case "zU":
+			foldAgain(editor);
 			return;
 		case "zr":
 			setLevel(Math.min(folds.deepest, options.foldlevel + count));
