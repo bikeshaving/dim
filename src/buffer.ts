@@ -90,6 +90,8 @@ export class Buffer {
 	// The stretches of a plugin's folds that were open when they were last
 	// there. What's been opened isn't shut again when they come back.
 	foldsOpened: Array<{from: number; to: number}> | undefined;
+	// The lines where a plugin's fold was cut in two, to show a part of it.
+	foldSplits: number[] | undefined;
 	lastFoldLevel: number;
 	// The text's history. The version changes with each change, and is the
 	// saved version while the text is as its file has it. The revision

@@ -350,7 +350,13 @@ tinted bar stands for each hidden stretch, with how many lines it hides and
 the class and function the next change is in, like
 `⋯ 83 lines  class Folds › closedAt(line: number)`. Enter, `zo` or `l` on a
 bar opens it, `zR` opens them all, and `:diff fold` shows every line or
-folds them again. Staging is off during a review.
+folds them again. `zJ` and `zK` open part of a bar and leave the rest
+folded: `zJ` shows more below the lines above the bar, to the end of the
+block they're in, and `zK` shows more above the lines below it, back to
+where their block starts. With a count they show that many lines, as
+`200zJ` does, and with no block to go by they show twenty. Off a bar, `zJ`
+works on the next bar down and `zK` on the last one up. Staging is off
+during a review.
 
 The review lasts until you end it: `q` in its list, `q` on its log, or
 `:review off`. Then every file is as it was before. Until then the review's

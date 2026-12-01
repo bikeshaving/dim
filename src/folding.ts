@@ -227,8 +227,20 @@ export function computeFolds(editor: Editor): void {
 		const opened = had
 			? editor.buffer.folds.list.filter((fold) => !fold.closed)
 			: editor.buffer.foldsOpened;
+		// A fold cut in two to show a part of it is given back in its parts.
+		const cuts = editor.buffer.foldSplits ?? [];
+		const parts = given.flatMap((fold) => {
+			const inside = fold.label === undefined && !fold.whole
+				? cuts.filter((cut) => cut > fold.from && cut <= fold.to)
+					.sort((a, b) => a - b)
+				: [];
+			const ends = [...inside.map((cut) => cut - 1), fold.to];
+			return [fold.from, ...inside]
+				.map((from, i) => ({...fold, from, to: ends[i]}))
+				.filter((part) => part.to > part.from);
+		});
 		editor.buffer.folds.set(
-			given.map(({from, to, label, whole, open}) => ({
+			parts.map(({from, to, label, whole, open}) => ({
 				from,
 				to,
 				label,
@@ -240,6 +252,7 @@ export function computeFolds(editor: Editor): void {
 					: !open,
 			})),
 		);
+		joinShut(editor.buffer);
 		return;
 	}
 	if (had) {
@@ -272,6 +285,110 @@ export function computeFolds(editor: Editor): void {
 	editor.buffer.folds.set(folds);
 }
 
+// Two parts of one fold that are both shut are one fold again.
+export function joinShut(buffer: Buffer): void {
+	const {list} = buffer.folds;
+	const cuts = buffer.foldSplits ?? [];
+	for (let i = list.length - 1; i > 0; i--) {
+		const [above, below] = [list[i - 1], list[i]];
+		if (
+			above.given &&
+			above.closed &&
+			below.closed &&
+			below.from === above.to + 1 &&
+			cuts.includes(below.from)
+		) {
+			cuts.splice(cuts.indexOf(below.from), 1);
+			above.to = below.to;
+			list.splice(i, 1);
+		}
+	}
+	buffer.folds.rebuild();
+}
+
+// How many lines of a fold are shown when no count says how many, and no
+// block of the code does.
+const SHOWN = 20;
+
+// Shows a part of a plugin's shut fold and leaves the rest shut: the
+// lines under its top, or the lines over its bottom. As many lines as the
+// count, or else to where the block ends that the top is in, or back to
+// where the block starts that the line after the fold is in.
+export function showPart(
+	editor: Editor,
+	down: boolean,
+	count: number | undefined,
+): void {
+	const {buffer} = editor;
+	const {line} = editor.window.cursor;
+	const plain = (fold: Fold | undefined): fold is Fold =>
+		!!fold?.given && fold.closed && fold.label === undefined && !fold.whole;
+	const here = buffer.folds.closedAt(line);
+	const fold = plain(here)
+		? here
+		: down
+			? buffer.folds.closed.find((each) => plain(each) && each.from >= line)
+			: buffer.folds.closed.findLast((each) => plain(each) && each.to <= line);
+	if (!fold) {
+		editor.error("E490: No fold found");
+		return;
+	}
+	const {from, to} = fold;
+	let blocks: Array<{from: number; end: number}> = [];
+	if (count === undefined && editor.syntax && buffer.filetype) {
+		buffer.parsed.setFiletype(buffer.filetype);
+		buffer.parsed.update(buffer.lines, buffer.revisionCounter);
+		blocks = buffer.parsed.contextRanges(down ? from + 1 : to + 1);
+	}
+	// The first line of the part that stays shut, or of the part shown.
+	let cut: number;
+	if (down) {
+		const ends = blocks
+			.map((block) => block.end)
+			.filter((end) => end > from && end < to);
+		cut = from + (count ?? (ends.length ? Math.min(...ends) - from : SHOWN));
+		if (to - cut < 3) {
+			fold.closed = false;
+		} else {
+			fold.from = cut;
+			if (cut - 1 > from) {
+				buffer.folds.list.push({
+					from,
+					to: cut - 1,
+					depth: 0,
+					given: true,
+					closed: false,
+				});
+			}
+		}
+	} else {
+		const starts = blocks
+			.map((block) => block.from)
+			.filter((start) => start > from + 1 && start <= to);
+		cut = count === undefined && starts.length
+			? Math.max(...starts)
+			: to + 1 - (count ?? SHOWN);
+		if (cut - 1 - from < 3) {
+			fold.closed = false;
+		} else {
+			fold.to = cut - 1;
+			if (to > cut) {
+				buffer.folds.list.push({
+					from: cut,
+					to,
+					depth: 0,
+					given: true,
+					closed: false,
+				});
+			}
+		}
+	}
+	if (fold.closed) {
+		(buffer.foldSplits ??= []).push(cut);
+	}
+	buffer.folds.rebuild();
+}
+
 export function syncFolds(editor: Editor): void {
 	if (
 		!editor.buffer.foldLines ||
@@ -285,6 +402,10 @@ export function syncFolds(editor: Editor): void {
 		return;
 	}
 	editor.buffer.folds.shift(change);
+	const grown = change.nextLast - change.oldLast;
+	editor.buffer.foldSplits = editor.buffer.foldSplits
+		?.filter((cut) => cut < change.first || cut > change.oldLast)
+		.map((cut) => (cut > change.oldLast ? cut + grown : cut));
 	if (editor.buffer.foldmethod !== "manual") {
 		computeFolds(editor);
 	}

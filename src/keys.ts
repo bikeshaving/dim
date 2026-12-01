@@ -460,7 +460,17 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				Folding.ensureFolds(editor);
 				Folding.runFoldCommand(editor, key, n);
+				Folding.joinShut(editor.buffer);
 				Folding.cursorToClosedFold(editor);
+			},
+		};
+	},
+
+	"zJ"(editor, {key, count}) {
+		return {
+			run: () => {
+				Folding.ensureFolds(editor);
+				Folding.showPart(editor, key === "zJ", count);
 			},
 		};
 	},
@@ -992,6 +1002,7 @@ const SAME: Record<string, string> = {
 	"<Insert>": "i",
 	O: "o",
 	"?": "/",
+	zK: "zJ",
 	zO: "zo",
 	zc: "zo",
 	zC: "zo",

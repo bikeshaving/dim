@@ -822,3 +822,47 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(tree.closed.has("/p/sub"), true);
 	assert.equal(tree.cursor, 3);
 });
+
+test("zJ and zK show a part of a review's fold, and leave the rest shut", () => {
+	const lines = Array.from({length: 100}, (_, i) => `line ${i}`);
+	const before = lines.map((line, i) => (i === 50 ? "as it was" : line));
+	const text = `${lines.join("\n")}\n`;
+	const source = {
+		base: (_path: string, commit?: string) =>
+			(commit ? `${before.join("\n")}\n` : text),
+		branch: () => "feature",
+		status: (commit?: string) =>
+			new Map<string, string>(commit ? [["/p/a.txt", " M"]] : []),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+		fork: () => ({name: "main", commit: "abc"}),
+	};
+	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": text});
+	const shut = (): Array<[number, number]> =>
+		editor
+			.buffer.folds.list.filter((fold) => fold.closed)
+			.map((fold) => [fold.from, fold.to]);
+	editor.feedKeys(":review<CR><CR>");
+	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
+
+	// From a change, more of what's under it and of what's over it.
+	editor.feedKeys("51G5zJ");
+	assert.deepEqual(shut(), [[0, 46], [58, 99]]);
+	editor.feedKeys("10zK");
+	assert.deepEqual(shut(), [[0, 36], [58, 99]]);
+	// With no count and no code to go by, twenty lines.
+	editor.feedKeys("zJ");
+	assert.deepEqual(shut(), [[0, 36], [78, 99]]);
+	// What's shown stays shown through a change to the text.
+	editor.feedKeys("51Gix<Esc>");
+	assert.deepEqual(shut(), [[0, 36], [78, 99]]);
+	// The little that's left is opened whole.
+	editor.feedKeys("30zK");
+	assert.deepEqual(shut(), [[0, 6], [78, 99]]);
+	editor.feedKeys("5zK");
+	assert.deepEqual(shut(), [[78, 99]]);
+	// Shut again, the parts are one fold as they were.
+	editor.feedKeys("zM");
+	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
+});
