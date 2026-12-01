@@ -698,6 +698,9 @@ test(":diff hide hides what hasn't changed, and the cursor shows what it comes t
 	editor.feedKeys("19Gdj");
 	assert.equal(editor.buffer.lines.length, 28);
 	editor.feedKeys("u");
+	editor.feedKeys("3dd");
+	assert.equal(editor.buffer.lines.length, 27);
+	editor.feedKeys("u");
 	// And the code's own folds aren't theirs to open or shut.
 	editor.feedKeys("zR");
 	assert.equal(editor.buffer.folds.hiding.length > 0, true);
@@ -850,6 +853,11 @@ test("zJ and zK show a part of what a review hides, and zX hides it again", () =
 	const shut = (): Array<[number, number]> =>
 		editor.buffer.folds.hiding.map((fold) => [fold.from, fold.to]);
 	editor.feedKeys(":review<CR><CR>");
+	assert.deepEqual(shut(), [[1, 46], [54, 99]]);
+	// The view scrolls over hidden lines as one row, and shows none of them.
+	editor.feedKeys("<C-e><C-e><C-e>");
+	assert.equal(editor.window.top, 48);
+	assert.equal(editor.window.cursor.line, 52);
 	assert.deepEqual(shut(), [[1, 46], [54, 99]]);
 
 	// From a change, more of what's under it and of what's over it.

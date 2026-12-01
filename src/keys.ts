@@ -75,7 +75,7 @@ function lineRange(window: EditorWindow, n: number): Range {
 	return {
 		linewise: true,
 		from: window.cursor.line,
-		to: Folding.moveRows(window.buffer, window.cursor.line, n - 1),
+		to: Folding.moveRows(window.buffer, window.cursor.line, n - 1, true),
 	};
 }
 
@@ -942,7 +942,7 @@ export const normal: Record<string, Key> = {
 					from,
 					Folding.foldEnd(
 						editor.buffer,
-						Folding.moveRows(editor.buffer, from, n - 1),
+						Folding.moveRows(editor.buffer, from, n - 1, true),
 					),
 				);
 			},

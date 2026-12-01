@@ -49,7 +49,7 @@ function vertical(buffer: Buffer, sign: number): Motion {
 				return null;
 			}
 			return {
-				line: Folding.moveRows(buffer, p.line, sign * (c ?? 1)),
+				line: Folding.moveRows(buffer, p.line, sign * (c ?? 1), true),
 				col: p.col,
 			};
 		},
@@ -68,7 +68,7 @@ function lineStart(buffer: Buffer, sign: number): Motion {
 			) {
 				return null;
 			}
-			const line = Folding.moveRows(buffer, p.line, sign * (c ?? 1));
+			const line = Folding.moveRows(buffer, p.line, sign * (c ?? 1), true);
 			return {line, col: firstNonBlank(buffer.lines[line])};
 		},
 	};

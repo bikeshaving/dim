@@ -45,13 +45,20 @@ export function nextRow(buffer: Buffer, line: number): number {
 	return rowEnd(buffer, line) + 1;
 }
 
-export function moveRows(buffer: Buffer, line: number, count: number): number {
+// The line some rows up or down. The cursor walks into hidden lines a
+// line at a time, and they show as it does; the view steps over them as
+// one row.
+export function moveRows(
+	buffer: Buffer,
+	line: number,
+	count: number,
+	walk = false,
+): number {
 	if (!buffer.folds.hasClosed) {
 		return Math.max(0, Math.min(buffer.last, line + count));
 	}
-	// Hidden lines are walked into a line at a time, and show as they are.
 	const hides = (at: number): boolean =>
-		buffer.folds.closedAt(at)?.hides === true;
+		walk && buffer.folds.closedAt(at)?.hides === true;
 	let at = rowStart(buffer, Math.max(0, Math.min(buffer.last, line)));
 	for (let i = 0; i < count; i++) {
 		if (hides(at) && at < buffer.last) {
@@ -382,11 +389,26 @@ function settleHidden(editor: Editor): void {
 	if (buffer.folds.closedAt(line)?.hides) {
 		const last = window.settled ?? line;
 		const near = Math.abs(line - last) <= window.height;
+		// Coming up into hidden lines, they show where the bar was: the
+		// line the cursor left stays on its row, and what's below it.
+		const held =
+			near &&
+			last > line &&
+			window.top <= last &&
+			!buffer.folds.closedAt(window.top);
+		const rows = held ? Screen.rowsBetween(editor, window.top, last) : 0;
 		show(
 			editor,
 			Math.min(line, near ? last : line) - BESIDE,
 			Math.max(line, near ? last : line) + BESIDE,
 		);
+		while (
+			held &&
+			window.top < line &&
+			Screen.rowsBetween(editor, window.top, last) > rows
+		) {
+			window.top = nextRow(buffer, window.top);
+		}
 	}
 }
 

@@ -118,16 +118,19 @@ export function fixView(editor: Editor): void {
 	if (editor.window.scrolled) {
 		const {screen, low, high} = cursorRows(editor, scrolloff);
 		const row = Math.max(low, Math.min(high, cursorRow(editor)));
+		// The cursor is left on text: not on a deleted line, nor on the bar
+		// over hidden lines, which would show them.
+		const text = (other: ScreenRow): boolean =>
+			other.between === undefined &&
+			!editor.buffer.folds.closedAt(other.line)?.hides;
 		const target =
-			screen
-				.slice(row, high + 1)
-				.find((other) => other.between === undefined) ??
-			screen.slice(0, row).findLast((other) => other.between === undefined);
+			screen.slice(row, high + 1).find(text) ??
+			screen.slice(0, row).findLast(text);
 		if (target) {
-			const text = editor.buffer.lines[target.line];
-			const end = target.to < text.length
+			const line = editor.buffer.lines[target.line];
+			const end = target.to < line.length
 				? target.to - 1
-				: Math.max(0, text.length - 1);
+				: Math.max(0, line.length - 1);
 			editor.window.cursor = {
 				line: target.line,
 				col: Math.max(target.from, Math.min(end, wantCol(editor, target.line))),
