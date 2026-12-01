@@ -1292,13 +1292,22 @@ export function mountView(
 				editor.buffer.lines,
 				editor.buffer.revisionCounter,
 			);
-			for (const piece of editor.buffer.parsed.spans(top, bottom)) {
-				mark(
-					piece.group === "special" ? "special-syntax" : piece.group,
-					piece.line,
-					piece.from,
-					piece.to,
-				);
+			// Each stretch of lines in view is coloured by itself, so the
+			// lines folded away between them aren't read.
+			const lines = [...rows.keys()].sort((a, b) => a - b);
+			for (let i = 0; i < lines.length; i++) {
+				const from = lines[i];
+				while (lines[i + 1] === lines[i] + 1) {
+					i++;
+				}
+				for (const piece of editor.buffer.parsed.spans(from, lines[i])) {
+					mark(
+						piece.group === "special" ? "special-syntax" : piece.group,
+						piece.line,
+						piece.from,
+						piece.to,
+					);
+				}
 			}
 		}
 
