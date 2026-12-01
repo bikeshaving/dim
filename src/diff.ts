@@ -25,30 +25,44 @@ export function diffLines(a: string[], b: string[]): Hunk[] {
 	}
 	const n = endA - start;
 	const m = endB - start;
+	// Lines are told apart by number from here on: the search compares
+	// them far more often than there are lines.
+	const ids = new Map<string, number>();
+	const number = (lines: string[], count: number): Int32Array =>
+		Int32Array.from({length: count}, (_, i) => {
+			const line = lines[start + i];
+			let id = ids.get(line);
+			if (id === undefined) {
+				ids.set(line, id = ids.size);
+			}
+			return id;
+		});
+	const old = number(a, n);
+	const now = number(b, m);
 	const max = Math.min(n + m, MAX_EDITS);
 	const offset = max + 1;
-	let v = new Int32Array(2 * max + 3);
+	const v = new Int32Array(2 * max + 3);
+	// How far each diagonal had got before each round: the diagonals from
+	// -d to d, which are all that round reads.
 	const trace: Int32Array[] = [];
 	let found = -1;
 	for (let d = 0; d <= max && found < 0; d++) {
-		trace.push(v.slice());
-		const next = v.slice();
+		trace.push(v.slice(offset - d, offset + d + 1));
 		for (let k = -d; k <= d; k += 2) {
 			let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
 				? v[offset + k + 1]
 				: v[offset + k - 1] + 1;
 			let y = x - k;
-			while (x < n && y < m && a[start + x] === b[start + y]) {
+			while (x < n && y < m && old[x] === now[y]) {
 				x++;
 				y++;
 			}
-			next[offset + k] = x;
+			v[offset + k] = x;
 			if (x >= n && y >= m) {
 				found = d;
 				break;
 			}
 		}
-		v = next;
 	}
 	if (found < 0) {
 		return [{oldStart: start, oldCount: n, newStart: start, newCount: m}];
@@ -59,10 +73,9 @@ export function diffLines(a: string[], b: string[]): Hunk[] {
 	for (let d = found; d > 0; d--) {
 		const before = trace[d];
 		const k = x - y;
-		const down =
-			k === -d || (k !== d && before[offset + k - 1] < before[offset + k + 1]);
+		const down = k === -d || (k !== d && before[d + k - 1] < before[d + k + 1]);
 		const prevK = down ? k + 1 : k - 1;
-		const prevX = before[offset + prevK];
+		const prevX = before[d + prevK];
 		const prevY = prevX - prevK;
 		while (x > prevX && y > prevY) {
 			ops.push("=");
