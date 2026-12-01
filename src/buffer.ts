@@ -89,9 +89,13 @@ export class Buffer {
 	foldsGiven: Folded[] | undefined;
 	// The stretches of a plugin's folds that were open when they were last
 	// there. What's been opened isn't shut again when they come back.
-	foldsOpened: Array<{from: number; to: number}> | undefined;
-	// The lines where a plugin's fold was cut in two, to show a part of it.
-	foldSplits: number[] | undefined;
+	// The lines a plugin hides, as it last gave them, and those of them
+	// the cursor has been to, which show.
+	hiddenGiven: Folded[] | undefined;
+	shown: Array<{from: number; to: number}> | undefined;
+	// The text as it was when the shown lines were last put in step with it.
+	shownLines: string[] | undefined;
+	shownRevision: number | undefined;
 	lastFoldLevel: number;
 	// The text's history. The version changes with each change, and is the
 	// saved version while the text is as its file has it. The revision
@@ -208,6 +212,9 @@ export class Buffer {
 		this.folds.set([]);
 		this.foldLines = undefined;
 		this.foldsGiven = undefined;
+		this.hiddenGiven = undefined;
+		this.folds.hiding = [];
+		this.folds.rebuild();
 		if (this.ext) {
 			this.ext.dropped += this.editLog.length;
 		}

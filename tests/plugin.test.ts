@@ -651,7 +651,7 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
-test(":diff fold folds away what hasn't changed, and what's opened stays open as the text changes", () => {
+test(":diff hide hides what hasn't changed, and the cursor shows what it comes to", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
 	const source = {
@@ -670,15 +670,13 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 		{git: gitPlugin(source)},
 		{"a.txt": text, "same.txt": text},
 	);
-	const closed = (): Array<[number, number]> =>
-		editor
-			.buffer.folds.list.filter((fold) => fold.closed)
-			.map((fold) => [fold.from, fold.to]);
+	const hidden = (): Array<[number, number]> =>
+		editor.buffer.folds.hiding.map((fold) => [fold.from, fold.to]);
 
-	// Three lines stay on each side of the change; a fold's first line shows,
-	// and a bar stands for the rest.
-	editor.feedKeys(":diff<CR>:diff fold<CR>");
-	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	// Three lines stay on each side of the change, and the file's first
+	// line. A bar stands for the rest.
+	editor.feedKeys(":diff<CR>:diff hide<CR>");
+	assert.deepEqual(hidden(), [[1, 11], [19, 29]]);
 	assert.deepEqual(Folding.foldBar(
 		editor,
 		1,
@@ -686,20 +684,32 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 	// What was deleted shows in place.
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);
-	editor.feedKeys("gg");
 
-	// A change inside an opened fold divides it, and the parts stay open.
-	editor.feedKeys("zo5Gx");
-	assert.deepEqual(
-		editor.buffer.folds.list.map((fold) => [fold.from, fold.to, fold.closed]),
-		[[7, 11, false], [18, 29, true]],
-	);
+	// The cursor walks into hidden lines, and they show: those it's on
+	// and three past it.
+	editor.feedKeys("ggj");
+	assert.equal(editor.window.cursor.line, 1);
+	assert.deepEqual(hidden(), [[5, 11], [19, 29]]);
+	// From below as from above.
+	editor.feedKeys("13G2k");
+	assert.equal(editor.window.cursor.line, 10);
+	assert.deepEqual(hidden(), [[19, 29]]);
+	// They aren't a fold: what's done beside them isn't done to them.
+	editor.feedKeys("19Gdj");
+	assert.equal(editor.buffer.lines.length, 28);
+	editor.feedKeys("u");
+	// And the code's own folds aren't theirs to open or shut.
+	editor.feedKeys("zR");
+	assert.equal(editor.buffer.folds.hiding.length > 0, true);
 
-	editor.feedKeys(":diff fold<CR>");
+	// What changes is shown, and what's shown stays shown.
+	editor.feedKeys("3Gx");
+	assert.deepEqual(hidden(), [[19, 29]]);
+	editor.feedKeys(":diff all<CR>");
 	assert.equal(editor.buffer.folds.hasClosed, false);
-	// Folding again shuts every stretch, the opened ones too.
-	editor.feedKeys(":diff fold<CR>");
-	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
+	// Hidden again, all of it is, but for what's about the cursor.
+	editor.feedKeys(":diff hide<CR>");
+	assert.deepEqual(hidden(), [[6, 11], [19, 29]]);
 
 	// A file that hasn't changed is read whole.
 	editor.feedKeys(":w<CR>:e same.txt<CR>");
@@ -737,9 +747,7 @@ test(":review lists the files the branch changed, and they show their changes un
 		{"a.txt": text, "b.txt": "one\ntwo\n"},
 	);
 	const closed = (): Array<[number, number]> =>
-		editor
-			.buffer.folds.list.filter((fold) => fold.closed)
-			.map((fold) => [fold.from, fold.to]);
+		editor.buffer.folds.hiding.map((fold) => [fold.from, fold.to]);
 	editor.feedKeys(":review nowhere<CR>");
 	assert.equal(editor.ui.message?.text, "Can't compare with nowhere");
 	assert.deepEqual(closed(), []);
@@ -765,7 +773,7 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(editor.layout.focus, "editor");
 	assert.equal(editor.buffer.filename, "a.txt");
 	assert.equal(Plugging.pluginStatus(editor), "review vs main");
-	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	assert.deepEqual(closed(), [[1, 11], [19, 29]]);
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);
 	editor.feedKeys(":stage<CR>");
@@ -787,13 +795,13 @@ test(":review lists the files the branch changed, and they show their changes un
 	// the tree comes back.
 	editor.feedKeys(":review<CR>k<CR>");
 	assert.equal(editor.buffer.filename, "a.txt");
-	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	assert.deepEqual(closed(), [[1, 11], [19, 29]]);
 	tree.closed.add("/p/sub");
 	tree.cursor = 3;
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(editor.sidebar.open, false);
 	assert.equal(Plugging.pluginStatus(editor), "review vs main");
-	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
+	assert.deepEqual(closed(), [[1, 11], [19, 29]]);
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(tree.name, "review");
 	// And as it was: the folders that were shut, and the cursor.
@@ -808,22 +816,22 @@ test(":review lists the files the branch changed, and they show their changes un
 	// Esc on the review's own list leaves it be; :review off ends it.
 	editor.feedKeys("<Esc>");
 	assert.equal(tree.name, "review");
-	editor.feedKeys("<C-w>lggzo");
-	assert.deepEqual(closed(), [[18, 29]]);
+	editor.feedKeys("<C-w>lggj");
+	assert.deepEqual(closed(), [[5, 11], [19, 29]]);
 	editor.feedKeys(":review off<CR>");
 	assert.equal(tree.finder, undefined);
 	assert.deepEqual(closed(), []);
 
-	// Started again, the review is as it was left: a fold that was opened
-	// isn't shut again.
+	// Started again, the review is as it was left: what was shown isn't
+	// hidden again.
 	editor.feedKeys(":review<CR>");
-	assert.deepEqual(closed(), [[18, 29]]);
+	assert.deepEqual(closed(), [[5, 11], [19, 29]]);
 	assert.equal(tree.name, "review");
 	assert.equal(tree.closed.has("/p/sub"), true);
 	assert.equal(tree.cursor, 3);
 });
 
-test("zJ and zK show a part of a review's fold, and leave the rest shut", () => {
+test("zJ and zK show a part of what a review hides, and zX hides it again", () => {
 	const lines = Array.from({length: 100}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 50 ? "as it was" : line));
 	const text = `${lines.join("\n")}\n`;
@@ -840,29 +848,31 @@ test("zJ and zK show a part of a review's fold, and leave the rest shut", () => 
 	};
 	const editor = editorWith({git: gitPlugin(source)}, {"a.txt": text});
 	const shut = (): Array<[number, number]> =>
-		editor
-			.buffer.folds.list.filter((fold) => fold.closed)
-			.map((fold) => [fold.from, fold.to]);
+		editor.buffer.folds.hiding.map((fold) => [fold.from, fold.to]);
 	editor.feedKeys(":review<CR><CR>");
-	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
+	assert.deepEqual(shut(), [[1, 46], [54, 99]]);
 
 	// From a change, more of what's under it and of what's over it.
 	editor.feedKeys("51G5zJ");
-	assert.deepEqual(shut(), [[0, 46], [58, 99]]);
+	assert.deepEqual(shut(), [[1, 46], [59, 99]]);
 	editor.feedKeys("10zK");
-	assert.deepEqual(shut(), [[0, 36], [58, 99]]);
+	assert.deepEqual(shut(), [[1, 36], [59, 99]]);
 	// With no count and no code to go by, twenty lines.
 	editor.feedKeys("zJ");
-	assert.deepEqual(shut(), [[0, 36], [78, 99]]);
+	assert.deepEqual(shut(), [[1, 36], [79, 99]]);
 	// What's shown stays shown through a change to the text.
 	editor.feedKeys("51Gix<Esc>");
-	assert.deepEqual(shut(), [[0, 36], [78, 99]]);
-	// The little that's left is opened whole.
-	editor.feedKeys("30zK");
-	assert.deepEqual(shut(), [[0, 6], [78, 99]]);
-	editor.feedKeys("5zK");
-	assert.deepEqual(shut(), [[78, 99]]);
-	// Shut again, the parts are one fold as they were.
-	editor.feedKeys("zM");
-	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
+	assert.deepEqual(shut(), [[1, 36], [79, 99]]);
+	// A jump far into hidden lines shows only what's about where it lands.
+	editor.feedKeys("10G");
+	assert.equal(editor.window.cursor.line, 9);
+	assert.deepEqual(shut(), [[1, 5], [13, 36], [79, 99]]);
+	// Too few lines to be worth a bar are shown.
+	editor.feedKeys("51G12zK");
+	assert.deepEqual(shut(), [[1, 5], [13, 24], [79, 99]]);
+	editor.feedKeys("11zK");
+	assert.deepEqual(shut(), [[1, 5], [79, 99]]);
+	// zX hides again all that was shown.
+	editor.feedKeys("zX");
+	assert.deepEqual(shut(), [[1, 46], [54, 99]]);
 });

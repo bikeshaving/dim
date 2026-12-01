@@ -35,6 +35,8 @@ export interface EditorWindow {
 	id: number;
 	buffer: Buffer;
 	cursor: Pos;
+	// The line the cursor was on when the last command was done.
+	settled?: number;
 	anchor: Pos;
 	top: number;
 	left: number;

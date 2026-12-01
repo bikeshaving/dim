@@ -460,7 +460,9 @@ export const normal: Record<string, Key> = {
 			run: () => {
 				Folding.ensureFolds(editor);
 				Folding.runFoldCommand(editor, key, n);
-				Folding.joinShut(editor.buffer);
+				if (key === "zX" || key === "zx") {
+					Folding.hideAgain(editor);
+				}
 				Folding.cursorToClosedFold(editor);
 			},
 		};

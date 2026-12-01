@@ -248,7 +248,7 @@ export function answer<T>(editor: Editor, what: string, value: T): T {
 // Every plugin's answer to one question about the buffer in hand.
 export function gather<T>(
 	editor: Editor,
-	what: "rows" | "folds" | "signs" | "marks" | "status",
+	what: "rows" | "folds" | "hidden" | "signs" | "marks" | "status",
 ): T[] {
 	const record = editor.buffer;
 	const all: T[] = [];
