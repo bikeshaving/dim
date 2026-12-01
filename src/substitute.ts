@@ -92,7 +92,7 @@ export function substitute(
 	flags: string,
 ): void {
 	if (replacement.startsWith("\\=")) {
-		editor.error("Dim has no expressions, so :s can't put \\= in");
+		editor.error("\\= isn't supported in :s (no expressions)");
 		return;
 	}
 	const global = flags.includes("g");

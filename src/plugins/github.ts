@@ -168,7 +168,7 @@ export default (dim: Dim): Plugged => {
 				const buffer = dim.page(PRS, lines.join("\n"), {tabular: true});
 				buffer.data.listed = {version: buffer.version, marks} satisfies Listed;
 				dim.say(
-					`${prs.length} open pull request${prs.length === 1 ? "" : "s"}; Enter reviews one`,
+					`${prs.length} open pull request${prs.length === 1 ? "" : "s"}. Enter to review`,
 				);
 			},
 
@@ -183,7 +183,7 @@ export default (dim: Dim): Plugged => {
 				// The branch replaces the files on disk.
 				if (dim.buffers().some((buffer) => buffer.modified)) {
 					dim.fail(
-						"Write or drop your changes before checking out a pull request",
+						"Save or discard your changes before checking out a pull request",
 					);
 					return;
 				}

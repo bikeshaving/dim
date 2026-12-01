@@ -444,7 +444,7 @@ export function git(source: Source): Plugin {
 			).label = label;
 			dim.list("show", places, {keep: true, others: "untouched"});
 			dim.say(
-				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q closes`,
+				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q to close`,
 			);
 		};
 
@@ -492,7 +492,7 @@ export function git(source: Source): Plugin {
 					dim.run(`log ${fork.name}..`);
 				}
 				dim.say(
-					`Review vs ${fork.name}: ${status.size} file${status.size === 1 ? "" : "s"} changed. q ends it`,
+					`Review vs ${fork.name}: ${status.size} file${status.size === 1 ? "" : "s"} changed. q to end`,
 				);
 			};
 			const status = source.status(fork.commit);
@@ -592,9 +592,7 @@ export function git(source: Source): Plugin {
 				return;
 			}
 			if (state.review) {
-				dim.fail(
-					"Can't stage during a review. End it first, with q in its list",
-				);
+				dim.fail("Can't stage during a review. End the review first");
 				return;
 			}
 			if ((state.since ?? "git") !== "git") {
@@ -662,8 +660,8 @@ export function git(source: Source): Plugin {
 						}
 						dim.say(
 							state.folded
-								? "Diff: unchanged lines hidden"
-								: "Diff: every line shown",
+								? "Diff: hiding unchanged lines"
+								: "Diff: showing all lines",
 						);
 						return;
 					}
@@ -671,7 +669,7 @@ export function git(source: Source): Plugin {
 					if (arg === "off") {
 						state.shown = state.folded = false;
 						state.since = "git";
-						dim.say("Diff off: the file as it is, every line");
+						dim.say("Diff off");
 						return;
 					}
 					if (
@@ -758,7 +756,7 @@ export function git(source: Source): Plugin {
 						// review again.
 						if (state.review) {
 							dim.page("Log");
-							dim.say(`Review vs ${state.review.name}. q ends it`);
+							dim.say(`Review vs ${state.review.name}. q to end`);
 							return undefined;
 						}
 					}

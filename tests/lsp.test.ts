@@ -191,7 +191,7 @@ test("uses the project's TypeScript 7 server when it has one", async (t) => {
 test("says when it has no server", async () => {
 	await assert.rejects(
 		new Lsp().definition("/tmp/a.unknown", "", 0, 0),
-		/no language server/,
+		/No language server/,
 	);
 	const missing = new Lsp({
 		".x": {

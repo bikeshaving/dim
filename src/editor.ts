@@ -1418,7 +1418,7 @@ export class Editor {
 			Buffers.useBuffer(this, other);
 			Screen.fixView(this);
 			this.error(
-				`E162: "${other.displayName}" has changes that aren't saved (:w saves them, :q! leaves without)`,
+				`E162: "${other.displayName}" has unsaved changes (:w to save, :q! to discard)`,
 			);
 			return;
 		}
@@ -1582,7 +1582,7 @@ export class Editor {
 
 	openSearch(query: string): void {
 		if (!this.host.search) {
-			this.error("This Dim can't search files");
+			this.error("File search isn't available");
 			return;
 		}
 		Sidebar.showInTree(
@@ -1823,7 +1823,7 @@ export class Editor {
 			}
 			if (this.buffer.modified) {
 				this.error(
-					`"${name}" changed on disk and has unsaved changes here: :e! loads it, :w overwrites it`,
+					`"${name}" changed on disk and has unsaved changes. :e! to reload, :w to overwrite`,
 				);
 				return;
 			}
@@ -1835,7 +1835,7 @@ export class Editor {
 			this.buffer.savedVersion = this.buffer.version;
 			this.markSaved();
 			Screen.clampCursor(this);
-			this.info(`"${name}" changed on disk; loaded it (u undoes)`);
+			this.info(`"${name}" changed on disk. Reloaded (u to undo)`);
 		});
 		Plugging.tell(this, "refresh");
 		Screen.fixView(this);

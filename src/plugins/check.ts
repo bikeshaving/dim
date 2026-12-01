@@ -48,7 +48,7 @@ export default (dim: Dim): Plugged => {
 				}
 				const command = arg || state.command;
 				if (!command) {
-					dim.fail("Say what to run, as in :check bunx tsc --noEmit");
+					dim.fail("Usage: :check command, e.g. :check bunx tsc --noEmit");
 					return;
 				}
 				state.command = command;

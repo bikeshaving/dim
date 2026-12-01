@@ -413,7 +413,7 @@ export function exOne(editor: Editor, input: string): void {
 	if (command === undefined || !Object.hasOwn(vimCommands, command)) {
 		editor.error(
 			SCRIPT.test(name)
-				? `Dim has no Vimscript, so there's no :${name}`
+				? `:${name} isn't supported (no Vimscript)`
 				: `E492: Not an editor command: ${s}`,
 		);
 		return;
@@ -424,7 +424,7 @@ export function exOne(editor: Editor, input: string): void {
 export function write(editor: Editor, arg: string, bang: boolean): boolean {
 	if (!arg && editor.buffer.page !== undefined) {
 		editor.error(
-			`E382: [${editor.buffer.page}] isn't a file; :w {file} saves a copy`,
+			`E382: [${editor.buffer.page}] isn't a file. Use :w {file} to save a copy`,
 		);
 		return false;
 	}
@@ -580,7 +580,7 @@ export function listCommand(
 		// every file of it.
 		const files = parts[1][0] === "f";
 		if (!places.length) {
-			editor.error("E42: No list yet; :grep, :refs or :errors makes one");
+			editor.error("E42: No list. Use :grep, :refs or :errors");
 			return true;
 		}
 		if (!arg) {
@@ -636,7 +636,7 @@ export function listCommand(
 			Sidebar.openTree(editor);
 			Windows.focusPane(editor, "tree");
 		} else {
-			editor.error("No list yet; :grep, :refs or :errors makes one");
+			editor.error("No list. Use :grep, :refs or :errors");
 		}
 		return true;
 	} else if (is("close", 2)) {
@@ -655,7 +655,7 @@ export function listCommand(
 		return false;
 	}
 	if (!places.length) {
-		editor.error("E42: No list yet; :grep, :refs or :errors makes one");
+		editor.error("E42: No list. Use :grep, :refs or :errors");
 		return true;
 	}
 	if (!places[to]) {
@@ -821,7 +821,7 @@ export function set(editor: Editor, arg: string): void {
 			editor.clipboard.text = clipboard[2];
 		} else {
 			editor.error(
-				`E474: Invalid argument: ${arg} (Dim takes unnamedplus, unnamed, or nothing)`,
+				`E474: Invalid argument: ${arg} (use unnamedplus, unnamed, or nothing)`,
 			);
 		}
 		return;
@@ -838,7 +838,7 @@ export function set(editor: Editor, arg: string): void {
 			Folding.setFoldmethod(editor, foldmethod[2]);
 		} else {
 			editor.error(
-				`E474: Invalid argument: ${arg} (Dim folds by syntax, indent, or manual)`,
+				`E474: Invalid argument: ${arg} (use syntax, indent, or manual)`,
 			);
 		}
 		return;
@@ -847,7 +847,7 @@ export function set(editor: Editor, arg: string): void {
 	if (filetype) {
 		if (filetype[1] && !FILETYPES.includes(filetype[1])) {
 			editor.error(
-				`Dim has no syntax for "${filetype[1]}" (it knows ${FILETYPES.join(", ")})`,
+				`No syntax for "${filetype[1]}". Known: ${FILETYPES.join(", ")}`,
 			);
 			return;
 		}

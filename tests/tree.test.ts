@@ -621,7 +621,7 @@ test("deleting from the tree asks first, moves to the trash, and u and Ctrl-r un
 	// Esc at the question changes nothing.
 	editor.feedKeys("Gdd<Esc>u");
 	assert.deepEqual(here(), all);
-	assert.match(editor.ui.message?.text ?? "", /Nothing to undo/);
+	assert.match(editor.ui.message?.text ?? "", /No file changes to undo/);
 });
 
 test("a selection is moved or copied into a folder, and what's written over comes back", () => {
@@ -666,7 +666,7 @@ test("Enter on a selection in the tree opens every file selected", () => {
 			["README.md", false],
 		],
 	);
-	assert.match(editor.ui.message?.text ?? "", /^4 files opened, each in a tab/);
+	assert.match(editor.ui.message?.text ?? "", /^4 files opened in tabs/);
 	// With a file in hand already, every one selected gets a new tab.
 	editor.feedKeys("<C-w>hGV<CR>");
 	assert.equal(Tabs.tabLabels(editor).length, 5);

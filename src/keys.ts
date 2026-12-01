@@ -632,7 +632,7 @@ export const normal: Record<string, Key> = {
 													!Language.isCurrentFile(editor, file.path),
 											).length;
 											if (!places) {
-												editor.info("The server made no changes");
+												editor.info("No changes made");
 											} else if (others) {
 												editor.info(
 													`Changed ${others === 1 ? "another file" : `${others} other files`}; :wa saves them`,
@@ -801,9 +801,7 @@ export const normal: Record<string, Key> = {
 				const target = url ?? Operators.fileUnderCursor(editor.window)?.name;
 				if (!target || !editor.host.openExternal) {
 					editor.error(
-						target
-							? "This Dim can't open things outside itself"
-							: "No link under the cursor",
+						target ? "Can't open links here" : "No link under the cursor",
 					);
 					return;
 				}

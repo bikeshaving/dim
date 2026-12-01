@@ -357,7 +357,7 @@ export const commands: Record<string, Command> = {
 		}
 		if (index === (travel?.index ?? end)) {
 			editor.info(
-				back ? "Nothing changed in that time" : "Already at the newest text",
+				back ? "Nothing changed in that time" : "Already at newest change",
 			);
 			return;
 		}
@@ -374,8 +374,8 @@ export const commands: Record<string, Command> = {
 			: {log, length: log.length, index, end, time};
 		editor.info(
 			index === end
-				? "Back at the newest text"
-				: `The text as it was at ${new Date(time).toLocaleTimeString()}`,
+				? "At newest change"
+				: `Text as of ${new Date(time).toLocaleTimeString()}`,
 		);
 	},
 
@@ -491,7 +491,7 @@ export const commands: Record<string, Command> = {
 	echo(editor, {arg}) {
 		const text = /^(["'])(.*)\1$/.exec(arg)?.[2] ?? /^-?\d*$/.exec(arg)?.[0];
 		if (text === undefined) {
-			editor.error("Dim has no expressions; :echo shows text in quotes");
+			editor.error(":echo only takes quoted text (no expressions)");
 			return;
 		}
 		editor.info(text);
@@ -744,7 +744,7 @@ export const commands: Record<string, Command> = {
 		const leader =
 			/^(?:g:)?(?:map|maplocal)leader\s*=\s*(["'])(.*)\1$/.exec(arg);
 		if (!leader) {
-			editor.error("Dim has no variables; :let sets only mapleader");
+			editor.error(":let only sets mapleader (no variables)");
 			return;
 		}
 		editor.keys.leader = leader[2] === "\\<Space>" || leader[2] === " "
@@ -766,7 +766,7 @@ export const commands: Record<string, Command> = {
 	help(editor, {arg}) {
 		const {help} = editor.host;
 		if (!help) {
-			editor.error("This Dim has no manual to show");
+			editor.error("Help isn't available");
 			return;
 		}
 		Windows.split(editor, "column", help);
@@ -1442,7 +1442,7 @@ export const own: Record<string, Command> = {
 		const path = editor.displayPath(resolve(editor.cwd(), given));
 		if (!readsModules(path)) {
 			editor.error(
-				`${path} isn't a JavaScript or TypeScript file, the only kinds whose imports can be read so far`,
+				`Imports are only read in JavaScript and TypeScript files: ${path}`,
 			);
 			return;
 		}
@@ -1508,7 +1508,7 @@ export const own: Record<string, Command> = {
 				).length;
 				editor.info(
 					`Renamed ${places} ${places === 1 ? "place" : "places"}` +
-					(others ? ` in ${files.length} files; :wa saves them` : ""),
+					(others ? ` in ${files.length} files. :wa to save` : ""),
 				);
 			},
 		);
@@ -1545,7 +1545,7 @@ for (const action of ["add", "move", "delete", "copy"]) {
 			name.replace(/\\(.)/g, "$1"));
 		const moving = action === "move" || action === "copy";
 		if (!files) {
-			editor.error("This Dim can't change files on disk");
+			editor.error("Can't change files here");
 			return;
 		}
 		if (
@@ -1577,7 +1577,7 @@ for (const action of ["add", "move", "delete", "copy"]) {
 			? to.find((name, at) => exists(name) && (!bang || name === from[at]))
 			: undefined;
 		if (missing) {
-			editor.error(`E484: ${missing} isn't there`);
+			editor.error(`E484: No such file: ${missing}`);
 			return;
 		}
 		if (taken) {
@@ -1628,7 +1628,7 @@ for (const action of ["add", "move", "delete", "copy"]) {
 		}
 		const what = shown.length === 1 ? shown[0] : `${shown.length} files`;
 		editor.info(
-			`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree undoes)`,
+			`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree to undo)`,
 		);
 	};
 }

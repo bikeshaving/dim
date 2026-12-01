@@ -474,7 +474,7 @@ export function treeAction(
 			editor.info(
 				paths.length === 1
 					? `"${editor.displayPath(paths[0])}"`
-					: `${paths.length} files opened, each in a tab (gt goes to the next)`,
+					: `${paths.length} files opened in tabs (gt for the next)`,
 			);
 			return;
 		}
@@ -577,7 +577,7 @@ export function focusTreeFind(editor: Editor): void {
 
 export function findInTree(editor: Editor, query = "", typing = true): void {
 	if (!editor.host.listFiles) {
-		editor.error("This Dim can't list files");
+		editor.error("Can't list files here");
 		return;
 	}
 	const current = editor.buffer.path;

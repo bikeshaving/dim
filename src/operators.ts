@@ -339,7 +339,7 @@ export function parseSurround(
 		run: () => {
 			const ends = surroundEnds(editor.window, old);
 			if (!ends) {
-				editor.error(`Nothing here is inside ${old}`);
+				editor.error(`No surrounding ${old}`);
 				return;
 			}
 			editor.change();

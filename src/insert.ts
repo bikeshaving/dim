@@ -319,7 +319,7 @@ export function completeWord(editor: Editor, step: number): void {
 		const prefix = wordBefore(editor.window);
 		const items = wordItems(editor, prefix);
 		if (!items.length) {
-			editor.error("No word to complete with");
+			editor.error("No matching word");
 			return;
 		}
 		startCompletion(editor, items, prefix);
@@ -337,7 +337,7 @@ export function completeLine(editor: Editor): void {
 			.filter((text) => text.length > prefix.length && text.startsWith(prefix)),
 	);
 	if (!lines.size) {
-		editor.error("No line starts like this one");
+		editor.error("No matching line");
 		return;
 	}
 	startCompletion(
@@ -385,7 +385,7 @@ export function completeFile(editor: Editor): void {
 		}))
 		.sort((a, b) => (a.label < b.label ? -1 : 1));
 	if (!items.length) {
-		editor.error("No file name starts like this");
+		editor.error("No matching file name");
 		return;
 	}
 	startCompletion(editor, items, name);
@@ -435,7 +435,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 	}
 	if (!asked.length) {
 		if (!typing) {
-			editor.error("Nothing completes this file");
+			editor.error("No completions");
 		}
 		return;
 	}
@@ -491,7 +491,7 @@ export function completeFromServer(editor: Editor, typing = false): void {
 			stepCompletion(editor, 1);
 			editor.commitStep();
 		} else {
-			editor.error("Nothing to complete with here");
+			editor.error("No completions");
 		}
 		host.redraw?.();
 	}).catch((error: Error) => {
@@ -600,7 +600,7 @@ export function insertEdit(editor: Editor, key: string): void {
 			filename === undefined ||
 			!host.hasLanguageServer?.(filename)
 		) {
-			editor.error("No language server describes calls in this file");
+			editor.error("No signature help for this file");
 			return;
 		}
 		const {line, col} = editor.window.cursor;
@@ -618,7 +618,7 @@ export function insertEdit(editor: Editor, key: string): void {
 					editor.ui.popup = text;
 					editor.insert.menuShown = true;
 				} else {
-					editor.info("Not inside a call the server knows");
+					editor.info("No signature help here");
 				}
 				host.redraw?.();
 			},

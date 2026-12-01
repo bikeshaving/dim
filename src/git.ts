@@ -125,7 +125,7 @@ export class Git {
 		throw new Error(
 			name
 				? `Can't compare with ${name}`
-				: "Can't tell which branch to compare with; name one",
+				: "Can't find the main branch. Use :review branch",
 		);
 	}
 

@@ -43,7 +43,7 @@ export function askServer<T>(
 	const revision = editor.buffer.revisionCounter;
 	const {filename} = editor.buffer;
 	if (!send) {
-		editor.error("This Dim has no language servers");
+		editor.error("No language servers available");
 		return;
 	}
 	if (filename === undefined) {

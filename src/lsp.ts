@@ -936,9 +936,7 @@ export class Lsp {
 	}
 
 	missing(path: string): never {
-		throw new Error(
-			`Dim has no language server for ${extname(path) || "this file"}`,
-		);
+		throw new Error(`No language server for ${extname(path) || "this file"}`);
 	}
 
 	async references(
@@ -1044,9 +1042,7 @@ export class Lsp {
 		const server = this.serverFor(path);
 		if (!server) {
 			return Promise.reject(
-				new Error(
-					`Dim has no language server for ${extname(path) || "this file"}`,
-				),
+				new Error(`No language server for ${extname(path) || "this file"}`),
 			);
 		}
 		try {

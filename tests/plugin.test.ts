@@ -349,7 +349,7 @@ test(":review with a number checks out that pull request and compares with its b
 	);
 	editor.feedKeys("x:review #12<CR>");
 	await settled();
-	assert.match(editor.ui.message?.text ?? "", /Write or drop your changes/);
+	assert.match(editor.ui.message?.text ?? "", /Save or discard your changes/);
 	assert.deepEqual(ran, []);
 
 	editor.feedKeys("u:review #12<CR>");
@@ -760,7 +760,7 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(editor.layout.focus, "tree");
 	assert.equal(
 		editor.ui.message?.text,
-		"Review vs main: 3 files changed. q ends it",
+		"Review vs main: 3 files changed. q to end",
 	);
 	assert.deepEqual(
 		tree.rows.flatMap((row) => (row.kind === "node" ? [row.node.name] : [])),

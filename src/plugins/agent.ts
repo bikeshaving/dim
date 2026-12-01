@@ -307,11 +307,11 @@ export function agent(source: Source): Plugin {
 			const text = [waiting?.text, typed].filter(Boolean).join("\n\n");
 			if (!text) {
 				invite(log());
-				dim.say("Type under You, and Enter says it");
+				dim.say("Type under You, then Enter to send");
 				return;
 			}
 			if (state.busy) {
-				dim.fail("The agent is still working; :agentstop stops it");
+				dim.fail("The agent is still working. :agentstop to stop it");
 				return;
 			}
 			const parts: PromptPart[] = [{type: "text", text}];

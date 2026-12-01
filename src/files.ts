@@ -76,9 +76,7 @@ export function madeFile(editor: Editor, path: string): void {
 export function undoFiles(editor: Editor, redo: boolean): void {
 	const steps = (redo ? editor.files.redo : editor.files.undo)?.pop();
 	if (!steps || !editor.host.disk) {
-		editor.info(
-			redo ? "Nothing to redo in the files" : "Nothing to undo in the files",
-		);
+		editor.info(redo ? "No file changes to redo" : "No file changes to undo");
 		return;
 	}
 	const back: Array<[string, string]> = [];
@@ -99,8 +97,8 @@ export function undoFiles(editor: Editor, redo: boolean): void {
 		.filter((path) => !path.startsWith(editor.host.disk!.trash));
 	editor.info(
 		redo
-			? "Redid the last change to the files"
-			: "Undid the last change to the files (Ctrl-r redoes)",
+			? "Redid the last file change"
+			: "Undid the last file change (Ctrl-r to redo)",
 	);
 	if (shown.length) {
 		editor.sidebar.tree?.reveal(resolve(editor.cwd(), shown[0]));

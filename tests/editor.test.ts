@@ -1124,10 +1124,7 @@ test("<C-n> and <C-p> complete the word being typed from the buffer, nearest fir
 	assert.equal(editor.buffer.lines[1], "x fortune fortune");
 	editor.feedKeys("u");
 	assert.equal(editor.buffer.lines[1], "x");
-	assert.equal(
-		edit("abc", "Azz<C-n>").ui.message?.text,
-		"No word to complete with",
-	);
+	assert.equal(edit("abc", "Azz<C-n>").ui.message?.text, "No matching word");
 });
 
 test("mappings turn keys into other keys, per mode", () => {
