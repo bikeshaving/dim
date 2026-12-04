@@ -328,7 +328,8 @@ goes back to gutter marks against what's staged.
 
 `:show [commit]` shows what a commit changed. The pane shows what the
 commit says of itself and the files it touched, and the tree lists those
-files. Choosing one shows it as the commit left it, compared with the file
+files. Choosing one there, or `<CR>` or `gf` on the line of the pane that
+names it, shows it as the commit left it, compared with the file
 as the commit found it, with deleted lines in place and what didn't change
 folded away. The status line says `commit 4986c12e`. These are copies to
 read, not your files: nothing typed changes them, and the language server

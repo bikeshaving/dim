@@ -94,6 +94,9 @@ interface Notes {
 	// and the lines it's compared with.
 	label?: string;
 	found?: string[];
+	// On the page for what a commit says of itself: its colours, and the
+	// page of each file it names, by the line that names it.
+	summary?: {marks: Mark[]; files: Map<number, string | undefined>};
 	past?: {version: number; lines: string[] | undefined};
 	diff?: Diff;
 }
@@ -107,6 +110,40 @@ interface Diff {
 	rows?: Between[];
 	marks?: Mark[];
 	folds?: Folded[];
+}
+
+// A line of a commit's page that names a file and counts its changes.
+const NAMED = /^ (.*\S) +\| +(?:\d+ ?(\+*)(-*)|Bin.*)$/;
+
+// How a commit's page of itself is coloured: its names for things, its
+// title, the files it changed and how much.
+function summarize(lines: readonly string[]): Mark[] {
+	const marks: Mark[] = [];
+	let titled = false;
+	for (const [line, text] of lines.entries()) {
+		const head = /^(\w+:?)\s+/.exec(text);
+		const named = NAMED.exec(text);
+		if (head) {
+			marks.push([line, "statement", 0, head[1].length]);
+			if (line === 0) {
+				marks.push([line, "identifier", head[0].length, text.length]);
+			}
+		} else if (named) {
+			const [, name, plus = "", minus = ""] = named;
+			const end = text.length - minus.length;
+			marks.push([line, "underlined", 1, 1 + name.length]);
+			if (plus) {
+				marks.push([line, "diff-add", end - plus.length, end]);
+			}
+			if (minus) {
+				marks.push([line, "diff-delete", end, text.length]);
+			}
+		} else if (!titled && text.startsWith("    ")) {
+			titled = true;
+			marks.push([line, "title", 4, text.length]);
+		}
+	}
+	return marks;
 }
 
 // How many of a commit's files are shown at the most.
@@ -368,6 +405,21 @@ export function git(source: Source): Plugin {
 			);
 		};
 
+		const follow = (): void | false => {
+			const files = notes(dim.current()).summary?.files;
+			const {line} = dim.cursor();
+			if (!files?.has(line)) {
+				return false;
+			}
+			const title = files.get(line);
+			if (title) {
+				dim.page(title);
+			} else {
+				dim.say("Not shown: the commit deleted it, or it isn't text");
+			}
+			return undefined;
+		};
+
 		// Where q goes back to.
 		const leave = (): void => {
 			const here = dim.current();
@@ -432,16 +484,33 @@ export function git(source: Source): Plugin {
 					places.push({path: join(root, path), page: title});
 				}
 			}
-			notes(
-				dim.page(
-					short,
-					(said(["show", "--stat", "--format=fuller", commit]) ?? "").replace(
-						/\n+$/,
-						"",
-					),
-					{line: 0},
+			// Wide enough that no file's name is cut short.
+			const summary = dim.page(
+				short,
+				(said([
+					"show",
+					"--stat=200",
+					"--stat-graph-width=40",
+					"--no-renames",
+					"--format=fuller",
+					commit,
+				]) ?? "").replace(/\n+$/, ""),
+				{line: 0},
+			);
+			const titles = new Set(places.map((place) => place.page));
+			notes(summary).label = label;
+			notes(summary).summary = {
+				marks: summarize(summary.lines),
+				files: new Map(
+					summary.lines.flatMap((text, line) => {
+						const named = NAMED.exec(text);
+						const title = named && `${short}:${named[1]}`;
+						return title
+							? [[line, titles.has(title) ? title : undefined] as const]
+							: [];
+					}),
 				),
-			).label = label;
+			};
 			dim.list("show", places, {keep: true, others: "untouched"});
 			dim.say(
 				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q to close`,
@@ -737,6 +806,10 @@ export function git(source: Source): Plugin {
 			},
 
 			keys: {
+				// On the line of a commit's page that names a file, that file
+				// as the commit left it.
+				"<CR>": follow,
+				gf: follow,
 				// q ends a review from its log, and closes a commit's pages:
 				// back to where they were asked for.
 				q() {
@@ -773,7 +846,9 @@ export function git(source: Source): Plugin {
 
 			folds,
 
-			marks: (buffer) => (shown(buffer) ? inline(buffer).marks : undefined),
+			marks: (buffer) =>
+				notes(buffer).summary?.marks ??
+					(shown(buffer) ? inline(buffer).marks : undefined),
 
 			// A deleted line that shows in place needs no sign as well.
 			signs(buffer) {

@@ -642,7 +642,7 @@ test("on a commit's page of a file, % is the file, and :e % opens it where the c
 		"rev-parse --short abc1234def": "abc1234\n",
 		"rev-parse --show-toplevel": "/p\n",
 		"show --name-status --no-renames --format= abc1234def": "M\ta.ts\n",
-		"show --stat --format=fuller abc1234def": "commit abc1234def\n",
+		"show --stat=200 --stat-graph-width=40 --no-renames --format=fuller abc1234def": "commit abc1234def\n",
 		"show abc1234def:a.ts": "one\ntwo\nold three\n",
 	};
 	const git: Source = {
@@ -678,4 +678,63 @@ test("on a commit's page of a file, % is the file, and :e % opens it where the c
 	assert.deepEqual(editor.buffer.lines, ["one", "two", "hree", "four"]);
 	assert.equal(editor.buffer.modified, true);
 	assert.ok(editor.buffers.some((buffer) => buffer.page === "abc1234:a.ts"));
+});
+
+test("a commit's page is coloured, and the line naming a file goes to that file", () => {
+	const answers: Record<string, string> = {
+		"rev-parse --verify --quiet HEAD^{commit}": "abc1234def\n",
+		"rev-parse --short abc1234def": "abc1234\n",
+		"rev-parse --show-toplevel": "/p\n",
+		"show --name-status --no-renames --format= abc1234def":
+			"M\tsrc/a.ts\nD\tgone.ts\n",
+		"show --stat=200 --stat-graph-width=40 --no-renames --format=fuller abc1234def": [
+			"commit abc1234def",
+			"Author:     A <a@b.c>",
+			"",
+			"    A title",
+			"",
+			" src/a.ts | 3 ++-",
+			" gone.ts  | 1 -",
+			" 2 files changed, 2 insertions(+), 2 deletions(-)",
+			"",
+		].join("\n"),
+		"show abc1234def:src/a.ts": "one\ntwo\n",
+	};
+	const git: Source = {
+		base: () => undefined,
+		branch: () => "main",
+		status: () => new Map(),
+		stage: () => undefined,
+		blame: () => "",
+		run: (args) => {
+			const output = answers[args.join(" ")];
+			return {output: output ?? "", ok: output !== undefined};
+		},
+	};
+	const editor = new Editor({
+		read: () => undefined,
+		write: () => {},
+		exists: () => false,
+		quit: () => {},
+		cwd: () => "/p",
+	});
+	Screen.setSize(editor, 80, 23);
+	Plugging.plug(editor, {git: gitPlugin(git)});
+	editor.feedKeys(":show<CR><C-w>l");
+	assert.equal(editor.buffer.page, "abc1234");
+	assert.deepEqual(
+		[0, 1, 3, 5, 6].map((line) => Plugging.marksOn(editor, line)),
+		[
+			[["statement", 0, 6], ["identifier", 7, 17]],
+			[["statement", 0, 7]],
+			[["title", 4, 11]],
+			[["underlined", 1, 9], ["diff-add", 14, 16], ["diff-delete", 16, 17]],
+			[["underlined", 1, 8], ["diff-delete", 14, 15]],
+		],
+	);
+	// A file the commit deleted has no page to go to.
+	editor.feedKeys("7G<CR>");
+	assert.equal(editor.buffer.page, "abc1234");
+	editor.feedKeys("kgf");
+	assert.equal(editor.buffer.page, "abc1234:src/a.ts");
 });
