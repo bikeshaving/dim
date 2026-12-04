@@ -63,6 +63,8 @@ test("Git reads the staged text, the branch and the status", async () => {
 			[...(await git.status())],
 			[[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]],
 		);
+		// Against a commit, only what's been committed since counts.
+		assert.deepEqual([...(await git.status("HEAD"))], []);
 		assert.match(
 			git.blame("a.txt", 0),
 			/^[0-9a-f]{8} Dim, \d{4}-\d\d-\d\d: first$/,

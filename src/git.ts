@@ -206,8 +206,9 @@ export class Git {
 		}
 	}
 
-	// Each changed file's two letters. Against a commit, they're for
-	// everything that differs from it, committed since or not.
+	// Each changed file's two letters. Against a commit, they're for what's
+	// been committed since: what's changed in the tree and not committed
+	// isn't that commit's branch's yet.
 	async status(commit?: string): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
 		const root = this.root();
@@ -216,15 +217,6 @@ export class Git {
 		}
 		let text: string;
 		try {
-			const listed = gitLater(root, [
-				"status",
-				"--porcelain=v1",
-				"-z",
-				"--untracked-files=all",
-			]);
-			// Not waited for yet, and not to be thrown where no one is
-			// listening if the other part fails first.
-			listed.catch(() => {});
 			if (commit) {
 				const changed = (
 					await gitLater(root, [
@@ -233,6 +225,7 @@ export class Git {
 						"--no-renames",
 						"-z",
 						commit,
+						"HEAD",
 					])
 				).split("\0");
 				for (let i = 0; i + 1 < changed.length; i += 2) {
@@ -241,12 +234,14 @@ export class Git {
 						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
 					);
 				}
-				text = (await listed)
-					.split("\0")
-					.filter((entry) => entry.startsWith("??"))
-					.join("\0");
+				text = "";
 			} else {
-				text = await listed;
+				text = await gitLater(root, [
+					"status",
+					"--porcelain=v1",
+					"-z",
+					"--untracked-files=all",
+				]);
 			}
 		} catch (_err) {
 			return out;
