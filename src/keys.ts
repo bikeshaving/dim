@@ -742,10 +742,10 @@ export const normal: Record<string, Key> = {
 				if (home && (name === "~" || name.startsWith("~/"))) {
 					name = home + name.slice(1);
 				}
+				// A page that's a version of a file looks from beside that file.
+				const beside = editor.buffer.path ?? editor.buffer.of;
 				const roots = [
-					editor.buffer.path === undefined
-						? editor.cwd()
-						: dirname(editor.buffer.path),
+					beside === undefined ? editor.cwd() : dirname(beside),
 					editor.cwd(),
 				];
 				const stem = name.replace(/\.(js|jsx|mjs)$/, "");

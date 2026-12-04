@@ -455,6 +455,8 @@ export function git(source: Source): Plugin {
 				.split("\n").filter(Boolean).map((line) => line.split("\t"));
 			const root = said(["rev-parse", "--show-toplevel"])?.trim();
 			const label = `commit ${short}`;
+			// Asked for from the log, it's read in the pane the log was in.
+			const stay = dim.current().page === "Log";
 			if (!state.review) {
 				leave();
 			}
@@ -511,7 +513,7 @@ export function git(source: Source): Plugin {
 					}),
 				),
 			};
-			dim.list("show", places, {keep: true, others: "untouched"});
+			dim.list("show", places, {keep: true, others: "untouched", stay});
 			dim.say(
 				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q to close`,
 			);

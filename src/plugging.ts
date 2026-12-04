@@ -573,6 +573,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 				}
 				return;
 			}
+			const {focus} = editor.layout;
 			Sidebar.showInTree(
 				editor,
 				typed,
@@ -590,6 +591,9 @@ export function dimFor(editor: Editor, name: string): Dim {
 					),
 				},
 			);
+			if (options?.stay) {
+				Windows.focusPane(editor, focus);
+			}
 		},
 		file: (path) => {
 			const shown = editor.shownName(resolve(editor.cwd(), path));

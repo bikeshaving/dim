@@ -198,8 +198,10 @@ export interface Dim {
 	// over it, or the tree hidden, leaves it to come back. q on it ends
 	// it, and so does listing nothing under its command; closed is called
 	// then.
+	// A list that stays leaves the cursor where it is, out of the tree.
 	list(command: string, places: Place[], options?: {
 		keep?: boolean;
+		stay?: boolean;
 		others?: string;
 		base?: boolean;
 		closed?: () => void;
