@@ -252,6 +252,18 @@ export function log(source: Source): Plugin {
 					.split(" ")
 					.filter((parent) => (listed.get(parent) ?? -1) > index),
 			}));
+			// What one branch has that another doesn't, as a review asks, is
+			// read whole: only the branches merged into it are folded.
+			const own = new Set<string>();
+			if (asked.some((arg) => /[^.]\.\.(?!\.)/.test(arg))) {
+				for (
+					let each: Commit | undefined = commits[0];
+					each;
+					each = commits[listed.get(each.parents[0]) ?? -1]
+				) {
+					own.add(each.hash);
+				}
+			}
 			// What's on the remote's main branch already has a mark of its own.
 			const rows = graph(commits).map((row, line) =>
 				(pushed.has(records[line][0]) ? row.replace("●", "◆") : row));
@@ -343,7 +355,8 @@ export function log(source: Source): Plugin {
 				folds: runs(
 					commits,
 					(index) => named(records[index][3]) !== "" ||
-						pushed.has(records[index][0]),
+						pushed.has(records[index][0]) ||
+						own.has(records[index][0]),
 				).map(([from, to]) => {
 					const hidden = to - from;
 					return {

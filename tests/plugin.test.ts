@@ -649,6 +649,9 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	assert.equal(editor.buffer.folds.hasClosed, false);
 	editor.feedKeys("zcl");
 	assert.equal(editor.buffer.folds.hasClosed, false);
+	// What a branch has that another doesn't, as a review asks, is read whole.
+	editor.feedKeys(":log main..<CR>");
+	assert.deepEqual(editor.buffer.folds.list, []);
 });
 
 test(":diff fold folds away what hasn't changed, and what's opened stays open as the text changes", () => {
