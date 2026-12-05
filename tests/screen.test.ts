@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {Editor, type Host} from "../src/editor.ts";
 import * as Folding from "../src/folding.ts";
 import * as Screen from "../src/screen.ts";
+import {wrapText} from "../src/text.ts";
 
 const host: Host = {
 	read: () => undefined,
@@ -277,4 +278,11 @@ test("a wrapped line above nested blocks doesn't make the header repeat lines sh
 			`after ${i + 1} k: header ${lines} repeats a line below it`,
 		);
 	}
+});
+
+test("a word too long for a row is cut after its indent, not sent to the next row", () => {
+	// Words are kept whole where they fit.
+	assert.deepEqual(wrapText("one two three four", 10, 2), [0, 8]);
+	// The indent isn't left on a row of its own.
+	assert.deepEqual(wrapText(`\t\t${"x".repeat(20)} yy`, 12, 2), [0, 10, 22]);
 });

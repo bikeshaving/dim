@@ -330,6 +330,8 @@ export function wrapText(
 	let breakAt = -1;
 	let breakColumn = 0;
 	let column = 0;
+	// The row that last had something other than a blank in it.
+	let inked = -1;
 	for (let i = 0; i < text.length; i++) {
 		const size = charWidth(text, i, column, tabstop);
 		while (
@@ -347,7 +349,11 @@ export function wrapText(
 			breakAt = -1;
 		}
 		column += size;
-		if (text[i] === " " || text[i] === "\t") {
+		// A row isn't left with only the blanks it began with: a word too
+		// long for what's left of it is cut instead.
+		if (text[i] !== " " && text[i] !== "\t") {
+			inked = starts[starts.length - 1];
+		} else if (inked === starts[starts.length - 1]) {
 			breakAt = i + 1;
 			breakColumn = column;
 		}
