@@ -103,6 +103,44 @@ test("rows a plugin gives are drawn between lines, and the cursor steps over the
 	]);
 });
 
+test("a row between lines wraps at the window's width as a line does, and its marks go with the words", () => {
+	const editor = editorWith({
+		notes: () => ({
+			rows: () => [
+				{
+					line: 1,
+					above: [
+						{
+							text: "alpha beta gamma delta",
+							number: 7,
+							tone: "deleted",
+							marks: [["diff-removed", 6, 16]],
+						},
+					],
+				},
+			],
+		}),
+	});
+	Screen.setSize(editor, 12 + Screen.gutterWidth(editor), 10);
+	assert.deepEqual(editor.rowsAbove(1), [
+		{
+			text: "alpha beta ",
+			tone: "deleted",
+			number: 7,
+			marks: [["diff-removed", 6, 11]],
+		},
+		{
+			text: "gamma delta",
+			tone: "deleted",
+			number: undefined,
+			marks: [["diff-removed", 0, 5]],
+		},
+	]);
+	assert.equal(Screen.lineHeight(editor, 1), 3);
+	editor.feedKeys(":set nowrap<CR>");
+	assert.equal(editor.rowsAbove(1).length, 1);
+});
+
 test("a plugin's notes live on the buffer, and its rows are asked for again only when something changed", () => {
 	let asked = 0;
 	const editor = editorWith({

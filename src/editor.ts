@@ -99,6 +99,7 @@ import {
 	type LoggedEdit,
 	type Pos,
 	vimToRegExp,
+	wrapText,
 } from "./text.ts";
 import type {Entry} from "./tree.ts";
 import * as Visual from "./visual.ts";
@@ -469,6 +470,8 @@ export function globRegExp(glob: string): RegExp {
 
 export const MAX_STICKY = 3;
 const NO_ROWS: Row[] = [];
+// Rows as they were last cut to a width.
+const FITTED = new WeakMap<Row[], {key: string; rows: Row[]}>();
 export const NO_MARKS: Array<[string, number, number]> = [];
 const NO_NOTES: Diagnostic[] = [];
 
@@ -1568,7 +1571,9 @@ export class Editor {
 			return NO_ROWS;
 		}
 		const fold = this.buffer.folds.closedAt(line);
-		return fold && line !== fold.from ? NO_ROWS : above.get(line) ?? NO_ROWS;
+		return fold && line !== fold.from
+			? NO_ROWS
+			: this.fit(above.get(line) ?? NO_ROWS);
 	}
 
 	rowsBelow(line: number): Row[] {
@@ -1577,7 +1582,48 @@ export class Editor {
 			line > this.buffer.last ||
 			this.buffer.folds.closedAt(line)
 			? NO_ROWS
-			: below.get(line) ?? NO_ROWS;
+			: this.fit(below.get(line) ?? NO_ROWS);
+	}
+
+	// Rows cut to the window's width as a line's text is, when lines wrap.
+	fit(rows: Row[]): Row[] {
+		if (!rows.length || !this.wraps) {
+			return rows;
+		}
+		const width = Screen.textWidth(this);
+		const {tabstop} = this.options;
+		const key = `${width}\u0000${tabstop}`;
+		const had = FITTED.get(rows);
+		if (had?.key === key) {
+			return had.rows;
+		}
+		const fitted = rows.flatMap((row) => {
+			const starts = wrapText(row.text, width, tabstop);
+			return starts.length < 2
+				? [row]
+				: starts.map((start, at): Row => {
+					const end = starts[at + 1] ?? row.text.length;
+					return {
+						text: row.text.slice(start, end),
+						tone: row.tone,
+						number: at ? undefined : row.number,
+						marks: row.marks?.flatMap(
+							([group, from, to]): Array<[string, number, number]> =>
+								(Math.min(to, end) > Math.max(from, start)
+									? [
+										[
+											group,
+											Math.max(from, start) - start,
+											Math.min(to, end) - start,
+										],
+									]
+									: []),
+						),
+					};
+				});
+		});
+		FITTED.set(rows, {key, rows: fitted});
+		return fitted;
 	}
 
 	openSearch(query: string): void {
