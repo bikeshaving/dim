@@ -378,12 +378,21 @@ there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
 names. `:review` with no name compares with the same branch.
 
+`:review of branch` reviews a branch that isn't the one in hand, and checks
+nothing out. If a worktree has the branch, as a coding agent's does, the
+review is held there: Dim's directory is that worktree until the review
+ends, and the files are the ones in it, to change as well as read. If none
+has, the pane tells of the branch, its commits and the files it changed, and
+each file is a copy to read, as `:show` gives. `:review of branch other`
+compares with `other` in place of the main branch.
+
 ## GitHub
 
 These use GitHub's own program, `gh`, and its login.
 
-`:review 123`, or `:pr 123`, checks out pull request 123 and compares with
-the branch it asks to join. `:prs` lists the open pull requests in the pane,
+`:review 123`, or `:pr 123`, reviews pull request 123 against the branch it
+asks to join, as `:review of` would: in the worktree that has its branch, or
+as copies to read. Nothing is checked out. `:prs` lists the open pull requests in the pane,
 each with its author, branch, and whether it's a draft or approved, and
 `<CR>` on one does the same; `:prs words` searches them.
 

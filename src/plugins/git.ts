@@ -13,6 +13,9 @@
 //                                     shows it: its commits, and its
 //                                     changed files in the tree. q on
 //                                     either ends it
+//   :review of branch [other]         the same for a branch that isn't
+//                                     the one in hand: in the worktree
+//                                     that has it, or as copies to read
 //   :show [commit]                    what a commit changed: what it says
 //                                     of itself, and its files in the
 //                                     tree, each as the commit left it
@@ -79,6 +82,8 @@ interface State {
 	// Where the cursor was when a commit or a review was asked for: where
 	// q goes back to.
 	from?: {path: string; line: number; col: number};
+	// Where Dim was when a review took it to another worktree.
+	home?: string;
 }
 
 interface Notes {
@@ -375,8 +380,150 @@ export function git(source: Source): Plugin {
 			return ok ? output : undefined;
 		};
 
+		// Where q goes back to.
+		const leave = (): void => {
+			const here = dim.current();
+			if (here.path !== undefined) {
+				state.from = {path: here.path, ...dim.cursor()};
+			}
+		};
+
+		// Shows what a commit holds that another doesn't, without checking
+		// either out: a page that tells of it, and each file as a copy to
+		// read, compared with the file as the other has it.
+		const copies = (
+			commit: string,
+			parent: string | undefined,
+			short: string,
+			label: string,
+			about: string,
+		): void => {
+			const listed = (said(
+				parent
+					? ["diff", "--name-status", "--no-renames", parent, commit]
+					: ["show", "--name-status", "--no-renames", "--format=", commit],
+			) ?? "")
+				.split("\n").filter(Boolean).map((line) => line.split("\t"));
+			const root = said(["rev-parse", "--show-toplevel"])?.trim();
+			// Asked for from the log, it's read in the pane the log was in.
+			const stay = dim.current().page === "Log";
+			if (!state.review) {
+				leave();
+			}
+			const places: Array<{path: string; page: string}> = [];
+			for (const [code, path] of listed.slice(0, FILES)) {
+				const text = code === "D"
+					? undefined
+					: said(["show", `${commit}:${path}`]);
+				// A file it deleted, or one that isn't text, is only named.
+				if (text === undefined || text.includes("\0")) {
+					continue;
+				}
+				const before = parent && code !== "A"
+					? said(["show", `${parent}:${path}`])
+					: undefined;
+				const title = `${short}:${path}`;
+				const page = dim.page(title, text, {
+					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
+					hidden: true,
+					of: root && join(root, path),
+				});
+				notes(page).label = label;
+				notes(page).found = before === undefined
+					? []
+					: before.replace(/\n$/, "").split("\n");
+				if (root) {
+					places.push({path: join(root, path), page: title});
+				}
+			}
+			const summary = dim.page(short, about.replace(/\n+$/, ""), {line: 0});
+			const titles = new Set(places.map((place) => place.page));
+			notes(summary).label = label;
+			notes(summary).summary = {
+				marks: summarize(summary.lines),
+				files: new Map(
+					summary.lines.flatMap((text, line) => {
+						const named = NAMED.exec(text);
+						const title = named && `${short}:${named[1]}`;
+						return title
+							? [[line, titles.has(title) ? title : undefined] as const]
+							: [];
+					}),
+				),
+			};
+			dim.list("show", places, {keep: true, others: "untouched", stay});
+			dim.say(
+				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q to close`,
+			);
+		};
+
+		// The worktree that has a branch checked out, if one has.
+		const held = (branch: string): string | undefined => {
+			const has = (said(["worktree", "list", "--porcelain"]) ?? "")
+				.split("\n\n")
+				.find((each) =>
+					each.split("\n").includes(`branch refs/heads/${branch}`));
+			return has && /^worktree (.*)$/m.exec(has)?.[1];
+		};
+
+		// A review in another worktree ends where it was asked for.
+		const goHome = (): void => {
+			if (state.home !== undefined) {
+				dim.run(`cd ${state.home}`);
+				state.home = undefined;
+			}
+		};
+
+		// Reviews a branch that isn't checked out anywhere: what it has
+		// that the main branch doesn't, or another that's named.
+		const apart = (
+			name: string,
+			against: string | undefined,
+			called: string,
+		): void => {
+			const tip =
+				said(["rev-parse", "--verify", "--quiet", `${name}^{commit}`])?.trim();
+			if (!tip) {
+				dim.fail(`No such branch: ${name}`);
+				return;
+			}
+			let from: string | undefined;
+			try {
+				from = source.fork?.(against).name;
+			} catch (error) {
+				dim.fail((error as Error).message);
+				return;
+			}
+			const base = from && said(["merge-base", from, tip])?.trim();
+			if (!base) {
+				dim.fail(`Can't compare ${called} with ${from ?? "the main branch"}`);
+				return;
+			}
+			copies(
+				tip,
+				base,
+				called,
+				`review of ${called}`,
+				[
+					`review ${called}, since ${from}`,
+					"",
+					(said(["log", "--format=%h %s", `${base}..${tip}`]) ?? "").trimEnd(),
+					"",
+					said([
+						"diff",
+						"--stat=200",
+						"--stat-graph-width=40",
+						"--no-renames",
+						base,
+						tip,
+					]) ?? "",
+				].join("\n"),
+			);
+		};
+
 		// Ends a review: files are compared with what's staged again.
 		const settle = (): void => {
+			goHome();
 			state.review = undefined;
 			state.folded = state.shown = undefined;
 			look();
@@ -420,14 +567,6 @@ export function git(source: Source): Plugin {
 			return undefined;
 		};
 
-		// Where q goes back to.
-		const leave = (): void => {
-			const here = dim.current();
-			if (here.path !== undefined) {
-				state.from = {path: here.path, ...dim.cursor()};
-			}
-		};
-
 		// Shows what a commit changed: a page for what it says of itself,
 		// and its files in the tree. Choosing one shows it as the commit left
 		// it, compared with the file as it was before.
@@ -447,75 +586,20 @@ export function git(source: Source): Plugin {
 			// A merge is shown against the branch it was merged into.
 			const parent =
 				said(["rev-parse", "--verify", "--quiet", `${commit}^`])?.trim();
-			const listed = (said(
-				parent
-					? ["diff", "--name-status", "--no-renames", parent, commit]
-					: ["show", "--name-status", "--no-renames", "--format=", commit],
-			) ?? "")
-				.split("\n").filter(Boolean).map((line) => line.split("\t"));
-			const root = said(["rev-parse", "--show-toplevel"])?.trim();
-			const label = `commit ${short}`;
-			// Asked for from the log, it's read in the pane the log was in.
-			const stay = dim.current().page === "Log";
-			if (!state.review) {
-				leave();
-			}
-			const places: Array<{path: string; page: string}> = [];
-			for (const [code, path] of listed.slice(0, FILES)) {
-				const text = code === "D"
-					? undefined
-					: said(["show", `${commit}:${path}`]);
-				// A file it deleted, or one that isn't text, is only named.
-				if (text === undefined || text.includes("\0")) {
-					continue;
-				}
-				const before = parent && code !== "A"
-					? said(["show", `${parent}:${path}`])
-					: undefined;
-				const title = `${short}:${path}`;
-				const page = dim.page(title, text, {
-					filetype: detectFiletype(path, text.slice(0, text.indexOf("\n"))),
-					hidden: true,
-					of: root && join(root, path),
-				});
-				notes(page).label = label;
-				notes(page).found = before === undefined
-					? []
-					: before.replace(/\n$/, "").split("\n");
-				if (root) {
-					places.push({path: join(root, path), page: title});
-				}
-			}
 			// Wide enough that no file's name is cut short.
-			const summary = dim.page(
+			copies(
+				commit,
+				parent,
 				short,
-				(said([
+				`commit ${short}`,
+				said([
 					"show",
 					"--stat=200",
 					"--stat-graph-width=40",
 					"--no-renames",
 					"--format=fuller",
 					commit,
-				]) ?? "").replace(/\n+$/, ""),
-				{line: 0},
-			);
-			const titles = new Set(places.map((place) => place.page));
-			notes(summary).label = label;
-			notes(summary).summary = {
-				marks: summarize(summary.lines),
-				files: new Map(
-					summary.lines.flatMap((text, line) => {
-						const named = NAMED.exec(text);
-						const title = named && `${short}:${named[1]}`;
-						return title
-							? [[line, titles.has(title) ? title : undefined] as const]
-							: [];
-					}),
-				),
-			};
-			dim.list("show", places, {keep: true, others: "untouched", stay});
-			dim.say(
-				`${short}: ${listed.length} file${listed.length === 1 ? "" : "s"} changed${listed.length > FILES ? `, the first ${FILES} shown` : ""}. q to close`,
+				]) ?? "",
 			);
 		};
 
@@ -532,6 +616,30 @@ export function git(source: Source): Plugin {
 				dim.list("review", []);
 				return;
 			}
+			const other = /^of\s+(\S+)(?:\s+(\S+))?(?:\s+(\S+))?$/.exec(arg);
+			if (other) {
+				const [, name, against, called] = other;
+				const there = held(name);
+				const here = dim.cwd();
+				// A worktree that has the branch is where it's reviewed, its
+				// files as they are there.
+				if (there && there !== said(["rev-parse", "--show-toplevel"])?.trim()) {
+					if (!state.review) {
+						leave();
+					}
+					dim.run(`cd ${there}`);
+					if (dim.cwd() !== here) {
+						state.home = here;
+						review(against ?? "");
+						return;
+					}
+				} else if (there) {
+					review(against ?? "");
+					return;
+				}
+				apart(name, against, called ?? name);
+				return;
+			}
 			if (!source.fork) {
 				dim.fail("Git isn't available here");
 				return;
@@ -540,11 +648,13 @@ export function git(source: Source): Plugin {
 			try {
 				fork = source.fork(arg || undefined);
 			} catch (error) {
+				goHome();
 				dim.fail((error as Error).message);
 				return;
 			}
 			const begin = (status: Map<string, string>): void => {
 				if (!status.size) {
+					goHome();
 					dim.say(`No changes since ${fork.name}`);
 					return;
 				}

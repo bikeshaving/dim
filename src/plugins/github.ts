@@ -2,8 +2,8 @@
 //
 //   :prs [search]   open pull requests, in the pane; Enter on one starts
 //                   its review
-//   :pr 123         checks out that pull request and starts its review,
-//                   as :review 123 does
+//   :pr 123         reviews that pull request, as :review 123 does: in
+//                   the worktree that has its branch, or as copies
 //   :threads        the review threads of this branch's pull request,
 //                   listed in the tree and shown under the lines they're on
 //   :threads all    resolved ones too
@@ -172,31 +172,24 @@ export default (dim: Dim): Plugged => {
 				);
 			},
 
-			// Its branch is checked out, and the branch it asks to join is
-			// the one to compare with.
+			// It's reviewed against the branch it asks to join: in the
+			// worktree that has its branch, or else as copies to read, so
+			// that nothing is checked out.
 			async pr(arg) {
 				const number = arg.replace("#", "");
 				if (!/^\d+$/.test(number)) {
 					dim.fail("Use :pr 123");
 					return;
 				}
-				// The branch replaces the files on disk.
-				if (dim.buffers().some((buffer) => buffer.modified)) {
-					dim.fail(
-						"Save or discard your changes before checking out a pull request",
-					);
-					return;
-				}
-				const base = (await gh(
+				const [base, head] = (await gh(
 					"pr",
 					"view",
 					number,
 					"--json",
-					"baseRefName",
+					"baseRefName,headRefName",
 					"--jq",
-					".baseRefName",
-				)).trim();
-				await gh("pr", "checkout", number);
+					".baseRefName, .headRefName",
+				)).trim().split("\n");
 				let from = `origin/${base}`;
 				try {
 					await dim.exec("git", ["fetch", "--quiet", "origin", base]);
@@ -204,7 +197,22 @@ export default (dim: Dim): Plugged => {
 				} catch (_err) {
 					from = base;
 				}
-				dim.run(`review ${from}`);
+				const held =
+					(await dim.exec("git", ["worktree", "list", "--porcelain"]))
+						.split("\n")
+						.includes(`branch refs/heads/${head}`);
+				if (held) {
+					dim.run(`review of ${head} ${from}`);
+					return;
+				}
+				await dim.exec("git", [
+					"fetch",
+					"--quiet",
+					"origin",
+					`pull/${number}/head`,
+				]);
+				const tip = (await dim.exec("git", ["rev-parse", "FETCH_HEAD"])).trim();
+				dim.run(`review of ${tip} ${from} #${number}`);
 			},
 
 			async threads(arg) {

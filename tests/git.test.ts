@@ -537,11 +537,11 @@ test("the log is an outline told from the branch in hand, with every other branc
 		assert.equal(editor.buffer.displayName, `[${short}]`);
 		assert.match(editor.buffer.lines.join("\n"), /Main moves/);
 		assert.equal(Plugging.pluginStatus(editor), `commit ${short}`);
-		assert.equal(editor.layout.focus, "tree");
-		assert.equal(editor.sidebar.tree?.name, "show");
-		// Chosen in the tree is the file, every line of it new.
-		editor.feedKeys("<CR>");
+		// Asked for from the log, it's read where the log was.
 		assert.equal(editor.layout.focus, "editor");
+		assert.equal(editor.sidebar.tree?.name, "show");
+		// Chosen from the line that names it is the file, every line of it new.
+		editor.feedKeys("Gk<CR>");
 		assert.equal(editor.buffer.displayName, `[${short}:m.txt]`);
 		assert.deepEqual(editor.buffer.lines, ["Main moves"]);
 		assert.equal(Plugging.sign(editor, 0), "add");

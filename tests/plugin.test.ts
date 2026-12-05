@@ -286,9 +286,11 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	assert.deepEqual(ran.splice(0), [
 		"gh pr list",
 		"gh pr view",
-		"gh pr checkout",
 		"git fetch --quiet",
 		"git rev-parse --verify",
+		"git worktree list",
+		"git fetch --quiet",
+		"git rev-parse FETCH_HEAD",
 	]);
 	editor.feedKeys("<C-o>");
 	assert.equal(editor.buffer.displayName, "a.txt");
@@ -322,45 +324,54 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	assert.equal(Plugging.pluginStatus(editor), "");
 });
 
-test(":review with a number checks out that pull request and compares with its base", async () => {
+test(":review with a number reviews that pull request without checking it out", async () => {
 	const ran: string[] = [];
-	const reviewed: Array<string | undefined> = [];
+	const asked: string[] = [];
 	const source = {
 		base: () => undefined,
 		branch: () => "feature",
 		status: () => new Map<string, string>(),
 		stage: () => undefined,
 		blame: () => "",
-		run: () => ({output: "", ok: true}),
-		fork(name?: string) {
-			reviewed.push(name);
-			return {name: name ?? "main", commit: "abc"};
+		run(args: string[]) {
+			asked.push(args.slice(0, 2).join(" "));
+			return {
+				output: args[0] === "merge-base"
+					? "base1\n"
+					: args[0] === "rev-parse" ? "feed1234\n" : "",
+				ok: true,
+			};
 		},
+		fork: (name?: string) => ({name: name ?? "main", commit: "abc"}),
 	};
 	const editor = editorWith(
 		{git: gitPlugin(source), github},
 		undefined,
 		{
 			async run(program, args) {
-				ran.push([program, ...args.slice(0, 3)].join(" "));
-				return {output: "main\n", ok: true};
+				ran.push([program, ...args.slice(0, 2)].join(" "));
+				return {
+					output: program === "gh" ? "main\ntopic\n" : "feed1234\n",
+					ok: true,
+				};
 			},
 		},
 	);
+	// Nothing is checked out, so what's changed here can stay as it is.
 	editor.feedKeys("x:review #12<CR>");
 	await settled();
-	assert.match(editor.ui.message?.text ?? "", /Save or discard your changes/);
-	assert.deepEqual(ran, []);
-
-	editor.feedKeys("u:review #12<CR>");
-	await settled();
 	assert.deepEqual(ran, [
-		"gh pr view 12",
-		"gh pr checkout 12",
-		"git fetch --quiet origin",
-		"git rev-parse --verify --quiet",
+		"gh pr view",
+		"git fetch --quiet",
+		"git rev-parse --verify",
+		"git worktree list",
+		"git fetch --quiet",
+		"git rev-parse FETCH_HEAD",
 	]);
-	assert.deepEqual(reviewed, ["origin/main"]);
+	// No worktree has its branch: it's compared apart, as copies.
+	assert.ok(asked.includes("merge-base origin/main"));
+	assert.equal(editor.buffer.page, "#12");
+	assert.equal(editor.buffer.lines[0], "review #12, since origin/main");
 });
 
 test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {

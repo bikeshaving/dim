@@ -520,6 +520,10 @@ export function changeDirectory(editor: Editor, arg: string): void {
 			(jump.path === undefined ? jump : {...jump, path: moved(jump.path)}));
 	}
 	editor.ex.lastDir = old;
+	// A tree that showed the old directory shows the new one.
+	if (editor.sidebar.tree?.root === old) {
+		editor.sidebar.tree.setRoot(now);
+	}
 	Plugging.tell(editor, "refresh");
 	editor.info(now);
 }
