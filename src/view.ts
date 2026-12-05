@@ -70,7 +70,7 @@ const STYLE = `
 	.sign-add { color: #5faf5f; }
 	.sign-change { color: #d7af00; }
 	.sign-delete, .sign-delete-above { color: #ff5f5f; }
-	.row.ghost, .row.ghost .nr { color: #9c575d; }
+	.row.ghost { background-color: #3a1d1f; }
 	.status .branch, .cmd .branch { padding-right: 2ch; }
 	.cmd .branch { color: #808080; }
 	.hints {
@@ -152,8 +152,8 @@ const STYLE = `
 	::highlight(dim-git-changed) { color: #d7af00; }
 	::highlight(dim-diff-add) { color: #5faf5f; }
 	::highlight(dim-diff-delete) { color: #9c575d; }
-	::highlight(dim-diff-added) { text-decoration-line: underline; text-decoration-color: #5faf5f; }
-	::highlight(dim-diff-removed) { text-decoration-line: underline; }
+	::highlight(dim-diff-added) { background-color: #1f4a25; }
+	::highlight(dim-diff-removed) { background-color: #7a2d33; }
 
 	/* Neovim's own colours: its default scheme, dark and light. Numbers
 	   and the like are left as plain text there, and here. Strings are
@@ -202,7 +202,7 @@ const STYLE = `
 		.sign-add { color: #008700; }
 		.sign-change { color: #875f00; }
 		.sign-delete, .sign-delete-above { color: #d70000; }
-		.row.ghost, .row.ghost .nr { color: #b04a50; }
+		.row.ghost { background-color: #ffe4e4; }
 		.row.cursorline { background-color: #e4e4e4; }
 		.row.bar { background-color: #ddf4ff; color: #57606a; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
@@ -210,7 +210,8 @@ const STYLE = `
 		::highlight(dim-git-changed) { color: #875f00; }
 		::highlight(dim-diff-add) { color: #008700; }
 		::highlight(dim-diff-delete) { color: #b04a50; }
-		::highlight(dim-diff-added) { text-decoration-color: #008700; }
+		::highlight(dim-diff-added) { background-color: #b8e6b8; }
+		::highlight(dim-diff-removed) { background-color: #ffb0b0; }
 		.hints .key { color: #875f00; }
 		.context { background-color: #eeeeee; }
 		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
