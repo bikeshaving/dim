@@ -268,11 +268,10 @@ test(":diff marks the words a changed line gained, and hides the sign of lines s
 	assert.equal(Plugging.sign(editor, 0), "change");
 	assert.equal(Plugging.sign(editor, 1), "delete");
 	editor.feedKeys(":diff<CR>");
-	assert.deepEqual(Plugging.marksOn(editor, 0), [["diff-add", 6, 9]]);
+	assert.deepEqual(Plugging.marksOn(editor, 0), [["diff-added", 6, 9]]);
 	assert.equal(Plugging.sign(editor, 1), undefined);
 	assert.deepEqual(Screen.screenRows(editor)[0].between?.marks, [
-		["diff-same", 0, 6],
-		["diff-same", 10, 22],
+		["diff-removed", 6, 10],
 	]);
 });
 

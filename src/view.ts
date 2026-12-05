@@ -152,7 +152,8 @@ const STYLE = `
 	::highlight(dim-git-changed) { color: #d7af00; }
 	::highlight(dim-diff-add) { color: #5faf5f; }
 	::highlight(dim-diff-delete) { color: #9c575d; }
-	::highlight(dim-diff-same) { color: #6c6c6c; }
+	::highlight(dim-diff-added) { text-decoration-line: underline; text-decoration-color: #5faf5f; }
+	::highlight(dim-diff-removed) { text-decoration-line: underline; }
 
 	/* Neovim's own colours: its default scheme, dark and light. Numbers
 	   and the like are left as plain text there, and here. Strings are
@@ -209,7 +210,7 @@ const STYLE = `
 		::highlight(dim-git-changed) { color: #875f00; }
 		::highlight(dim-diff-add) { color: #008700; }
 		::highlight(dim-diff-delete) { color: #b04a50; }
-		::highlight(dim-diff-same) { color: #9e9e9e; }
+		::highlight(dim-diff-added) { text-decoration-color: #008700; }
 		.hints .key { color: #875f00; }
 		.context { background-color: #eeeeee; }
 		.pane.tree .row:hover, .picker .item:hover { background-color: #e4e4e4; }
@@ -369,7 +370,8 @@ export function mountView(
 	highlight("git-changed", 2);
 	highlight("diff-add", 1);
 	highlight("diff-delete", 1);
-	highlight("diff-same", 1);
+	highlight("diff-added", 1);
+	highlight("diff-removed", 1);
 
 	const element = (
 		tag: string,

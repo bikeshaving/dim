@@ -320,8 +320,10 @@ export function git(source: Source): Plugin {
 					if (!hunk.oldCount) {
 						continue;
 					}
-					// Lines changed one for one are read against each other by words.
-					const kept = new Map<number, Array<[number, number]>>();
+					// Lines changed one for one are read against each other by
+					// words: those that went are underlined in the old line, and
+					// those that came in the new one, whose colours stay its own.
+					const gone = new Map<number, Array<[number, number]>>();
 					for (let i = 0;
 						hunk.oldCount === hunk.newCount && i < hunk.oldCount;
 						i++) {
@@ -330,28 +332,34 @@ export function git(source: Source): Plugin {
 							lines[hunk.newStart + i],
 						);
 						if (words) {
-							kept.set(hunk.oldStart + i, words.kept);
+							const old = from[hunk.oldStart + i];
+							const ends = [0, ...words.kept.flat(), old.length];
+							gone.set(
+								hunk.oldStart + i,
+								words.kept
+									.concat([[old.length, old.length]])
+									.map(([start], at): [number, number] => [ends[2 * at], start])
+									.filter(([start, end]) => start < end),
+							);
 							marks.push(
 								...words.added.map(([start, end]): Mark => [
 									hunk.newStart + i,
-									"diff-add",
+									"diff-added",
 									start,
 									end,
 								]),
 							);
 						}
 					}
-					// What the line that replaced it still has steps back, so the
-					// words that went are the ones in red.
 					const old = from
 						.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount)
 						.map((text, i): Row => ({
 							text,
 							number: hunk.oldStart + i + 1,
 							tone: "deleted",
-							marks: kept
+							marks: gone
 								.get(hunk.oldStart + i)
-								?.map(([start, end]) => ["diff-same", start, end]),
+								?.map(([start, end]) => ["diff-removed", start, end]),
 						}));
 					// Lines deleted from the end of the file show under its last line.
 					rows.push(
