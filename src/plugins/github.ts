@@ -181,15 +181,27 @@ export default (dim: Dim): Plugged => {
 					dim.fail("Use :pr 123");
 					return;
 				}
-				const [base, head] = (await gh(
-					"pr",
-					"view",
-					number,
-					"--json",
-					"baseRefName,headRefName",
-					"--jq",
-					".baseRefName, .headRefName",
-				)).trim().split("\n");
+				let found: string;
+				try {
+					found = await gh(
+						"pr",
+						"view",
+						number,
+						"--json",
+						"baseRefName,headRefName",
+						"--jq",
+						".baseRefName, .headRefName",
+					);
+				} catch (error) {
+					// GitHub's own words for a number it doesn't have are no
+					// help to read.
+					if (/Could not resolve/.test((error as Error).message)) {
+						dim.fail(`This repository has no pull request #${number}`);
+						return;
+					}
+					throw error;
+				}
+				const [base, head] = found.trim().split("\n");
 				let from = `origin/${base}`;
 				try {
 					await dim.exec("git", ["fetch", "--quiet", "origin", base]);

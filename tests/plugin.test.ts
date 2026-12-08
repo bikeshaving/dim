@@ -412,6 +412,26 @@ test(":review with a number reviews that pull request without checking it out", 
 	assert.equal(editor.buffer.lines[0], "review #12, since origin/main");
 });
 
+test(":pr with a number the repository doesn't have says so plainly", async () => {
+	const editor = editorWith(
+		{github},
+		undefined,
+		{
+			run: async () => ({
+				output:
+					"GraphQL: Could not resolve to a PullRequest with the number of 220. (repository.pullRequest)\n",
+				ok: false,
+			}),
+		},
+	);
+	editor.feedKeys(":pr 220<CR>");
+	await settled();
+	assert.equal(
+		editor.ui.message?.text,
+		"This repository has no pull request #220",
+	);
+});
+
 test("a plugin's keys and motions run, a key that changes text repeats, and a motion works under an operator", () => {
 	const editor = editorWith({
 		mine: (dim) => ({
