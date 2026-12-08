@@ -1,0 +1,31 @@
+name: CI
+
+# Tests on every push and pull request.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test --timeout 120000 ./tests
+      # What npm gets, and a binary of it for this machine.
+      - run: bun run build
+      - run: bunx libuild compile
+      - run: build/*/dim --version

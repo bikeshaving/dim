@@ -25,6 +25,8 @@ import {
 
 import {TermDOM} from "@b9g/termdom";
 
+import pkg from "../package.json" with {type: "json"};
+import help from "../README.md" with {type: "file"};
 import {Agent} from "./acp.ts";
 import {Buffer} from "./buffer.ts";
 import * as Commands from "./commands.ts";
@@ -88,9 +90,7 @@ try {
 } catch (_err) {
 	// There's no trash yet.
 }
-const {version} = JSON.parse(
-	readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),
-) as {version: string};
+const {version} = pkg;
 const given = process.argv.slice(2);
 // +12, +/pattern and -c command run once the first file is open.
 const commands: string[] = [];
@@ -348,7 +348,7 @@ const host: Host = {
 		).unref();
 	},
 	home: homedir(),
-	help: join(import.meta.dirname, "..", "README.md"),
+	help,
 	version,
 	exec(command, input) {
 		const done = spawnSync(

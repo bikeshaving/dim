@@ -13,14 +13,18 @@ listing its references, and renaming it across files](demos/hero.gif)
 
 Dim is in beta. APIs and interfaces are subject to change.
 
-## Running it
-
-Dim runs on [Bun](https://bun.sh):
+## Installing
 
 ```sh
-bun install
-bun src/main.ts [file]
+brew install bikeshaving/tap/dim
+# or
+npm install -g @b9g/dim
 ```
+
+Homebrew installs a single program for macOS and Linux, on Apple silicon,
+Intel, and ARM, that needs nothing else installed. The npm package is
+JavaScript that runs on [Bun](https://bun.sh), so it needs Bun installed;
+without it, `dim` says so.
 
 ## Contents
 
@@ -763,11 +767,19 @@ the buffer alone and says so.
 
 ```sh
 bun install
-bun src/main.ts [file]
-bun test
+bun bin/dim.ts [file]        # run from source
+bun run test
 bun run typecheck
-bun run lint
+bun run lint -- --fix
+bun run build                # the npm package in dist/
+bun run compile              # a dim binary for this machine in build/
+bunx libuild compile --all   # binaries for macOS and Linux, arm64 and x64
+bun run grammars             # build the grammars, and list them for the build
 ```
+
+The build, the binaries, their archives, and the Homebrew formula come from
+[libuild](https://github.com/bikeshaving/libuild). The grammars reach a
+build through `src/grammarfiles.ts`, which `bun scripts/grammars.ts` writes.
 
 To work on Dim in Dim, `bun run dev [file]` starts it so that saving a
 source file loads the new code into the editor that's running. Buffers, undo
@@ -801,6 +813,8 @@ with [tmux](https://github.com/tmux/tmux) and
   [tree-sitter](https://tree-sitter.github.io). It reparses only what
   changed. The grammars are in `grammars/`, built to WebAssembly by `bun run
   grammars` from the sources `grammars/sources.json` names.
+- `bin/dim.ts`: what the `dim` command runs. Its first line names Bun,
+  which is how libuild knows to compile it.
 - `src/plugin.ts`: what a plugin is and what it's given. `src/plugins/` has
   the ones Dim comes with.
 - `src/main.ts`: reads the file, opens the alternate screen, and quits.
@@ -820,6 +834,23 @@ Undo uses Revise's `Edit` and `EditHistory`. Each key that changes the text
 records an `Edit` in `editor.editLog`, and the edits of one vim change (a
 command, or a whole insert) compose into one undo step.
 `replay(editor.initialText, editor.editLog)` rebuilds the text from the log.
+
+### Releasing
+
+1. Set the version in `package.json` and push a matching `v*` tag.
+   `.github/workflows/release.yml` tests, builds the Linux binaries,
+   attests them, and drafts a GitHub release. A tag with a suffix
+   (`v0.1.0-rc.1`) makes a prerelease.
+2. On a Mac at that tag, `bun scripts/macos.ts` builds the macOS binaries,
+   signs them with your Developer ID, has Apple notarize them, and adds
+   them to the draft. It takes a notary profile's name
+   (`bikeshaving-notary` if you leave it out).
+3. Publish the draft. `.github/workflows/publish.yml` checks that all four
+   archives are there, attested or notarized. It stages the JavaScript
+   package on npm (with an `NPM_TOKEN` secret), where it goes live once you
+   run `npm stage approve`, and it updates the Homebrew tap (with a
+   `TAP_TOKEN` secret). A prerelease goes to npm's `next` tag and leaves
+   the tap alone.
 
 ## Not yet
 

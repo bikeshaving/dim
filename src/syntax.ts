@@ -1,10 +1,14 @@
-import {existsSync, readFileSync} from "node:fs";
-import {fileURLToPath} from "node:url";
+import {readFileSync} from "node:fs";
 import {brotliDecompressSync} from "node:zlib";
 
 import {Edit, Language, type Node, Parser, type Tree} from "web-tree-sitter";
+import runtime from "web-tree-sitter/web-tree-sitter.wasm" with {type: "file"};
 
-await Parser.init();
+import {FILES} from "./grammarfiles.ts";
+
+// The parser is handed its own WebAssembly, which a compiled binary holds
+// inside itself.
+await Parser.init({locateFile: () => runtime});
 
 export const GROUPS = [
 	"comment",
@@ -210,8 +214,6 @@ const GRAMMARS: Record<string, string> = {
 	tmux: "tmux",
 };
 
-const GRAMMAR_DIR = fileURLToPath(new URL("../grammars/", import.meta.url));
-
 const languages = new Map<string, Language | undefined>();
 
 function language(grammar: string): Language | undefined {
@@ -220,9 +222,7 @@ function language(grammar: string): Language | undefined {
 		try {
 			found = Language.loadSync(
 				new WebAssembly.Module(
-					brotliDecompressSync(
-						readFileSync(`${GRAMMAR_DIR}${grammar}.wasm.br`),
-					),
+					brotliDecompressSync(readFileSync(FILES[grammar])),
 				),
 			);
 		} catch (_err) {
@@ -254,7 +254,7 @@ export function grammarFor(filetype: string): string | undefined {
 }
 
 export const FILETYPES = Object.keys(GRAMMARS).filter((filetype) =>
-	existsSync(`${GRAMMAR_DIR}${GRAMMARS[filetype]}.wasm.br`));
+	GRAMMARS[filetype] in FILES);
 
 const EXTENSIONS: Record<string, string> = {
 	js: "javascript",

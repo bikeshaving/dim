@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {test} from "node:test";
 
+import {grammarModule, target} from "../scripts/grammars.ts";
 import {detectFiletype, FILETYPES, Syntax} from "../src/syntax.ts";
 
 function groups(filetype: string, lines: string[]): string[] {
@@ -13,6 +15,14 @@ function groups(filetype: string, lines: string[]): string[] {
 			`${span.line}:${lines[span.line].slice(span.from, span.to)}=${span.group}`,
 		);
 }
+
+test("the module naming each grammar's file is up to date with the grammars folder", async () => {
+	assert.equal(
+		readFileSync(target, "utf8"),
+		await grammarModule(),
+		"Run `bun scripts/grammars.ts`",
+	);
+});
 
 test("detects file types", () => {
 	assert.equal(detectFiletype("a.ts", ""), "typescript");

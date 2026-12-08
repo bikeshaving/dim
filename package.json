@@ -1,29 +1,42 @@
 {
-  "name": "dim",
+  "name": "@b9g/dim",
   "version": "0.0.0",
-  "private": true,
   "description": "A vim clone written with TermDOM.",
   "license": "MIT",
   "author": "Brian Kim",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bikeshaving/dim.git"
+  },
+  "homepage": "https://github.com/bikeshaving/dim",
   "type": "module",
+  "private": true,
   "bin": {
-    "dim": "./src/main.ts"
+    "dim": "bin/dim.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "start": "bun src/main.ts",
+    "build": "libuild build",
+    "compile": "libuild compile",
+    "start": "bun bin/dim.ts",
     "dev": "bun --hot --no-clear-screen src/main.ts",
-    "test": "bun test --timeout 120000",
-    "grammars": "bun grammars/build.ts",
+    "test": "libuild test 'tests/*.test.ts' -p bun --timeout 180000 --concurrency 2",
+    "grammars": "bun grammars/build.ts && bun scripts/grammars.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "prepublishOnly": "echo 'ERROR: Cannot publish from root directory. Use libuild to publish or stage the package.' && exit 1"
   },
   "dependencies": {
     "@b9g/revise": "^0.1.7",
-    "@b9g/termdom": "0.2.7",
+    "@b9g/termdom": "^0.2.8",
     "web-tree-sitter": "0.27.2"
   },
   "devDependencies": {
     "@b9g/eslint-config": "^0.1.10",
+    "@b9g/libuild": "^0.2.35",
     "@eslint/js": "^10.0.1",
     "@stylistic/eslint-plugin": "5.10.0",
     "@types/node": "^26",
@@ -36,6 +49,6 @@
     "typescript": "~6.0.3"
   },
   "engines": {
-    "node": ">=24"
+    "bun": ">=1.3.0"
   }
 }

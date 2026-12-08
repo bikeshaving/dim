@@ -9,6 +9,10 @@ export interface Location {
 	col: number;
 }
 
+const OWN_TYPESCRIPT = fileURLToPath(
+	new URL("../node_modules/typescript/lib", import.meta.url),
+);
+
 export interface Diagnostic {
 	line: number;
 	col: number;
@@ -128,15 +132,11 @@ const TYPESCRIPT: Server = {
 		return [["typescript-language-server", "--stdio"]];
 	},
 	markers: ["tsconfig.json", "jsconfig.json", "package.json"],
+	// The TypeScript beside Dim's source stands in where a project has none.
+	// An installed or compiled Dim has none beside it.
 	options: (command) =>
-		command.endsWith("typescript-language-server")
-			? {
-				tsserver: {
-					fallbackPath: fileURLToPath(
-						new URL("../node_modules/typescript/lib", import.meta.url),
-					),
-				},
-			}
+		command.endsWith("typescript-language-server") && existsSync(OWN_TYPESCRIPT)
+			? {tsserver: {fallbackPath: OWN_TYPESCRIPT}}
 			: undefined,
 	languageId(extension) {
 		const react = extension.endsWith("x");

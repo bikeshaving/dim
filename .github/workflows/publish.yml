@@ -1,0 +1,88 @@
+name: Publish
+
+# Publishing a release sends it to npm and the Homebrew tap. Homebrew gets
+# the binaries the release holds, and nothing goes out unless all four
+# archives are there, the Linux ones carry this repository's attestation, and
+# the macOS ones are signed and notarized. npm gets the JavaScript package,
+# which runs on Bun, staged: it goes live when a person runs
+# `npm stage approve`. A prerelease goes to npm's `next` tag and leaves the
+# tap alone.
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  publish:
+    # A Mac, so that codesign can check the macOS binaries.
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Staged publishing needs npm 11.15 or later.
+      - run: npm install -g npm@latest
+      - run: bun install --frozen-lockfile
+      - name: The tag matches the version
+        run: |
+          VERSION="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "${TAG#v}" != "$VERSION" ]; then
+            echo "Tag $TAG does not match package version $VERSION"
+            exit 1
+          fi
+      - name: Fetch the release's archives
+        run: gh release download "$TAG" --repo "$REPO" --pattern '*.tar.gz' --dir build
+      - name: All four archives are there
+        run: |
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            test -f "build/dim-${TAG#v}-$target.tar.gz" || {
+              echo "The release has no archive for $target"
+              exit 1
+            }
+          done
+      - name: Every Linux archive carries this repository's attestation
+        run: |
+          for archive in build/*-linux-*.tar.gz; do
+            gh attestation verify "$archive" --repo "$REPO"
+          done
+      - name: Every macOS binary is signed and notarized
+        run: |
+          # A bare binary has no stapled ticket, so codesign must ask Apple.
+          for archive in build/*-darwin-*.tar.gz; do
+            directory="$(mktemp -d)"
+            tar -xzf "$archive" -C "$directory"
+            codesign --verify --strict --check-notarization --test-requirement="=notarized" "$directory/dim"
+          done
+      - name: Write the formula
+        run: bunx libuild formula
+      - name: Stage on npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bunx libuild stage --provenance
+      - name: Update the Homebrew tap
+        if: ${{ env.TAP_TOKEN != '' && env.PRERELEASE != 'true' }}
+        run: |
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/bikeshaving/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp build/dim.rb tap/Formula/dim.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/dim.rb
+          git commit -m "dim ${TAG#v}"
+          git push
