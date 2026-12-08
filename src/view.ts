@@ -815,12 +815,14 @@ export function mountView(
 			placed.push(target);
 		}
 		if (!covered) {
-			const treeHeight = areaHeight + areaTop;
-			Sidebar.setTreeSize(editor, treeTextWidth, treeHeight - 2);
+			// The tree's rows have the box, the rule under it and the status
+			// line taken out of the pane's height.
+			const treeHeight = areaHeight + areaTop - 3;
+			Sidebar.setTreeSize(editor, treeTextWidth, treeHeight);
 			side.rowElements = rowsOf(
 				treeRows,
 				side.rowElements,
-				split ? treeHeight - 2 : 0,
+				split ? treeHeight : 0,
 			);
 		}
 		pane = panes.get(editor.layout.current) ?? placed[0];
