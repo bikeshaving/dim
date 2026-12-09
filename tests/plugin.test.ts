@@ -748,13 +748,25 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 			.map((fold) => [fold.from, fold.to]);
 
 	// Three lines stay on each side of the change; a fold's first line shows,
-	// and a bar stands for the rest.
+	// and a bar stands for the rest. At the top of the file there's no
+	// change above to keep a line beside, so the bar is all there is.
 	editor.feedKeys(":diff<CR>:diff fold<CR>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	assert.deepEqual(Folding.foldBar(
 		editor,
-		1,
-	), {count: "⋯ 11 lines", scope: ""});
+		0,
+	), {count: "⋯ 12 lines", scope: ""});
+	assert.deepEqual(Folding.foldBar(editor, 18), {
+		count: "⋯ 11 lines",
+		scope: "",
+	});
+	assert.equal(Folding.isFoldMarker(editor.buffer, 0), true);
+	// zK shows the lines over the change and leaves the top shut.
+	editor.feedKeys("gg5zK");
+	assert.deepEqual(closed(), [[0, 6], [18, 29]]);
+	assert.equal(Folding.isFoldMarker(editor.buffer, 0), true);
+	editor.feedKeys(":diff fold<CR>");
+	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	// What was deleted shows in place.
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);

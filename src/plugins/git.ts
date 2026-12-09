@@ -159,7 +159,7 @@ const CONTEXT = 3;
 
 // The stretches between changes, less the lines that stay beside each
 // change. A closed fold still shows its first line, so that's the last one
-// kept under a change.
+// kept under a change; the stretch at the top of the file shows none.
 export function unchanged(hunks: Hunk[], count: number): Folded[] {
 	const folds: Folded[] = [];
 	const fold = (from: number, to: number): void => {

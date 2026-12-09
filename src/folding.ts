@@ -26,7 +26,7 @@ export function rowStart(buffer: Buffer, line: number): number {
 
 export function rowEnd(buffer: Buffer, line: number): number {
 	const fold = buffer.folds.closedAt(line);
-	return !fold || (line === fold.from && !fold.whole) ? line : fold.to;
+	return !fold || (line === fold.from && kept(fold)) ? line : fold.to;
 }
 
 export function isFoldMarker(buffer: Buffer, line: number): boolean {

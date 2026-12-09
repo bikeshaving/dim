@@ -17,8 +17,11 @@ export interface Fold {
 }
 
 // How many of a fold's lines still show above its bar while it's shut.
+// The line kept over a stretch that stays open once opened is the last
+// one beside the change above it, so a stretch at the top of the file,
+// with nothing above it, keeps none.
 export function kept(fold: Fold): number {
-	return fold.whole ? 0 : 1;
+	return fold.whole || (fold.once && fold.from === 0) ? 0 : 1;
 }
 
 export interface LineChange {
