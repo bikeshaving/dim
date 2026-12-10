@@ -692,6 +692,8 @@ export function mountView(
 		id: 0,
 		rows: treeRows,
 		rowElements: [],
+		// No list in the tree links an image: this is never shown.
+		pictures: element("div", "pictures"),
 		rowState: new WeakMap(),
 		screen: [],
 		rowKeys: [],
