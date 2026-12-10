@@ -636,6 +636,41 @@ test("git that answers later holds nothing up, and is asked once at a time", asy
 	assert.equal(Plugging.sign(editor, 0), undefined);
 });
 
+test("a file's text in git, come before git's first status, isn't asked for again at every draw", async () => {
+	let based = 0;
+	const git: Source = {
+		// Asked over and over, it stops answering, so the test ends.
+		base: () =>
+			(++based < 5 ? Promise.resolve("one\n") : new Promise(() => {})),
+		branch: () => new Promise(() => {}),
+		status: () => new Promise(() => {}),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const host: Host = {
+		read: () => "one\ntwo\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		cwd: () => "/p",
+	};
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 23);
+	// Each redraw draws the signs again, as the view does.
+	host.redraw = () => {
+		Plugging.sign(editor, 1);
+	};
+	Plugging.plug(editor, {git: gitPlugin(git)});
+	editor.open("a.ts");
+	Plugging.sign(editor, 1);
+	for (let i = 0; i < 5; i++) {
+		await new Promise((done) => setTimeout(done, 0));
+	}
+	assert.equal(based, 1);
+	assert.equal(Plugging.sign(editor, 1), "add");
+});
+
 test("on a commit's page of a file, % is the file, and :e % opens it where the cursor was", () => {
 	const files: Record<string, string> = {"a.ts": "one\ntwo\nthree\nfour\n"};
 	const answers: Record<string, string> = {

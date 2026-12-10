@@ -228,7 +228,9 @@ export function git(source: Source): Plugin {
 			const data = notes(buffer);
 			const path = buffer.path;
 			const had = data.staged;
-			if (had?.looked !== state.looked || had?.path !== path) {
+			// Before git has first answered, it's looked 0 times: kept as
+			// undefined, every draw would ask again, and every answer draw.
+			if (had?.looked !== (state.looked ?? 0) || had?.path !== path) {
 				const split = (text: string | undefined): string[] | undefined => {
 					const plain = text?.replaceAll("\r\n", "\n");
 					return plain === undefined
