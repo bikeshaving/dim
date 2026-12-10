@@ -1,0 +1,24 @@
+{
+  "cols": 120,
+  "rows": 34,
+  "startup": 10,
+  "files": ["src/main.ts"],
+  "steps": [
+    {"wait": 1.5},
+    {"wait": 0.5, "key": "C-p"},
+    {"type": "form", "each": 0.2, "wait": 0.9},
+    {"wait": 1.2, "key": "Enter"},
+    {"type": "/difficulty", "each": 0.09},
+    {"wait": 0.8, "key": "Enter"},
+    {"type": "K", "wait": 2.8},
+    {"wait": 0.6, "key": "Escape"},
+    {"type": "gd", "each": 0.15, "wait": 2.0},
+    {"type": "gr", "each": 0.15, "wait": 2.5},
+    {"wait": 1.5, "key": "Enter"},
+    {"type": "cr", "each": 0.15, "wait": 0.6},
+    {"wait": 0.3, "key": "C-w"},
+    {"type": "effort", "each": 0.12, "wait": 0.4},
+    {"wait": 2.2, "key": "Enter"},
+    {"wait": 2.5, "key": "C-^"}
+  ]
+}

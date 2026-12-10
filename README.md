@@ -8,6 +8,9 @@ reviews, GitHub pull requests, a terminal, a coding agent, and syntax
 highlighting for some 170 languages. It runs in any terminal, in tmux and
 over SSH.
 
+![Finding a file, reading a function's docs, going to its definition,
+listing its references, and renaming it across files](demos/hero.gif)
+
 Dim is in beta. APIs and interfaces are subject to change.
 
 ## Running it
@@ -772,6 +775,11 @@ history, windows, and programs in the terminal pane carry on; the bottom
 line says `Reloaded`. A field newly added to the editor gets its starting
 value, but a change to how something already built is put together needs a
 restart.
+
+The GIF at the top is a real session, recorded in the small project in
+`demos/trails`: `python3 demos/record.py demos/hero.json` records it again,
+with [tmux](https://github.com/tmux/tmux) and
+[agg](https://github.com/asciinema/agg).
 
 ### Layout
 
