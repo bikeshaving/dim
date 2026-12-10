@@ -8,6 +8,8 @@ reviews, GitHub pull requests, a terminal, a coding agent, and syntax
 highlighting for some 170 languages. It runs in any terminal, in tmux and
 over SSH.
 
+Dim is in beta. APIs and interfaces are subject to change.
+
 ## Running it
 
 Dim runs on [Bun](https://bun.sh):
