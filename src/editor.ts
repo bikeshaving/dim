@@ -57,6 +57,7 @@ import type {ExState} from "./commands.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
+import {imageCells, imageLinks, imageSize} from "./images.ts";
 import * as Insert from "./insert.ts";
 import type {InsertState} from "./insert.ts";
 import {normal as normalKeys} from "./keys.ts";
@@ -97,7 +98,9 @@ import {
 	firstNonBlank,
 	isChar,
 	type LoggedEdit,
+	type Picture,
 	type Pos,
+	type ShownRow,
 	vimToRegExp,
 	wrapText,
 } from "./text.ts";
@@ -218,6 +221,7 @@ export interface Options {
 	wrap: boolean;
 	stickyscroll: boolean;
 	minimap: boolean;
+	images: boolean;
 	hidden: boolean;
 	textwidth: number;
 	timeoutlen: number;
@@ -319,6 +323,7 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	stickyscroll: "stickyscroll",
 	sticky: "stickyscroll",
 	minimap: "minimap",
+	images: "images",
 	hidden: "hidden",
 	hid: "hidden",
 	textwidth: "textwidth",
@@ -469,7 +474,10 @@ export function globRegExp(glob: string): RegExp {
 }
 
 export const MAX_STICKY = 3;
-const NO_ROWS: Row[] = [];
+const NO_ROWS: ShownRow[] = [];
+
+// Each image read, by its whole path: nothing if it can't be shown.
+const PICTURES = new Map<string, Picture | undefined>();
 // Rows as they were last cut to a width.
 const FITTED = new WeakMap<Row[], {key: string; rows: Row[]}>();
 export const NO_MARKS: Array<[string, number, number]> = [];
@@ -477,8 +485,8 @@ const NO_NOTES: Diagnostic[] = [];
 
 // The rows drawn around a buffer's lines, by the line they're beside.
 interface Around {
-	above: Map<number, Row[]>;
-	below: Map<number, Row[]>;
+	above: Map<number, ShownRow[]>;
+	below: Map<number, ShownRow[]>;
 }
 
 const NOTHING_AROUND: Around = {above: new Map(), below: new Map()};
@@ -1083,6 +1091,7 @@ export class Editor {
 			wrap: true,
 			stickyscroll: true,
 			minimap: false,
+			images: true,
 			hidden: true,
 			textwidth: 0,
 			timeoutlen: 1000,
@@ -1526,9 +1535,12 @@ export class Editor {
 		Plugging.tell(this, "saved");
 	}
 
-	// Every row plugins draw around this buffer's lines.
+	// Every row drawn around this buffer's lines: the images Markdown
+	// links, and what plugins draw.
 	around(): Around {
-		if (!this.plugins.plugged.some(({plugged}) => plugged.rows)) {
+		const markdown =
+			this.buffer.filetype === "markdown" && this.host.imageData !== undefined;
+		if (!markdown && !this.plugins.plugged.some(({plugged}) => plugged.rows)) {
 			return NOTHING_AROUND;
 		}
 		const had = Plugging.answered<Around>(this, "rows");
@@ -1542,19 +1554,55 @@ export class Editor {
 			below: new Map<number, Row[]>(),
 		});
 		const add = (
-			side: Map<number, Row[]>,
+			side: Map<number, ShownRow[]>,
 			line: number,
-			rows: Row[] | undefined,
+			rows: ShownRow[] | undefined,
 		): void => {
 			if (rows?.length && line >= 0 && line <= this.buffer.last) {
 				side.set(line, [...(side.get(line) ?? []), ...rows]);
 			}
 		};
+		if (markdown) {
+			for (const [line, text] of this.buffer.lines.entries()) {
+				if (text.includes("![")) {
+					add(all.below, line, this.pictures(text));
+				}
+			}
+		}
 		for (const each of Plugging.gather<Between[]>(this, "rows").flat()) {
 			add(all.above, each.line, each.above);
 			add(all.below, each.line, each.below);
 		}
 		return all;
+	}
+
+	// The images a line of Markdown links that can be read, each a row
+	// to stand for it. A path is read from the file's folder.
+	pictures(line: string): ShownRow[] {
+		const from = this.buffer.path === undefined
+			? this.cwd()
+			: dirname(this.buffer.path);
+		return imageLinks(line).flatMap((link) => {
+			let path = resolve(from, link);
+			try {
+				path = resolve(from, decodeURI(link));
+			} catch (_err) {
+				// A % that starts no escape is a %.
+			}
+			if (!PICTURES.has(path)) {
+				const src = isImagePath(path) ? this.host.imageData?.(path) : undefined;
+				const size =
+					src &&
+					imageSize(
+						Uint8Array.from(atob(src.slice(src.indexOf(",") + 1)), (char) =>
+							char.charCodeAt(0),
+						),
+					);
+				PICTURES.set(path, size && src ? {src, ...size} : undefined);
+			}
+			const image = PICTURES.get(path);
+			return image?.width && image.height ? [{text: "", image}] : [];
+		});
 	}
 
 	// Whether the buffer's lines have nothing drawn between them.
@@ -1565,7 +1613,7 @@ export class Editor {
 
 	// The rows shown above a line. A closed fold keeps only what's above
 	// its first line.
-	rowsAbove(line: number): Row[] {
+	rowsAbove(line: number): ShownRow[] {
 		const {above} = this.around();
 		if (!above.size || line > this.buffer.last) {
 			return NO_ROWS;
@@ -1576,7 +1624,7 @@ export class Editor {
 			: this.fit(above.get(line) ?? NO_ROWS);
 	}
 
-	rowsBelow(line: number): Row[] {
+	rowsBelow(line: number): ShownRow[] {
 		const {below} = this.around();
 		return !below.size ||
 			line > this.buffer.last ||
@@ -1585,19 +1633,37 @@ export class Editor {
 			: this.fit(below.get(line) ?? NO_ROWS);
 	}
 
-	// Rows cut to the window's width as a line's text is, when lines wrap.
-	fit(rows: Row[]): Row[] {
-		if (!rows.length || !this.wraps) {
+	// Rows cut to the window's width as a line's text is, when lines wrap,
+	// and an image made the rows it takes: no more than a third of the
+	// window's height.
+	fit(rows: ShownRow[]): ShownRow[] {
+		const pictures = rows.some((row) => row.image);
+		if (!rows.length || (!this.wraps && !pictures)) {
 			return rows;
 		}
 		const width = Screen.textWidth(this);
-		const {tabstop} = this.options;
-		const key = `${width}\u0000${tabstop}`;
+		const {tabstop, images} = this.options;
+		const tall = Math.max(1, Math.floor(this.window.height / 3));
+		const key = `${width}\u0000${tabstop}\u0000${this.wraps}\u0000${images}\u0000${tall}`;
 		const had = FITTED.get(rows);
 		if (had?.key === key) {
 			return had.rows;
 		}
-		const fitted = rows.flatMap((row) => {
+		const fitted = rows.flatMap((row): ShownRow[] => {
+			const {image} = row;
+			if (image) {
+				if (!images) {
+					return [];
+				}
+				const cells = imageCells(image, width, tall);
+				return Array.from(
+					{length: cells.rows},
+					(_, part) => ({text: "", picture: {src: image.src, part, ...cells}}),
+				);
+			}
+			if (!this.wraps) {
+				return [row];
+			}
 			const starts = wrapText(row.text, width, tabstop);
 			return starts.length < 2
 				? [row]

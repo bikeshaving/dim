@@ -361,6 +361,20 @@ export function wrapText(
 	return starts;
 }
 
+// An image a line of Markdown links, by its data and its size in pixels.
+export interface Picture {
+	src: string;
+	width: number;
+	height: number;
+}
+
+// A row between lines as it's shown. One standing for a whole image is
+// made the rows the image takes, each knowing which of them it is.
+export interface ShownRow extends Row {
+	image?: Picture;
+	picture?: {src: string; part: number; columns: number; rows: number};
+}
+
 export interface ScreenRow {
 	line: number;
 	// The row within the line's rows, counting deleted lines shown above it.
@@ -369,7 +383,7 @@ export interface ScreenRow {
 	to: number;
 	// A row that holds no text of the buffer: a deleted line shown in
 	// place, or one a plugin put there.
-	between?: Row;
+	between?: ShownRow;
 }
 
 export function displayCol(text: string, col: number, tabstop: number): number {

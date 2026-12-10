@@ -112,6 +112,8 @@ const STYLE = `
 	.window { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
 	.edit-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 	.edit-body .rows { min-width: 0; }
+	.pictures { position: absolute; top: 0; left: 0; bottom: 0; overflow: hidden; }
+	.pictures img { position: absolute; object-fit: contain; object-position: left top; }
 	.minimap { flex: none; width: 10ch; }
 	.context {
 		position: absolute; top: 0; left: 0; z-index: 1;
@@ -542,6 +544,8 @@ export function mountView(
 		body: HTMLElement;
 		rows: HTMLElement;
 		rowElements: HTMLElement[];
+		// The images under lines of Markdown, over the rows they take.
+		pictures: HTMLElement;
 		rowState: WeakMap<HTMLElement, {key: string; row: RowText | undefined}>;
 		screen: ScreenRow[];
 		rowKeys: string[];
@@ -592,7 +596,8 @@ export function mountView(
 		const minimap = document.createElement("canvas");
 		minimap.className = "minimap";
 		setStyle(minimap, "display", "none");
-		const body = element("div", "edit-body", rows, minimap, context);
+		const pictures = element("div", "pictures");
+		const body = element("div", "edit-body", rows, pictures, minimap, context);
 		const box = element("div", "window", status, body);
 		const divider = element("div", "divider");
 		windowArea.append(box, divider);
@@ -603,6 +608,7 @@ export function mountView(
 			body,
 			rows,
 			rowElements: [],
+			pictures,
 			rowState: new WeakMap(),
 			screen: [],
 			rowKeys: [],
@@ -799,6 +805,7 @@ export function mountView(
 					: 0;
 			setStyle(target.minimap, "display", mapWidth ? "block" : "none");
 			setStyle(target.context, "right", `${mapWidth}ch`);
+			setStyle(target.pictures, "right", `${mapWidth}ch`);
 			if (!covered) {
 				Windows.withWindow(editor, rect.id, () =>
 					Screen.setSize(
@@ -1026,6 +1033,41 @@ export function mountView(
 	}
 
 	// Draws the buffer in hand on the rows of the pane.
+	// Each image on screen, laid over the rows it takes: from the row its
+	// first shows on, less the rows of it scrolled away above.
+	function renderPictures(screen: ScreenRow[], gutter: number): void {
+		const shown: Array<{
+			src: string;
+			top: number;
+			columns: number;
+			rows: number;
+		}> = [];
+		for (const [index, at] of screen.entries()) {
+			const picture = at.between?.picture;
+			if (picture && (picture.part === 0 || index === 0)) {
+				shown.push({...picture, top: index - picture.part});
+			}
+		}
+		const images = [...pane.pictures.children] as HTMLImageElement[];
+		for (const [i, each] of shown.entries()) {
+			let image = images[i];
+			if (!image) {
+				image = document.createElement("img");
+				pane.pictures.append(image);
+			}
+			if (image.getAttribute("src") !== each.src) {
+				image.setAttribute("src", each.src);
+			}
+			setStyle(image, "top", `${each.top}lh`);
+			setStyle(image, "left", `${gutter}ch`);
+			setStyle(image, "width", `${each.columns}ch`);
+			setStyle(image, "height", `${each.rows}lh`);
+		}
+		for (const extra of images.slice(shown.length)) {
+			extra.remove();
+		}
+	}
+
 	function renderBuffer(): void {
 		const elements = pane.rowElements;
 		const gutter = Screen.gutterWidth(editor);
@@ -1047,6 +1089,7 @@ export function mountView(
 			{out: string; offsets: number[]; columns: number}
 		>();
 		shiftRows(screen);
+		renderPictures(screen, gutter);
 		const width = Screen.textWidth(editor);
 		const {tabstop} = editor.options;
 		const blank = gutter

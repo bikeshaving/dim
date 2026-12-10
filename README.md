@@ -426,6 +426,16 @@ this off.
 the visible part shaded, the cursor line in yellow, and lines with errors in
 red. Click or drag it to move.
 
+## Images in Markdown
+
+In a Markdown file, an image the text links, as `![alt](path)`, is shown
+under the line that links it. The path is read from the file's folder, and
+only files on this machine are shown: PNG, JPEG, GIF and BMP. An image is
+about the size it is, made smaller to fit the window's width and a third of
+its height. The cursor steps over it, and the text stays as it is.
+`:set noimages` hides them. An image is read once, so one changed on disk
+shows as it was until Dim restarts.
+
 ## Key hints
 
 Stop halfway through a command like `g`, `z`, `[`, `]`, or `<C-w>`,
