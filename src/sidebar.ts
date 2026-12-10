@@ -63,6 +63,7 @@ export function openTree(editor: Editor, dir?: string, fresh = false): void {
 	if (!editor.sidebar.tree || fresh) {
 		const base = editor.sidebar.tree?.base;
 		editor.sidebar.tree = new FileTree(root, list);
+		editor.sidebar.tree.home = editor.host.home;
 		if (base) {
 			editor.sidebar.tree.startFind(base.command, base.items, base.options);
 		}

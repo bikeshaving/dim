@@ -208,6 +208,8 @@ function parseField(text: string): {name: string; arg: string} {
 
 export class FileTree {
 	root: string;
+	// The home folder, shown as ~ in the root's row.
+	home?: string;
 	expanded: Set<string>;
 	showHidden: boolean;
 	showFiles: boolean;
@@ -300,12 +302,17 @@ export class FileTree {
 				return {text: "", name: 0, kind: ""};
 			case "up":
 				return {text: ".. (up a dir)", name: 0, kind: "directory"};
-			case "root":
+			case "root": {
+				const {home} = this;
+				const under =
+					home && (this.root === home || this.root.startsWith(`${home}/`));
+				const root = under ? `~${this.root.slice(home.length)}` : this.root;
 				return {
-					text: this.root.endsWith("/") ? this.root : `${this.root}/`,
+					text: root.endsWith("/") ? root : `${root}/`,
 					name: 0,
 					kind: "treeroot",
 				};
+			}
 			case "node": {
 				const {node} = row;
 				const indent = "  ".repeat(node.depth);

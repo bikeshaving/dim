@@ -83,6 +83,21 @@ test("the tree lists folders first and hides dotfiles", () => {
 	]);
 });
 
+test("the root's row shows the home folder as ~", () => {
+	const root = (editor: Editor): string => {
+		const tree = editor.sidebar.tree!;
+		return tree.rowText(tree.rows[tree.rootIndex()]).text;
+	};
+	const editor = new Editor({...host(), home: "/p"});
+	editor.feedKeys(":tree<CR>");
+	assert.equal(root(editor), "~/");
+	editor.feedKeys(":tree src<CR>");
+	assert.equal(root(editor), "~/src/");
+	const elsewhere = new Editor({...host(), home: "/pp"});
+	elsewhere.feedKeys(":tree<CR>");
+	assert.equal(root(elsewhere), "/p/");
+});
+
 test("o opens folders and files", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>");
