@@ -46,7 +46,7 @@ jobs:
       - name: Install it with npm and run it on Node
         run: |
           (cd dist && npm pack --silent)
-          npm install -g dist/b9g-dim-*.tgz
+          npm install -g ./dist/b9g-dim-*.tgz
           rm "$(command -v bun)"
           dim --version
           # The terminal pane's node-pty, as npm installed it with Dim.
