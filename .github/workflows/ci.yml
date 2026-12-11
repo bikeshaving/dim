@@ -21,10 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
-      - run: bun test --timeout 120000 ./tests
+      - run: bun run test
       # What npm gets, and a binary of it for this machine.
       - run: bun run build
       - run: bunx libuild compile
