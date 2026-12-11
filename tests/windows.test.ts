@@ -237,6 +237,35 @@ test("yanks also go to the system clipboard, deletes don't, and :set clipboard= 
 	assert.deepEqual(copied.at(-1), "two\n");
 });
 
+test("the first delete is put back by p, not what was copied before it", () => {
+	let system = "copied before";
+	let read = 0;
+	const dim = new Editor({
+		read: () => "one\ntwo\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		copy: (text) => {
+			system = text;
+		},
+		clipboard: () => {
+			read++;
+			return system;
+		},
+	});
+	dim.feedKeys(":e a.txt<CR>ddp");
+	assert.deepEqual(dim.buffer.lines.slice(0, 2), ["two", "one"]);
+	// Copied after it, it's the text p puts.
+	system = "after";
+	dim.feedKeys("p");
+	assert.equal(dim.buffer.lines[1], "oafterne");
+	// The clipboard is read once for the first delete, and not again for
+	// the next.
+	const before = read;
+	dim.feedKeys("x");
+	assert.equal(read, before);
+});
+
 test("p puts what another program copied, until dim yanks or deletes something itself", () => {
 	let system = "outside";
 	const dim = new Editor({

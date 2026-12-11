@@ -2365,6 +2365,16 @@ export class Editor {
 				this.copy(register);
 			}
 		}
+		// What the clipboard held when Dim first deleted something was
+		// copied before that, and isn't to be put in place of it.
+		if (
+			kind === "delete" &&
+			(!name || name === '"') &&
+			this.clipboard.text &&
+			this.clipboard.copied === undefined
+		) {
+			this.clipboard.copied = this.host.clipboard?.() ?? "";
+		}
 		this.registers.set('"', register);
 		if (!name || name === '"') {
 			if (kind === "yank") {
