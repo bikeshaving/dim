@@ -21,9 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
+      # Not 24: its V8 crashes optimizing a few grammars, which bin/dim.ts
+      # works around and the test runner can't.
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
