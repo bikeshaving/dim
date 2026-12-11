@@ -172,7 +172,7 @@ function check(editor: Editor): void {
 			editor,
 			Folding.rowStart(editor.buffer, editor.window.top - 1),
 		);
-		const part = Screen.partOf(editor, cursor, editor.window.cursor.col);
+		const part = Screen.partAt(editor, cursor, editor.window.cursor.col);
 		const fits =
 			row - part + above + Screen.lineHeight(editor, cursor) - 1 <= height - 1;
 		assert.ok(

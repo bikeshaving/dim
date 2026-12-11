@@ -297,7 +297,7 @@ export function lineHeight(editor: Editor, line: number): number {
 			editor.rowsBelow(line).length;
 }
 
-export function partOf(editor: Editor, line: number, col: number): number {
+export function partAt(editor: Editor, line: number, col: number): number {
 	const starts = wrapStarts(editor, line);
 	let part = 0;
 	while (part + 1 < starts.length && starts[part + 1] <= col) {
@@ -308,7 +308,7 @@ export function partOf(editor: Editor, line: number, col: number): number {
 
 // The row of a column within its line's rows, deleted lines included.
 export function rowIn(editor: Editor, line: number, col: number): number {
-	return editor.rowsAbove(line).length + partOf(editor, line, col);
+	return editor.rowsAbove(line).length + partAt(editor, line, col);
 }
 
 export function rowsBetween(editor: Editor, from: number, to: number): number {
@@ -479,7 +479,7 @@ export function screenStep(
 ): Pos | null {
 	const {tabstop} = editor.options;
 	let line = p.line;
-	let part = partOf(editor, line, p.col);
+	let part = partAt(editor, line, p.col);
 	const here = editor.buffer.lines[line];
 	const goal = editor.screen.goal;
 	const offset = goal && goal.line === p.line && goal.col === p.col

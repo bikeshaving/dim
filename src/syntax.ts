@@ -897,7 +897,7 @@ interface Seen {
 // The group a node shows in, undefined for none of its own, null for a
 // place inside a string where code begins again, and false for a node
 // that shows as nothing, whatever is inside it.
-function groupOf({type, named, field, parent, leaf}: Seen): Group |
+function nodeGroup({type, named, field, parent, leaf}: Seen): Group |
 	null |
 	undefined |
 	false {
@@ -1532,7 +1532,7 @@ export class Syntax {
 					const field = cursor.currentFieldName;
 					const inside =
 						!WHOLE.has(type) && cursor.gotoFirstChildForIndex(first);
-					let group = groupOf({type, named, field, parent, leaf: !inside});
+					let group = nodeGroup({type, named, field, parent, leaf: !inside});
 					// A node with a name that is the word it holds is a keyword,
 					// where a grammar gives its keywords nodes of their own.
 					if (

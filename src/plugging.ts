@@ -31,7 +31,7 @@ import type {
 } from "./plugin.ts";
 import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
-import {movedOffset, offsetOf, posAt} from "./text.ts";
+import {movedOffset, offsetAt, posAt} from "./text.ts";
 import * as Windows from "./windows.ts";
 
 export interface PluginState {
@@ -415,7 +415,7 @@ export function pluginBuffer(
 					editor.buffer.lines,
 					movedOffset(
 						edit,
-						offsetOf(before, {
+						offsetAt(before, {
 							line: Math.max(0, Math.min(before.length - 1, line)),
 							col: 0,
 						}),

@@ -49,7 +49,7 @@ export function posAt(lines: string[], offset: number): Pos {
 	return {line, col: Math.min(offset, lines[line].length)};
 }
 
-export function offsetOf(lines: string[], pos: Pos): number {
+export function offsetAt(lines: string[], pos: Pos): number {
 	let offset = 0;
 	for (let i = 0; i < pos.line && i < lines.length; i++) {
 		offset += lines[i].length + 1;
@@ -102,7 +102,7 @@ export function lineEdit(
 		? undefined
 		: Math.max(
 			0,
-			Math.min(beforeWindow.length, offsetOf(before, hint) - start),
+			Math.min(beforeWindow.length, offsetAt(before, hint) - start),
 		);
 	const parts = Edit.diff(beforeWindow, afterWindow, startHint).parts;
 	const shifted = parts

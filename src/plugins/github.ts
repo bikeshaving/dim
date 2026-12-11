@@ -78,7 +78,7 @@ function wrap(text: string): string[] {
 
 // A thread as rows: a bar down the side, and each comment under the name
 // of whoever made it.
-function rowsOf({comments, resolved, outdated}: Thread): Row[] {
+function threadRows({comments, resolved, outdated}: Thread): Row[] {
 	const rows: Row[] = [];
 	for (const [index, {author, body}] of comments.entries()) {
 		const said = index
@@ -318,7 +318,7 @@ export default (dim: Dim): Plugged => {
 			const held = buffer.data.held as Held[] | undefined;
 			return held?.map(({anchor, thread}) => ({
 				line: anchor.line,
-				below: rowsOf(thread),
+				below: threadRows(thread),
 			}));
 		},
 

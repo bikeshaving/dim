@@ -706,7 +706,7 @@ export function git(source: Source): Plugin {
 			return (found.folds ??= unchanged(found.hunks, buffer.lines.length));
 		};
 
-		const startOf = (hunk: Hunk): number =>
+		const hunkStart = (hunk: Hunk): number =>
 			(hunk.newCount === 0 ? Math.max(0, hunk.newStart - 1) : hunk.newStart);
 
 		const step = (
@@ -716,7 +716,7 @@ export function git(source: Source): Plugin {
 			count: number,
 		): Where | undefined => {
 			const found = diff(buffer);
-			const starts = found.hunks.map(startOf);
+			const starts = found.hunks.map(hunkStart);
 			if (!starts.length) {
 				dim.say(
 					found.base
@@ -750,7 +750,7 @@ export function git(source: Source): Plugin {
 			const {line} = dim.cursor();
 			const hunk = found.hunks.find((each) =>
 				(each.newCount === 0
-					? line === startOf(each)
+					? line === hunkStart(each)
 					: each.newStart <= line && line < each.newStart + each.newCount));
 			if (!hunk) {
 				dim.say("No change on this line");

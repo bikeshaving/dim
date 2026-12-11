@@ -15,7 +15,7 @@ import {
 	lineEdit,
 	type LoggedEdit,
 	movedOffset,
-	offsetOf,
+	offsetAt,
 	type Pos,
 	posAt,
 } from "./text.ts";
@@ -322,7 +322,7 @@ export class Buffer {
 	}
 
 	// Where an edit's first change is, in the text as it now stands.
-	startOf(edit: Edit): Pos | undefined {
+	editStart(edit: Edit): Pos | undefined {
 		const first = edit
 			.operations()
 			.find((operation) => operation.type !== "retain");
@@ -367,7 +367,7 @@ export class Buffer {
 			if (mark.line < before.length) {
 				this.marks.set(
 					name,
-					posAt(this.lines, movedOffset(edit, offsetOf(before, mark))),
+					posAt(this.lines, movedOffset(edit, offsetAt(before, mark))),
 				);
 			}
 		}
@@ -377,7 +377,7 @@ export class Buffer {
 				if (anchor && anchor.line < before.length) {
 					anchor.line = posAt(
 						this.lines,
-						movedOffset(edit, offsetOf(before, {line: anchor.line, col: 0})),
+						movedOffset(edit, offsetAt(before, {line: anchor.line, col: 0})),
 					).line;
 				}
 				return anchor !== undefined;

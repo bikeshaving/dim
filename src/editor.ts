@@ -2292,7 +2292,7 @@ export class Editor {
 	// The buffer in hand has had an edit: the cursor goes to it.
 	applied(edit: Edit): void {
 		this.told();
-		this.window.cursor = this.buffer.startOf(edit) ?? this.window.cursor;
+		this.window.cursor = this.buffer.editStart(edit) ?? this.window.cursor;
 		Plugging.tell(this, "changed", edit);
 	}
 

@@ -520,7 +520,7 @@ export function mountView(
 	let pickerFirst = 0;
 	let leftKey: string | undefined;
 
-	function rowsOf(
+	function fillRows(
 		container: HTMLElement,
 		rows: HTMLElement[],
 		count: number,
@@ -701,7 +701,7 @@ export function mountView(
 	panes.set(pane.id, pane);
 
 	function dropPane(gone: Pane): void {
-		rowsOf(gone.rows, gone.rowElements, 0);
+		fillRows(gone.rows, gone.rowElements, 0);
 		for (const old of [...gone.context.children] as HTMLElement[]) {
 			setMarks(old, undefined, []);
 		}
@@ -815,7 +815,7 @@ export function mountView(
 						Math.max(1, rect.width - mapWidth),
 						target.height,
 					));
-				target.rowElements = rowsOf(
+				target.rowElements = fillRows(
 					target.rows,
 					target.rowElements,
 					target.height,
@@ -828,7 +828,7 @@ export function mountView(
 			// line taken out of the pane's height.
 			const treeHeight = areaHeight + areaTop - 3;
 			Sidebar.setTreeSize(editor, treeTextWidth, treeHeight);
-			side.rowElements = rowsOf(
+			side.rowElements = fillRows(
 				treeRows,
 				side.rowElements,
 				split ? treeHeight : 0,
@@ -1292,7 +1292,7 @@ export function mountView(
 			}
 		});
 
-		const offsetOf = (segment: Segment, col: number): number => {
+		const offsetAt = (segment: Segment, col: number): number => {
 			const local = col - segment.from;
 			const {row} = segment;
 			return local < 0
@@ -1316,8 +1316,8 @@ export function mountView(
 				}
 				list.push([
 					name,
-					offsetOf(segment, start),
-					Math.min(segment.row.text.data.length, offsetOf(segment, end)),
+					offsetAt(segment, start),
+					Math.min(segment.row.text.data.length, offsetAt(segment, end)),
 				]);
 			}
 		};
@@ -1492,10 +1492,10 @@ export function mountView(
 			if (segment) {
 				const source = editor.buffer.lines[editor.window.cursor.line];
 				const length = segment.row.text.data.length;
-				let offset = offsetOf(segment, col);
+				let offset = offsetAt(segment, col);
 				const insert = editor.mode === "insert" || editor.mode === "replace";
 				if (!insert && source[col] === "\t") {
-					offset = Math.min(length - 1, offsetOf(segment, col + 1) - 1);
+					offset = Math.min(length - 1, offsetAt(segment, col + 1) - 1);
 				}
 				caret = {
 					node: segment.row.text,
