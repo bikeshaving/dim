@@ -1,6 +1,6 @@
 {
   "name": "@b9g/dim",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "description": "A batteries-included vim clone written with TermDOM.",
   "keywords": [
     "vim",
