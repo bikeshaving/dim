@@ -1,7 +1,9 @@
 name: Release
 
-# Pushing a v* tag tests, builds the Linux binaries, attests which commit and
-# workflow made them, and stops at a draft release. The macOS binaries are
+# Pushing a v* tag tests, builds the Linux binaries and their .debs, attests
+# which commit and workflow made them, and stops at a draft release. The apt
+# repository takes the .debs from a published release, and trusts only the
+# attestation this workflow gives them on a tag. The macOS binaries are
 # signed and notarized on a Mac, since that needs the keychain:
 # `bun scripts/macos.ts` adds them to the draft. Publishing the draft is a
 # person's decision, and publish.yml takes it from there.
@@ -40,13 +42,18 @@ jobs:
           bunx libuild compile linux-arm64 linux-x64
           build/linux-x64/dim --version
           bunx libuild archive
+          scripts/deb.sh
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: build/*.tar.gz
+          subject-path: |
+            build/*.tar.gz
+            build/*.deb
       - uses: actions/upload-artifact@v5
         with:
           name: linux
-          path: build/*.tar.gz
+          path: |
+            build/*.tar.gz
+            build/*.deb
 
   draft:
     needs: build
@@ -67,4 +74,4 @@ jobs:
           # A tag with a suffix is a prerelease: v0.1.0-rc.1, not v0.1.0.
           case "$TAG" in *-*) PRERELEASE=--prerelease ;; *) PRERELEASE= ;; esac
           gh release create "$TAG" --repo "$REPO" --draft $PRERELEASE \
-            --verify-tag --generate-notes build/*.tar.gz
+            --verify-tag --generate-notes build/*.tar.gz build/*.deb

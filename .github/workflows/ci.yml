@@ -29,3 +29,19 @@ jobs:
       - run: bun run build
       - run: bunx libuild compile
       - run: build/*/dim --version
+  # The .debs the apt repository gets, installed the way a person does, on
+  # the oldest releases worth supporting.
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bunx libuild compile linux-arm64 linux-x64
+      - run: scripts/deb.sh
+      - name: Install it on Debian 12 and Ubuntu 22.04
+        run: |
+          for image in debian:12 ubuntu:22.04; do
+            docker run --rm -v "$PWD/build:/build" "$image" sh -c \
+              'apt-get update -qq && apt-get install -y -qq /build/dim_*_amd64.deb >/dev/null && dim --version'
+          done
