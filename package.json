@@ -47,7 +47,7 @@
   },
   "devDependencies": {
     "@b9g/eslint-config": "^0.1.10",
-    "@b9g/libuild": "^0.2.35",
+    "@b9g/libuild": "^0.2.37",
     "@eslint/js": "^10.0.1",
     "@stylistic/eslint-plugin": "5.10.0",
     "@types/node": "^26",
