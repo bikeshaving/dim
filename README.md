@@ -26,6 +26,14 @@ Intel, and ARM, that needs nothing else installed. The npm package is
 JavaScript that runs on [Bun](https://bun.sh), so it needs Bun installed;
 without it, `dim` says so.
 
+On Debian and Ubuntu, the same program comes from the
+[Bike Shaving apt repository](https://apt.bikeshaving.org), signed, and
+`apt upgrade` keeps it current. Add the repository as that page says, then:
+
+```sh
+sudo apt install dim
+```
+
 ## Contents
 
 - [Vim, as you know it](#vim-as-you-know-it)
@@ -838,8 +846,9 @@ command, or a whole insert) compose into one undo step.
 ### Releasing
 
 1. Set the version in `package.json` and push a matching `v*` tag.
-   `.github/workflows/release.yml` tests, builds the Linux binaries,
-   attests them, and drafts a GitHub release. A tag with a suffix
+   `.github/workflows/release.yml` tests, builds the Linux binaries and
+   their .debs (`scripts/deb.sh`), attests them, and drafts a GitHub
+   release. A tag with a suffix
    (`v0.1.0-rc.1`) makes a prerelease.
 2. On a Mac at that tag, `bun scripts/macos.ts` builds the macOS binaries,
    signs them with your Developer ID, has Apple notarize them, and adds
@@ -851,6 +860,10 @@ command, or a whole insert) compose into one undo step.
    run `npm stage approve`, and it updates the Homebrew tap (with a
    `TAP_TOKEN` secret). A prerelease goes to npm's `next` tag and leaves
    the tap alone.
+4. For a release, not a prerelease, rebuild the apt repository from
+   [bikeshaving.org](https://github.com/bikeshaving/bikeshaving.org):
+   `apt/build.sh`, which checks each .deb's attestation and asks for the
+   signing key's passphrase, then `cd apt && npx wrangler deploy`.
 
 ## Not yet
 
