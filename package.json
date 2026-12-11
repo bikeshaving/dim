@@ -1,6 +1,6 @@
 {
   "name": "@b9g/dim",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.1",
   "description": "A vim clone written with TermDOM.",
   "license": "MIT",
   "author": "Brian Kim",
@@ -10,7 +10,6 @@
   },
   "homepage": "https://github.com/bikeshaving/dim",
   "type": "module",
-  "private": true,
   "bin": {
     "dim": "bin/dim.ts"
   },
