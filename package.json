@@ -1,7 +1,19 @@
 {
   "name": "@b9g/dim",
   "version": "0.1.0-rc.1",
-  "description": "A vim clone written with TermDOM.",
+  "description": "A batteries-included vim clone written with TermDOM.",
+  "keywords": [
+    "vim",
+    "editor",
+    "text-editor",
+    "terminal",
+    "tui",
+    "termdom",
+    "tree-sitter",
+    "lsp",
+    "bun",
+    "typescript"
+  ],
   "license": "MIT",
   "author": "Brian Kim",
   "repository": {
