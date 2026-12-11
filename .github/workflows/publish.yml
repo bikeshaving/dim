@@ -70,9 +70,8 @@ jobs:
           done
       - name: Write the formula
         run: bunx libuild formula
+      # npm trusts this workflow to stage the package: no token.
       - name: Stage on npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: bunx libuild stage --provenance
       - name: Update the Homebrew tap
         if: ${{ env.TAP_TOKEN != '' && env.PRERELEASE != 'true' }}

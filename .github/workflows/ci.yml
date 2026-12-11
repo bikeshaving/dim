@@ -29,6 +29,29 @@ jobs:
       - run: bun run build
       - run: bunx libuild compile
       - run: build/*/dim --version
+  # What npm gets, on the oldest Node it supports and with no Bun on the
+  # PATH, as someone without Bun installs it: the tests, then the package
+  # installed globally, terminal and all.
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bunx libuild test 'tests/*.test.ts' -p node --timeout 180000 --concurrency 2
+      - run: bun run build
+      - name: Install it with npm and run it on Node
+        run: |
+          (cd dist && npm pack --silent)
+          npm install -g dist/b9g-dim-*.tgz
+          rm "$(command -v bun)"
+          dim --version
+          # The terminal pane's node-pty, as npm installed it with Dim.
+          cd "$(npm root -g)/@b9g/dim"
+          node -e 'require("node-pty").spawn("/bin/echo", ["pty works"]).onData((data) => process.stdout.write(data))' | grep "pty works"
   # The .debs the apt repository gets, installed the way a person does, on
   # the oldest releases worth supporting.
   deb:

@@ -23,8 +23,8 @@ npm install -g @b9g/dim
 
 Homebrew installs a single program for macOS and Linux, on Apple silicon,
 Intel, and ARM, that needs nothing else installed. The npm package is
-JavaScript that runs on [Bun](https://bun.sh), so it needs Bun installed;
-without it, `dim` says so.
+JavaScript: it runs on [Bun](https://bun.sh) when Bun is installed, and on
+Node.js 22 or later otherwise.
 
 On Debian and Ubuntu, the same program comes from the
 [Bike Shaving apt repository](https://apt.bikeshaving.org), signed, and
@@ -856,9 +856,9 @@ command, or a whole insert) compose into one undo step.
    (`bikeshaving-notary` if you leave it out).
 3. Publish the draft. `.github/workflows/publish.yml` checks that all four
    archives are there, attested or notarized. It stages the JavaScript
-   package on npm (with an `NPM_TOKEN` secret), where it goes live once you
-   run `npm stage approve`, and it updates the Homebrew tap (with a
-   `TAP_TOKEN` secret). A prerelease goes to npm's `next` tag and leaves
+   package on npm, as npm's trusted publisher for this workflow, where it
+   goes live once you run `npm stage approve`, and it updates the Homebrew
+   tap with the `TAP_TOKEN` organization secret. A prerelease goes to npm's `next` tag and leaves
    the tap alone.
 4. For a release, not a prerelease, rebuild the apt repository from
    [bikeshaving.org](https://github.com/bikeshaving/bikeshaving.org):
