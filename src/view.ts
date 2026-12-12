@@ -60,11 +60,6 @@ const STYLE = `
 	.status .ruler { width: 18ch; display: flex; }
 	.cmd { display: flex; white-space: pre; height: 1lh; overflow: hidden; }
 	.cmd .left { flex: 1; overflow: hidden; }
-	/* What's typed on the command line, and a question asked there, wrap
-	   onto as many rows as they need, which the panes above give up while
-	   they're there, as in vim. */
-	.cmd.tall { height: auto; white-space: pre-wrap; word-break: break-all; }
-	.cmd.tall .showcmd { display: none; }
 	.cmd .showcmd { width: 11ch; overflow: hidden; }
 	.cmd .ruler { width: 18ch; display: flex; }
 	.ruler .position { flex: 1; }
@@ -721,9 +716,59 @@ export function mountView(
 		return [...panes.values()].find((candidate) => candidate.box === box);
 	}
 
+	// What's typed on the command line, a question asked over it, or a
+	// choice, cut into rows the screen's width as vim wraps them, with
+	// where the cursor falls among them. The panes above give up the rows
+	// while it's there, and keep their cursors in view.
+	function bottomText(
+		width: number,
+	): {text: string; at: number; rows: number} | undefined {
+		const {choice, asked} = editor.command;
+		let text: string;
+		let at = -1;
+		if (editor.mode === "cmdline") {
+			const {type, text: value, cursor} = editor.command.line;
+			const head = type === "@" ? `${asked?.lines.join("\n") ?? ""}\n` : type;
+			text = `${head}${value} `;
+			at = head.length + cursor;
+		} else if (choice) {
+			text = choice.lines.join("\n");
+		} else {
+			return undefined;
+		}
+		let out = "";
+		let col = 0;
+		let rows = 1;
+		let found = -1;
+		for (let index = 0; index < text.length; index++) {
+			const char = text[index];
+			if (char === "\n") {
+				out += char;
+				col = 0;
+				rows++;
+				continue;
+			}
+			if (col === width) {
+				out += "\n";
+				col = 0;
+				rows++;
+			}
+			if (index === at) {
+				found = out.length;
+			}
+			out += char;
+			col++;
+		}
+		return {text: out, at: found, rows};
+	}
+
 	function layout(): Pane[] {
 		const width = Math.max(1, Math.floor(window.innerWidth));
 		const height = Math.max(3, Math.floor(window.innerHeight));
+		const bottom = bottomText(width);
+		// The panes keep at least a row each, whatever is asked below them.
+		const cmdRows = Math.min(bottom?.rows ?? 1, Math.max(1, height - 4));
+		setStyle(cmd, "height", `${cmdRows}lh`);
 		const tree = editor.sidebar.open ? editor.sidebar.tree : undefined;
 		const {picker} = editor.ui;
 		const covered =
@@ -745,7 +790,7 @@ export function mountView(
 		setStyle(termPane, "height", `${termHeight}lh`);
 		areaTop = editor.tabCount > 1 ? 1 : 0;
 		setStyle(tabLine, "display", areaTop ? "flex" : "none");
-		areaHeight = Math.max(1, height - 1 - termHeight - areaTop);
+		areaHeight = Math.max(1, height - cmdRows - termHeight - areaTop);
 		const zoomed = !picker && tree?.zoomed === true;
 		const wanted = picker
 			? Math.max(sidebarWidth, Math.min(PICKER_WIDTH, Math.floor(width * 0.45)))
@@ -1777,25 +1822,19 @@ export function mountView(
 	}
 
 	function renderCmd(): void {
-		const {choice, asked} = editor.command;
-		setClass(cmd, editor.mode === "cmdline" || choice ? "cmd tall" : "cmd");
-		if (editor.mode === "cmdline") {
-			const {type, text: value, cursor} = editor.command.line;
-			const head = type === "@" ? `${asked?.lines.join("\n") ?? ""}\n` : type;
-			const line = `${head}${value} `;
-			if (leftKey !== `:${line}` || !(left.firstChild instanceof window.Text)) {
-				left.replaceChildren(document.createTextNode(line));
-				leftKey = `:${line}`;
+		const bottom = bottomText(Math.max(1, Math.floor(window.innerWidth)));
+		// The keys being typed aren't shown beside what's asked.
+		setStyle(showcmd, "display", bottom ? "none" : "block");
+		if (bottom) {
+			if (
+				leftKey !== `:${bottom.text}` ||
+				!(left.firstChild instanceof window.Text)
+			) {
+				left.replaceChildren(document.createTextNode(bottom.text));
+				leftKey = `:${bottom.text}`;
 			}
-			caret = {node: left.firstChild!, offset: head.length + cursor};
-			setText(showcmd, "");
-			return;
-		}
-		if (choice) {
-			const line = choice.lines.join("\n");
-			if (leftKey !== `?${line}`) {
-				left.replaceChildren(document.createTextNode(line));
-				leftKey = `?${line}`;
+			if (bottom.at >= 0) {
+				caret = {node: left.firstChild!, offset: bottom.at};
 			}
 			setText(showcmd, "");
 			return;
