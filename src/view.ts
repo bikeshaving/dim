@@ -112,7 +112,7 @@ const STYLE = `
 	.window { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
 	.edit-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 	.edit-body .rows { min-width: 0; }
-	.pictures { position: absolute; top: 0; left: 0; bottom: 0; overflow: hidden; }
+	.pictures { position: absolute; top: 0; left: 0; bottom: 0; overflow: hidden; pointer-events: none; }
 	.pictures img { position: absolute; object-fit: contain; object-position: left top; }
 	.minimap { flex: none; width: 10ch; }
 	.context {
