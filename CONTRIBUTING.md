@@ -47,6 +47,9 @@ records it again, with [tmux](https://github.com/tmux/tmux) and
 - `src/view.ts`: draws the editor into a TermDOM document and turns key
   events into vim names. The terminal's own cursor marks the cursor, as a
   block, bar, or underscore by mode.
+  `tests/view.test.ts` mounts it on a terminal that's only a size, sends
+  it key and mouse events, and reads the screen back as text: what the
+  mouse does, and where things are drawn, is tested there.
 - `src/tree.ts`: the file tree, also without a terminal.
 - `src/diff.ts`: the line diff behind the change marks.
 - `src/git.ts`: runs git: staged text, status, staging, blame, and search.
