@@ -501,6 +501,11 @@ test("the tree's rows are a buffer: counts, motions, search and scrolling are th
 	assert.equal(Sidebar.treeView(editor).top, tree.rows.length - 3);
 	editor.feedKeys("gg");
 	assert.equal(Sidebar.treeView(editor).top, 0);
+	// A scroll moves the cursor with the view; the next key moves it freely.
+	Sidebar.scrollTree(editor, 1);
+	editor.feedKeys("G");
+	assert.equal(tree.cursor, tree.rows.length - 1);
+	editor.feedKeys("gg");
 	// Nothing typed there changes the rows, and the file in hand is as it was.
 	const before = tree.rows.length;
 	editor.feedKeys("ddvjdyyZZ<Esc>");

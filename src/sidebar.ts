@@ -283,6 +283,9 @@ export function takeTreeError(editor: Editor): void {
 
 export function treeKey(editor: Editor, key: string): void {
 	const tree = editor.sidebar.tree!;
+	// As a key does in any window: after it the view follows the cursor
+	// again, where a scroll had the cursor follow the view.
+	treePane(editor).scrolled = false;
 	const waiting = editor.keys.pending.length > 0;
 	// A key that goes to another pane ends a selection first.
 	if (!waiting && key === "<C-w>") {
