@@ -15,6 +15,7 @@ const ROWS = 24;
 
 const FILES: Record<string, string> = {
 	"/p/README.md": "# Hi\n",
+	"/p/long.txt": `${"word ".repeat(40)}\nshort\n`,
 	"/p/notes.txt":
 		Array.from({length: 60}, (_, index) => `line ${index + 1} of the notes`)
 			.join("\n") + "\n",
@@ -26,7 +27,7 @@ const FILES: Record<string, string> = {
 	),
 };
 
-function host(): Host {
+function host(ops: string[]): Host {
 	const files = new Map(Object.entries(FILES));
 	const dirs = new Set<string>(["/", "/p", "/p/src"]);
 	const full = (path: string): string =>
@@ -39,6 +40,25 @@ function host(): Host {
 		exists: (path) => files.has(full(path)),
 		quit: () => {},
 		cwd: () => "/p",
+		disk: {
+			mkdir(path) {
+				ops.push(`mkdir ${path}`);
+				dirs.add(full(path));
+			},
+			rename(from, to) {
+				ops.push(`rename ${from} ${to}`);
+				const text = files.get(full(from));
+				files.delete(full(from));
+				if (text !== undefined && !to.startsWith("/trash")) {
+					files.set(full(to), text);
+				}
+			},
+			copy(from, to) {
+				ops.push(`copy ${from} ${to}`);
+				files.set(full(to), files.get(full(from)) ?? "");
+			},
+			trash: "/trash",
+		},
 		listFiles: () => [...files.keys()].map((path) => path.slice(3)),
 		isDirectory: (path) => dirs.has(full(path).replace(/\/$/, "")),
 		list(path) {
@@ -63,8 +83,14 @@ function host(): Host {
 
 interface Mounted {
 	editor: Editor;
+	// What was done to the files on disk.
+	ops: string[];
 	// The rows of the screen, as text.
 	screen(): string[];
+	// The rows with their colours and styles, as a terminal is sent them.
+	styled(): string[];
+	// Where the terminal's own cursor is.
+	caret(): {x: number; y: number};
 	// The first row of the screen with the text, and where in it.
 	find(text: string): {x: number; y: number};
 	// A key by its name in a keydown: "j", "Enter", "Escape".
@@ -76,11 +102,15 @@ interface Mounted {
 	wheel(x: number, y: number, lines: number): void;
 }
 
-function mount(file = "notes.txt"): Mounted {
+function mount(
+	file: string | null = "notes.txt",
+	cols = COLS,
+	rows = ROWS,
+): Mounted {
 	const term = new TermDOM({
 		transport: {
-			cols: COLS,
-			rows: ROWS,
+			cols,
+			rows,
 			readable: new ReadableStream<string>(),
 			writable: new WritableStream<string>(),
 			resizes: new ReadableStream(),
@@ -92,8 +122,11 @@ function mount(file = "notes.txt"): Mounted {
 			ConstructorParameters<typeof TermDOM>[0]
 		>["transport"],
 	});
-	const editor = new Editor(host());
-	editor.open(file);
+	const ops: string[] = [];
+	const editor = new Editor(host(ops));
+	if (file !== null) {
+		editor.open(file);
+	}
 	mountView(term, editor);
 	const {document, window} = term;
 	const mouse = (
@@ -117,7 +150,17 @@ function mount(file = "notes.txt"): Mounted {
 		term.renderANSI().replace(/\x1b\[[0-9;:]*m/g, "").split("\n");
 	return {
 		editor,
+		ops,
 		screen,
+		styled: () => term.renderANSI().split("\n"),
+		caret() {
+			const selection = document.getSelection()!;
+			const range = document.createRange();
+			range.setStart(selection.focusNode!, selection.focusOffset);
+			range.collapse(true);
+			const {left, top} = range.getBoundingClientRect();
+			return {x: Math.floor(left), y: Math.floor(top)};
+		},
 		find(text) {
 			const rows = screen();
 			const y = rows.findIndex((row) => row.includes(text));
@@ -286,4 +329,423 @@ test("dragging the tree's edge makes it wider", () => {
 	const edge = view.screen()[3].indexOf("│");
 	view.drag([edge, 5], [edge + 8, 5]);
 	assert.equal(view.screen()[3].indexOf("│"), edge + 8);
+});
+
+test("the terminal's cursor is on the editor's, in a file, the tree and a command", () => {
+	const view = withTree("README.md");
+	const row = view.find("notes.txt");
+	view.press(row.x, row.y);
+	assert.deepEqual(view.caret(), row);
+	view.press(row.x, row.y, 2);
+	view.type("jll");
+	const line = view.find("line 2 of");
+	assert.deepEqual(view.caret(), {x: line.x + 2, y: line.y});
+	view.type(":ab");
+	assert.deepEqual(view.caret(), {x: 3, y: ROWS - 1});
+	view.key("ArrowLeft");
+	assert.deepEqual(view.caret(), {x: 2, y: ROWS - 1});
+	view.key("Escape");
+	assert.deepEqual(view.caret(), {x: line.x + 2, y: line.y});
+});
+
+test("the cursor of a command that wraps is on its last row", () => {
+	const view = mount();
+	view.type(`:echo ${"x".repeat(200)}`);
+	assert.deepEqual(view.caret(), {x: 206 - 2 * COLS, y: ROWS - 1});
+	for (let count = 0; count < 100; count++) {
+		view.key("ArrowLeft");
+	}
+	assert.deepEqual(view.caret(), {x: 106 - COLS, y: ROWS - 2});
+});
+
+test("what's typed is drawn, and the mode is named under it", () => {
+	const view = mount();
+	view.type("iabc ");
+	assert.match(view.screen()[1], /^ +1 abc line 1 of the notes/);
+	assert.match(view.screen()[ROWS - 1], /^-- INSERT --/);
+	assert.match(view.screen()[0], /^notes\.txt \[\+\]/);
+	view.key("Escape");
+	assert.doesNotMatch(view.screen()[ROWS - 1], /INSERT/);
+	view.type("vj");
+	assert.match(view.screen()[ROWS - 1], /^-- VISUAL --/);
+	view.key("Escape");
+	view.type("u");
+	assert.match(view.screen()[1], /^ +1 line 1 of the notes/);
+});
+
+test("a split halves the screen, each half under its own line", () => {
+	const view = mount();
+	view.type(":split");
+	view.key("Enter");
+	const rows = view.screen();
+	const lines = rows.flatMap((row, y) =>
+		(row.startsWith("notes.txt") ? [y] : []),
+	);
+	assert.deepEqual(lines, [0, 12]);
+	view.type(":vsplit");
+	view.key("Enter");
+	assert.match(view.screen()[0], /^notes\.txt .*│notes\.txt/);
+});
+
+test("tabs are listed over the panes, and the line goes with the last of them", () => {
+	const view = mount();
+	assert.match(view.screen()[0], /^notes\.txt/);
+	view.type(":tabnew README.md");
+	view.key("Enter");
+	assert.match(view.screen()[0], /^ 1 notes\.txt +2 README\.md/);
+	assert.match(view.screen()[1], /^ +1 # Hi/);
+	view.type(":q");
+	view.key("Enter");
+	assert.match(view.screen()[0], /^notes\.txt/);
+	assert.match(view.screen()[1], /^ +1 line 1 of/);
+});
+
+test("a long line wraps into rows, and with nowrap it's one", () => {
+	const view = mount("long.txt");
+	assert.match(view.screen()[1], /^ +1 word word/);
+	assert.match(view.screen()[2], /^ +word word/);
+	const short = view.find("short");
+	assert.ok(short.y > 2);
+	// A click on a row a line wrapped onto is at that row's part of it.
+	view.press(short.x + 3, 2);
+	assert.equal(view.editor.window.cursor.line, 0);
+	assert.ok(view.editor.window.cursor.col > COLS - 10);
+	view.type(":set nowrap");
+	view.key("Enter");
+	// The view has gone sideways after the cursor, far along its line.
+	assert.throws(() => view.find("short"));
+	view.type("0");
+	assert.equal(view.find("short").y, 2);
+});
+
+test("a click under the file's end goes to its last line", () => {
+	const view = mount("README.md");
+	view.press(10, 15);
+	assert.equal(view.editor.window.cursor.line, 0);
+	assert.equal(view.screen()[2], "~");
+});
+
+test("lines folded away are one row that says how many", () => {
+	const view = mount();
+	view.type("jzf4j");
+	// A fold shows its first line, and the next with how many more.
+	assert.match(view.screen()[2], /^ +2 line 2 of/);
+	assert.match(view.screen()[3], /^ +line 3 of the notes ··· 3 more lines/);
+	assert.match(view.screen()[4], /^ +7 line 7 of/);
+	view.type("zo");
+	assert.match(view.screen()[3], /^ +3 line 3 of/);
+	assert.match(view.screen()[4], /^ +4 line 4 of/);
+});
+
+test("the tree's cursor row is underlined, and only that row", () => {
+	const view = withTree("README.md");
+	const {x, y} = view.find("notes.txt");
+	view.press(x, y);
+	const underlined = (): number[] => view.styled().flatMap((row, at) =>
+		// eslint-disable-next-line no-control-regex
+		(/\x1b\[[0-9;:]*\b4m/.test(row.slice(0, 60)) ? [at] : []));
+	assert.deepEqual(underlined(), [y]);
+	view.type("k");
+	assert.deepEqual(underlined(), [y - 1]);
+});
+
+test("C-p finds a file by letters of its name, and Enter opens it", () => {
+	const view = mount();
+	view.key("p", {ctrlKey: true});
+	view.type("f07");
+	view.find("f07.ts");
+	assert.throws(() => view.find("f08.ts"));
+	view.key("Enter");
+	assert.equal(view.editor.buffer.filename, "src/f07.ts");
+});
+
+test("a click on the tree's top line starts a search of it", () => {
+	const view = withTree("README.md");
+	view.press(3, 0);
+	assert.equal(view.editor.sidebar.tree!.typing, true);
+	view.type("f3");
+	assert.match(view.screen()[0], /^\/f3/);
+	assert.deepEqual(view.caret(), {x: 3, y: 0});
+	view.find("f30.ts");
+	view.key("Enter");
+	assert.match(view.editor.buffer.filename ?? "", /^src\/f3\d?\.ts$/);
+});
+
+test("the tree's menu adds a file where it's asked for", () => {
+	const view = withTree("README.md");
+	const {x, y} = view.find("notes.txt");
+	view.press(x, y);
+	view.type("ma");
+	const asked = view.find("Add a file, or a folder");
+	assert.deepEqual(view.caret(), {x: 0, y: asked.y + 1});
+	view.type("docs/new.txt");
+	assert.equal(view.screen()[asked.y + 1].trimEnd(), "docs/new.txt");
+	view.key("Enter");
+	assert.deepEqual(view.ops, ["mkdir docs"]);
+	view.find("new.txt");
+});
+
+test("the tree's menu asks before it deletes, and No leaves the file and the line clear", () => {
+	const view = withTree("README.md");
+	const {x, y} = view.find("notes.txt");
+	view.press(x, y);
+	view.type("ma");
+	view.type("extra.txt");
+	view.key("Enter");
+	view.find("Added extra.txt");
+	const at = view.find("notes.txt");
+	view.press(at.x, at.y);
+	view.type("md");
+	view.find("Delete notes.txt? (y/N)");
+	view.type("n");
+	assert.equal(view.screen()[ROWS - 1].trim(), "");
+	view.find("notes.txt");
+	view.type("md");
+	view.type("y");
+	view.find("Deleted notes.txt");
+	assert.equal(view.find("notes.txt").y, ROWS - 1);
+	assert.match(view.ops.at(-1)!, /^rename notes\.txt \/trash\//);
+});
+
+test("a message too long for the screen keeps both its ends", () => {
+	const view = mount();
+	view.type(`:echo "${"a".repeat(60)}${"b".repeat(60)}"`);
+	view.key("Enter");
+	const row = view.screen()[ROWS - 1].trimEnd();
+	assert.ok(row.length <= COLS);
+	assert.match(row, /^a+\.\.\.b+$/);
+});
+
+test("the wheel takes the cursor with the view, and stops at the file's ends", () => {
+	const view = mount();
+	view.wheel(10, 10, 1);
+	assert.equal(view.editor.window.top, 3);
+	assert.ok(view.editor.window.cursor.line >= 3);
+	for (let count = 0; count < 40; count++) {
+		view.wheel(10, 10, 1);
+	}
+	view.find("line 60 of");
+	for (let count = 0; count < 40; count++) {
+		view.wheel(10, 10, -1);
+	}
+	assert.equal(view.editor.window.top, 0);
+	assert.match(view.screen()[1], /^ +1 line 1 of/);
+});
+
+test("dragging the line between two panes moves it", () => {
+	const view = mount();
+	view.type(":vsplit");
+	view.key("Enter");
+	const edge = view.screen()[3].indexOf("│");
+	view.drag([edge, 5], [edge + 6, 5]);
+	assert.equal(view.screen()[3].indexOf("│"), edge + 6);
+});
+
+test("the line of a pane under another is their edge, and dragging it moves it", () => {
+	const view = mount();
+	view.type(":split");
+	view.key("Enter");
+	const lines = (): number[] =>
+		view.screen().flatMap((row, y) => (row.startsWith("notes.txt") ? [y] : []));
+	assert.deepEqual(lines(), [0, 12]);
+	view.drag([5, 12], [5, 15]);
+	assert.deepEqual(lines(), [0, 15]);
+});
+
+test("while a command is typed, a click in the tree does nothing", () => {
+	const view = withTree("README.md");
+	const {x, y} = view.find("notes.txt");
+	view.type("k:ec");
+	const before = view.editor.sidebar.tree!.cursor;
+	view.press(x, y);
+	assert.equal(view.editor.mode, "cmdline");
+	assert.equal(view.editor.sidebar.tree!.cursor, before);
+});
+
+test("with no file the screen greets, and the first thing typed takes its place", () => {
+	const view = mount(null);
+	view.find("batteries included vim");
+	view.type("ihello");
+	assert.throws(() => view.find("batteries included vim"));
+	assert.match(view.screen()[1], /^ +1 hello/);
+});
+
+test("on a small screen a long command leaves the panes a row, and its cursor shows", () => {
+	const view = mount("notes.txt", 30, 8);
+	view.type("3j");
+	view.type(`:echo ${"x".repeat(300)}`);
+	const rows = view.screen().slice(0, 8);
+	assert.match(rows[0], /^notes\.txt/);
+	assert.match(rows[2], /^ +4 line 4 of/);
+	// 306 characters in rows of 30: the last four rows of eleven, and the
+	// cursor after the last character.
+	assert.equal(rows[4], "x".repeat(30));
+	assert.equal(rows[7].trimEnd(), "x".repeat(6));
+	assert.deepEqual(view.caret(), {x: 6, y: 7});
+	for (let count = 0; count < 290; count++) {
+		view.key("ArrowLeft");
+	}
+	assert.equal(view.screen()[4], `:echo ${"x".repeat(24)}`);
+	assert.deepEqual(view.caret(), {x: 16, y: 4});
+	view.key("Escape");
+	assert.match(view.screen()[6], /^ +\d line \d of/);
+});
+
+test("on a small screen the tree's menu leaves its cursor's row showing", () => {
+	const view = mount("README.md", 40, 10);
+	view.type(":tree");
+	view.key("Enter");
+	const {x, y} = view.find("notes.txt");
+	view.press(x, y);
+	view.type("m");
+	view.find("(d)elete");
+	assert.equal(view.editor.sidebar.tree!.selected()?.name, "notes.txt");
+	assert.ok(view.find("notes.txt").y < view.find("notes.txt:").y);
+});
+
+test("what a command lists is shown over the command line", () => {
+	const view = mount();
+	view.type(":e README.md");
+	view.key("Enter");
+	view.type(":ls");
+	view.key("Enter");
+	const notes = view.find('"notes.txt"');
+	const readme = view.find('"README.md"');
+	assert.equal(readme.y, notes.y + 1);
+	assert.ok(readme.y < ROWS - 1);
+	view.key("Escape");
+	assert.throws(() => view.find('"notes.txt"'));
+});
+
+test("keys that wait for more are shown, and what may follow them after a moment", async () => {
+	const view = mount();
+	view.type("g");
+	assert.match(view.screen()[ROWS - 1], /g *$/);
+	assert.throws(() => view.find("gg"));
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	view.find("gg");
+	view.type("g");
+	assert.throws(() => view.find("gg"));
+	assert.doesNotMatch(view.screen()[ROWS - 1], /g/);
+});
+
+test("a recording says so until it's done", () => {
+	const view = mount();
+	view.type("qa");
+	view.find("recording @a");
+	view.type("q");
+	assert.throws(() => view.find("recording @a"));
+});
+
+test("nonumber takes the numbers away, and the text their place", () => {
+	const view = mount();
+	assert.match(view.screen()[1], /^ +1 line 1 of/);
+	view.type(":set nonumber");
+	view.key("Enter");
+	assert.match(view.screen()[1], /^line 1 of/);
+	const {x, y} = view.find("line 3 of");
+	view.press(x + 2, y);
+	assert.deepEqual(view.editor.window.cursor, {line: 2, col: 2});
+	assert.deepEqual(view.caret(), {x: 2, y});
+});
+
+test("a selection, and what a search found, are drawn apart from the rest", () => {
+	const view = mount();
+	view.type("j");
+	const plain = view.styled()[2];
+	view.type("vl");
+	const selected = view.styled()[2];
+	assert.notEqual(selected, plain);
+	view.key("Escape");
+	assert.equal(view.styled()[2], plain);
+	view.type("/line 2 of");
+	view.key("Enter");
+	assert.notEqual(view.styled()[2], plain);
+	assert.notEqual(view.styled()[2], selected);
+	view.type(":nohlsearch");
+	view.key("Enter");
+	assert.equal(view.styled()[2], plain);
+});
+
+test("a search moves the view to what it finds, as it's typed", () => {
+	const view = mount();
+	view.type("/line 45");
+	view.find("line 45 of");
+	assert.deepEqual(view.caret(), {x: 8, y: ROWS - 1});
+	view.key("Escape");
+	assert.throws(() => view.find("line 45 of"));
+	assert.match(view.screen()[1], /^ +1 line 1 of/);
+});
+
+test("a click on a folder's arrow opens and shuts it, and elsewhere on its row only takes it", () => {
+	const view = withTree("README.md");
+	const {x, y} = view.find("▸ src");
+	view.press(x + 3, y);
+	assert.throws(() => view.find("f01.ts"));
+	assert.equal(view.editor.sidebar.tree!.selected()?.name, "src");
+	view.press(x, y);
+	view.find("▾ src");
+	view.find("f01.ts");
+	view.press(x, y);
+	view.find("▸ src");
+	assert.throws(() => view.find("f01.ts"));
+});
+
+test("the wheel scrolls what's under it, whichever has the keys", () => {
+	const view = withTree();
+	const tree = view.editor.sidebar.tree!;
+	const {x, y} = view.find("▸ src");
+	view.press(x, y, 2);
+	assert.equal(view.editor.treeFocused, true);
+	view.wheel(50, 10, 1);
+	assert.equal(view.editor.window.top, 3);
+	view.find(".. (up a dir)");
+	view.wheel(5, 10, 1);
+	assert.throws(() => view.find(".. (up a dir)"));
+	assert.equal(view.editor.window.top, 3);
+	assert.equal(view.editor.treeFocused, true);
+	assert.ok(tree.cursor >= 3);
+});
+
+test("? shows the tree's keys over its rows, and again takes them away", () => {
+	const view = withTree("README.md");
+	view.type("?");
+	const rows = view.screen().length;
+	view.find("/ finds a file");
+	assert.equal(view.screen().length, rows);
+	const help = view.screen().slice(2, 6).join("\n");
+	view.type("?");
+	assert.notEqual(view.screen().slice(2, 6).join("\n"), help);
+	view.find("? shows help");
+});
+
+test("Esc in the tree's search keeps what's found, and again puts the tree back", () => {
+	const view = withTree("README.md");
+	view.type("/f1");
+	view.find("f10.ts");
+	assert.throws(() => view.find("long.txt"));
+	view.key("Escape");
+	view.find("f10.ts");
+	assert.equal(view.editor.sidebar.tree!.typing, false);
+	view.key("Escape");
+	view.find("▸ src");
+	assert.throws(() => view.find("f10.ts"));
+});
+
+test("C-l draws everything again, the same", () => {
+	const view = withTree();
+	view.type(":vsplit");
+	view.key("Enter");
+	const before = view.styled().join("\n");
+	view.key("l", {ctrlKey: true});
+	assert.equal(view.styled().join("\n"), before);
+});
+
+test("the tree shut gives its columns to the panes, and opened takes them back", () => {
+	const view = withTree();
+	assert.match(view.screen()[2], /^\.\. \(up a dir\) +│ +2 line 2 of/);
+	view.key("n", {ctrlKey: true});
+	assert.match(view.screen()[1], /^ +1 line 1 of/);
+	view.key("n", {ctrlKey: true});
+	assert.match(view.screen()[2], /^\.\. \(up a dir\) +│ +2 line 2 of/);
 });

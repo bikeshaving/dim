@@ -719,10 +719,13 @@ export function mountView(
 	// What's typed on the command line, a question asked over it, or a
 	// choice, cut into rows the screen's width as vim wraps them, with
 	// where the cursor falls among them. The panes above give up the rows
-	// while it's there, and keep their cursors in view.
-	function bottomText(
-		width: number,
-	): {text: string; at: number; rows: number} | undefined {
+	// while it's there, and keep their cursors in view. The panes keep
+	// some rows whatever is asked: of more rows than there's room for,
+	// those shown are the ones the cursor is in.
+	function bottomText():
+		{text: string; at: number; rows: number} | undefined {
+		const width = Math.max(1, Math.floor(window.innerWidth));
+		const room = Math.max(1, Math.floor(window.innerHeight) - 4);
 		const {choice, asked} = editor.command;
 		let text: string;
 		let at = -1;
@@ -759,15 +762,22 @@ export function mountView(
 			out += char;
 			col++;
 		}
+		if (rows > room) {
+			const lines = out.split("\n");
+			const row = found < 0 ? 0 : out.slice(0, found).split("\n").length - 1;
+			const first = Math.max(0, row - room + 1);
+			const before = lines.slice(0, first).join("\n").length + (first ? 1 : 0);
+			out = lines.slice(first, first + room).join("\n");
+			found = found < 0 ? -1 : found - before;
+			rows = room;
+		}
 		return {text: out, at: found, rows};
 	}
 
 	function layout(): Pane[] {
 		const width = Math.max(1, Math.floor(window.innerWidth));
 		const height = Math.max(3, Math.floor(window.innerHeight));
-		const bottom = bottomText(width);
-		// The panes keep at least a row each, whatever is asked below them.
-		const cmdRows = Math.min(bottom?.rows ?? 1, Math.max(1, height - 4));
+		const cmdRows = bottomText()?.rows ?? 1;
 		setStyle(cmd, "height", `${cmdRows}lh`);
 		const tree = editor.sidebar.open ? editor.sidebar.tree : undefined;
 		const {picker} = editor.ui;
@@ -1822,7 +1832,7 @@ export function mountView(
 	}
 
 	function renderCmd(): void {
-		const bottom = bottomText(Math.max(1, Math.floor(window.innerWidth)));
+		const bottom = bottomText();
 		// The keys being typed aren't shown beside what's asked.
 		setStyle(showcmd, "display", bottom ? "none" : "block");
 		if (bottom) {

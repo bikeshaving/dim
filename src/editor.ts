@@ -1984,6 +1984,8 @@ export class Editor {
 		if (this.command.choice) {
 			const {done} = this.command.choice;
 			this.command.choice = undefined;
+			// What was said before the question isn't said again after it.
+			this.ui.message = undefined;
 			if (key !== "<Esc>" && key !== "<C-c>") {
 				done(key);
 			}
