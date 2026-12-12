@@ -102,7 +102,6 @@ export type TreeAction =
 	// m then a, m, d or c: add under, move, delete or copy the row's file.
 	{type: "menu"; key: string; paths: string[]; directory: boolean} |
 	// Takes back the last change made to the files, or makes it again.
-	{type: "undo"; redo: boolean} |
 	{type: "cd"; path: string};
 
 export interface RowText {
@@ -126,12 +125,9 @@ const HELP = [
 	"K: first     J: last child",
 	"C: make this the root",
 	"cd: work in this folder",
-	"ma: add  mm: move  mc: copy",
-	"md: delete (each asks first)",
-	"d, dd: delete   y, yy: copy paths",
-	"u: undo a change to files",
-	"Ctrl-r: redo it",
-	"-: root up   U: up, keep open",
+	"m: add, move, copy, delete",
+	"dd: delete   y, yy: copy paths",
+	"u: root up   U: up, keep open",
 	"r: refresh   R: refresh all",
 	"I: hidden files  F: files",
 	"/: find a file  Tab: to the tree",
@@ -167,13 +163,9 @@ export const TREE_KEYS = new Set([
 	"C",
 	"u",
 	"U",
-	"ma",
-	"mm",
-	"md",
-	"mc",
+	"m",
 	"dd",
 	"-",
-	"<C-r>",
 	"cd",
 	"r",
 	"R",
@@ -1199,28 +1191,23 @@ export class FileTree {
 					this.cursor = this.rootIndex();
 				}
 				return undefined;
+			// As NERDTree's: u moves the root up, U keeps the old root open.
 			case "-":
+			case "u":
 			case "U":
 				this.up(command === "U");
 				return undefined;
-			case "u":
-				return {type: "undo", redo: false};
-			case "<C-r>":
-				return {type: "undo", redo: true};
-			case "ma":
-			case "mm":
-			case "md":
-			case "mc":
+			case "m":
 			case "dd":
 				return node && !node.more && node.key === undefined
 					? {
 						type: "menu",
-						key: command[1],
+						key: command === "dd" ? "d" : "",
 						paths: [node.path],
 						directory: node.directory,
 					}
-					: command === "ma"
-					? {type: "menu", key: "a", paths: [this.root], directory: true}
+					: command === "m"
+					? {type: "menu", key: "", paths: [this.root], directory: true}
 					: undefined;
 			case "cd":
 				return {

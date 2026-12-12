@@ -270,8 +270,8 @@ of its own (`T` stays in the tree and the tab you're in; `gt` and `gT`
 change tab from the tree too), `O` opens a folder and every folder in it,
 `x` closes the parent folder, `X` closes every folder below. `p` goes to the
 parent, `P` to the root, `K` and `J` to the first and last sibling. `C`
-makes a folder the root, `-` moves the root up (`U` keeps the old root
-open), `r` and `R` refresh. `I` shows dotfiles, `F` hides files, `A` widens
+makes a folder the root, `u` or `-` moves the root up (`U` keeps the old
+root open), `r` and `R` refresh. `I` shows dotfiles, `F` hides files, `A` widens
 the tree, `?` shows help, and `q` or `<C-n>` closes it. Double-click opens;
 a click on a folder's arrow toggles it. Drag the border to resize the
 sidebar.
@@ -280,16 +280,19 @@ sidebar.
 last search in the tree's rows, and `*` and `#` find the next row with the
 same name.
 
-`ma` adds a file under the row's folder (a name ending in `/` makes a
-folder), `mm` moves or renames, `mc` copies, and `md` or `dd` deletes. Each
-puts its command on the command line, filled in, for you to finish and
-confirm with Enter, or leave with Esc: `:treeadd`, `:treemove`, `:treecopy`,
-`:treedelete`. On a selection, `d`, `mm` and `mc` take every file and folder
-selected: several are moved or copied into the folder the line ends with.
-`:treemove!` and `:treecopy!` write over what's there.
+`m` shows what can be done to the row's file or folder, as NERDTree's menu
+does: `a` adds a file beside it (a name ending in `/` makes a folder), `m`
+moves or renames it, `c` copies it, and `d` deletes it. Adding, moving and
+copying ask on the command line with the path filled in, to change and
+confirm with Enter; deleting, or writing over a file, asks y or n. Esc
+leaves any of them. `dd` deletes too. On a selection, `d` and `m` take
+every file and folder selected, and several are moved or copied into a
+folder. `:treeadd`, `:treemove`, `:treecopy`, and `:treedelete` do the same
+from the command line, and `:treemove!` and `:treecopy!` write over what's
+there.
 
-`u` takes back the last of these changes and `<C-r>` makes it again
-(`:treeundo`, `:treeredo`). Nothing is deleted outright: a file that's
+`:treeundo` takes back the last of these changes and `:treeredo` makes it
+again. Nothing is deleted outright: a file that's
 deleted or written over is moved to `~/.local/state/dim/trash`, where it
 stays for a week. `y` copies the paths of the rows it's given (`yy`, `yj`,
 or a selection), one to a line. `cd` makes the row's folder the working

@@ -754,7 +754,8 @@ export interface Message {
 }
 
 export interface Cmdline {
-	type: ":" | "/" | "?";
+	// "@" is a question asked on it, answered by what's typed.
+	type: ":" | "/" | "?" | "@";
 	text: string;
 	cursor: number;
 }
@@ -1065,6 +1066,8 @@ export class Editor {
 			complete: undefined,
 			searchOrigin: undefined,
 			incPattern: undefined,
+			asked: undefined,
+			choice: undefined,
 		};
 		this.ui = {
 			messageLog: [],
@@ -1974,6 +1977,16 @@ export class Editor {
 		if (this.ui.picker) {
 			this.pickerKey(key);
 			Folding.settleFolds(this);
+			Screen.clampCursor(this);
+			Screen.fixView(this);
+			return;
+		}
+		if (this.command.choice) {
+			const {done} = this.command.choice;
+			this.command.choice = undefined;
+			if (key !== "<Esc>" && key !== "<C-c>") {
+				done(key);
+			}
 			Screen.clampCursor(this);
 			Screen.fixView(this);
 			return;

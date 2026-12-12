@@ -31,16 +31,37 @@ export interface CommandLineState {
 	searchOrigin: {cursor: Pos; top: number; skip: number; highlight: boolean} |
 		undefined;
 	incPattern: string | undefined;
+	// A question on the command line: its lines, above what's typed, and
+	// what's done with the answer.
+	asked: {lines: string[]; done: (text: string) => void} | undefined;
+	// A question answered by one key, which Esc leaves unanswered.
+	choice: {lines: string[]; done: (key: string) => void} | undefined;
+}
+
+function historyKey(type: Cmdline["type"]): string {
+	return type === ":" || type === "@" ? type : "/";
+}
+
+// Asks on the command line, with an answer to start from.
+export function ask(
+	editor: Editor,
+	lines: string[],
+	initial: string,
+	done: (text: string) => void,
+): void {
+	startCmdline(editor, "@", initial);
+	editor.command.asked = {lines, done};
 }
 
 export function startCmdline(
 	editor: Editor,
-	type: ":" | "/" | "?",
+	type: Cmdline["type"],
 	initial = "",
 ): void {
 	editor.mode = "cmdline";
+	editor.command.asked = undefined;
 	editor.command.searchOrigin =
-		type !== ":" &&
+		(type === "/" || type === "?") &&
 		editor.options.incsearch &&
 		!editor.treeFocused
 			? {
@@ -56,7 +77,7 @@ export function startCmdline(
 	editor.command.line = {type, text: initial, cursor: initial.length};
 	editor.command.count = undefined;
 	editor.command.historyIndex =
-		editor.command.history[type === ":" ? ":" : "/"].length;
+		(editor.command.history[historyKey(type)] ??= []).length;
 	editor.ui.message = undefined;
 }
 
@@ -197,7 +218,7 @@ export function completeCmdline(editor: Editor, step: number): void {
 
 export function cmdlineEdit(editor: Editor, key: string): void {
 	const cmd = editor.command.line;
-	const history = editor.command.history[cmd.type === ":" ? ":" : "/"];
+	const history = editor.command.history[historyKey(cmd.type)] ??= [];
 	if (editor.command.register) {
 		editor.command.register = false;
 		const text = key === "<C-w>"
@@ -232,6 +253,10 @@ export function cmdlineEdit(editor: Editor, key: string): void {
 			if (cmd.type === ":") {
 				Commands.ex(editor, text);
 				editor.ui.listed = editor.ui.popup;
+			} else if (cmd.type === "@") {
+				const asked = editor.command.asked;
+				editor.command.asked = undefined;
+				asked?.done(text);
 			} else {
 				search(editor, text, cmd.type === "/", editor.command.count ?? 1);
 			}

@@ -60,6 +60,11 @@ const STYLE = `
 	.status .ruler { width: 18ch; display: flex; }
 	.cmd { display: flex; white-space: pre; height: 1lh; overflow: hidden; }
 	.cmd .left { flex: 1; overflow: hidden; }
+	/* What's typed on the command line, and a question asked there, wrap
+	   onto as many rows as they need, which the panes above give up while
+	   they're there, as in vim. */
+	.cmd.tall { height: auto; white-space: pre-wrap; word-break: break-all; }
+	.cmd.tall .showcmd { display: none; }
 	.cmd .showcmd { width: 11ch; overflow: hidden; }
 	.cmd .ruler { width: 18ch; display: flex; }
 	.ruler .position { flex: 1; }
@@ -1772,14 +1777,26 @@ export function mountView(
 	}
 
 	function renderCmd(): void {
+		const {choice, asked} = editor.command;
+		setClass(cmd, editor.mode === "cmdline" || choice ? "cmd tall" : "cmd");
 		if (editor.mode === "cmdline") {
 			const {type, text: value, cursor} = editor.command.line;
-			const line = `${type}${value} `;
+			const head = type === "@" ? `${asked?.lines.join("\n") ?? ""}\n` : type;
+			const line = `${head}${value} `;
 			if (leftKey !== `:${line}` || !(left.firstChild instanceof window.Text)) {
 				left.replaceChildren(document.createTextNode(line));
 				leftKey = `:${line}`;
 			}
-			caret = {node: left.firstChild!, offset: 1 + cursor};
+			caret = {node: left.firstChild!, offset: head.length + cursor};
+			setText(showcmd, "");
+			return;
+		}
+		if (choice) {
+			const line = choice.lines.join("\n");
+			if (leftKey !== `?${line}`) {
+				left.replaceChildren(document.createTextNode(line));
+				leftKey = `?${line}`;
+			}
 			setText(showcmd, "");
 			return;
 		}

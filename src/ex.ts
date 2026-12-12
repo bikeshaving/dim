@@ -1628,7 +1628,7 @@ for (const action of ["add", "move", "delete", "copy"]) {
 		}
 		const what = shown.length === 1 ? shown[0] : `${shown.length} files`;
 		editor.info(
-			`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (u in the tree to undo)`,
+			`${action === "add" ? "Added" : action === "delete" ? "Deleted" : action === "copy" ? "Copied to" : "Moved to"} ${what} (:treeundo to undo)`,
 		);
 	};
 }

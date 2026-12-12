@@ -228,11 +228,11 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 		key += k.next();
 	}
 	const tree = editor.window.id === TREE;
-	// In the tree Enter opens every file selected, and d, or m and then
-	// m, c or d, asks to delete, move or copy what's selected.
+	// In the tree Enter opens every file selected, d asks to delete them,
+	// and m shows what can be done to them.
 	if (tree && (key === "<CR>" || key === "d" || key === "x" || key === "m")) {
-		const menu = key === "m" ? k.next() : key === "<CR>" ? "" : "d";
-		if (menu !== "" && menu !== "m" && menu !== "c" && menu !== "d") {
+		const menu = key === "m" ? "m" : key === "<CR>" ? "" : "d";
+		if (menu !== "" && menu !== "m" && menu !== "d") {
 			return null;
 		}
 		return {
@@ -245,7 +245,8 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 				editor.sidebar.did = menu
 					? {
 						type: "menu",
-						key: menu,
+						// m shows the menu; d goes straight to deleting.
+						key: menu === "m" ? "" : menu,
 						paths: editor.sidebar.tree!.paths(from, to),
 						directory: false,
 					}

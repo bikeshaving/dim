@@ -19,7 +19,6 @@ import {
 	TREE_NORMAL,
 	TREE_OPENERS,
 } from "./editor.ts";
-import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
 import {normal as normalKeys} from "./keys.ts";
 import * as Operators from "./operators.ts";
@@ -524,35 +523,102 @@ export function treeAction(
 		case "cd":
 			Commands.changeDirectory(editor, action.path);
 			return;
-		case "menu": {
-			// The command line, filled in, is the question: Enter does it.
-			const name = (path: string): string =>
-				editor.displayPath(path).replaceAll(" ", "\\ ");
-			const paths = action.paths.map(name);
-			if (!paths.length) {
-				editor.error("No files selected");
-				return;
-			}
-			const [path] = paths;
-			const dir = action.directory
-				? `${path}/`
-				: path.slice(0, path.length - basename(path).length);
-			// Several go into a folder, which the line ends with.
-			CommandLine.startCmdline(
-				editor,
-				":",
-				action.key === "a"
-					? `treeadd ${dir === "./" ? "" : dir}`
-					: action.key === "d"
-? `treedelete ${paths.join(" ")}`
-				: `tree${action.key === "m" ? "move" : "copy"} ${paths.join(" ")} ${paths.length > 1 ? dir || "./" : path}`,
-			);
-			return;
-		}
-		case "undo":
-			Files.undoFiles(editor, action.redo);
+		case "menu":
+			fileMenu(editor, action);
 			return;
 	}
+}
+
+// NERDTree's m: what can be done to the files in hand, each a key, and
+// then a question about it with its answer filled in to change. Esc leaves
+// either.
+function fileMenu(
+	editor: Editor,
+	{key, paths, directory}: {key: string; paths: string[]; directory: boolean},
+): void {
+	if (!paths.length) {
+		editor.error("No files selected");
+		return;
+	}
+	const shown = paths.map((path) => editor.displayPath(path));
+	const [path] = shown;
+	const many = shown.length > 1;
+	const what = many ? `${shown.length} files and folders` : path;
+	const dir = directory && !many
+		? `${path}/`
+		: path.slice(0, path.length - basename(path).length);
+	const run = (command: string, names: string[]): void => {
+		Commands.ex(
+			editor,
+			[command, ...names.map((name) => name.replaceAll(" ", "\\ "))].join(" "),
+		);
+	};
+	const confirm = (question: string, done: () => void): void => {
+		editor.command.choice = {
+			lines: [`${question} (y/N)`],
+			done: (answer) => {
+				if (answer === "y" || answer === "Y") {
+					done();
+				}
+			},
+		};
+	};
+	const choose = (chosen: string): void => {
+		switch (chosen) {
+			case "a":
+				CommandLine.ask(
+					editor,
+					["Add a file, or a folder with a name ending in /:"],
+					dir === "./" ? "" : dir,
+					(name) => {
+						if (name && name !== dir) {
+							run("treeadd", [name]);
+						}
+					},
+				);
+				return;
+			case "m":
+			case "c": {
+				const verb = chosen === "m" ? "Move" : "Copy";
+				const command = chosen === "m" ? "treemove" : "treecopy";
+				// Several go into a folder; one goes to a path of its own.
+				CommandLine.ask(
+					editor,
+					[many ? `${verb} ${what} into the folder:` : `${verb} ${path} to:`],
+					many ? dir || "./" : path,
+					(to) => {
+						if (!to || (!many && to === path)) {
+							return;
+						}
+						if (!many && !to.endsWith("/") && editor.host.exists(to)) {
+							confirm(`${to} is there already. Write over it?`, () =>
+								run(`${command}!`, [path, to]));
+							return;
+						}
+						run(command, [...shown, many && !to.endsWith("/") ? `${to}/` : to]);
+					},
+				);
+				return;
+			}
+			case "d":
+				confirm(`Delete ${what}?`, () => run("treedelete", shown));
+				return;
+		}
+	};
+	if (key) {
+		choose(key);
+		return;
+	}
+	editor.command.choice = {
+		lines: [
+			`${what}:`,
+			...(many ? [] : ["  (a)dd a file or folder"]),
+			`  (m)ove${many ? "" : " or rename"}`,
+			"  (c)opy",
+			"  (d)elete",
+		],
+		done: choose,
+	};
 }
 
 export function foundFile(editor: Editor, path: string): void {
@@ -642,7 +708,7 @@ export function parseTree(
 	register: string | undefined,
 ): Parsed | null {
 	const tree = editor.sidebar.tree!;
-	if (key === "m" || key === "c" || key === "d" || key === "<C-w>") {
+	if (key === "c" || key === "d" || key === "<C-w>") {
 		key += k.next();
 	}
 	// A folder is a fold once it's open, and the fold keys shut it. One
