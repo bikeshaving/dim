@@ -401,3 +401,27 @@ test("new kinds of file are known", () => {
 	assert.equal(detectFiletype("view.blade.php", ""), "blade");
 	assert.equal(detectFiletype("sketch.ino", ""), "cpp");
 });
+
+test("lines are coloured the same whichever line the view begins at", () => {
+	const lines = [
+		"# Title",
+		"",
+		"Some words and `code` here.",
+		"",
+		"More words, with nothing to colour before the next line.",
+		"",
+		"And `more` code.",
+	];
+	const syntax = new Syntax();
+	syntax.setFiletype("markdown");
+	syntax.update(lines, 1);
+	const whole = syntax.spans(0, lines.length - 1);
+	assert.ok(whole.some((span) => span.line === 6));
+	for (let from = 0; from < lines.length; from++) {
+		assert.deepEqual(
+			syntax.spans(from, lines.length - 1),
+			whole.filter((span) => span.line >= from),
+			`from line ${from}`,
+		);
+	}
+});

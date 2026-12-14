@@ -1517,6 +1517,11 @@ export class Syntax {
 		};
 		const walk = (tree: Tree): void => {
 			const cursor = tree.walk();
+			// Asked for the first child that reaches the lines wanted, the
+			// cursor may say there's none when there is one, as it does between
+			// the stretches a layer reads. Then it starts from the first child.
+			const down = (): boolean =>
+				cursor.gotoFirstChildForIndex(first) || cursor.gotoFirstChild();
 			const visit = (parent: string): void => {
 				do {
 					const start = cursor.startPosition;
@@ -1530,8 +1535,7 @@ export class Syntax {
 					const type = cursor.nodeType;
 					const named = cursor.nodeIsNamed;
 					const field = cursor.currentFieldName;
-					const inside =
-						!WHOLE.has(type) && cursor.gotoFirstChildForIndex(first);
+					const inside = !WHOLE.has(type) && down();
 					let group = nodeGroup({type, named, field, parent, leaf: !inside});
 					// A node with a name that is the word it holds is a keyword,
 					// where a grammar gives its keywords nodes of their own.
@@ -1558,7 +1562,7 @@ export class Syntax {
 					}
 				} while (cursor.gotoNextSibling());
 			};
-			if (cursor.gotoFirstChildForIndex(first)) {
+			if (down()) {
 				visit(cursor.nodeType);
 			}
 			cursor.delete();
