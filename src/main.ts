@@ -621,6 +621,9 @@ if (configError) {
 	editor.ui.message = {text: configError, error: true};
 }
 
+// How many seconds pass between one look at the tree's files and the next.
+const TREE_EVERY = 3;
+let ticks = 0;
 const watch = setInterval(() => {
 	let changed = false;
 	for (const name of editor.openFiles()) {
@@ -637,6 +640,10 @@ const watch = setInterval(() => {
 				// The file went away; the buffer keeps what it has.
 			}
 		}
+	}
+	// The tree is read again less often than the files that are open.
+	if (++ticks % TREE_EVERY === 0 && Sidebar.watchTree(editor)) {
+		changed = true;
 	}
 	if (changed) {
 		render();

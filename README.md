@@ -305,7 +305,8 @@ or a selection), one to a line. `cd` makes the row's folder the working
 directory.
 
 Files and folders with uncommitted changes are colored: new ones green,
-changed ones yellow. Each file shows its number of lines, faint, at the
+changed ones yellow. The tree is read again every few seconds, so what
+another program adds, removes or changes shows without a key. Each file shows its number of lines, faint, at the
 right edge of the tree. Binary files and files over 4 MB show none.
 
 ## Panes

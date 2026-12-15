@@ -236,7 +236,10 @@ export class Git {
 				}
 				text = "";
 			} else {
+				// Asked over and over as the tree is watched, it mustn't hold
+				// the index against whatever else is using git.
 				text = await gitLater(root, [
+					"--no-optional-locks",
 					"status",
 					"--porcelain=v1",
 					"-z",

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync, realpathSync, rmSync, writeFileSync} from "node:fs";
+import {
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
@@ -12,6 +18,7 @@ import {Git, searchPattern} from "../src/git.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin, type Source} from "../src/plugins/git.ts";
 import * as Screen from "../src/screen.ts";
+import * as Sidebar from "../src/sidebar.ts";
 
 test("diffLines finds added, changed and deleted lines", () => {
 	const hunks = diffLines(["a", "b", "c", "d"], ["a", "B", "c", "new", "d"]);
@@ -815,6 +822,61 @@ test("Enter on commits selected in the log shows what they changed between them,
 		// Anywhere else the key is Dim's own, and the selection stays.
 		editor.feedKeys("q:e a.txt<CR>ggV<CR>");
 		assert.equal(editor.mode, "visual-line");
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});
+
+test("the tree and its colours follow what other programs do to the files", async () => {
+	const {dir, git} = repo();
+	let drawn = 0;
+	try {
+		const editor = new Editor({
+			redraw: () => {
+				drawn++;
+			},
+			read: () => "x\n",
+			write: () => {},
+			exists: () => true,
+			quit: () => {},
+			cwd: () => dir,
+			list: (path) =>
+				readdirSync(path, {withFileTypes: true}).map((each) => ({
+					name: each.name,
+					directory: each.isDirectory(),
+				})),
+		});
+		Screen.setSize(editor, 60, 30);
+		Plugging.plug(editor, {git: gitPlugin(git)});
+		editor.feedKeys(":tree<CR>");
+		const settled = (): Promise<void> =>
+			new Promise((done) => setTimeout(done, 300));
+		await settled();
+		const tree = editor.sidebar.tree!;
+		const names = (): string[] =>
+			tree.rows.map((row) => tree.rowText(row).text.trim());
+		assert.ok(!names().includes("b.txt"));
+		// Nothing's changed, so there's nothing to draw again.
+		assert.equal(Sidebar.watchTree(editor), false);
+		await settled();
+		const before = drawn;
+		assert.equal(Sidebar.watchTree(editor), false);
+		await settled();
+		assert.equal(drawn, before);
+		// A file another program made is listed, and coloured as new.
+		writeFileSync(join(dir, "b.txt"), "new\n");
+		writeFileSync(join(dir, "a.txt"), "one\n2\nthree\n");
+		assert.equal(Sidebar.watchTree(editor), true);
+		assert.ok(names().includes("b.txt"));
+		await settled();
+		assert.equal(Plugging.fileTone(editor, join(dir, "b.txt")), "new");
+		assert.equal(Plugging.fileTone(editor, join(dir, "a.txt")), "changed");
+		assert.ok(drawn > before);
+		// While a command is typed the tree is left alone.
+		editor.feedKeys(":");
+		writeFileSync(join(dir, "c.txt"), "new\n");
+		assert.equal(Sidebar.watchTree(editor), false);
+		editor.feedKeys("<Esc>");
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 	}

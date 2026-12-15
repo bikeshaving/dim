@@ -274,6 +274,9 @@ export interface Plugged {
 	// What's outside Dim may have changed: the tree was read again, the
 	// directory changed, or a file was loaded from disk.
 	refresh?(): void;
+	// Asked every few seconds while the tree shows, in case another
+	// program has changed what's outside Dim.
+	watch?(): void;
 	changed?(buffer: Buffer, edit: Edit): void;
 	opened?(buffer: Buffer): void;
 	saved?(buffer: Buffer): void;

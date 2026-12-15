@@ -192,18 +192,36 @@ export function git(source: Source): Plugin {
 		// asked for, but once it's here git is asked once more.
 		let asking = false;
 		let again = false;
-		const look = (): void => {
+		let quiet = true;
+		// A look that only watches finds, most times, all as it was left,
+		// and then nothing is read or drawn again for it.
+		const look = (watching = false): void => {
+			quiet &&= watching;
 			if (asking) {
 				again = true;
 				return;
 			}
+			const sure = !quiet;
+			quiet = true;
+			// Whether anything is other than it was.
 			const take = (
 				branch: string | undefined,
 				status: Map<string, string>,
-			): void => {
+			): boolean => {
+				const had = state.status;
+				if (
+					!sure &&
+					had &&
+					branch === state.branch &&
+					had.size === status.size &&
+					[...status].every(([path, code]) => had.get(path) === code)
+				) {
+					return false;
+				}
 				state.branch = branch;
 				state.status = status;
 				state.looked = (state.looked ?? 0) + 1;
+				return true;
 			};
 			const branch = source.branch();
 			const status = source.status(state.review?.commit);
@@ -213,14 +231,16 @@ export function git(source: Source): Plugin {
 			}
 			asking = true;
 			Promise.all([branch, status])
-				.then(([name, files]) => take(name, files), () => {})
-				.finally(() => {
+				.then(([name, files]) => take(name, files), () => false)
+				.then((changed) => {
 					asking = false;
 					if (again) {
 						again = false;
-						look();
+						look(true);
 					}
-					dim.redraw();
+					if (changed) {
+						dim.redraw();
+					}
 				});
 		};
 		if (state.looked === undefined) {
@@ -1088,7 +1108,8 @@ export function git(source: Source): Plugin {
 				look();
 			},
 
-			refresh: look,
+			refresh: () => look(),
+			watch: () => look(true),
 		};
 	};
 }

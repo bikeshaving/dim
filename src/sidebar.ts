@@ -168,6 +168,22 @@ export function inTree<T>(editor: Editor, run: () => T): T {
 	});
 }
 
+// Reads again what the tree shows, as other programs may have changed
+// it: the folders that are open, and what git says of the files. Whether
+// its rows are other than they were.
+export function watchTree(editor: Editor): boolean {
+	const tree = editor.sidebar.tree;
+	if (!tree || !editor.sidebar.open || editor.mode !== "normal") {
+		return false;
+	}
+	const shown = (): string =>
+		tree.rows.map((row) => tree.rowText(row).text).join("\n");
+	const before = shown();
+	tree.refreshAll();
+	Plugging.tell(editor, "watch");
+	return shown() !== before;
+}
+
 // How a row of the tree is drawn: what kind of row it is, what a list
 // leaves out, what git says of its file, and the letters a search for
 // a file matched.

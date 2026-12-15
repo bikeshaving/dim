@@ -124,7 +124,7 @@ export function ask<T>(
 // Lets plugins know of something that happened to the buffer in hand.
 export function tell(
 	editor: Editor,
-	what: "changed" | "opened" | "saved" | "refresh",
+	what: "changed" | "opened" | "saved" | "refresh" | "watch",
 	edit?: Edit,
 ): void {
 	if (
