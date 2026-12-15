@@ -457,6 +457,7 @@ finds in `node_modules/.bin` or on your `PATH`:
 - Python: `pyright-langserver`, `basedpyright-langserver`, or `pylsp`
 - Rust: `rust-analyzer`
 - Go: `gopls`
+- Lean: `lake serve`, or `lean --server` where there's no Lake
 - C and C++: `clangd`
 - Zig: `zls`
 

@@ -177,6 +177,14 @@ const ZIG: Server = {
 	languageId: () => "zig",
 };
 
+// Lake starts the server with the project's own Lean and what it
+// depends on; a file in no project is read by whichever Lean is installed.
+const LEAN: Server = {
+	commands: [["lake", "serve", "--"], ["lean", "--server"]],
+	markers: ["lakefile.toml", "lakefile.lean", "lean-toolchain"],
+	languageId: () => "lean4",
+};
+
 const SERVERS: Record<string, Server> = {
 	".ts": TYPESCRIPT,
 	".mts": TYPESCRIPT,
@@ -199,6 +207,7 @@ const SERVERS: Record<string, Server> = {
 	".hpp": C,
 	".zig": ZIG,
 	".zon": ZIG,
+	".lean": LEAN,
 };
 
 const TIMEOUT = 30000;
