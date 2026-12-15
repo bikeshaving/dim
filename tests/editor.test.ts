@@ -1813,3 +1813,24 @@ test("the language server hears of a change to any buffer, each with its own tex
 	editor.feedKeys("u");
 	assert.equal(told.get("a.ts")?.(), "ne");
 });
+
+test("<C-]> in insert mode puts a symbol in place of its name, as Tab does, and an abbreviation's text in place of it", () => {
+	check("", "ia \\to<C-]> b<Esc>", "a → b");
+	// A pair is typed between.
+	check("", "i\\<><C-]>x<Esc>", "⟨x⟩");
+	// Part of a name is the shortest name beginning so.
+	check("", "i\\lam<C-]> \\alp<C-]><Esc>", "λ α");
+	// A backslash is itself until the key says otherwise.
+	check("", "i\"a\\n\" \\to x<Esc>", "\"a\\n\" \\to x");
+	check("", "ix \\to<C-]><Esc>u", "");
+	// A dot types the name again, and the key.
+	check("", "i\\N<C-]><Esc>.", "ℕℕ");
+	// Tab does as much after a symbol's name, and is a tab anywhere else.
+	check("", "ia \\to<Tab> b<Esc>", "a → b");
+	check("", ":set noexpandtab<CR>ia\\zzzz<Tab>b<Tab>c<Esc>", "a\\zzzz\tb\tc");
+	const editor = edit("", ":iabbrev teh the<CR>iteh<C-]>!<Esc>");
+	assert.equal(editor.buffer.lines[0], "the!");
+	editor.feedKeys("ccno<C-]><Esc>");
+	assert.equal(editor.buffer.lines[0], "no");
+	assert.equal(editor.ui.message?.text, "Nothing to expand before the cursor");
+});

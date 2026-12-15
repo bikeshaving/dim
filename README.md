@@ -86,6 +86,12 @@ sudo apt install dim
   command, `<C-v>` for the next key as it is, and `<C-e>` and `<C-y>` for
   the character below or above. A line ending in an open bracket indents the
   next, and a closing bracket lines up with the line that opened it.
+- In insert mode a backslash and a name, then `<Tab>`, is the symbol of that
+  name, as Lean's editors have them: `\to` is `→`, `\lam` is `λ`, `\N` is
+  `ℕ`, and `\<>` is `⟨⟩` with the cursor between. Part of a name stands for
+  the shortest name beginning so. Until the key, a backslash is only a
+  backslash, and after anything else `<Tab>` is a tab. `<C-]>` does the
+  same, and also puts an `:iabbrev` abbreviation's text in place of it.
 
 ### Built in, where vim needs plugins
 

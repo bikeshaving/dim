@@ -8,6 +8,7 @@ import {insert as insertKeys} from "./keys.ts";
 import type {Completion} from "./lsp.ts";
 import * as Objects from "./objects.ts";
 import * as Plugging from "./plugging.ts";
+import * as Symbols from "./symbols.ts";
 import {
 	charEnd,
 	charStart,
@@ -92,6 +93,19 @@ export function insertKey(editor: Editor, key: string): void {
 	if (!editor.insert.repeating) {
 		editor.insert.keys.push(key);
 	}
+	if (!editor.insert.literal && !editor.insert.register) {
+		if (key === "<C-]>") {
+			if (!expand(editor, false)) {
+				editor.info("Nothing to expand before the cursor");
+			}
+			return;
+		}
+		// After a symbol's name Tab is the key for it, as Lean's editors
+		// have it.
+		if (key === "<Tab>" && expand(editor, true)) {
+			return;
+		}
+	}
 	if (
 		editor.insert.abbreviations.size &&
 		(key === "<CR>" ||
@@ -121,6 +135,35 @@ export function insertKey(editor: Editor, key: string): void {
 		editor.window.cursor.col,
 		editor.options.tabstop,
 	);
+}
+
+// Puts what the text before the cursor stands for in its place: for a
+// backslash and a name, the symbol of that name, or of the shortest name
+// beginning so; for an abbreviation, unless only symbols are wanted, what
+// it's short for. Whether there was anything to put.
+function expand(editor: Editor, symbols: boolean): boolean {
+	const {line, col} = editor.window.cursor;
+	const text = editor.buffer.lines[line];
+	const before = text.slice(0, col);
+	const named = /\\([^\s\\]+)$/.exec(before);
+	const found = named ? Symbols.symbol(named[1]) : undefined;
+	const word = /[\p{L}\p{N}_]+$/u.exec(before)?.[0];
+	const full = word === undefined || symbols
+		? undefined
+		: editor.insert.abbreviations.get(word);
+	const put = found && named
+		? {from: named.index, ...found}
+		: full !== undefined && word !== undefined
+		? {from: col - word.length, text: full, at: full.length}
+		: undefined;
+	if (!put) {
+		return false;
+	}
+	editor.change();
+	editor.buffer.lines[line] =
+		text.slice(0, put.from) + put.text + text.slice(col);
+	editor.window.cursor.col = put.from + put.at;
+	return true;
 }
 
 // With textwidth set, a line typed past it breaks at its last space.
