@@ -2,11 +2,16 @@ name: Publish
 
 # Publishing a release sends it to npm and the Homebrew tap. Homebrew gets
 # the binaries the release holds, and nothing goes out unless all four
-# archives are there, the Linux ones carry this repository's attestation, and
-# the macOS ones are signed and notarized. npm gets the JavaScript package,
-# which runs on Bun, staged: it goes live when a person runs
+# archives are there, the Linux ones carry the attestation of this
+# repository's release workflow at this tag, and the macOS ones are signed
+# with Bike Shaving's Developer ID and notarized. npm gets the JavaScript
+# package, which runs on Bun, staged: it goes live when a person runs
 # `npm stage approve`. A prerelease goes to npm's `next` tag and leaves the
 # tap alone.
+#
+# Each job holds only what it needs. `verify` holds no secret. `npm` holds
+# npm's trust in this workflow. `tap` holds the tap's token, runs none of
+# this repository's code and installs nothing.
 
 on:
   release:
@@ -14,30 +19,26 @@ on:
 
 permissions: {}
 
+env:
+  REPO: ${{ github.repository }}
+  TAG: ${{ github.event.release.tag_name }}
+
 jobs:
-  publish:
+  verify:
     # A Mac, so that codesign can check the macOS binaries.
     runs-on: macos-latest
     permissions:
       contents: read
       attestations: read
-      id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-      TAG: ${{ github.event.release.tag_name }}
-      PRERELEASE: ${{ github.event.release.prerelease }}
-      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      # Staged publishing needs npm 11.15 or later.
-      - run: npm install -g npm@latest
-      - run: bun install --frozen-lockfile
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile --ignore-scripts
       - name: The tag matches the version
         run: |
           VERSION="$(bun -e 'console.log(require("./package.json").version)')"
@@ -55,30 +56,79 @@ jobs:
               exit 1
             }
           done
-      - name: Every Linux archive carries this repository's attestation
+      # Made by release.yml, run for this tag on GitHub's runners: not by
+      # another workflow, branch or machine.
+      - name: Every Linux archive carries the release workflow's attestation
         run: |
           for archive in build/*-linux-*.tar.gz; do
-            gh attestation verify "$archive" --repo "$REPO"
+            gh attestation verify "$archive" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" \
+              --deny-self-hosted-runners
           done
-      - name: Every macOS binary is signed and notarized
+      - name: Every macOS binary is Bike Shaving's, and notarized
         run: |
           # A bare binary has no stapled ticket, so codesign must ask Apple.
           for archive in build/*-darwin-*.tar.gz; do
             directory="$(mktemp -d)"
             tar -xzf "$archive" -C "$directory"
-            codesign --verify --strict --check-notarization --test-requirement="=notarized" "$directory/dim"
+            codesign --verify --strict --check-notarization \
+              --test-requirement='=notarized and anchor apple generic and certificate leaf[subject.OU] = "2R9XM4BRFZ"' \
+              "$directory/dim"
           done
       - name: Write the formula
-        run: bunx libuild formula
+        run: |
+          bunx libuild formula
+          cat build/dim.rb
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: formula
+          path: build/dim.rb
+
+  npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Staged publishing needs npm 11.15 or later.
+      - run: npm install -g npm@12.2.3
+      - run: bun install --frozen-lockfile --ignore-scripts
       # npm trusts this workflow to stage the package: no token.
       - name: Stage on npm
         run: bunx libuild stage --provenance
+
+  tap:
+    needs: verify
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: formula
+      # The organization's secret reaches this step and no other.
       - name: Update the Homebrew tap
-        if: ${{ env.TAP_TOKEN != '' && env.PRERELEASE != 'true' }}
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "No TAP_TOKEN: the tap is left alone."
+            exit 0
+          fi
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/bikeshaving/homebrew-tap.git" tap
           mkdir -p tap/Formula
-          cp build/dim.rb tap/Formula/dim.rb
+          cp dim.rb tap/Formula/dim.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

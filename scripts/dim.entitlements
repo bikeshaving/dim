@@ -2,17 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!-- What a Bun binary needs to run under the hardened runtime: its JavaScript
-     engine compiles code as it goes. -->
+     engine compiles code as it goes. On Apple silicon the first alone is
+     enough; the other two stay until the Intel binary has been run without
+     them. Nothing here lets another program's library be loaded into Dim:
+     it loads none but the system's, so library validation stays on and the
+     DYLD_ variables are ignored. -->
 <dict>
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
 	<key>com.apple.security.cs.disable-executable-page-protection</key>
-	<true/>
-	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
-	<true/>
-	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 </dict>
 </plist>
