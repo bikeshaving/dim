@@ -111,11 +111,12 @@ if (import.meta.main) {
 			"--wait",
 		]);
 		await rm(zip);
+		// What publish.yml will ask of it, asked here first.
 		run("codesign", [
 			"--verify",
 			"--strict",
 			"--check-notarization",
-			"--test-requirement==notarized",
+			'--test-requirement==notarized and anchor apple generic and certificate leaf[subject.OU] = "2R9XM4BRFZ"',
 			binary,
 		]);
 	}
