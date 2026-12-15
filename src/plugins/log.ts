@@ -7,7 +7,8 @@
 //                 the page for each line of history:
 //                 :log --all   :log main..   :log -- src/view.ts
 //
-//   <CR>     on a commit, :show it; on a heading, opens or shuts it
+//   <CR>     on a commit, :show it; on a heading, opens or shuts it;
+//            on a selection, :show its commits as one
 //   h        shuts the heading the cursor is under
 //   ]] [[    the next heading and the last
 import type {Buffer, Folded, Mark, Plugin} from "../plugin.ts";
@@ -651,6 +652,33 @@ export function log(source: Source): Plugin {
 
 		return {
 			commands: {log: show},
+
+			// Enter on a selection shows what its commits changed between
+			// them, as one.
+			selected: {
+				"<CR>": ([from, to]) => {
+					const buffer = dim.current();
+					if (buffer.page !== LOG) {
+						return false;
+					}
+					const hashes = [
+						...new Set(
+							(buffer.data as {log?: Logged}).log?.hashes
+								.slice(from, to + 1)
+								.filter(Boolean),
+						),
+					];
+					if (!hashes.length) {
+						dim.say("No commit on these lines");
+					} else if (hashes.length === 1) {
+						dim.run(`show ${hashes[0]}`);
+					} else {
+						// The newest is listed first.
+						dim.run(`show ${hashes.at(-1)}^..${hashes[0]}`);
+					}
+					return undefined;
+				},
+			},
 
 			keys: {
 				"]]": () => heading(true),

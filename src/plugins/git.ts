@@ -60,6 +60,9 @@ export interface Source {
 	read?(path: string): string | undefined;
 }
 
+// The tree with nothing in it, which every repository has.
+const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 // What a buffer is compared with: git, or a point in its own history.
 type Since = "git" | "saved" | "opened" | number;
 
@@ -577,10 +580,68 @@ export function git(source: Source): Plugin {
 			return undefined;
 		};
 
+		// Shows what the commits after one, up to another, changed between
+		// them, as a commit is shown.
+		const several = (after: string, last: string): void => {
+			const name = (rev: string, short = false): string | undefined =>
+				said([
+					"rev-parse",
+					"--verify",
+					"--quiet",
+					...(short ? ["--short"] : []),
+					`${rev}^{commit}`,
+				])?.trim();
+			const tip = name(last);
+			const from = name(after);
+			// The first commit there is has nothing before it but the empty tree.
+			const base =
+				from ??
+				(after.endsWith("^") && name(after.slice(0, -1)) ? EMPTY : undefined);
+			if (!tip || !base) {
+				dim.fail(`No such commit: ${tip ? after : last}`);
+				return;
+			}
+			if (from && !source.run(["merge-base", "--is-ancestor", from, tip]).ok) {
+				dim.fail("Those commits aren't one line of history");
+				return;
+			}
+			const commits =
+				(said(["log", "--format=%h %s", `${base}..${tip}`]) ?? "").trimEnd();
+			const count = commits ? commits.split("\n").length : 0;
+			// Named as git would be asked for them.
+			const before = after.endsWith("^");
+			const short = `${name(before ? after.slice(0, -1) : after, true) ?? after}${before ? "^" : ""}..${name(last, true)}`;
+			copies(
+				tip,
+				base,
+				short,
+				`${count} commit${count === 1 ? "" : "s"}`,
+				[
+					`${count} commit${count === 1 ? "" : "s"}, ${short}`,
+					"",
+					commits,
+					"",
+					said([
+						"diff",
+						"--stat=200",
+						"--stat-graph-width=40",
+						"--no-renames",
+						base,
+						tip,
+					]) ?? "",
+				].join("\n"),
+			);
+		};
+
 		// Shows what a commit changed: a page for what it says of itself,
 		// and its files in the tree. Choosing one shows it as the commit left
 		// it, compared with the file as it was before.
 		const show = (arg: string): void => {
+			const between = /^(\S+)\.\.(\S+)$/.exec(arg.trim());
+			if (between) {
+				several(between[1], between[2]);
+				return;
+			}
 			const commit = said([
 				"rev-parse",
 				"--verify",

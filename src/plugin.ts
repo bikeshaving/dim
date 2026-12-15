@@ -232,6 +232,10 @@ export interface Plugged {
 	// Dim's own, and one that changes the text can be repeated with a dot.
 	// One that returns false leaves the key to Dim.
 	keys?: Record<string, (count: number | undefined) => void | false>;
+	// Keys for a selection, each given the first line selected and the
+	// last. One that returns false leaves the key to Dim; any other ends
+	// the selection.
+	selected?: Record<string, (lines: [number, number]) => void | false>;
 	// Keys that move the cursor, alone or after an operator. A place with
 	// no column takes whole lines.
 	motions?: Record<

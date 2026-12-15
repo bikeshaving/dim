@@ -254,6 +254,47 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 			},
 		};
 	}
+	const over = editor.keys.own || tree
+		? []
+		: editor.plugins.bound.filter(
+			(each) => each.over && each.keys.join("") === key,
+		);
+	if (over.length) {
+		const typed = k.keys.slice(0, k.i);
+		return {
+			run: () => {
+				const lines =
+					[editor.window.anchor.line, editor.window.cursor.line].sort(
+						(one, other) => one - other,
+					) as [number, number];
+				// Each plugin that binds the key may leave it to the next.
+				if (
+					over.every(
+						(each) => Plugging.ask(
+							editor,
+							each.from,
+							undefined,
+							() => each.over?.(lines),
+						) === false,
+					)
+				) {
+					// They all left it, so it's read again as Dim's own.
+					editor.keys.own = true;
+					try {
+						parseVisual(editor, new KeyReader(typed))?.run();
+					} catch (error) {
+						if (error !== INCOMPLETE) {
+							throw error;
+						}
+					} finally {
+						editor.keys.own = false;
+					}
+				} else if (editor.mode.startsWith("visual")) {
+					exitVisual(editor);
+				}
+			},
+		};
+	}
 	if (editor.mode === "visual-block" && !tree) {
 		const block = parseBlock(editor, key, k, register);
 		if (block) {

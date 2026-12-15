@@ -774,3 +774,48 @@ test("a commit's page is coloured, and the line naming a file goes to that file"
 	editor.feedKeys("kgf");
 	assert.equal(editor.buffer.page, "abc1234:src/a.ts");
 });
+
+test("Enter on commits selected in the log shows what they changed between them, as one", async () => {
+	const {dir, git, run} = repo();
+	const {log} = await import("../src/plugins/log.ts");
+	const commit = (file: string, subject: string): void => {
+		writeFileSync(join(dir, file), `${subject}\n`);
+		run("add", file);
+		run("commit", "-q", "--date=2026-11-24T12:00:00", "-m", subject);
+	};
+	try {
+		commit("b.txt", "Second");
+		commit("c.txt", "Third");
+		commit("d.txt", "Fourth");
+		const editor = new Editor({
+			read: () => "x\n",
+			write: () => {},
+			exists: () => true,
+			quit: () => {},
+			cwd: () => dir,
+		});
+		Screen.setSize(editor, 60, 30);
+		Plugging.plug(editor, {log: log(git), git: gitPlugin(git)});
+		editor.feedKeys(":log HEAD<CR>");
+		assert.match(editor.buffer.lines[1], /Fourth/);
+		assert.match(editor.buffer.lines[3], /Second/);
+		// The top three commits: the page says so, and names their files.
+		editor.feedKeys("ggVjjj<CR>");
+		assert.equal(editor.mode, "normal");
+		assert.match(editor.buffer.lines[0], /^3 commits, \w+\^\.\.\w+$/);
+		const text = editor.buffer.lines.join("\n");
+		assert.match(text, /Fourth[^]*Third[^]*Second/);
+		assert.match(text, /b\.txt[^]*c\.txt[^]*d\.txt/);
+		assert.doesNotMatch(text, /a\.txt/);
+		assert.equal(Plugging.pluginStatus(editor), "3 commits");
+		// Every commit there is, down to the first, which has none before it.
+		editor.feedKeys("q:log HEAD<CR>ggVG<CR>");
+		assert.match(editor.buffer.lines[0], /^4 commits, /);
+		assert.match(editor.buffer.lines.join("\n"), /a\.txt/);
+		// Anywhere else the key is Dim's own, and the selection stays.
+		editor.feedKeys("q:e a.txt<CR>ggV<CR>");
+		assert.equal(editor.mode, "visual-line");
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});

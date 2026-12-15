@@ -82,6 +82,11 @@ export function plug(
 	editor.plugins.bound = editor.plugins.plugged.flatMap(({name, plugged}) => [
 		...Object.entries(plugged.keys ?? {})
 			.map(([keys, run]): Bound => ({keys: parseKeys(keys), from: name, run})),
+		...Object.entries(plugged.selected ?? {})
+			.map(([
+				keys,
+				over,
+			]): Bound => ({keys: parseKeys(keys), from: name, over})),
 		...Object.entries(plugged.motions ?? {})
 			.map(([
 				keys,

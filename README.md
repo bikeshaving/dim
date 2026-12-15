@@ -515,7 +515,8 @@ line numbers on. The branch shows on the line at the top of the pane.
 - `:revert` undoes it in the buffer (`u` brings it back).
 - `:blame` shows who last changed the line, and when.
 - `:changes` lists the changed files in the tree.
-- `:log` shows the log.
+- `:log` shows the log. Enter on a commit shows what it changed; on
+  several selected with `V`, what they changed between them, as one.
 
 `:diff` also picks what the buffer is compared with: `:diff` for what's
 staged, `:diff saved` for the last save, `:diff opened` for the file as it
@@ -725,6 +726,8 @@ That is all a plugin can add:
 - `keys`: normal-mode keys, written as in a mapping, such as `"<Space>d"`.
   They're tried before Dim's own, and one that changes the text repeats with
   `.`. One that returns `false` leaves the key to Dim.
+- `selected`: keys for a selection, each given the first line selected and
+  the last. One that returns `false` leaves the key to Dim.
 - `motions`: keys that move the cursor, alone or after an operator. Each is
   given the buffer, where the cursor is and a count, and gives back a place.
 - `rows(buffer)`: rows to draw above or below lines, which are no part of

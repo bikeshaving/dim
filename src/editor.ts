@@ -496,6 +496,7 @@ export interface Bound {
 	keys: string[];
 	from: string;
 	run?: (count: number | undefined) => void | false;
+	over?: NonNullable<Plugged["selected"]>[string];
 	move?: NonNullable<Plugged["motions"]>[string];
 }
 
