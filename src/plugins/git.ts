@@ -989,7 +989,9 @@ export function git(source: Source): Plugin {
 				}
 				const since = state.since ?? "git";
 				if (since === "git") {
-					return state.review ? `review vs ${state.review.name}` : state.branch;
+					return state.review
+						? `${state.branch ?? "review"} since ${state.review.name}`
+						: state.branch;
 				}
 				const when = since === "saved"
 					? "last save"

@@ -544,8 +544,8 @@ compares with the remote's main branch. The pane shows the branch's commits
 Choosing a file opens the file itself, which you can edit as always. While
 the review lasts, every file is compared with where the branch left the
 other one, not with what's staged: the gutter, `]c`, and the status line,
-which says `review vs main`. Deleted lines show in place, and what hasn't
-changed is folded away, three lines left on each side of every change. A
+which says `feature since main` for a branch named `feature`. Deleted
+lines show in place, and what hasn't changed is folded away, three lines left on each side of every change. A
 tinted bar stands for each hidden stretch, with how many lines it hides and
 the class and function the next change is in, like `⋯ 83 lines  class Folds
 › closedAt(line: number)`. Enter, `zo` or `l` on a bar opens it, and `zR`

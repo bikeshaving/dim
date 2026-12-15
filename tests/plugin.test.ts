@@ -853,7 +853,7 @@ test(":review lists the files the branch changed, and they show their changes un
 	editor.feedKeys("<CR>");
 	assert.equal(editor.layout.focus, "editor");
 	assert.equal(editor.buffer.filename, "a.txt");
-	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	assert.equal(Plugging.pluginStatus(editor), "feature since main");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	editor.feedKeys("16G");
 	assert.equal(shown(editor).includes("| as it was"), true);
@@ -881,7 +881,7 @@ test(":review lists the files the branch changed, and they show their changes un
 	tree.cursor = 3;
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(editor.sidebar.open, false);
-	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	assert.equal(Plugging.pluginStatus(editor), "feature since main");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	editor.feedKeys(":treetoggle<CR>");
 	assert.equal(tree.name, "review");
@@ -893,7 +893,7 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(tree.name, "changes");
 	editor.feedKeys("<Esc>");
 	assert.equal(tree.name, "review");
-	assert.equal(Plugging.pluginStatus(editor), "review vs main");
+	assert.equal(Plugging.pluginStatus(editor), "feature since main");
 	// Esc on the review's own list leaves it be; :review off ends it.
 	editor.feedKeys("<Esc>");
 	assert.equal(tree.name, "review");
