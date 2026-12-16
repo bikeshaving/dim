@@ -691,7 +691,7 @@ export class FileTree {
 		const selectedPath = previous?.kind === "node"
 			? previous.node.key ?? previous.node.path
 			: undefined;
-		const rest = previous?.kind === "node" && previous.node.rest === true;
+		const was = previous?.kind === "node" ? previous.node : undefined;
 		const rows: TreeRow[] = this.help
 			? [
 				...HELP.map((text): TreeRow => ({kind: "help", text})),
@@ -727,13 +727,15 @@ export class FileTree {
 		this.rows = rows;
 		this.folded = undefined;
 		if (selectedPath !== undefined) {
-			const index = rest
-				? rows.findIndex(
-					(row) => row.kind === "node" &&
-						row.node.rest &&
-						row.node.path === selectedPath,
-				)
-				: -1;
+			// A file's row and the rows of what was found in it have one
+			// path between them, so a found row is known by its place too.
+			const index = rows.findIndex(
+				(row) => row.kind === "node" &&
+					(row.node.key ?? row.node.path) === selectedPath &&
+					(was?.rest
+						? row.node.rest === true
+						: row.node.line === was?.line && row.node.col === was?.col),
+			);
 			this.cursor = index >= 0
 				? index
 				: Math.max(this.indexOf(selectedPath), this.rootIndex());

@@ -781,6 +781,15 @@ test(":refs shows imports faint, and files that only import after those that use
 		],
 	);
 	assert.equal(editor.ui.message?.text, "2 uses, 2 imports");
+	// The row in hand is still in hand when the list is read again, though
+	// its file's row and the rows under it are all of one path.
+	const tree = editor.sidebar.tree!;
+	tree.cursor = tree.rows.findIndex(
+		(row) => row.kind === "node" && row.node.line === 1,
+	);
+	const at = tree.cursor;
+	tree.refreshAll();
+	assert.equal(tree.cursor, at);
 });
 
 test(":refs with a name asks about that word, and :refs alone about the cursor's", async () => {
