@@ -871,15 +871,15 @@ test("the tree's box narrows its list, and the lists there were are gone back to
 	// A list asked about a word is narrowed as any other is.
 	editor.feedKeys("/b<Esc>");
 	assert.deepEqual(shown(editor), ["▾ b.ts", "1  one // b"]);
-	editor.feedKeys("<C-o>");
+	editor.feedKeys(":colder<CR>");
 	assert.equal(tree.title, "symbols");
 	assert.equal(tree.query, "tw");
 	assert.equal(tree.position, "1/2");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
-	// Back from the first of them is the tree, and Tab is the list again.
-	editor.feedKeys("<C-o>");
+	// Back from the first of them is the tree, and :cnewer the list again.
+	editor.feedKeys(":col<CR>");
 	assert.equal(tree.finder, undefined);
-	editor.feedKeys("<Tab><Tab>");
+	editor.feedKeys(":cnewer 2<CR>");
 	assert.equal(tree.title, "refs one");
 	assert.equal(tree.query, "b");
 	// Hiding the tree loses nothing.

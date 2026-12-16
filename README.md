@@ -235,7 +235,7 @@ editing stays in view.
 The box at the top of the tree only narrows what's shown. `/` moves into
 it, and what you type there filters the list as you type; for files and
 `:grep` it is what's searched for. Backspace stops at the start of the box,
-and Esc or `<Tab>` leaves it for the list. Commands are typed in one place,
+and Esc or `<Tab>` leaves it for the list, as `<Tab>` in the list goes to it. Commands are typed in one place,
 the command line: `:grep text`, `:refs` for the word under the cursor or
 `:refs name` for a word in this file, `:symbols`, `:errors`, `:buffers`, and
 `:changes`. Text after `:symbols`, `:errors`, `:buffers`, or `:changes`
@@ -249,9 +249,9 @@ back to go through the rest. Lists of files close once you open one.
 
 The tree remembers the lists of lines it has shown, the last ten, each as it
 was: its rows, what narrowed it, the files shut, and the row you were on.
-`<C-o>` in the tree goes to the list before, and from the first of them to
-the tree itself; `<Tab>` goes forward again. Esc and `q` are a step back
-too, and hiding the tree with `<C-n>` loses nothing: the list is there when
+`:colder` goes to the list before, and from the first of them to the tree
+itself; `:cnewer` goes forward again, and either takes a count. Esc and `q`
+in a list are a step back too, and hiding the tree with `<C-n>` loses nothing: the list is there when
 it shows again. A list is as it was found, not searched for again.
 
 ## File tree

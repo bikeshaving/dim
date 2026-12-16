@@ -1653,7 +1653,7 @@ export function mountView(
 			}
 		} else {
 			const hint = tree.ahead.length
-				? "Tab shows the list again"
+				? ":cnewer shows the list again"
 				: tree.help ? "/ finds a file" : "/ finds a file · ? shows help";
 			setText(treeQuery, hint);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [

@@ -326,18 +326,6 @@ export function treeKey(editor: Editor, key: string): void {
 	} else if (
 		!waiting &&
 		!selecting &&
-		(key === "<C-o>" || key === "<Tab>" || key === "<C-i>")
-	) {
-		// The lists the tree has shown are gone back and forth through as
-		// the places in a file are.
-		if (!(key === "<C-o>" ? tree.back() : tree.forward())) {
-			editor.info(
-				key === "<C-o>" ? "No list before this one" : "No list after this one",
-			);
-		}
-	} else if (
-		!waiting &&
-		!selecting &&
 		(key === "<Esc>" || key === "<C-c>" || (key === "q" && !tree.typing)) &&
 		tree.finder
 	) {

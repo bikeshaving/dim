@@ -579,6 +579,24 @@ export function listCommand(
 		editor.ex.listOf = finder;
 		editor.ex.listAt = -1;
 	}
+	if (is("older", 2) || is("newer", 3)) {
+		// The lists the tree has shown, gone back and forth through as Vim's
+		// are. Back from the first of them is the tree.
+		const older = parts[1][0] === "o";
+		const tree = editor.sidebar.tree;
+		for (let step = Number(arg) || 1; step > 0; step--) {
+			if (!(older ? tree?.back() : tree?.forward())) {
+				editor.error(
+					older ? "No list before this one" : "No list after this one",
+				);
+				return true;
+			}
+		}
+		if (tree?.finder) {
+			Sidebar.openTree(editor);
+		}
+		return true;
+	}
 	if (is("do", 2) || is("fdo", 3)) {
 		// :cdo runs a command at every place in the list, and :cfdo once in
 		// every file of it.
