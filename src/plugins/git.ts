@@ -314,7 +314,8 @@ export function git(source: Source): Plugin {
 		const diff = (buffer: Buffer): Diff => {
 			const data = notes(buffer);
 			// A file git says is new has nothing to be compared with, so
-			// every line of it is one that was added.
+			// every line of it is one that was added: one change, and no
+			// marks, since a bar down every line picks out none of them.
 			const code = buffer.path === undefined
 				? undefined
 				: state.status?.get(buffer.path);
@@ -327,7 +328,12 @@ export function git(source: Source): Plugin {
 			const version = buffer.version;
 			if (data.diff?.version !== version || data.diff.base !== from) {
 				const hunks = from ? diffLines(from, buffer.lines as string[]) : [];
-				data.diff = {version, base: from, hunks, signs: signs(hunks)};
+				data.diff = {
+					version,
+					base: from,
+					hunks,
+					signs: from === NOTHING ? new Map() : signs(hunks),
+				};
 			}
 			return data.diff;
 		};

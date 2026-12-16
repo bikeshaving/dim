@@ -563,7 +563,7 @@ test("the log is an outline told from the branch in hand, with every other branc
 	}
 });
 
-test("every line of a new file is marked as added", () => {
+test("a new file has no marks, every line of it being new", () => {
 	const git: Source = {
 		base: () => undefined,
 		branch: () => "main",
@@ -583,9 +583,12 @@ test("every line of a new file is marked as added", () => {
 	Screen.setSize(editor, 80, 23);
 	Plugging.plug(editor, {git: gitPlugin(git)});
 	editor.open("a.ts");
-	assert.equal(Plugging.sign(editor, 0), "add");
-	assert.equal(Plugging.sign(editor, 1), "add");
-	// A file git doesn't call new, with nothing to compare it with, has none.
+	assert.equal(Plugging.sign(editor, 0), undefined);
+	assert.equal(Plugging.sign(editor, 1), undefined);
+	// It's still one change, to go to or to stage.
+	editor.feedKeys("G[c");
+	assert.equal(editor.window.cursor.line, 0);
+	// Nor has a file git doesn't call new, with nothing to compare it with.
 	editor.open("b.ts");
 	assert.equal(Plugging.sign(editor, 0), undefined);
 });

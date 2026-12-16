@@ -859,10 +859,10 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(shown(editor).includes("| as it was"), true);
 	editor.feedKeys(":stage<CR>");
 	assert.match(editor.ui.message?.text ?? "", /Can't stage during a review/);
-	// The list stays, and a new file is new in every line.
+	// The list stays, and a new file, new in every line, has no marks.
 	editor.feedKeys("<C-w>hj<CR>");
 	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(Plugging.sign(editor, 0), "add");
+	assert.equal(Plugging.sign(editor, 0), undefined);
 
 	// q in the list ends the review, and files are as they were.
 	editor.feedKeys(":e a.txt<CR><C-w>hq");
