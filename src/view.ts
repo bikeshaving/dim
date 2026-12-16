@@ -1635,18 +1635,26 @@ export function mountView(
 		pane = drawn;
 		const finder = tree.finder;
 		if (finder) {
-			const command = /^(?:\/|:\S*\s?)?/.exec(tree.field)![0];
-			setText(treeQuery, `${tree.field} `);
+			// The line is the box and nothing else: what the list is, the
+			// line under the list says.
+			const narrowing = tree.typing || tree.query !== "";
+			const said = narrowing
+				? `/${tree.query} `
+				: tree.browse ? "/ finds a file" : "/ narrows the list";
+			setText(treeQuery, said);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [
-				["fold", 0, command.length],
+				["fold", 0, narrowing ? 1 : said.length],
 			]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
-				caret = {node: treeQuery.firstChild as Text, offset: tree.fieldCursor};
+				caret = {
+					node: treeQuery.firstChild as Text,
+					offset: tree.queryCursor + 1,
+				};
 			}
 		} else {
-			const hint = tree.help
-				? "/ finds a file"
-				: "/ finds a file · ? shows help";
+			const hint = tree.ahead.length
+				? "Tab shows the list again"
+				: tree.help ? "/ finds a file" : "/ finds a file · ? shows help";
 			setText(treeQuery, hint);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [
 				["fold", 0, hint.length],
@@ -1656,9 +1664,9 @@ export function mountView(
 		setText(
 			treeStatus,
 			tree.finding && finder
-				? (finder.items.length
-					? `${finder.title} ${finder.matches.length}/${finder.items.length}`
-					: finder.title)
+				? `${tree.position ? `[${tree.position}] ` : ""}${tree.title}${
+					finder.items.length ? ` ${finder.matches.length}/${finder.items.length}` : ""
+				}`
 				: tree.root,
 		);
 	}

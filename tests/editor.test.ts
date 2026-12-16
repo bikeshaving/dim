@@ -746,7 +746,7 @@ test("gr lists references in the tree, under their file, and Enter goes there", 
 	editor.feedKeys("<CR>");
 	assert.deepEqual(editor.window.cursor, {line: 2, col: 1});
 	assert.equal(editor.layout.focus, "editor");
-	assert.equal(editor.sidebar.tree?.field, ":refs one");
+	assert.equal(editor.sidebar.tree?.title, "refs one");
 });
 
 test(":refs shows imports faint, and files that only import after those that use", async () => {
@@ -802,11 +802,11 @@ test(":refs with a name asks about that word, and :refs alone about the cursor's
 	editor.feedKeys(":refs two<CR>");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(asked, [[1, 0]]);
-	assert.equal(editor.sidebar.tree?.field, ":refs two");
+	assert.equal(editor.sidebar.tree?.title, "refs two");
 	editor.feedKeys("<Esc><C-w>l:Refs<CR>");
 	await new Promise((done) => setImmediate(done));
 	assert.deepEqual(asked, [[1, 0], [0, 0]]);
-	assert.equal(editor.sidebar.tree?.field, ":refs one");
+	assert.equal(editor.sidebar.tree?.title, "refs one");
 	editor.feedKeys("<Esc><C-w>l:Refs three<CR>");
 	assert.equal(editor.ui.message?.text, "three isn't in this file");
 });
@@ -831,9 +831,9 @@ test("a list in the tree follows the root up and down", async () => {
 	assert.deepEqual(shown(editor), before);
 });
 
-test("the tree's field holds the command, and editing it there runs another", async () => {
+test("the tree's box narrows its list, and the lists there were are gone back to", async () => {
 	const {editor} = lspEditor(
-		{"a.ts": "one\ntwo\n", "b.ts": "one\n"},
+		{"a.ts": "one\ntwo\n", "b.ts": "one // b\n"},
 		async () => [],
 	);
 	editor.host.symbols = async () => [
@@ -842,17 +842,55 @@ test("the tree's field holds the command, and editing it there runs another", as
 	];
 	editor.feedKeys(":symbols tw<CR>");
 	await new Promise((done) => setImmediate(done));
-	assert.equal(editor.sidebar.tree?.field, ":symbols tw");
-	assert.equal(editor.sidebar.tree?.typing, false);
+	const tree = editor.sidebar.tree!;
+	assert.equal(tree.title, "symbols");
+	assert.equal(tree.query, "tw");
+	assert.equal(tree.typing, false);
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
-	editor.feedKeys("/<BS><BS>");
-	assert.equal(editor.sidebar.tree?.field, ":symbols ");
+	// The box holds only what narrows the list: a command typed there is
+	// more of that, and Backspace stops at its start.
+	editor.feedKeys("/<BS><BS><BS>");
+	assert.equal(tree.query, "");
+	assert.equal(tree.typing, true);
 	assert.equal(shown(editor).length, 3);
-	editor.feedKeys(":e b.ts<CR>");
-	editor.feedKeys("<C-w>h/<C-u>:buffers a<CR>");
-	assert.equal(editor.sidebar.tree?.field, ":buffers a");
-	assert.equal(editor.sidebar.tree?.typing, false);
-	assert.deepEqual(shown(editor), ["a.ts"]);
+	editor.feedKeys("tw");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
+	// Esc leaves the box and the list is still there.
+	editor.feedKeys("<Esc>");
+	assert.equal(tree.typing, false);
+	assert.equal(tree.title, "symbols");
+	// Another list takes its place, and it's the one before that.
+	editor.host.references = async () => [
+		{path: "a.ts", line: 0, col: 0},
+		{path: "b.ts", line: 0, col: 0},
+	];
+	editor.feedKeys("<C-w>l:refs one<CR>");
+	await new Promise((done) => setImmediate(done));
+	assert.equal(tree.title, "refs one");
+	assert.equal(tree.position, "2/2");
+	// A list asked about a word is narrowed as any other is.
+	editor.feedKeys("/b<Esc>");
+	assert.deepEqual(shown(editor), ["▾ b.ts", "1  one // b"]);
+	editor.feedKeys("<C-o>");
+	assert.equal(tree.title, "symbols");
+	assert.equal(tree.query, "tw");
+	assert.equal(tree.position, "1/2");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two  function"]);
+	// Back from the first of them is the tree, and Tab is the list again.
+	editor.feedKeys("<C-o>");
+	assert.equal(tree.finder, undefined);
+	editor.feedKeys("<Tab><Tab>");
+	assert.equal(tree.title, "refs one");
+	assert.equal(tree.query, "b");
+	// Hiding the tree loses nothing.
+	editor.feedKeys("<C-n>");
+	assert.equal(editor.sidebar.open, false);
+	editor.feedKeys("<C-n>");
+	assert.equal(tree.title, "refs one");
+	assert.deepEqual(shown(editor), ["▾ b.ts", "1  one // b"]);
+	// Nor does q, which is a step back.
+	editor.feedKeys("q");
+	assert.equal(tree.title, "symbols");
 	editor.feedKeys("<CR>");
 	assert.equal(editor.buffer.filename, "a.ts");
 });

@@ -104,7 +104,7 @@ test(":deps shows what a file imports, and each row opens to names, then to the 
 	editor.open("src/main.ts");
 	editor.feedKeys(":deps<CR>");
 	assert.equal(editor.layout.focus, "tree");
-	assert.equal(editor.sidebar.tree?.field, ":deps src/main.ts");
+	assert.equal(editor.sidebar.tree?.title, "deps src/main.ts");
 	assert.deepEqual(shown(editor), [
 		"▾ src/main.ts",
 		"  ▸ src/editor.ts  Editor, Mode as M",
@@ -168,5 +168,5 @@ test(":dependents shows who imports a file, and takes a name", () => {
 		/^Imports are only read in JavaScript and TypeScript files: README.md/,
 	);
 	editor.feedKeys(":deps %<CR>");
-	assert.equal(editor.sidebar.tree?.field, ":deps src/main.ts");
+	assert.equal(editor.sidebar.tree?.title, "deps src/main.ts");
 });

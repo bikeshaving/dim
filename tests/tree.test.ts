@@ -296,7 +296,7 @@ test("Esc leaves the box with what was found, and a second puts the tree back", 
 	// Deleting backwards stops at the start of the box; Esc leaves it.
 	editor.feedKeys("/a<BS><BS><BS>");
 	assert.equal(editor.sidebar.tree!.typing, true);
-	assert.equal(editor.sidebar.tree!.field, "");
+	assert.equal(editor.sidebar.tree!.query, "");
 	editor.feedKeys("<Esc>");
 	// With nothing typed there's nothing to keep.
 	editor.feedKeys("/<Esc>");

@@ -50,6 +50,19 @@ interface Kept {
 	cursor: number;
 }
 
+// A list as it was when another took its place, to be shown again as it
+// was: nothing is asked again of whoever made it.
+interface Past {
+	command: string;
+	items: PickerItem[];
+	options: FindOptions;
+	query: string;
+	kept: Kept;
+}
+
+// How many lists are kept to go back to.
+const PAST = 10;
+
 // How each tree's base lists were when they were ended, by their commands.
 const remembered = new WeakMap<FileTree, Map<string, Kept>>();
 
@@ -95,7 +108,6 @@ export type TreeAction =
 	{type: "search"; key: string; name: string; count: number} |
 	{type: "find"} |
 	{type: "stop-find"} |
-	{type: "run"; text: string} |
 	{type: "window"; key: string} |
 	// Another tab, by its place among them.
 	{type: "tab"; index: number} |
@@ -184,8 +196,8 @@ export const TREE_KEYS = new Set([
 
 const ALIASES: Record<string, string> = {search: "grep", references: "refs"};
 
-// The tree's field holds the command that made its list: "/text" for
-// files, or ":name text" as on the command line.
+// The command that makes a list: "/text" for files, or ":name text" as on
+// the command line.
 function parseField(text: string): {name: string; arg: string} {
 	if (text.startsWith("/")) {
 		return {name: "files", arg: text.slice(1)};
@@ -213,8 +225,16 @@ export class FileTree {
 	rows: TreeRow[];
 	error: string | undefined;
 	finder: Picker | undefined;
-	field: string;
-	fieldCursor: number;
+	// What's typed in the box to narrow the list: for files and :grep,
+	// what's looked for.
+	query: string;
+	queryCursor: number;
+	// The command that made the list.
+	command: string;
+	// The lists there were before the one showing, the nearest last, and
+	// those stepped back from, the nearest first.
+	past: Past[];
+	ahead: Past[];
 	typing: boolean;
 	browse: boolean;
 	keep: boolean;
@@ -225,6 +245,7 @@ export class FileTree {
 
 	name: string;
 	fixed: boolean;
+	options: FindOptions;
 	list: (path: string) => Entry[];
 	shown: string;
 	listed: PickerItem[];
@@ -248,13 +269,17 @@ export class FileTree {
 		this.zoomed = false;
 		this.cursor = 0;
 		this.rows = [];
-		this.field = "";
-		this.fieldCursor = 0;
+		this.query = "";
+		this.queryCursor = 0;
+		this.command = "";
+		this.past = [];
+		this.ahead = [];
 		this.typing = false;
 		this.browse = false;
 		this.keep = false;
 		this.name = "";
 		this.fixed = false;
+		this.options = {};
 		this.shown = "";
 		this.listed = [];
 		this.cache = new Map<string, Entry[]>();
@@ -274,12 +299,95 @@ export class FileTree {
 			(!this.browse || this.finder.query.trim() !== "");
 	}
 
-	// The field no longer says what the list is: Enter runs it instead
-	// of opening a row.
-	get stale(): boolean {
-		const {name, arg} = parseField(this.field);
-		return name !== this.name ||
-			(this.fixed && arg.trim() !== this.shown.trim());
+	// What the list is, in words: its name, and what it was asked about.
+	get title(): string {
+		return this.fixed && this.shown.trim()
+			? `${this.name} ${this.shown.trim()}`
+			: this.name;
+	}
+
+	// The list showing, if it's one to go back to: a list that stays after
+	// a place is chosen from it, and isn't the one standing in for the tree.
+	get kept(): Past | undefined {
+		if (
+			!this.finder ||
+			!this.keep ||
+			!this.listed.length ||
+			this.base?.command === this.command
+		) {
+			return undefined;
+		}
+		return {
+			command: this.command,
+			items: this.listed,
+			options: this.options,
+			query: this.query,
+			kept: {
+				closed: new Set(this.closed),
+				unfolded: new Set(this.unfolded),
+				cursor: this.cursor,
+			},
+		};
+	}
+
+	// Which of the lists is showing, and of how many: nothing to say when
+	// there's only the one.
+	get position(): string {
+		const count = this.past.length + this.ahead.length + (this.kept ? 1 : 0);
+		return this.kept && count > 1 ? `${this.past.length + 1}/${count}` : "";
+	}
+
+	show(past: Past): void {
+		this.startFind(
+			past.command,
+			past.items,
+			{...past.options, typing: false},
+			false,
+		);
+		this.closed = new Set(past.kept.closed);
+		this.unfolded = new Set(past.kept.unfolded);
+		this.setQuery(past.query);
+		this.rebuild();
+		this.cursor = Math.min(past.kept.cursor, this.rows.length - 1);
+		this.fixView();
+	}
+
+	// To the list before this one, or with none to the tree. The one left
+	// is a step ahead.
+	back(): boolean {
+		const here = this.kept;
+		const before = this.past.pop();
+		if (!here && !before) {
+			return false;
+		}
+		if (here) {
+			this.ahead.unshift(here);
+		}
+		if (before) {
+			this.show(before);
+		} else {
+			this.stopFind();
+		}
+		return true;
+	}
+
+	forward(): boolean {
+		const next = this.ahead.shift();
+		if (!next) {
+			return false;
+		}
+		const here = this.kept;
+		if (here) {
+			this.past.push(here);
+		}
+		this.show(next);
+		return true;
+	}
+
+	setQuery(text: string): void {
+		this.query = text;
+		this.queryCursor = text.length;
+		this.finder?.setQuery(text);
 	}
 
 	rootIndex(): number {
@@ -400,8 +508,20 @@ export class FileTree {
 		command: string,
 		items: PickerItem[],
 		options: FindOptions = {},
+		fresh = true,
 	): void {
 		const {name, arg} = parseField(command);
+		const here = this.kept;
+		if (fresh && here?.command !== command) {
+			// A list of its own kind takes the place of the one showing,
+			// which is then the one before it; any other only covers it.
+			if (options.keep && !options.base) {
+				this.past.push(...(here ? [here] : []), ...this.ahead.splice(0));
+				this.past.splice(0, this.past.length - PAST);
+			} else if (here) {
+				this.ahead.unshift(here);
+			}
+		}
 		this.keepBase();
 		this.pages = options.pages;
 		// A base list is as it was left: when it comes back from under
@@ -413,7 +533,9 @@ export class FileTree {
 		if (options.base) {
 			this.base = {command, items, options, kept};
 		}
-		this.finder = new Picker(`:${name}`, [], true);
+		this.options = options;
+		this.command = command;
+		this.finder = new Picker(name, [], true);
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
 		this.keep = options.keep === true;
@@ -426,12 +548,8 @@ export class FileTree {
 		this.unfolded.clear();
 		this.closed.clear();
 		this.others = options.others ?? "more";
-		this.field = command;
-		this.fieldCursor = command.length;
 		this.typing = false;
-		if (!this.fixed) {
-			this.finder.setQuery(arg);
-		}
+		this.setQuery(this.fixed ? "" : arg);
 		this.setItems(items);
 		if (kept) {
 			this.closed = new Set(kept.closed);
@@ -449,10 +567,7 @@ export class FileTree {
 			return;
 		}
 		this.typing = true;
-		if (!this.fixed && /^:[a-zA-Z]+$/.test(this.field)) {
-			this.field += " ";
-		}
-		this.fieldCursor = this.field.length;
+		this.queryCursor = this.query.length;
 	}
 
 	setItems(items: PickerItem[]): void {
@@ -500,7 +615,7 @@ export class FileTree {
 	// A base list that's showing is about to go: which of its folders
 	// were shut, and where the cursor was, are kept for when it's back.
 	keepBase(): void {
-		if (this.base && this.finder && this.field === this.base.command) {
+		if (this.base && this.finder && this.command === this.base.command) {
 			this.base.kept = {
 				closed: new Set(this.closed),
 				unfolded: new Set(this.unfolded),
@@ -514,8 +629,9 @@ export class FileTree {
 		this.finder = undefined;
 		this.outline = undefined;
 		this.listed = [];
-		this.field = "";
-		this.fieldCursor = 0;
+		this.query = "";
+		this.queryCursor = 0;
+		this.command = "";
 		this.name = "";
 		this.typing = false;
 		this.browse = false;
@@ -553,20 +669,15 @@ export class FileTree {
 			case "<C-g>":
 				// As it leaves insert mode in a file: what was found stays, for
 				// the tree's own keys, and a second Esc puts the tree back.
-				if (parseField(this.field).arg.trim()) {
+				// A list that was asked for is still there with nothing to
+				// narrow it; a search with nothing to look for is over.
+				if (this.query.trim() || (!this.browse && !finder.live)) {
 					this.typing = false;
 					break;
 				}
 				this.stopFind();
 				return {type: "stop-find"};
 			case "<CR>":
-				if (!this.field.trim()) {
-					this.stopFind();
-					return {type: "stop-find"};
-				}
-				if (this.stale) {
-					return {type: "run", text: this.field};
-				}
 				action = this.activate(false);
 				break;
 			case "<C-v>":
@@ -601,18 +712,17 @@ export class FileTree {
 			default: {
 				// The box's first character is where deleting backwards stops:
 				// Esc is what leaves it.
-				if (!this.field && (key === "<BS>" || key === "<C-h>")) {
+				if (!this.query && (key === "<BS>" || key === "<C-h>")) {
 					break;
 				}
-				const edited = editText(this.field, this.fieldCursor, key);
+				const edited = editText(this.query, this.queryCursor, key);
 				if (!edited) {
 					break;
 				}
-				this.field = edited.text;
-				this.fieldCursor = edited.cursor;
-				const {name, arg} = parseField(this.field);
-				if (name === this.name && !this.fixed && arg !== finder.query) {
-					finder.setQuery(arg);
+				this.query = edited.text;
+				this.queryCursor = edited.cursor;
+				if (this.query !== finder.query) {
+					finder.setQuery(this.query);
 					this.rebuild();
 					this.toBest();
 				}

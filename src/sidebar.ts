@@ -79,7 +79,8 @@ export function openTree(editor: Editor, dir?: string, fresh = false): void {
 export function closeTree(editor: Editor): void {
 	editor.sidebar.open = false;
 	editor.sidebar.findOpened = false;
-	if (editor.sidebar.tree?.finder) {
+	// A list to go back to is still there when the tree shows again.
+	if (editor.sidebar.tree?.finder && !editor.sidebar.tree.kept) {
 		editor.sidebar.tree.stopFind();
 	}
 	Windows.focusPane(editor, "editor");
@@ -325,16 +326,32 @@ export function treeKey(editor: Editor, key: string): void {
 	} else if (
 		!waiting &&
 		!selecting &&
+		(key === "<C-o>" || key === "<Tab>" || key === "<C-i>")
+	) {
+		// The lists the tree has shown are gone back and forth through as
+		// the places in a file are.
+		if (!(key === "<C-o>" ? tree.back() : tree.forward())) {
+			editor.info(
+				key === "<C-o>" ? "No list before this one" : "No list after this one",
+			);
+		}
+	} else if (
+		!waiting &&
+		!selecting &&
 		(key === "<Esc>" || key === "<C-c>" || (key === "q" && !tree.typing)) &&
 		tree.finder
 	) {
-		// q on a base list ends it; on any other, the list only closes.
+		// q on a base list ends it. Any other is stepped back from, or only
+		// hidden when the tree was opened to show it: it's there to come
+		// back to either way.
 		if (
 			key === "q" && tree.base && parseBase(tree.base.command) === tree.name
 		) {
 			tree.endBase();
-		} else {
+		} else if (!tree.kept) {
 			tree.stopFind();
+		} else if (!editor.sidebar.findOpened) {
+			tree.back();
 		}
 		action = {type: "stop-find"};
 	} else {
@@ -499,15 +516,6 @@ export function treeAction(
 		}
 		case "find":
 			findInTree(editor);
-			return;
-		case "run":
-			if (action.text.startsWith("/")) {
-				findInTree(editor, action.text.slice(1), false);
-			} else if (action.text.startsWith(":")) {
-				Commands.ex(editor, action.text.slice(1));
-			} else {
-				editor.error("Start with / to find a file, or : for a command");
-			}
 			return;
 		case "stop-find":
 			if (editor.sidebar.findOpened) {

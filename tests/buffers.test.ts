@@ -112,7 +112,7 @@ const shown = (dim: Editor): string[] => dim.sidebar.tree!.rows.flatMap((row) =>
 test("gb lists the open buffers in the tree, the current one last", () => {
 	const {dim} = editor();
 	dim.feedKeys(":e b.txt<CR>:e src/c.txt<CR>gb");
-	assert.equal(dim.sidebar.tree?.field, ":buffers");
+	assert.equal(dim.sidebar.tree?.title, "buffers");
 	assert.deepEqual(shown(dim), ["b.txt", "a.txt", "▾ src/", "c.txt"]);
 	dim.feedKeys("<CR>");
 	assert.equal(dim.buffer.filename, "b.txt");

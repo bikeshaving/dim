@@ -374,7 +374,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	const editor = new Editor(host);
 	Screen.setSize(editor, 80, 23);
 	editor.feedKeys("<C-s>thi");
-	assert.equal(editor.sidebar.tree?.field, ":grep thi");
+	assert.equal(editor.sidebar.tree?.query, "thi");
 	await new Promise((done) => setTimeout(done, 100));
 	assert.deepEqual(queries, ["thi"]);
 	assert.equal(

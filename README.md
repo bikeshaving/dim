@@ -232,22 +232,27 @@ changed files (`:changes`). Each line sits under its file, and each file
 under its folders, sorted so the best match is on top. The file you're
 editing stays in view.
 
-The box at the top of the tree holds the command that made the list, the
-same text you would type on the command line: `/text` for files, `:grep
-text`, `:refs` for the word under the cursor or `:refs name` for a word in
-this file, `:symbols`, `:errors`, `:buffers`, and `:changes`. Text after
-`:symbols`, `:errors`, `:buffers`, or `:changes` narrows the list.
+The box at the top of the tree only narrows what's shown. `/` moves into
+it, and what you type there filters the list as you type; for files and
+`:grep` it is what's searched for. Backspace stops at the start of the box,
+and Esc or `<Tab>` leaves it for the list. Commands are typed in one place,
+the command line: `:grep text`, `:refs` for the word under the cursor or
+`:refs name` for a word in this file, `:symbols`, `:errors`, `:buffers`, and
+`:changes`. Text after `:symbols`, `:errors`, `:buffers`, or `:changes`
+starts the list narrowed by it. The line under the list says what the list
+is, and how many of its rows show.
 
-A command leaves you in the list, where `j`, `k`, and Enter work. `/` or
-`<Tab>` moves into the box, and all of it can be edited: change the text to
-narrow the list as you type, or change the command and press Enter to run it
-and show another list.
+A command leaves you in the list, where `j`, `k`, and Enter work. Enter goes
+to the place, `<C-v>` opens it beside your file, and `<C-x>` or `<C-s>`
+below. Lists of lines stay open after you pick one, so `<C-w>h` takes you
+back to go through the rest. Lists of files close once you open one.
 
-The keys are the same as for finding a file. Enter goes to the place,
-`<C-v>` opens it beside your file, and `<C-x>` or `<C-s>` below. Lists of
-lines stay open after you pick one, so `<C-w>h` takes you back to go through
-the rest, and Esc or `q` closes them. Lists of files close once you open
-one.
+The tree remembers the lists of lines it has shown, the last ten, each as it
+was: its rows, what narrowed it, the files shut, and the row you were on.
+`<C-o>` in the tree goes to the list before, and from the first of them to
+the tree itself; `<Tab>` goes forward again. Esc and `q` are a step back
+too, and hiding the tree with `<C-n>` loses nothing: the list is there when
+it shows again. A list is as it was found, not searched for again.
 
 ## File tree
 
