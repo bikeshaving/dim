@@ -80,7 +80,7 @@ export function closeTree(editor: Editor): void {
 	editor.sidebar.open = false;
 	editor.sidebar.findOpened = false;
 	// A list to go back to is still there when the tree shows again.
-	if (editor.sidebar.tree?.finder && !editor.sidebar.tree.kept) {
+	if (editor.sidebar.tree?.finder && !editor.sidebar.tree.keep) {
 		editor.sidebar.tree.stopFind();
 	}
 	Windows.focusPane(editor, "editor");
@@ -329,17 +329,19 @@ export function treeKey(editor: Editor, key: string): void {
 		(key === "<Esc>" || key === "<C-c>" || (key === "q" && !tree.typing)) &&
 		tree.finder
 	) {
-		// q on a base list ends it. Any other is stepped back from, or only
-		// hidden when the tree was opened to show it: it's there to come
-		// back to either way.
+		// q on a base list ends it. Any other goes, and its command is a
+		// step ahead, to be run again; one the tree was opened to show is
+		// only hidden with the tree.
 		if (
 			key === "q" && tree.base && parseBase(tree.base.command) === tree.name
 		) {
 			tree.endBase();
-		} else if (!tree.kept) {
+		} else if (!tree.keep || !editor.sidebar.findOpened) {
+			const again = tree.again;
+			if (again) {
+				tree.ahead.unshift(again);
+			}
 			tree.stopFind();
-		} else if (!editor.sidebar.findOpened) {
-			tree.back();
 		}
 		action = {type: "stop-find"};
 	} else {

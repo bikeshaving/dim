@@ -581,19 +581,38 @@ export function listCommand(
 	}
 	if (is("older", 2) || is("newer", 3)) {
 		// The lists the tree has shown, gone back and forth through as Vim's
-		// are. Back from the first of them is the tree.
+		// are, each by running its command again. Back from the first of
+		// them is the tree.
 		const older = parts[1][0] === "o";
 		const tree = editor.sidebar.tree;
-		for (let step = Number(arg) || 1; step > 0; step--) {
-			if (!(older ? tree?.back() : tree?.forward())) {
-				editor.error(
-					older ? "No list before this one" : "No list after this one",
-				);
-				return true;
+		// As many steps as there are, up to the count: the list showing is
+		// one end of them, and the tree is a step before the first.
+		let here = tree?.again;
+		let moved = false;
+		for (let step = Number(arg) || 1; tree && step > 0; step--) {
+			const from = older ? tree.past : tree.ahead;
+			if (!from.length && !(older && here)) {
+				break;
 			}
+			if (here) {
+				if (older) {
+					tree.ahead.unshift(here);
+				} else {
+					tree.past.push(here);
+				}
+			}
+			here = older ? from.pop() : from.shift();
+			moved = true;
 		}
-		if (tree?.finder) {
-			Sidebar.openTree(editor);
+		if (!tree || !moved) {
+			editor.error(
+				older ? "No list before this one" : "No list after this one",
+			);
+		} else if (here) {
+			tree.awaited = here;
+			ex(editor, here.slice(1));
+		} else {
+			tree.stopFind();
 		}
 		return true;
 	}

@@ -587,6 +587,7 @@ export function dimFor(editor: Editor, name: string): Dim {
 					...place,
 				})),
 				{
+					again: false,
 					...options,
 					pages: new Map(
 						places.flatMap((place) =>

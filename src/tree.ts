@@ -50,17 +50,7 @@ interface Kept {
 	cursor: number;
 }
 
-// A list as it was when another took its place, to be shown again as it
-// was: nothing is asked again of whoever made it.
-interface Past {
-	command: string;
-	items: PickerItem[];
-	options: FindOptions;
-	query: string;
-	kept: Kept;
-}
-
-// How many lists are kept to go back to.
+// How many lists' commands are kept to go back to.
 const PAST = 10;
 
 // How each tree's base lists were when they were ended, by their commands.
@@ -82,6 +72,8 @@ export interface FindOptions {
 	// this is called.
 	base?: boolean;
 	closed?: () => void;
+	// False for a list no command typed again would make.
+	again?: boolean;
 }
 
 export type TreeRow =
@@ -231,10 +223,13 @@ export class FileTree {
 	queryCursor: number;
 	// The command that made the list.
 	command: string;
-	// The lists there were before the one showing, the nearest last, and
-	// those stepped back from, the nearest first.
-	past: Past[];
-	ahead: Past[];
+	// The commands of the lists there were before the one showing, the
+	// nearest last, and of those stepped back from, the nearest first. A
+	// list is gone back to by running its command again.
+	past: string[];
+	ahead: string[];
+	// The command being run again, whose list is no new one when it comes.
+	awaited: string | undefined;
 	typing: boolean;
 	browse: boolean;
 	keep: boolean;
@@ -306,82 +301,26 @@ export class FileTree {
 			: this.name;
 	}
 
-	// The list showing, if it's one to go back to: a list that stays after
-	// a place is chosen from it, and isn't the one standing in for the tree.
-	get kept(): Past | undefined {
+	// The command that would make the list showing again, if it's one to
+	// go back to: a list that stays after a place is chosen from it, made by
+	// a command, and not the one standing in for the tree.
+	get again(): string | undefined {
 		if (
 			!this.finder ||
 			!this.keep ||
-			!this.listed.length ||
+			this.options.again === false ||
 			this.base?.command === this.command
 		) {
 			return undefined;
 		}
-		return {
-			command: this.command,
-			items: this.listed,
-			options: this.options,
-			query: this.query,
-			kept: {
-				closed: new Set(this.closed),
-				unfolded: new Set(this.unfolded),
-				cursor: this.cursor,
-			},
-		};
+		return this.fixed ? this.command : `:${this.name} ${this.query}`.trimEnd();
 	}
 
 	// Which of the lists is showing, and of how many: nothing to say when
 	// there's only the one.
 	get position(): string {
-		const count = this.past.length + this.ahead.length + (this.kept ? 1 : 0);
-		return this.kept && count > 1 ? `${this.past.length + 1}/${count}` : "";
-	}
-
-	show(past: Past): void {
-		this.startFind(
-			past.command,
-			past.items,
-			{...past.options, typing: false},
-			false,
-		);
-		this.closed = new Set(past.kept.closed);
-		this.unfolded = new Set(past.kept.unfolded);
-		this.setQuery(past.query);
-		this.rebuild();
-		this.cursor = Math.min(past.kept.cursor, this.rows.length - 1);
-		this.fixView();
-	}
-
-	// To the list before this one, or with none to the tree. The one left
-	// is a step ahead.
-	back(): boolean {
-		const here = this.kept;
-		const before = this.past.pop();
-		if (!here && !before) {
-			return false;
-		}
-		if (here) {
-			this.ahead.unshift(here);
-		}
-		if (before) {
-			this.show(before);
-		} else {
-			this.stopFind();
-		}
-		return true;
-	}
-
-	forward(): boolean {
-		const next = this.ahead.shift();
-		if (!next) {
-			return false;
-		}
-		const here = this.kept;
-		if (here) {
-			this.past.push(here);
-		}
-		this.show(next);
-		return true;
+		const count = this.past.length + this.ahead.length + 1;
+		return this.again && count > 1 ? `${this.past.length + 1}/${count}` : "";
 	}
 
 	setQuery(text: string): void {
@@ -508,11 +447,16 @@ export class FileTree {
 		command: string,
 		items: PickerItem[],
 		options: FindOptions = {},
-		fresh = true,
 	): void {
 		const {name, arg} = parseField(command);
-		const here = this.kept;
-		if (fresh && here?.command !== command) {
+		const here = this.again;
+		const same = (other: string | undefined): boolean => {
+			const parsed = other === undefined ? undefined : parseField(other);
+			return parsed?.name === name && parsed.arg.trim() === arg.trim();
+		};
+		const fresh = !same(this.awaited);
+		this.awaited = undefined;
+		if (fresh && !same(here)) {
 			// A list of its own kind takes the place of the one showing,
 			// which is then the one before it; any other only covers it.
 			if (options.keep && !options.base) {

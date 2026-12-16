@@ -831,7 +831,7 @@ test("a list in the tree follows the root up and down", async () => {
 	assert.deepEqual(shown(editor), before);
 });
 
-test("the tree's box narrows its list, and the lists there were are gone back to", async () => {
+test("the tree's box narrows its list, and the lists there were are made again", async () => {
 	const {editor} = lspEditor(
 		{"a.ts": "one\ntwo\n", "b.ts": "one // b\n"},
 		async () => [],
@@ -871,7 +871,11 @@ test("the tree's box narrows its list, and the lists there were are gone back to
 	// A list asked about a word is narrowed as any other is.
 	editor.feedKeys("/b<Esc>");
 	assert.deepEqual(shown(editor), ["▾ b.ts", "1  one // b"]);
+	// Going back to a list is running its command again, so it's found as
+	// things are now, narrowed as it was if its command says how.
+	const tick = (): Promise<void> => new Promise((done) => setImmediate(done));
 	editor.feedKeys(":colder<CR>");
+	await tick();
 	assert.equal(tree.title, "symbols");
 	assert.equal(tree.query, "tw");
 	assert.equal(tree.position, "1/2");
@@ -880,19 +884,22 @@ test("the tree's box narrows its list, and the lists there were are gone back to
 	editor.feedKeys(":col<CR>");
 	assert.equal(tree.finder, undefined);
 	editor.feedKeys(":cnewer 2<CR>");
+	await tick();
 	assert.equal(tree.title, "refs one");
-	assert.equal(tree.query, "b");
+	assert.equal(tree.position, "2/2");
 	// Hiding the tree loses nothing.
-	editor.feedKeys("<C-n>");
+	editor.feedKeys("/b<Esc><C-n>");
 	assert.equal(editor.sidebar.open, false);
 	editor.feedKeys("<C-n>");
 	assert.equal(tree.title, "refs one");
 	assert.deepEqual(shown(editor), ["▾ b.ts", "1  one // b"]);
-	// Nor does q, which is a step back.
+	// q ends the list, and its command is a step ahead.
 	editor.feedKeys("q");
-	assert.equal(tree.title, "symbols");
-	editor.feedKeys("<CR>");
-	assert.equal(editor.buffer.filename, "a.ts");
+	assert.equal(tree.finder, undefined);
+	editor.feedKeys(":cnewer<CR>");
+	await tick();
+	assert.equal(tree.title, "refs one");
+	assert.equal(tree.position, "2/2");
 });
 
 test("gO lists symbols", async () => {

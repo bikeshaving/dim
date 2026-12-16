@@ -247,12 +247,13 @@ to the place, `<C-v>` opens it beside your file, and `<C-x>` or `<C-s>`
 below. Lists of lines stay open after you pick one, so `<C-w>h` takes you
 back to go through the rest. Lists of files close once you open one.
 
-The tree remembers the lists of lines it has shown, the last ten, each as it
-was: its rows, what narrowed it, the files shut, and the row you were on.
-`:colder` goes to the list before, and from the first of them to the tree
-itself; `:cnewer` goes forward again, and either takes a count. Esc and `q`
-in a list are a step back too, and hiding the tree with `<C-n>` loses nothing: the list is there when
-it shows again. A list is as it was found, not searched for again.
+The tree remembers the commands of the lists of lines it has shown, the
+last ten. `:colder` goes to the list before by running its command again,
+so it's found as things are now, and from the first of them to the tree
+itself; `:cnewer` goes forward again, and either takes a count. Esc or `q`
+in a list ends it, and `:cnewer` makes it again. Hiding the tree with
+`<C-n>` ends nothing: the list is there when it shows again. A review ends
+with `q` in its list.
 
 ## File tree
 
