@@ -624,7 +624,14 @@ if (configError) {
 // How many seconds pass between one look at the tree's files and the next.
 const TREE_EVERY = 3;
 let ticks = 0;
+// The tree isn't looked at again before this: looking costs what it costs,
+// and is given no more than a fiftieth of the time.
+let rested = 0;
 const watch = setInterval(() => {
+	// Nothing is looked for while keys are coming: a look would hold them up.
+	if (Date.now() - editor.keys.fedAt < 1000) {
+		return;
+	}
 	let changed = false;
 	for (const name of editor.openFiles()) {
 		const path = resolve(name);
@@ -642,8 +649,10 @@ const watch = setInterval(() => {
 		}
 	}
 	// The tree is read again less often than the files that are open.
-	if (++ticks % TREE_EVERY === 0 && Sidebar.watchTree(editor)) {
-		changed = true;
+	if (++ticks % TREE_EVERY === 0 && Date.now() >= rested) {
+		const from = performance.now();
+		changed = Sidebar.watchTree(editor) || changed;
+		rested = Date.now() + (performance.now() - from) * 50;
 	}
 	if (changed) {
 		render();

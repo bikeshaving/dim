@@ -1638,9 +1638,7 @@ export function mountView(
 			// The line is the box and nothing else: what the list is, the
 			// line under the list says.
 			const narrowing = tree.typing || tree.query !== "";
-			const said = narrowing
-				? `/${tree.query} `
-				: tree.browse ? "/ finds a file" : "/ narrows the list";
+			const said = narrowing ? `/${tree.query} ` : "/";
 			setText(treeQuery, said);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [
 				["fold", 0, narrowing ? 1 : said.length],
@@ -1652,9 +1650,7 @@ export function mountView(
 				};
 			}
 		} else {
-			const hint = tree.ahead.length
-				? ":cnewer makes the list again"
-				: tree.help ? "/ finds a file" : "/ finds a file · ? shows help";
+			const hint = "/";
 			setText(treeQuery, hint);
 			setMarks(treeQuery, treeQuery.firstChild as Text, [
 				["fold", 0, hint.length],

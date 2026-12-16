@@ -856,6 +856,8 @@ export interface SearchState {
 
 export interface KeyState {
 	pending: string[];
+	// When the last key came, in milliseconds.
+	fedAt: number;
 	lastParse: {register?: string; count?: number; bodyStart: number};
 	// Whether a key is being read as Dim's own, a plugin having left it.
 	own: boolean;
@@ -1006,6 +1008,7 @@ export class Editor {
 		this.mode = "normal";
 		this.keys = {
 			pending: [],
+			fedAt: 0,
 			lastParse: {bodyStart: 0},
 			own: false,
 			leader: "\\",
@@ -1769,6 +1772,7 @@ export class Editor {
 	}
 
 	feed(key: string): void {
+		this.keys.fedAt = Date.now();
 		if (this.repeat.recording && !this.repeat.replaying) {
 			this.repeat.recording.keys.push(key);
 		}

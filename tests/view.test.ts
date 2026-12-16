@@ -711,12 +711,10 @@ test("? shows the tree's keys over its rows, and again takes them away", () => {
 	const view = withTree("README.md");
 	view.type("?");
 	const rows = view.screen().length;
-	view.find("/ finds a file");
 	assert.equal(view.screen().length, rows);
 	const help = view.screen().slice(2, 6).join("\n");
 	view.type("?");
 	assert.notEqual(view.screen().slice(2, 6).join("\n"), help);
-	view.find("? shows help");
 });
 
 test("Esc in the tree's search keeps what's found, and again puts the tree back", () => {

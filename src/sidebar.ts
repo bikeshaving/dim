@@ -180,7 +180,11 @@ export function watchTree(editor: Editor): boolean {
 	const shown = (): string =>
 		tree.rows.map((row) => tree.rowText(row).text).join("\n");
 	const before = shown();
-	tree.refreshAll();
+	// A list's rows are what was found, not what the folders hold, and
+	// reading every folder it shows again is slow where there are many.
+	if (!tree.finder) {
+		tree.refreshAll();
+	}
 	Plugging.tell(editor, "watch");
 	return shown() !== before;
 }
