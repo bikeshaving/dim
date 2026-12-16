@@ -429,9 +429,20 @@ export class Picker {
 		const matches: PickerMatch[] = [];
 		for (const item of this.items) {
 			const from = item.matchFrom ?? 0;
-			const match = this.live
+			let match = this.live
 				? held(from ? item.label.slice(from) : item.label)
 				: matchWords(query, item.label);
+			// A line is found by its file's name too, or by words of both.
+			if (!match && !this.live && item.group) {
+				const lead = item.group.length + 1;
+				const both = matchWords(query, `${item.group} ${item.label}`);
+				match =
+					both && {
+						score: both.score,
+						positions: both.positions.filter((at) => at >= lead)
+							.map((at) => at - lead),
+					};
+			}
 			if (match) {
 				const score = match.score + (query ? item.boost ?? 0 : 0);
 				matches.push({

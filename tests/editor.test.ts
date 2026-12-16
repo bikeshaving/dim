@@ -887,6 +887,10 @@ test("the tree's box narrows its list, and the lists there were are made again",
 	await tick();
 	assert.equal(tree.title, "refs one");
 	assert.equal(tree.position, "2/2");
+	// A line is found by its file's name as by its own text.
+	editor.feedKeys("/a.ts<Esc>");
+	assert.deepEqual(shown(editor), ["▾ a.ts", "1  one"]);
+	editor.feedKeys("/<C-u><Esc>");
 	// Hiding the tree loses nothing.
 	editor.feedKeys("/b<Esc><C-n>");
 	assert.equal(editor.sidebar.open, false);
@@ -896,6 +900,7 @@ test("the tree's box narrows its list, and the lists there were are made again",
 	// q ends the list, and its command is a step ahead.
 	editor.feedKeys("q");
 	assert.equal(tree.finder, undefined);
+	assert.equal(editor.sidebar.open, true);
 	editor.feedKeys(":cnewer<CR>");
 	await tick();
 	assert.equal(tree.title, "refs one");

@@ -233,8 +233,9 @@ under its folders, sorted so the best match is on top. The file you're
 editing stays in view.
 
 The box at the top of the tree only narrows what's shown. `/` moves into
-it, and what you type there filters the list as you type; for files and
-`:grep` it is what's searched for. Backspace stops at the start of the box,
+it, and what you type there filters the list as you type, by the text of a
+line or the name of its file; for files and `:grep` it is what's searched
+for. Backspace stops at the start of the box,
 and Esc or `<Tab>` leaves it for the list, as `<Tab>` in the list goes to it. Commands are typed in one place,
 the command line: `:grep text`, `:refs` for the word under the cursor or
 `:refs name` for a word in this file, `:symbols`, `:errors`, `:buffers`, and
@@ -251,7 +252,7 @@ The tree remembers the commands of the lists of lines it has shown, the
 last ten. `:colder` goes to the list before by running its command again,
 so it's found as things are now, and from the first of them to the tree
 itself; `:cnewer` goes forward again, and either takes a count. Esc or `q`
-in a list ends it, and `:cnewer` makes it again. Hiding the tree with
+in a list ends it and leaves the tree, and `:cnewer` makes it again. Hiding the tree with
 `<C-n>` ends nothing: the list is there when it shows again. A review ends
 with `q` in its list.
 

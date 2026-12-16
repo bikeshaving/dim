@@ -330,16 +330,19 @@ export function treeKey(editor: Editor, key: string): void {
 		tree.finder
 	) {
 		// q on a base list ends it. Any other goes, and its command is a
-		// step ahead, to be run again; one the tree was opened to show is
-		// only hidden with the tree.
+		// step ahead, to be run again. A list of lines leaves the tree
+		// showing, whether or not the tree was opened to show it.
 		if (
 			key === "q" && tree.base && parseBase(tree.base.command) === tree.name
 		) {
 			tree.endBase();
-		} else if (!tree.keep || !editor.sidebar.findOpened) {
+		} else {
 			const again = tree.again;
 			if (again) {
 				tree.ahead.unshift(again);
+			}
+			if (tree.keep) {
+				editor.sidebar.findOpened = false;
 			}
 			tree.stopFind();
 		}
