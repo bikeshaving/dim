@@ -599,9 +599,10 @@ export class FileTree {
 			case "<C-l>":
 				return {type: "window", key: "l"};
 			default: {
+				// The box's first character is where deleting backwards stops:
+				// Esc is what leaves it.
 				if (!this.field && (key === "<BS>" || key === "<C-h>")) {
-					this.stopFind();
-					return {type: "stop-find"};
+					break;
 				}
 				const edited = editText(this.field, this.fieldCursor, key);
 				if (!edited) {
