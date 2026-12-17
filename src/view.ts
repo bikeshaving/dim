@@ -50,7 +50,7 @@ const STYLE = `
 	.nr { color: #808080; }
 	.nr-add { color: #5f9f5f; }
 	.nr-change { color: #a08a3c; }
-	.nr.current { color: #d7af00; }
+	.nr.current { color: CanvasText; font-weight: bold; }
 	.status {
 		display: flex; white-space: pre; height: 1lh; overflow: hidden;
 		background-color: #303030; color: #9e9e9e;
@@ -221,7 +221,7 @@ const STYLE = `
 		::highlight(dim-special) { color: #005fd7; }
 		::highlight(dim-whitespace) { color: #005fd7; }
 		.eob { color: #005fd7; }
-		.nr.current { color: #875f00; }
+		.nr.current { color: CanvasText; }
 	}
 `;
 
@@ -960,18 +960,13 @@ export function mountView(
 		const padded = relativenumber && number && current
 			? label.padEnd(gutter - 1)
 			: label.padStart(gutter - 1);
+		// The number says only what git says of the line, and whether the
+		// cursor is on it: red and green there are deleted and added, and an
+		// error is told by the underline in the text.
 		const sign = Plugging.sign(editor, line);
-		const notes = editor.fileDiagnostics.length
-			? Language.lineDiagnostics(editor, line)
-			: [];
-		const severity = notes.some((note) => note.severity === "error")
-			? " note-error"
-			: notes.some((note) => note.severity === "warning")
-			? " note-warning"
-			: "";
 		return {
 			text: padded,
-			className: `nr${sign === "add" || sign === "change" ? ` nr-${sign}` : ""}${current ? " current" : ""}${severity}`,
+			className: `nr${sign === "add" || sign === "change" ? ` nr-${sign}` : ""}${current ? " current" : ""}`,
 			sign: sign ? SIGNS[sign] : " ",
 			signClass: sign ? `sign-${sign}` : "sign",
 		};

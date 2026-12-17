@@ -490,8 +490,10 @@ or nothing at all:
 - `K` shows the docs for the word under the cursor in a popup, with any
   error on that line. Any key closes it.
 - `gO` lists the symbols in this file.
-- Errors and warnings are underlined, with the line number colored and the
-  message at the bottom when the cursor is on that line. `]d` and `[d` go to
+- Errors and warnings are underlined, with the message at the bottom when
+  the cursor is on that line. The line number isn't coloured for them: red
+  and green there mean deleted and added, and the cursor's line number is
+  bold. `]d` and `[d` go to
   the next and previous one, and `g!` lists them all.
 
 ## Completion
