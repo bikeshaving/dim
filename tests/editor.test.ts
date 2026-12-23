@@ -1563,6 +1563,62 @@ test("capital marks name a file, and registers % : / . hold what they should", (
 	assert.equal(editor.buffer.lines[0], "one");
 });
 
+// An undofile as Dim kept it before Revise held its history: x on the
+// second line, dd on the third, u, and :w.
+const OLD_UNDOFILE = JSON.stringify({
+	length: 12,
+	hash: 351931947,
+	log: [
+		[1798044331574, [4, "t", "", 13]],
+		[1798044331576, [6, "\nthree", "", 12]],
+		[1798044331576, [6, "", "\nthree", 6]],
+	],
+	undo: [[4, "t", "", 13]],
+	redo: [[6, "\nthree", "", 12]],
+});
+
+function withUndofile(undofile: string): Editor {
+	const host = fakeHost({"a.txt": "one\nwo\nthree\n"});
+	host.cwd = () => "/work";
+	host.state = {
+		load: (name) => name === "undo/%2Fwork%2Fa.txt" ? undofile : undefined,
+		save() {},
+	};
+	const editor = new Editor(host);
+	editor.feedKeys(":set undofile<CR>");
+	editor.open("a.txt");
+	return editor;
+}
+
+test("an undofile from before Revise kept the history still undoes and redoes", () => {
+	const editor = withUndofile(OLD_UNDOFILE);
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "three"]);
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "three"]);
+	editor.feedKeys("<C-r>");
+	assert.deepEqual(editor.buffer.lines, ["one", "wo", "three"]);
+	editor.feedKeys("<C-r>");
+	assert.deepEqual(editor.buffer.lines, ["one", "wo"]);
+});
+
+test("an undofile of another version, or one that doesn't fit the text, is left behind", () => {
+	const old = JSON.parse(OLD_UNDOFILE) as {undo: unknown[][]};
+	for (const undofile of [
+		JSON.stringify({...old, version: 99}),
+		JSON.stringify({...old, undo: [[4, "zz", "", 13]]}),
+		JSON.stringify({...old, undo: [[40, "t", "", 13]]}),
+		JSON.stringify({...old, version: 2, doc: {id: "x"}}),
+		"{not json",
+	]) {
+		const editor = withUndofile(undofile);
+		editor.feedKeys("u");
+		assert.deepEqual(editor.buffer.lines, ["one", "wo", "three"], undofile);
+		editor.feedKeys("xu");
+		assert.deepEqual(editor.buffer.lines, ["one", "wo", "three"], undofile);
+	}
+});
+
 test("history, places and undo come back in the next run", () => {
 	const kept = new Map<string, string>();
 	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);

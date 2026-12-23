@@ -23,6 +23,7 @@ import {
 	resolve,
 } from "node:path";
 
+import {EditableState} from "@b9g/revise/state.js";
 import {TermDOM} from "@b9g/termdom";
 
 import pkg from "../package.json" with {type: "json"};
@@ -63,6 +64,16 @@ interface Kept {
 }
 const hot = globalThis as {dimKept?: Kept};
 const kept = hot.dimKept;
+// A reload loads Dim's own code again but not its packages. Code that needs
+// a Revise newer than the one this Dim started with stops here, before it
+// touches anything, and the code from before goes on running.
+if (kept && typeof EditableState.prototype.save !== "function") {
+	const text =
+		"Dim's new code needs a newer @b9g/revise than this Dim started with: " +
+		"write your files and start Dim again";
+	kept.editor.ui.message = {text, error: true};
+	throw new Error(text);
+}
 const stop = new AbortController();
 
 const MAX_COUNTED = 4 << 20;

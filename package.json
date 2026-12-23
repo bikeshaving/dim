@@ -41,7 +41,7 @@
     "prepublishOnly": "echo 'ERROR: Cannot publish from root directory. Use libuild to publish or stage the package.' && exit 1"
   },
   "dependencies": {
-    "@b9g/revise": "^0.1.7",
+    "@b9g/revise": "0.2.0-beta.2",
     "@b9g/termdom": "^0.2.8",
     "web-tree-sitter": "0.27.2"
   },

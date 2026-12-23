@@ -47,6 +47,7 @@ import {
 } from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
+import {EditableState, type SavedState} from "@b9g/revise/state.js";
 
 import {Buffer, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
@@ -506,6 +507,39 @@ export interface Bound {
 
 export const MAX_RECENT = 50;
 const MAX_KEPT_EDITS = 5000;
+
+// The undofile as this version of Dim writes it. One with another version
+// is left behind; one with none is from before Dim kept its history with
+// Revise, and is read as that.
+const UNDOFILE_VERSION = 2;
+
+// The history an undofile of the old kind kept, as stacks of the steps
+// that were made and undone, taken up as a document whose text is the
+// text now: undefined if the steps don't lead to it.
+function oldHistory(
+	text: string,
+	undo: Edit[],
+	redo: Edit[],
+): EditableState | undefined {
+	try {
+		let first = text;
+		for (const step of undo.toReversed()) {
+			first = step.invert().apply(first);
+		}
+		const doc = new EditableState({value: first});
+		for (const step of [...undo, ...redo.toReversed()]) {
+			doc.checkpoint();
+			doc.applyEdit(step);
+		}
+		doc.checkpoint();
+		for (let i = 0; i < redo.length; i++) {
+			doc.undo();
+		}
+		return doc.value === text ? doc : undefined;
+	} catch (_err) {
+		return undefined;
+	}
+}
 
 function hashText(text: string): number {
 	let hash = 2166136261;
@@ -1298,13 +1332,12 @@ export class Editor {
 			state.save(
 				`undo/${encodeURIComponent(resolve(this.cwd(), path))}`,
 				JSON.stringify({
+					version: UNDOFILE_VERSION,
 					length: text.length,
 					hash: hashText(text),
 					log: this.buffer.editLog.slice(-MAX_KEPT_EDITS)
 						.map((logged) => [logged.time, logged.edit.parts]),
-					undo: this.buffer.undoHistory.undoStack.slice(-MAX_KEPT_EDITS)
-						.map((edit) => edit.parts),
-					redo: this.buffer.undoHistory.redoStack.map((edit) => edit.parts),
+					doc: this.buffer.doc.save(),
 				}),
 			);
 		} catch (_err) {
@@ -1322,11 +1355,13 @@ export class Editor {
 				state.load(`undo/${encodeURIComponent(resolve(this.cwd(), path))}`) ??
 				"null",
 			) as {
+				version?: number;
 				length: number;
 				hash: number;
 				log: Array<[number, Array<string | number>]>;
-				undo: Array<Array<string | number>>;
-				redo: Array<Array<string | number>>;
+				doc?: SavedState;
+				undo?: Array<Array<string | number>>;
+				redo?: Array<Array<string | number>>;
 			} | null;
 			const text = this.buffer.lines.join("\n");
 			if (
@@ -1334,16 +1369,24 @@ export class Editor {
 			) {
 				return;
 			}
+			let doc: EditableState | undefined;
+			if (saved.version === UNDOFILE_VERSION && saved.doc) {
+				doc = new EditableState({saved: saved.doc});
+			} else if (saved.version === undefined) {
+				doc = oldHistory(
+					text,
+					(saved.undo ?? []).map((parts) => new Edit(parts)),
+					(saved.redo ?? []).map((parts) => new Edit(parts)),
+				);
+			}
+			if (doc?.value !== text) {
+				return;
+			}
+			this.buffer.doc = doc;
 			this.buffer.editLog = saved.log.map(([time, parts]) => ({
 				time,
 				edit: new Edit(parts),
 			}));
-			this.buffer.undoHistory.undoStack = saved.undo.map((parts) =>
-				new Edit(parts),
-			);
-			this.buffer.undoHistory.redoStack = saved.redo.map((parts) =>
-				new Edit(parts),
-			);
 		} catch (_err) {
 			// A history that won't read is left behind.
 		}

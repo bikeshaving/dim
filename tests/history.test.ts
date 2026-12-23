@@ -35,7 +35,7 @@ test("one vim change is one undo step", () => {
 test("an insert that changes nothing leaves the buffer unmodified", () => {
 	const editor = edit("abc", "i<Esc>");
 	assert.equal(editor.buffer.modified, false);
-	assert.equal(editor.buffer.undoHistory.canUndo(), false);
+	assert.equal(editor.buffer.doc.canUndo(), false);
 	editor.feedKeys("ix<BS><Esc>");
 	assert.equal(editor.buffer.modified, false);
 });
@@ -148,7 +148,7 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 			);
 		}
 		editor.feedKeys("<Esc>");
-		while (editor.buffer.undoHistory.canUndo()) {
+		while (editor.buffer.doc.canUndo()) {
 			editor.feedKeys("u");
 		}
 		assert.equal(

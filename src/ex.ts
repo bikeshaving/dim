@@ -606,7 +606,7 @@ export const commands: Record<string, Command> = {
 
 	undojoin(editor) {
 		editor.closeChange();
-		editor.buffer.joinUndo = editor.buffer.undoHistory.undoStack.length > 0;
+		editor.buffer.joinUndo = editor.buffer.doc.undoStep !== undefined;
 	},
 
 	setlocal(editor, {arg}) {

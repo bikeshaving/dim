@@ -5,7 +5,7 @@
 import {isAbsolute, relative, resolve} from "node:path";
 
 import type {Edit} from "@b9g/revise/edit.js";
-import {EditHistory} from "@b9g/revise/history.js";
+import {EditableState} from "@b9g/revise/state.js";
 
 import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
@@ -99,9 +99,9 @@ export class Buffer {
 	version: number;
 	savedVersion: number;
 	revisionCounter: number;
-	// The steps undo takes, and every edit as it was made, from the text
-	// the buffer began with.
-	undoHistory: EditHistory;
+	// The text with the steps undo takes, and every edit as it was made,
+	// from the text the buffer began with.
+	doc: EditableState;
 	editLog: LoggedEdit[];
 	initialText: string;
 	// The change being made: the lines and cursor it began from, and the
@@ -110,7 +110,7 @@ export class Buffer {
 	stepCursor: Pos;
 	group: Edit | undefined;
 	groupBefore: number;
-	groupVersions: WeakMap<Edit, {before: number; after: number}>;
+	groupVersions: Map<string, {before: number; after: number}>;
 	changeOpen: boolean;
 	// The next change is one step of undo with the one before it.
 	joinUndo: boolean;
@@ -138,12 +138,12 @@ export class Buffer {
 		this.version = 0;
 		this.savedVersion = 0;
 		this.revisionCounter = nextRevision();
-		this.undoHistory = new EditHistory();
+		this.doc = new EditableState();
 		this.editLog = [];
 		this.initialText = "";
 		this.stepCursor = {line: 0, col: 0};
 		this.groupBefore = 0;
-		this.groupVersions = new WeakMap<Edit, {before: number; after: number}>();
+		this.groupVersions = new Map();
 		this.changeOpen = false;
 		this.joinUndo = false;
 		this.ext = undefined;
@@ -211,9 +211,9 @@ export class Buffer {
 		if (this.ext) {
 			this.ext.dropped += this.editLog.length;
 		}
-		this.undoHistory = new EditHistory();
-		this.editLog = [];
 		this.initialText = this.lines.join("\n");
+		this.doc = new EditableState({value: this.initialText});
+		this.editLog = [];
 		this.stepBase = undefined;
 		this.group = undefined;
 		this.changeOpen = false;
@@ -274,49 +274,67 @@ export class Buffer {
 			this.version = this.groupBefore;
 			return edit;
 		}
-		// After :undojoin the change is one step with the one before it.
-		const joined = this.joinUndo ? this.undoHistory.undoStack.pop() : undefined;
+		// A step is ended when the next begins, so that after :undojoin the
+		// change can go into the one before it.
+		const joined = this.joinUndo ? this.doc.undoStep : undefined;
 		this.joinUndo = false;
-		const step = joined ? joined.compose(group) : group;
-		this.undoHistory.append(step);
-		this.undoHistory.checkpoint();
-		this.groupVersions.set(step, {
-			before:
-				(joined && this.groupVersions.get(joined)?.before) ?? this.groupBefore,
-			after: this.version,
-		});
+		if (joined === undefined) {
+			this.doc.checkpoint();
+		}
+		this.doc.applyEdit(group, {join: joined !== undefined});
+		const step = this.doc.undoStep;
+		if (step !== undefined) {
+			this.groupVersions.set(step, {
+				before:
+					(joined === undefined
+						? undefined
+						: this.groupVersions.get(joined)?.before) ?? this.groupBefore,
+				after: this.version,
+			});
+		}
 		return edit;
 	}
 
 	// Takes back the last step of undo, and gives the edit that did it.
 	undo(): Edit | undefined {
-		const inverse = this.undoHistory.undo();
+		const inverse = this.doc.undo();
 		if (!inverse) {
 			return undefined;
 		}
-		const original = this.undoHistory.redoStack.at(-1);
-		this.applyEdit(inverse);
+		const original = this.doc.redoStep;
+		this.took(inverse);
 		this.version =
-			(original && this.groupVersions.get(original)?.before) ?? ++versions;
+			(original === undefined
+				? undefined
+				: this.groupVersions.get(original)?.before) ?? ++versions;
 		return inverse;
 	}
 
 	// Makes again the step last taken back.
 	redo(): Edit | undefined {
-		const edit = this.undoHistory.redo();
+		const edit = this.doc.redo();
 		if (!edit) {
 			return undefined;
 		}
-		this.applyEdit(edit);
-		this.version = this.groupVersions.get(edit)?.after ?? ++versions;
+		const step = this.doc.undoStep;
+		this.took(edit);
+		this.version =
+			(step === undefined ? undefined : this.groupVersions.get(step)?.after) ??
+			++versions;
 		return edit;
 	}
 
 	// Changes the text by an edit, outside any step of undo.
 	applyEdit(edit: Edit): void {
+		this.doc.applyEdit(edit, {history: false});
+		this.took(edit);
+	}
+
+	// The lines take an edit the document has had.
+	took(edit: Edit): void {
 		this.revisionCounter = nextRevision();
 		const before = this.lines;
-		this.lines = edit.apply(this.lines.join("\n")).split("\n");
+		this.lines = this.doc.value.split("\n");
 		this.moveMarks(edit, before);
 		this.editLog.push({time: Date.now(), edit});
 	}
