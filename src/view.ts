@@ -810,7 +810,11 @@ export function mountView(
 			: Math.min(wanted, Math.max(1, width - MIN_EDIT_WIDTH));
 		treeTextWidth = treeWidth - 1;
 		setStyle(treeRows, "display", picker ? "none" : "block");
-		setStyle(treeQuery, "display", picker ? "none" : "block");
+		// The box shows only while it's typed in or narrows the list: an
+		// empty one says nothing.
+		const asking =
+			!picker && tree !== undefined && (tree.typing || tree.query !== "");
+		setStyle(treeQuery, "display", asking ? "block" : "none");
 		setStyle(pickerBox, "display", picker ? "flex" : "none");
 		setStyle(treePane, "display", split ? "flex" : "none");
 		setStyle(treePane, "width", `${treeTextWidth}ch`);
@@ -884,9 +888,9 @@ export function mountView(
 			placed.push(target);
 		}
 		if (!covered) {
-			// The tree's rows have the box, the rule under it and the status
-			// line taken out of the pane's height.
-			const treeHeight = areaHeight + areaTop - 3;
+			// The tree's rows have the status line taken out of the pane's
+			// height, and the box and the rule under it while they show.
+			const treeHeight = areaHeight + areaTop - (asking ? 3 : 1);
 			Sidebar.setTreeSize(editor, treeTextWidth, treeHeight);
 			side.rowElements = fillRows(
 				treeRows,
@@ -1629,27 +1633,17 @@ export function mountView(
 		Sidebar.withTree(editor, () => renderBuffer());
 		pane = drawn;
 		const finder = tree.finder;
-		if (finder) {
+		if (finder && (tree.typing || tree.query !== "")) {
 			// The line is the box and nothing else: what the list is, the
 			// line under the list says.
-			const narrowing = tree.typing || tree.query !== "";
-			const said = narrowing ? `/${tree.query} ` : "/";
-			setText(treeQuery, said);
-			setMarks(treeQuery, treeQuery.firstChild as Text, [
-				["fold", 0, narrowing ? 1 : said.length],
-			]);
+			setText(treeQuery, `/${tree.query} `);
+			setMarks(treeQuery, treeQuery.firstChild as Text, [["fold", 0, 1]]);
 			if (tree.typing && editor.treeFocused && editor.mode !== "cmdline") {
 				caret = {
 					node: treeQuery.firstChild as Text,
 					offset: tree.queryCursor + 1,
 				};
 			}
-		} else {
-			const hint = "/";
-			setText(treeQuery, hint);
-			setMarks(treeQuery, treeQuery.firstChild as Text, [
-				["fold", 0, hint.length],
-			]);
 		}
 		setClass(treeStatus, editor.treeFocused ? "status current" : "status");
 		setText(

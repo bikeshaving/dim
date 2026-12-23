@@ -459,11 +459,11 @@ test("C-p finds a file by letters of its name, and Enter opens it", () => {
 	assert.equal(view.editor.buffer.filename, "src/f07.ts");
 });
 
-test("a click on the tree's top line starts a search of it", () => {
+test("the tree's box shows only once it's typed in", () => {
 	const view = withTree("README.md");
-	view.press(3, 0);
+	assert.match(view.screen()[0], /^\.\. \(up a dir\)/);
+	view.type("/f3");
 	assert.equal(view.editor.sidebar.tree!.typing, true);
-	view.type("f3");
 	assert.match(view.screen()[0], /^\/f3/);
 	assert.deepEqual(view.caret(), {x: 3, y: 0});
 	view.find("f30.ts");
@@ -741,9 +741,9 @@ test("C-l draws everything again, the same", () => {
 
 test("the tree shut gives its columns to the panes, and opened takes them back", () => {
 	const view = withTree();
-	assert.match(view.screen()[2], /^\.\. \(up a dir\) +│ +2 line 2 of/);
+	assert.match(view.screen()[0], /^\.\. \(up a dir\) +│notes\.txt/);
 	view.key("n", {ctrlKey: true});
-	assert.match(view.screen()[1], /^ +1 line 1 of/);
+	assert.match(view.screen()[0], /^notes\.txt/);
 	view.key("n", {ctrlKey: true});
-	assert.match(view.screen()[2], /^\.\. \(up a dir\) +│ +2 line 2 of/);
+	assert.match(view.screen()[0], /^\.\. \(up a dir\) +│notes\.txt/);
 });
