@@ -1583,6 +1583,7 @@ function withUndofile(undofile: string): Editor {
 	host.state = {
 		load: (name) => name === "undo/%2Fwork%2Fa.txt" ? undofile : undefined,
 		save() {},
+		remove() {},
 	};
 	const editor = new Editor(host);
 	editor.feedKeys(":set undofile<CR>");
@@ -1619,6 +1620,83 @@ test("an undofile of another version, or one that doesn't fit the text, is left 
 	}
 });
 
+function unsaved(kept: Map<string, string>): number {
+	return [...kept.keys()].filter((name) => name.startsWith("unsaved/")).length;
+}
+
+function keeping(
+	kept: Map<string, string>,
+	files: Map<string, string>,
+	pid: number,
+	running: number[] = [],
+): Editor {
+	const host = fakeHost(Object.fromEntries(files));
+	host.cwd = () => "/work";
+	host.files = files;
+	host.pid = pid;
+	host.running = (other) => running.includes(other);
+	host.state = {
+		load: (name) => kept.get(name),
+		save(name, text) {
+			kept.set(name, text);
+		},
+		remove(name) {
+			kept.delete(name);
+		},
+	};
+	return new Editor(host);
+}
+
+test("changes a Dim hadn't saved when it stopped come back with the file, and undo goes back to it as saved", () => {
+	const kept = new Map<string, string>();
+	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
+	const first = keeping(kept, files, 1);
+	first.open("a.txt");
+	first.feedKeys("jxjAend");
+	first.keepUnsaved();
+	assert.equal(unsaved(kept), 1);
+	const second = keeping(kept, files, 2);
+	second.open("a.txt");
+	assert.deepEqual(second.buffer.lines, ["one", "wo", "threeend"]);
+	assert.equal(second.buffer.modified, true);
+	assert.match(second.ui.message?.text ?? "", /:e! gives them up/);
+	second.feedKeys("<Esc>uu");
+	assert.deepEqual(second.buffer.lines, ["one", "two", "three"]);
+	second.feedKeys("<C-r><C-r>:w<CR>");
+	assert.equal(files.get("a.txt"), "one\nwo\nthreeend\n");
+	second.keepUnsaved();
+	assert.equal(unsaved(kept), 0);
+});
+
+test("kept changes aren't taken up while their Dim runs, or once the file has changed, and :e! and :q! give them up", () => {
+	const kept = new Map<string, string>();
+	const files = new Map([["a.txt", "one\n"]]);
+	const first = keeping(kept, files, 1);
+	first.open("a.txt");
+	first.feedKeys("x");
+	first.keepUnsaved();
+	const beside = keeping(kept, files, 2, [1]);
+	beside.open("a.txt");
+	assert.deepEqual(beside.buffer.lines, ["one"]);
+	files.set("a.txt", "uno\n");
+	const later = keeping(kept, files, 3);
+	later.open("a.txt");
+	assert.deepEqual(later.buffer.lines, ["uno"]);
+	assert.match(later.ui.message?.text ?? "", /still kept/);
+	files.set("a.txt", "one\n");
+	const again = keeping(kept, files, 4);
+	again.open("a.txt");
+	assert.deepEqual(again.buffer.lines, ["ne"]);
+	again.feedKeys(":e!<CR>");
+	assert.deepEqual(again.buffer.lines, ["one"]);
+	assert.equal(unsaved(kept), 0);
+	again.feedKeys("x");
+	again.keepUnsaved();
+	assert.equal(unsaved(kept), 1);
+	again.feedKeys(":q!<CR>");
+	assert.equal(unsaved(kept), 0);
+});
+
 test("history, places and undo come back in the next run", () => {
 	const kept = new Map<string, string>();
 	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
@@ -1629,6 +1707,9 @@ test("history, places and undo come back in the next run", () => {
 			load: (name) => kept.get(name),
 			save(name, text) {
 				kept.set(name, text);
+			},
+			remove(name) {
+				kept.delete(name);
 			},
 		};
 		host.files = files;

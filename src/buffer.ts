@@ -103,7 +103,8 @@ export class Buffer {
 	// from the text the buffer began with.
 	doc: EditableState;
 	editLog: LoggedEdit[];
-	initialText: string;
+	// The text as last read from its file or written to it.
+	savedText: string;
 	// The change being made: the lines and cursor it began from, and the
 	// edits grouped into one step of undo.
 	stepBase: string[] | undefined;
@@ -140,7 +141,7 @@ export class Buffer {
 		this.revisionCounter = nextRevision();
 		this.doc = new EditableState();
 		this.editLog = [];
-		this.initialText = "";
+		this.savedText = "";
 		this.stepCursor = {line: 0, col: 0};
 		this.groupBefore = 0;
 		this.groupVersions = new Map();
@@ -211,13 +212,22 @@ export class Buffer {
 		if (this.ext) {
 			this.ext.dropped += this.editLog.length;
 		}
-		this.initialText = this.lines.join("\n");
-		this.doc = new EditableState({value: this.initialText});
+		this.savedText = this.lines.join("\n");
+		this.doc = new EditableState({value: this.savedText});
 		this.editLog = [];
 		this.stepBase = undefined;
 		this.group = undefined;
 		this.changeOpen = false;
 		this.savedVersion = this.version;
+	}
+
+	// Takes up changes an earlier run had not saved: their text, and the
+	// history that goes back to the file.
+	restore(doc: EditableState): void {
+		this.doc = doc;
+		this.lines = doc.value.split("\n");
+		this.version = ++versions;
+		this.revisionCounter = nextRevision();
 	}
 
 	// The lines are about to be changed, with the cursor where it is. They

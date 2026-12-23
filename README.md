@@ -725,6 +725,11 @@ Dim remembers command and search history, recent files (`:oldfiles`),
 capital marks, and where the cursor was in each file, in
 `~/.local/state/dim` (or `$XDG_STATE_HOME/dim`).
 
+It also keeps what you haven't saved, a second after you stop typing and
+when it's killed or its terminal closes. The next time you open the file
+the changes are back, and `u` goes back to the file as saved. `:e!` gives
+them up, and so does quitting with `:q!`.
+
 ## Plugins
 
 A plugin is a TypeScript or JavaScript file in `~/.config/dim/plugins`. Its

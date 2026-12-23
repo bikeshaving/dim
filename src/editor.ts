@@ -178,7 +178,12 @@ export interface Host {
 	state?: {
 		load(name: string): string | undefined;
 		save(name: string, text: string): void;
+		remove(name: string): void;
 	};
+	// This Dim's process, and whether another's is still running: a Dim
+	// doesn't take up changes another has kept and not saved.
+	pid?: number;
+	running?(pid: number): boolean;
 	// Hands a URL or file to whatever the system opens it with.
 	openExternal?(target: string): void;
 	home?: string;
@@ -539,6 +544,13 @@ function oldHistory(
 	} catch (_err) {
 		return undefined;
 	}
+}
+
+// How long after the last key unsaved changes are kept.
+const KEEP_AFTER = 1000;
+
+function unsavedName(path: string): string {
+	return `unsaved/${encodeURIComponent(path)}`;
 }
 
 function hashText(text: string): number {
@@ -979,6 +991,9 @@ export class Editor {
 	clipboard: ClipboardState;
 	search: SearchState;
 	session: SessionState;
+	// The unsaved text kept for each file, by its name in the state.
+	keptUnsaved: Map<string, string>;
+	keepTimer: ReturnType<typeof setTimeout> | undefined;
 	insert: InsertState;
 	command: CommandLineState;
 	ex: ExState;
@@ -1068,6 +1083,8 @@ export class Editor {
 		this.blockToEnd = false;
 		this.registers = new Map<string, Register>();
 		this.clipboard = {text: "unnamedplus", copied: undefined};
+		this.keptUnsaved = new Map();
+		this.keepTimer = undefined;
 		this.search = {
 			highlight: true,
 			lastFind: undefined,
@@ -1317,7 +1334,118 @@ export class Editor {
 
 	exit(): void {
 		this.saveSession();
+		// What's still unsaved was given up, by :q! or :qa!.
+		for (const name of this.keptUnsaved.keys()) {
+			this.host.state?.remove(name);
+		}
+		this.keptUnsaved.clear();
 		this.host.quit();
+	}
+
+	// Changes not yet saved are kept beside the session a moment after
+	// typing stops, and when Dim is told to stop, so that a Dim killed or
+	// lost gives them back when the file is next opened.
+	keepSoon(): void {
+		if (!this.host.state) {
+			return;
+		}
+		clearTimeout(this.keepTimer);
+		this.keepTimer = setTimeout(() => this.keepUnsaved(), KEEP_AFTER);
+		this.keepTimer.unref?.();
+	}
+
+	keepUnsaved(): void {
+		clearTimeout(this.keepTimer);
+		this.keepTimer = undefined;
+		const {state} = this.host;
+		if (!state) {
+			return;
+		}
+		const gone = new Set(this.keptUnsaved.keys());
+		for (const buffer of this.buffers) {
+			if (typeof buffer.filename !== "string" || !buffer.modified) {
+				continue;
+			}
+			const name = unsavedName(resolve(this.cwd(), buffer.filename));
+			gone.delete(name);
+			const text = buffer.lines.join("\n");
+			if (this.keptUnsaved.get(name) === text) {
+				continue;
+			}
+			try {
+				state.save(
+					name,
+					JSON.stringify({
+						pid: this.host.pid,
+						base: buffer.savedText,
+						text,
+						doc: buffer.doc.save(),
+					}),
+				);
+				this.keptUnsaved.set(name, text);
+			} catch (_err) {
+				// They stay in memory only.
+			}
+		}
+		for (const name of gone) {
+			state.remove(name);
+			this.keptUnsaved.delete(name);
+		}
+	}
+
+	// Gives up the changes kept for a file, as :e! does.
+	dropUnsaved(path: string): void {
+		const name = unsavedName(resolve(this.cwd(), path));
+		this.host.state?.remove(name);
+		this.keptUnsaved.delete(name);
+	}
+
+	// Takes up the changes kept for the file just opened, when it is as
+	// they began from and no running Dim has them: whether it did.
+	restoreUnsaved(path: string): boolean {
+		const {state} = this.host;
+		if (!state) {
+			return false;
+		}
+		const name = unsavedName(resolve(this.cwd(), path));
+		try {
+			const kept = JSON.parse(state.load(name) ?? "null") as {
+				pid?: number;
+				base: string;
+				text: string;
+				doc: SavedState;
+			} | null;
+			if (!kept) {
+				return false;
+			}
+			if (
+				kept.pid !== undefined &&
+				kept.pid !== this.host.pid &&
+				this.host.running?.(kept.pid)
+			) {
+				return false;
+			}
+			if (kept.base !== this.buffer.lines.join("\n")) {
+				this.error(
+					`"${path}" changed since Dim kept its unsaved changes: they're still kept`,
+				);
+				return false;
+			}
+			const doc = new EditableState({saved: kept.doc});
+			if (doc.value !== kept.text) {
+				// What was being typed when they were kept.
+				doc.checkpoint();
+				doc.applyEdit(Edit.diff(doc.value, kept.text));
+			}
+			this.buffer.restore(doc);
+			this.keptUnsaved.set(name, kept.text);
+			this.info(
+				`"${path}" has the changes Dim hadn't saved when it stopped: :e! gives them up`,
+			);
+			return true;
+		} catch (_err) {
+			return false;
+		}
 	}
 
 	// With undofile set, a file's history is kept beside the session when it
@@ -1556,7 +1684,9 @@ export class Editor {
 			);
 		}
 		if (content !== undefined) {
-			this.loadUndo(path);
+			if (!this.restoreUnsaved(path)) {
+				this.loadUndo(path);
+			}
 			const place = this.session.lastPlaces.get(resolve(this.cwd(), path));
 			if (place && place[0] <= this.buffer.last) {
 				this.window.cursor = {line: place[0], col: place[1]};
@@ -1586,6 +1716,7 @@ export class Editor {
 
 	markSaved(): void {
 		this.commitStep();
+		this.buffer.savedText = this.buffer.lines.join("\n");
 		Plugging.tell(this, "saved");
 	}
 
@@ -1830,6 +1961,7 @@ export class Editor {
 			if (!this.mapped(key)) {
 				this.dispatch(key);
 			}
+			this.keepSoon();
 		} catch (error) {
 			if (error !== FIXED) {
 				throw error;

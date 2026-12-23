@@ -142,7 +142,7 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 			sequence.push(key);
 			editor.feedKeys(key);
 			assert.equal(
-				replay(editor.buffer.initialText, editor.buffer.editLog),
+				replay(editor.buffer.savedText, editor.buffer.editLog),
 				editor.buffer.lines.join("\n"),
 				`seed ${seed} after ${JSON.stringify(sequence)}`,
 			);
@@ -153,7 +153,7 @@ test("replaying the edit log rebuilds the text, and undoing everything restores 
 		}
 		assert.equal(
 			editor.buffer.lines.join("\n"),
-			editor.buffer.initialText,
+			editor.buffer.savedText,
 			`seed ${seed} undo all`,
 		);
 		assert.equal(editor.buffer.modified, false, `seed ${seed} modified`);

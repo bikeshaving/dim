@@ -331,6 +331,18 @@ const host: Host = {
 			mkdirSync(dirname(path), {recursive: true});
 			writeFileSync(path, text);
 		},
+		remove(name) {
+			rmSync(join(stateDir, name), {force: true});
+		},
+	},
+	pid: process.pid,
+	running(pid) {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (error) {
+			return (error as NodeJS.ErrnoException).code === "EPERM";
+		}
 	},
 	disk: {
 		mkdir(path) {
@@ -605,6 +617,16 @@ if (!kept) {
 			agent.stop();
 		}
 	});
+	// Told to stop, or its terminal gone: what isn't saved is kept first.
+	for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+		process.on(signal, () => {
+			try {
+				editor.keepUnsaved();
+			} finally {
+				process.exit(code);
+			}
+		});
+	}
 }
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.buffer.filename;

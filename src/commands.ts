@@ -491,6 +491,9 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 		editor.error("E37: No write since last change (add ! to override)");
 		return;
 	}
+	if (bang) {
+		editor.dropUnsaved(path);
+	}
 	editor.open(path);
 }
 
