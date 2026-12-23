@@ -1893,3 +1893,37 @@ test("<C-]> in insert mode puts a symbol in place of its name, as Tab does, and 
 	assert.equal(editor.buffer.lines[0], "no");
 	assert.equal(editor.ui.message?.text, "Nothing to expand before the cursor");
 });
+
+test("with a layout without Latin letters, commands are the keys in their places", () => {
+	// Russian: о is j, ц is w, в is d, д is l, ч is x, м is v, Ш is I.
+	check("one two\nthree", "о", "one two\nthree", [1, 0]);
+	check("one two three", "вц", "two three");
+	check("one two three", "ддч", "on two three");
+	check("one two", "цч", "one wo");
+	check("one two", "Шab<Esc>", "abone two");
+	// Visual mode, and Ctrl with the key.
+	check("one two", "мцв", "wo");
+	check("a\nb\nc", "<C-о>", "a\nb\nc", [1, 0]);
+	// Greek, Hebrew, Georgian and Korean.
+	check("one\ntwo", "ξ", "one\ntwo", [1, 0]);
+	check("one\ntwo", "ח", "one\ntwo", [1, 0]);
+	check("one\ntwo", "ჯ", "one\ntwo", [1, 0]);
+	check("one\ntwo", "ㅓ", "one\ntwo", [1, 0]);
+});
+
+test("a layout's letters are kept as they are where Dim takes text", () => {
+	check("слово", "fвx", "слоо");
+	check("слово", "tвx", "слво");
+	check("abc", "rж", "жbc");
+	check("abc", "iжук<Esc>", "жукabc");
+	check("abc", "Aы<Esc>", "abcы");
+	const editor = edit("abc", ":s/b/ф/<CR>");
+	assert.equal(editor.buffer.lines[0], "aфc");
+});
+
+test("where the terminal says a key is, that wins over Dim's own tables", () => {
+	const editor = edit("one\ntwo", "");
+	// ж is ; on a Russian keyboard; the terminal says it was the j key.
+	editor.feed("ж", "j");
+	assert.deepEqual(editor.window.cursor, {line: 1, col: 0});
+});

@@ -104,6 +104,11 @@ sudo apt install dim
 - `gf` opens the file under the cursor (`name:12` included) and `gx` the
   link under it. `g;` and `g,` go to the places that changed, and `]<Space>`
   and `[<Space>` add a blank line below or above.
+- Keyboards without Latin letters: with a Russian, Ukrainian, Greek,
+  Hebrew, Arabic, Persian, Georgian, or Korean layout, keys in normal and
+  visual mode are the keys in their places on a US keyboard, so `о` moves
+  down as `j` does. What you type as text, and the character after `f`, `t`,
+  and `r`, stay as they are.
 
 ### Registers, marks, macros, and the clipboard
 

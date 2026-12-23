@@ -64,6 +64,7 @@ import {normal as normalKeys} from "./keys.ts";
 import * as Language from "./language.ts";
 import type {LanguageState} from "./language.ts";
 import type {Layout} from "./layout.ts";
+import {usKey} from "./layouts.ts";
 import type {
 	CodeAction,
 	Completion,
@@ -237,6 +238,9 @@ export interface Options {
 }
 
 const SEARCH_DELAY = 40;
+
+// The commands whose next key is a character to find or put, as it is.
+const LITERAL_NEXT = new Set(["f", "F", "t", "T", "r"]);
 
 const FOLD_OPENING_MOTIONS = new Set([
 	"h",
@@ -1771,7 +1775,10 @@ export class Editor {
 		}
 	}
 
-	feed(key: string): void {
+	// A key and, when the terminal says where it is, the key in its place
+	// on a US keyboard.
+	feed(key: string, us?: string): void {
+		key = this.commandKey(key, us);
 		this.keys.fedAt = Date.now();
 		if (this.repeat.recording && !this.repeat.replaying) {
 			this.repeat.recording.keys.push(key);
@@ -1792,6 +1799,21 @@ export class Editor {
 			}
 			this.error(`E21: [${this.buffer.page}] can't be changed`);
 		}
+	}
+
+	// A key from a layout without Latin letters is, as a command, the key
+	// in its place on a US keyboard: in normal and visual mode, but not as
+	// the character f, t or r takes, nor in a box being typed in.
+	commandKey(key: string, us: string | undefined): string {
+		if (
+			!(this.mode === "normal" || this.selecting) ||
+			this.ui.picker ||
+			(this.treeFocused && this.sidebar.tree?.typing) ||
+			LITERAL_NEXT.has(this.keys.pending.at(-1) ?? "")
+		) {
+			return key;
+		}
+		return us ?? usKey(key) ?? key;
 	}
 
 	// Keys typed in a mode go through its mappings first. A key that might

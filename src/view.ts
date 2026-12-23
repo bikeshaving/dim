@@ -285,6 +285,43 @@ export function toVimKey(event: KeyboardEvent): string | undefined {
 	return `<${modifiers}${name}>`;
 }
 
+// The US keys by where they are, as KeyboardEvent.code names them, then
+// with Shift.
+const US_CODES: Record<string, [string, string]> = {
+	Backquote: ["`", "~"],
+	Minus: ["-", "_"],
+	Equal: ["=", "+"],
+	BracketLeft: ["[", "{"],
+	BracketRight: ["]", "}"],
+	Backslash: ["\\", "|"],
+	Semicolon: [";", ":"],
+	Quote: ["'", "\""],
+	Comma: [",", "<"],
+	Period: [".", ">"],
+	Slash: ["/", "?"],
+};
+const US_DIGITS = ")!@#$%^&*(";
+
+// A key whose character isn't on a US keyboard, as the key in its place
+// there, when the terminal says where it is: with a Russian layout, the
+// key that types о is j.
+export function toUsKey(event: KeyboardEvent): string | undefined {
+	const {key, code, ctrlKey, altKey, metaKey, shiftKey} = event;
+	if ([...key].length !== 1 || key <= "~") {
+		return undefined;
+	}
+	const letter = /^Key([A-Z])$/.exec(code)?.[1];
+	const digit = /^Digit(\d)$/.exec(code)?.[1];
+	const us = letter
+		? shiftKey ? letter : letter.toLowerCase()
+		: digit
+		? shiftKey ? US_DIGITS[Number(digit)] : digit
+		: US_CODES[code]?.[shiftKey ? 1 : 0];
+	return us === undefined
+		? undefined
+		: toVimKey({key: us, ctrlKey, altKey, metaKey, shiftKey} as KeyboardEvent);
+}
+
 const INTRO = ["dim - batteries included vim 🔦", "", "version 0.0.0"];
 const INTRO_KEYS = [
 	"type  :q<Enter>         to exit",
@@ -2495,7 +2532,7 @@ export function mountView(
 			return;
 		}
 		event.preventDefault();
-		editor.feed(key);
+		editor.feed(key, toUsKey(event));
 		render();
 	});
 
