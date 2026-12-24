@@ -528,9 +528,10 @@ deleted wherever they show; nothing else is coloured with them but errors.
 no marks: every line of it is new, and the tree shows it green. The marks sit in the gutter, so they need
 line numbers on. The branch shows on the line at the top of the pane.
 
-- `:diff` shows deleted lines in place, in red above where they were.
-- `:diff fold` also folds away what hasn't changed.
-- `:diff off` turns all of it off: no deleted lines, and nothing folded. In
+- `:diff` shows deleted lines in place, in red above where they were, and
+  folds away what hasn't changed, as Vim's diff mode does. `zR` opens the
+  folds, and `zi` turns folding off and on.
+- `:diffoff` turns all of it off: no deleted lines, and nothing folded. In
   a review that's the file as it is, with only the gutter saying what
   changed, and `:diff` brings the review's view back.
 - `:stage` stages the change the cursor is on, alone.
@@ -547,7 +548,7 @@ The gutter, `]c` and `:revert` follow the same comparison, so `:revert` on a
 change puts back what was there. Against the last save or the file as
 opened, `:revert` takes back the edits that made the change and nothing
 else, so what was typed beside it since stays. Text typed and replaced in
-the same place goes too, so the old text doesn't come back. `:diff off`
+the same place goes too, so the old text doesn't come back. `:diffoff`
 goes back to gutter marks against what's staged.
 
 `:show [commit]` shows what a commit changed. The pane shows what the commit
@@ -576,7 +577,7 @@ tinted bar stands for each hidden stretch, with how many lines it hides and
 the class and function the next change is in, like `⋯ 83 lines  class Folds
 › closedAt(line: number)`. Enter, `zo` or `l` on a bar opens it, and `zR`
 opens them all. Once opened, a stretch stays open: `zc` and `zM` don't fold
-it again. `zU` or `:diff fold` does, for every stretch at once. `zJ` and
+it again. `zU` or `:diff` does, for every stretch at once. `zJ` and
 `zK` open part of a bar and leave the rest folded: `zJ` shows more below the
 lines above the bar, to the end of the block they're in, and `zK` shows more
 above the lines below it, back to where their block starts. With a count
@@ -591,8 +592,8 @@ is there when the tree comes back. Another list, like `:grep`'s, borrows the
 tree and gives it back to the review when it closes. `:review` again reads
 the branch afresh.
 
-Out of a review, `:diff fold` folds away what hasn't changed since what's
-staged, and `:diff off` shows every line again.
+Out of a review, `:diff` folds away what hasn't changed since what's
+staged, and `:diffoff` shows every line again.
 
 The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other

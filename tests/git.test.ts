@@ -222,7 +222,7 @@ test("one change is shown, undone and staged", () => {
 	const {editor, staged} = gitEditor("a\nb\nc\n", "a\nB\nc\n");
 	editor.feedKeys("j:diff<CR>");
 	assert.deepEqual(shown(editor), ["a", "-b", "B", "c"]);
-	editor.feedKeys(":diff off<CR>");
+	editor.feedKeys(":diffoff<CR>");
 	assert.deepEqual(shown(editor), ["a", "B", "c"]);
 	editor.feedKeys(":stage<CR>");
 	assert.deepEqual(staged, [
@@ -262,7 +262,7 @@ test(":diff shows deleted lines in place, and the cursor steps over them", () =>
 	);
 	editor.feedKeys(":revert<CR>");
 	assert.deepEqual(shown(editor), ["a", "b", "c", "-d", "-e"]);
-	editor.feedKeys(":diff off<CR>");
+	editor.feedKeys(":diffoff<CR>");
 	assert.deepEqual(shown(editor), ["a", "b", "c"]);
 });
 

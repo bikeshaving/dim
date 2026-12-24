@@ -723,7 +723,7 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	assert.deepEqual(editor.buffer.folds.list, []);
 });
 
-test(":diff fold folds away what hasn't changed, and what's opened stays open as the text changes", () => {
+test(":diff folds away what hasn't changed, and what's opened stays open as the text changes", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));
 	const source = {
@@ -750,7 +750,7 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 	// Three lines stay on each side of the change; a fold's first line shows,
 	// and a bar stands for the rest. At the top of the file there's no
 	// change above to keep a line beside, so the bar is all there is.
-	editor.feedKeys(":diff<CR>:diff fold<CR>");
+	editor.feedKeys(":diff<CR>");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	assert.deepEqual(Folding.foldBar(
 		editor,
@@ -765,7 +765,7 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 	editor.feedKeys("gg5zK");
 	assert.deepEqual(closed(), [[0, 6], [18, 29]]);
 	assert.equal(Folding.isFoldMarker(editor.buffer, 0), true);
-	editor.feedKeys(":diff fold<CR>");
+	editor.feedKeys("zU");
 	assert.deepEqual(closed(), [[0, 11], [18, 29]]);
 	// What was deleted shows in place.
 	editor.feedKeys("16G");
@@ -787,7 +787,7 @@ test(":diff fold folds away what hasn't changed, and what's opened stays open as
 	editor.feedKeys("zR");
 	assert.equal(editor.buffer.folds.hasClosed, false);
 	// Asked for again, every stretch is shut, the opened ones too.
-	editor.feedKeys(":diff fold<CR>");
+	editor.feedKeys("zU");
 	assert.deepEqual(closed(), [[7, 11], [18, 29]]);
 
 	// A file that hasn't changed is read whole.
@@ -957,8 +957,8 @@ test("zJ and zK show a part of a review's fold, and leave the rest shut", () => 
 	assert.deepEqual(shut(), [[78, 99]]);
 	editor.feedKeys("zU");
 	assert.deepEqual(shut(), [[0, 46], [53, 99]]);
-	// :diff off is all of it off, and :diff is the review's view again.
-	editor.feedKeys(":diff off<CR>");
+	// :diffoff is all of it off, and :diff is the review's view again.
+	editor.feedKeys(":diffoff<CR>");
 	assert.deepEqual(shut(), []);
 	assert.equal(shown(editor).includes("| as it was"), false);
 	editor.feedKeys(":diff<CR>");

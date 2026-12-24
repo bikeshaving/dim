@@ -1,9 +1,11 @@
 // What has changed: against git, or against the buffer's own past.
 //
-//   :diff [git|saved|opened|5m|off]   show deleted lines in place, compared
-//                                     with what's staged or with the
-//                                     buffer as it was
-//   :diff fold                        fold away what hasn't changed
+//   :diff [git|saved|opened|5m]       show deleted lines in place, and
+//                                     fold away what hasn't changed,
+//                                     compared with what's staged or with
+//                                     the buffer as it was
+//   :diffoff                          gutter marks against what's staged
+//                                     only, every line shown
 //   :stage                            stage the change the cursor is on
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
@@ -984,22 +986,6 @@ export function git(source: Source): Plugin {
 			commands: {
 				diff(arg) {
 					const unit = /^(\d+)([smh])$/.exec(arg);
-					// Asked for, the folds are all shut, those opened before
-					// among them.
-					if (arg === "fold") {
-						state.folded = true;
-						dim.redraw();
-						dim.feed("zU");
-						dim.say("Diff: unchanged lines folded");
-						return;
-					}
-					// Off is all of it off: no deleted lines, and nothing folded.
-					if (arg === "off") {
-						state.shown = state.folded = false;
-						state.since = "git";
-						dim.say("Diff off");
-						return;
-					}
 					if (
 						arg === "" || arg === "git" || arg === "saved" || arg === "opened"
 					) {
@@ -1010,14 +996,16 @@ export function git(source: Source): Plugin {
 							Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
 					} else {
 						dim.fail(
-							"Use :diff, :diff saved, :diff opened, :diff 5m, :diff fold, or :diff off",
+							"Use :diff, :diff saved, :diff opened or :diff 5m, and :diffoff",
 						);
 						return;
 					}
-					state.shown = true;
-					if (state.folded === false) {
-						state.folded = undefined;
-					}
+					// As in Vim, what hasn't changed is folded away: every stretch
+					// is shut, those opened before among them, and zR, zn or zi
+					// show it all.
+					state.shown = state.folded = true;
+					dim.redraw();
+					dim.feed("zU");
 					const {since} = state;
 					const what = since === "git"
 						? state.review?.name ?? "staged"
@@ -1028,6 +1016,13 @@ export function git(source: Source): Plugin {
 					dim.say(
 						`Diff on: ${count} change${count === 1 ? "" : "s"} vs ${what}`,
 					);
+				},
+
+				// Off is all of it off: no deleted lines, and nothing folded.
+				diffoff() {
+					state.shown = state.folded = false;
+					state.since = "git";
+					dim.say("Diff off");
 				},
 
 				changes,

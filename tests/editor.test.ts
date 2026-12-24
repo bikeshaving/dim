@@ -1718,7 +1718,10 @@ test("kept changes aren't taken up while their Dim runs, or once the file has ch
 	const merged = keeping(kept, files, 5);
 	merged.open("a.txt");
 	assert.deepEqual(merged.buffer.lines, ["ne", "two", "three", "four"]);
-	assert.match(merged.ui.message?.text ?? "", /merged with the file's own since/);
+	assert.match(
+		merged.ui.message?.text ?? "",
+		/merged with the file's own since/,
+	);
 	files.set("a.txt", "one\ntwo\nthree\n");
 	const again = keeping(kept, files, 4);
 	again.open("a.txt");
