@@ -18,7 +18,8 @@
 //   :stage                            stage the change the cursor is on
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
-//   :changes                          the changed files, in the tree
+//   :changes                          the changed files, in the tree,
+//                                     every worktree's
 //   :review [branch]                  what this branch changes since it
 //                                     left another, as a pull request
 //                                     shows it: its commits, and its
@@ -71,8 +72,9 @@ export interface Source {
 	base(path: string, commit?: string): Soon<string | undefined>;
 	branch(): Soon<string | undefined>;
 	// Each changed file's two letters, as git status gives them: for what
-	// isn't committed, or for all that differs from a commit.
-	status(commit?: string): Soon<Map<string, string>>;
+	// isn't committed, or for all that differs from a commit; in the
+	// repository Dim is in, or in the one at dir.
+	status(commit?: string, dir?: string): Soon<Map<string, string>>;
 	stage(path: string, patch: (name: string) => string): string | undefined;
 	blame(path: string, line: number): string;
 	run(args: string[]): {output: string; ok: boolean};
@@ -234,6 +236,41 @@ export function git(source: Source): Plugin {
 		const state = dim.data as State;
 		const notes = (buffer: Buffer): Notes => buffer.data as Notes;
 
+		// The repository's worktrees, read again each time git is.
+		let trees: {looked: number; list: Array<{path: string; branch?: string}>} |
+			undefined;
+		const worktrees = (): Array<{path: string; branch?: string}> => {
+			if (trees?.looked !== (state.looked ?? 0)) {
+				trees = {looked: state.looked ?? 0, list: source.worktrees?.() ?? []};
+			}
+			return trees.list;
+		};
+		// The worktree a file is in: the deepest that holds it, as one may be
+		// inside another.
+		const worktreeAt = (
+			path: string,
+		): {path: string; branch?: string} | undefined => worktrees()
+			.filter((tree) => !relative(tree.path, path).startsWith(".."))
+			.sort((a, b) => b.path.length - a.path.length)[0];
+		// Each changed file's two letters, in every worktree of the
+		// repository, so what an agent does in another shows as what's done
+		// in this one does. A review is of this one's branch alone.
+		const statuses = (): Soon<Map<string, string>> => {
+			trees = undefined;
+			const here = worktreeAt(dim.cwd())?.path;
+			const all = [
+				...(state.review ? [] : worktrees())
+					.filter((tree) => tree.path !== here)
+					.map((tree) => source.status(undefined, tree.path)),
+				source.status(state.review?.commit),
+			];
+			const merged = (maps: Array<Map<string, string>>): Map<string, string> =>
+				new Map(maps.flatMap((map) => [...map]));
+			return all.some((one) => one instanceof Promise)
+				? Promise.all(all).then(merged)
+				: merged(all as Array<Map<string, string>>);
+		};
+
 		// Git is asked again. While an answer is on its way another isn't
 		// asked for, but once it's here git is asked once more.
 		let asking = false;
@@ -270,7 +307,7 @@ export function git(source: Source): Plugin {
 				return true;
 			};
 			const branch = source.branch();
-			const status = source.status(state.review?.commit);
+			const status = statuses();
 			if (!(branch instanceof Promise) && !(status instanceof Promise)) {
 				take(branch, status);
 				return;
@@ -325,22 +362,6 @@ export function git(source: Source): Plugin {
 			return data.staged?.lines;
 		};
 
-		// The repository's worktrees, read again each time git is.
-		let trees: {looked: number; list: Array<{path: string; branch?: string}>} |
-			undefined;
-		const worktrees = (): Array<{path: string; branch?: string}> => {
-			if (trees?.looked !== (state.looked ?? 0)) {
-				trees = {looked: state.looked ?? 0, list: source.worktrees?.() ?? []};
-			}
-			return trees.list;
-		};
-		// The worktree a file is in: the deepest that holds it, as one may be
-		// inside another.
-		const worktreeAt = (
-			path: string,
-		): {path: string; branch?: string} | undefined => worktrees()
-			.filter((tree) => !relative(tree.path, path).startsWith(".."))
-			.sort((a, b) => b.path.length - a.path.length)[0];
 		// The same file in the worktree that has a branch out.
 		const across = (path: string, branch: string): string | undefined => {
 			const here = worktreeAt(path);
@@ -1290,9 +1311,16 @@ export function git(source: Source): Plugin {
 			const list = (status: Map<string, string>): void => {
 				state.status = status;
 				// A name's colour says whether its file is new or changed.
+				// A file in another worktree is shown under that worktree.
+				const home = worktreeAt(dim.cwd())?.path;
 				const places = [...status]
 					.filter(([, code]) => !code.includes("D"))
-					.map(([path]) => ({path}));
+					.map(([path]) => {
+						const tree = worktreeAt(path)?.path;
+						return tree === undefined || tree === home
+							? {path}
+							: {path, root: tree};
+					});
 				if (!places.length) {
 					dim.say("No changed files");
 					return;
@@ -1301,7 +1329,7 @@ export function git(source: Source): Plugin {
 					others: "unmodified",
 				});
 			};
-			const status = source.status(state.review?.commit);
+			const status = statuses();
 			if (status instanceof Promise) {
 				status.then((late) => {
 					list(late);

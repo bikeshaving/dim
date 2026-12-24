@@ -228,10 +228,11 @@ export class Git {
 
 	// Each changed file's two letters. Against a commit, they're for what's
 	// been committed since: what's changed in the tree and not committed
-	// isn't that commit's branch's yet.
-	async status(commit?: string): Promise<Map<string, string>> {
+	// isn't that commit's branch's yet. They're for the repository Dim is
+	// in, or for the one at dir, like another worktree.
+	async status(commit?: string, dir?: string): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
-		const root = this.root();
+		const root = this.root(dir);
 		if (!root) {
 			return out;
 		}

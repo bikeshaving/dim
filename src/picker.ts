@@ -10,6 +10,8 @@ export interface PickerItem {
 	run?: () => void;
 	// Of less interest than the rest, and drawn so.
 	faint?: boolean;
+	// A folder to show it under when the tree doesn't hold it.
+	root?: string;
 }
 
 export interface PickerMatch {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -9,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join, resolve} from "node:path";
+import {basename, join, resolve} from "node:path";
 import {test} from "node:test";
 
 import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
@@ -522,6 +523,50 @@ test(":worktree lists the worktrees, goes to one, and adds and removes them", ()
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 		rmSync(beside, {recursive: true, force: true});
+	}
+});
+
+test(":changes lists what's changed in every worktree, each other one under its own folder", async () => {
+	const {dir, git, run} = repo();
+	const wt = `${dir}-agent`;
+	try {
+		run("worktree", "add", "-q", "-b", "agent", wt);
+		writeFileSync(join(dir, "a.txt"), "changed\n");
+		mkdirSync(join(wt, "src"));
+		writeFileSync(join(wt, "src", "new.ts"), "made\n");
+		const editor = new Editor({
+			read: (path) => readFileSync(resolve(dir, path), "utf8"),
+			write: () => {},
+			exists: () => true,
+			quit: () => {},
+			cwd: () => dir,
+			list: (path) =>
+				readdirSync(path, {withFileTypes: true}).map((each) => ({
+					name: each.name,
+					directory: each.isDirectory(),
+				})),
+		});
+		Screen.setSize(editor, 60, 30);
+		Plugging.plug(editor, {git: gitPlugin(git)});
+		editor.feedKeys(":changes<CR>");
+		await new Promise((done) => setTimeout(done, 300));
+		const tree = editor.sidebar.tree!;
+		const names = tree.rows.map((row) => tree.rowText(row).text.trim());
+		assert.deepEqual(names.slice(2), [
+			`▾ ${basename(wt)}/`,
+			"▾ src/",
+			"new.ts",
+			"… 1 unmodified",
+			"a.txt",
+		]);
+		assert.equal(Plugging.fileTone(editor, join(wt, "src", "new.ts")), "new");
+		assert.equal(Plugging.fileTone(editor, join(dir, "a.txt")), "changed");
+		tree.cursor = names.indexOf("new.ts");
+		editor.feedKeys("<CR>");
+		assert.equal(editor.buffer.path, join(wt, "src", "new.ts"));
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+		rmSync(wt, {recursive: true, force: true});
 	}
 });
 

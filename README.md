@@ -621,6 +621,11 @@ it's told. `dd` on a line fills in `:worktree remove` for it, to send with
 Enter. Removing is never forced: a worktree with work that isn't committed,
 or the one Dim is in, stays, and the branch stays either way.
 
+`:changes` lists what every worktree has changed, not only this one: each
+other worktree's files are under a folder of its own at the top of the
+list, named for its directory, and its files are coloured in the tree as
+this one's are.
+
 `:review of branch` reviews a branch that isn't the one in hand, and checks
 nothing out. If a worktree has the branch, as a coding agent's does, the
 review is held there: Dim's directory is that worktree until the review

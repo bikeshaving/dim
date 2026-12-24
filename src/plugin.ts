@@ -105,6 +105,9 @@ export interface Place {
 	col?: number;
 	label?: string;
 	detail?: string;
+	// A folder the place is shown under, by its name, when the tree
+	// doesn't hold the place: another worktree, say.
+	root?: string;
 }
 
 // Something to choose, for a menu. Choosing it runs a command, as typed.

@@ -246,6 +246,9 @@ export class FileTree {
 	listed: PickerItem[];
 	folded: Folded[] | undefined;
 	placedRoot: string | undefined;
+	// Folders outside the root that a list shows places under, at the top
+	// of it, by the names they're shown by.
+	outside: Map<string, string>;
 	cache: Map<string, Entry[]>;
 	outline: OutlineNode | undefined;
 	opened: Set<string>;
@@ -284,6 +287,7 @@ export class FileTree {
 		this.others = "more";
 		this.closed = new Set<string>();
 		this.root = root;
+		this.outside = new Map();
 		this.list = list;
 		this.rebuild();
 		this.cursor = Math.min(this.rows.length - 1, this.rootIndex() + 1);
@@ -524,14 +528,28 @@ export class FileTree {
 
 	place(): void {
 		this.placedRoot = this.root;
+		this.outside.clear();
 		this.finder?.setItems(
 			this.listed.flatMap((item) => {
 				if (item.path === undefined) {
 					return [item];
 				}
-				const rel = relative(this.root, item.path);
+				let rel = relative(this.root, item.path);
 				if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-					return [];
+					if (item.root === undefined) {
+						return [];
+					}
+					// Under its own folder, by the last part of its name, with
+					// a ~ after it while that's the name of something else.
+					let name = basename(item.root);
+					while (
+						(this.outside.get(name) ?? item.root) !== item.root ||
+						this.children(this.root).some((entry) => entry.name === name)
+					) {
+						name += "~";
+					}
+					this.outside.set(name, item.root);
+					rel = join(name, relative(item.root, item.path));
 				}
 				return [
 					item.line === undefined
@@ -971,9 +989,7 @@ export class FileTree {
 					rows.push({
 						kind: "node",
 						node: {
-							path: result
-								? item.path ?? join(this.root, row.path)
-								: join(this.root, row.path),
+							path: item.path ?? join(this.root, row.path),
 							name: row.name,
 							directory: false,
 							depth: depth + extra,
@@ -1019,7 +1035,9 @@ export class FileTree {
 				let name: string[] = [];
 				let deeper = extra;
 				parts.forEach((part, at) => {
-					path = join(path, part);
+					path = at === 0 && dir === this.root
+						? this.outside.get(part) ?? join(path, part)
+						: join(path, part);
 					name.push(part);
 					const last = at === parts.length - 1;
 					if (at === 0) {
