@@ -464,6 +464,67 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 	}
 });
 
+test(":worktree lists the worktrees, goes to one, and adds and removes them", () => {
+	const {dir, run} = repo();
+	const beside = `${dir}-feat`;
+	let cwd = dir;
+	const git = new Git(() => cwd);
+	try {
+		const editor = new Editor({
+			read: (path) => readFileSync(resolve(cwd, path), "utf8"),
+			write: (path, text) => writeFileSync(resolve(cwd, path), text),
+			exists: () => true,
+			quit: () => {},
+			cwd: () => cwd,
+			chdir: (path) => {
+				cwd = path;
+			},
+		});
+		Screen.setSize(editor, 80, 23);
+		Plugging.plug(editor, {git: gitPlugin(git)});
+		// Added beside the repository, the branch made for it.
+		editor.feedKeys(":worktree add feat<CR>");
+		assert.match(
+			editor.ui.message?.text ?? "",
+			/^Made feat at \.\.\/.*-feat: :worktree feat to go there$/,
+		);
+		assert.match(run("branch", "--list", "feat"), /feat/);
+		editor.feedKeys(":worktree<CR>");
+		assert.equal(editor.buffer.page, "Worktrees");
+		assert.equal(editor.buffer.lines.length, 2);
+		assert.match(editor.buffer.lines[0], /^\* main +\. +clean$/);
+		assert.match(editor.buffer.lines[1], /^ {2}feat +\.\.\/.*-feat +clean$/);
+		// Enter goes there.
+		editor.feedKeys("j<CR>");
+		assert.equal(cwd, beside);
+		// The one Dim is in isn't removed, nor one with work not committed.
+		editor.feedKeys(":worktree remove feat<CR>");
+		assert.match(editor.ui.message?.text ?? "", /Dim is in that worktree/);
+		editor.feedKeys(":worktree main<CR>");
+		assert.equal(cwd, dir);
+		writeFileSync(join(beside, "a.txt"), "changed\n");
+		editor.feedKeys(":worktree<CR>");
+		assert.match(editor.buffer.lines[1], /1 changed$/);
+		// dd asks, on the command line, to remove the one on the line.
+		editor.feedKeys("jdd");
+		assert.equal(editor.command.line.text, "worktree remove feat");
+		editor.feedKeys("<CR>");
+		assert.match(editor.ui.message?.text ?? "", /feat has work not committed/);
+		run("-C", beside, "checkout", "--", "a.txt");
+		editor.feedKeys(":worktree remove feat<CR>");
+		assert.match(
+			editor.ui.message?.text ?? "",
+			/^Removed .*-feat; the branch feat stays$/,
+		);
+		assert.equal(editor.buffer.lines.length, 1);
+		editor.feedKeys(":worktree nope<CR>");
+		assert.match(editor.ui.message?.text ?? "", /No worktree has nope out/);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+		rmSync(beside, {recursive: true, force: true});
+	}
+});
+
 test("the main branch is the one the remote says it has, whatever either is called", () => {
 	const {dir, git, run} = repo();
 	const away = realpathSync(mkdtempSync(join(tmpdir(), "dim-git-")));

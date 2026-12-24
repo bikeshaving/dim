@@ -30,10 +30,20 @@
 //   :show [commit]                    what a commit changed: what it says
 //                                     of itself, and its files in the
 //                                     tree, each as the commit left it
+//   :worktree                         the repository's worktrees, in the
+//                                     pane: Enter goes to one, dd asks to
+//                                     remove it
+//   :worktree {branch}                goes to the worktree that has the
+//                                     branch out
+//   :worktree add {branch} [path]     a worktree for the branch, beside
+//                                     the repository unless a path is
+//                                     given; the branch is made if need be
+//   :worktree remove {branch|path}    removes one, unless it has work
+//                                     not committed
 //   :git ...                          run git
 //
 //   ]c [c    the next and the last change
-import {join, relative} from "node:path";
+import {basename, dirname, join, relative, resolve} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
 import type {EditId} from "@b9g/revise/state.js";
@@ -121,6 +131,9 @@ interface Notes {
 	// page of each file it names, by the line that names it.
 	summary?: {marks: Mark[]; files: Map<number, string | undefined>};
 	past?: {version: number; lines: string[] | undefined};
+	// On the page of worktrees: where each line's worktree is, and its
+	// colours.
+	trees?: {version: number; paths: string[]; marks: Mark[]};
 	// The file as another branch has it.
 	other?: {
 		looked: number;
@@ -202,6 +215,9 @@ export function unchanged(hunks: Hunk[], count: number): Folded[] {
 }
 
 const UNITS = {s: 1000, m: 60_000, h: 3_600_000};
+
+// The page that lists the worktrees.
+const WORKTREES = "Worktrees";
 // What a new file is compared with.
 const NOTHING: string[] = [];
 
@@ -1088,6 +1104,179 @@ export function git(source: Source): Plugin {
 			dim.say(`Put this change in ${since.branch}`);
 		};
 
+		// Where a worktree is said to be: from here, when that's shorter.
+		const told = (path: string): string => {
+			const near = relative(dim.cwd(), path) || ".";
+			return near.length < path.length ? near : path;
+		};
+
+		// The worktree a branch or a path names.
+		const named =
+			(what: string): {path: string; branch?: string} | undefined => {
+				const path = resolve(dim.cwd(), what);
+				return worktrees().find((tree) => tree.branch === what) ??
+					worktrees().find((tree) => tree.path === path);
+			};
+
+		// The worktrees, a line each: its branch, where it is, and how much
+		// it has that isn't committed. The one Dim is in is marked.
+		const listTrees = (): void => {
+			look();
+			// Read afresh: one may have come or gone since git was last read.
+			trees = undefined;
+			const listed = worktrees();
+			if (!listed.length) {
+				dim.fail("Not in a git repository");
+				return;
+			}
+			const here = worktreeAt(dim.cwd());
+			const width = Math.max(
+				...listed.map((tree) => (tree.branch ?? "(detached)").length),
+			);
+			const marks: Mark[] = [];
+			const lines = listed.map((tree, line) => {
+				const branch = tree.branch ?? "(detached)";
+				const status = said(["-C", tree.path, "status", "--porcelain"]);
+				const count = status === undefined
+					? undefined
+					: status.split("\n").filter(Boolean).length;
+				const where = told(tree.path);
+				const changed = count === undefined
+					? "can't be read"
+					: count === 0 ? "clean" : `${count} changed`;
+				const mine = tree.path === here?.path;
+				marks.push([line, mine ? "match" : "identifier", 2, 2 + branch.length]);
+				const text = `${mine ? "*" : " "} ${branch.padEnd(width)}  ${where}  `;
+				marks.push([line, "faint", text.length, text.length + changed.length]);
+				return text + changed;
+			});
+			const page = dim.page(WORKTREES, lines.join("\n"), {tabular: true});
+			notes(page).trees = {
+				version: page.version,
+				paths: listed.map((tree) => tree.path),
+				marks,
+			};
+			dim.say(
+				`${listed.length} worktree${listed.length === 1 ? "" : "s"}. Enter to go to one, dd to remove one`,
+			);
+		};
+
+		// The worktree on the line the cursor is on, on the page of them.
+		const treeHere = (): string | undefined => {
+			const buffer = dim.current();
+			const {trees} = notes(buffer);
+			return buffer.page === WORKTREES && trees?.version === buffer.version
+				? trees.paths[dim.cursor().line]
+				: undefined;
+		};
+
+		// Said from where Dim was, which is where it's thought of from.
+		const goTo = (path: string): void => {
+			const where = told(path);
+			const tree = worktreeAt(path);
+			dim.run(`cd ${path}`);
+			look();
+			dim.say(`In ${tree?.branch ?? "a detached worktree"}, at ${where}`);
+		};
+
+		const worktree = (arg: string): void => {
+			const [verb, ...rest] = arg.trim().split(/\s+/).filter(Boolean);
+			if (!verb) {
+				listTrees();
+				return;
+			}
+			const again = (): void => {
+				trees = undefined;
+				look();
+				if (dim.current().page === WORKTREES) {
+					listTrees();
+				}
+			};
+			trees = undefined;
+			if (verb === "add") {
+				const [branch, at] = rest;
+				const main = worktrees()[0];
+				if (!branch || !main) {
+					dim.fail(
+						main
+							? "Use :worktree add {branch} [path]"
+							: "Not in a git repository",
+					);
+					return;
+				}
+				if (named(branch)) {
+					dim.fail(`${branch} is out in ${told(named(branch)!.path)} already`);
+					return;
+				}
+				// Beside the repository, named for it and the branch.
+				const path = at
+					? resolve(dim.cwd(), at)
+					: join(
+						dirname(main.path),
+						`${basename(main.path)}-${branch.replaceAll("/", "-")}`,
+					);
+				const exists = said([
+					"rev-parse",
+					"--verify",
+					"--quiet",
+					`refs/heads/${branch}`,
+				]);
+				const {output, ok} = source.run(
+					exists
+						? ["worktree", "add", path, branch]
+						: ["worktree", "add", "-b", branch, path],
+				);
+				if (!ok) {
+					dim.fail(output.trim().split("\n").at(-1) ?? `Can't add ${branch}`);
+					return;
+				}
+				again();
+				dim.say(
+					`${exists ? "Added" : "Made"} ${branch} at ${told(path)}: :worktree ${branch} to go there`,
+				);
+				return;
+			}
+			if (verb === "remove") {
+				const what = rest.join(" ");
+				const tree = what ? named(what) : undefined;
+				if (!tree) {
+					dim.fail(
+						what
+							? `No worktree is ${what}`
+							: "Use :worktree remove {branch|path}",
+					);
+					return;
+				}
+				if (tree.path === worktreeAt(dim.cwd())?.path) {
+					dim.fail("Dim is in that worktree. Go to another first");
+					return;
+				}
+				// Never forced: work that isn't committed stays.
+				const {output, ok} = source.run(["worktree", "remove", tree.path]);
+				if (!ok) {
+					dim.fail(
+						/modified or untracked/.test(output)
+							? `${tree.branch ?? told(tree.path)} has work not committed: commit or drop it there first`
+							: output.trim().split("\n").at(-1) ?? "Can't remove it",
+					);
+					return;
+				}
+				again();
+				dim.say(
+					`Removed ${told(tree.path)}${tree.branch ? `; the branch ${tree.branch} stays` : ""}`,
+				);
+				return;
+			}
+			const tree = named(arg.trim());
+			if (!tree) {
+				dim.fail(
+					`No worktree has ${arg.trim()} out. :worktree add ${arg.trim()} makes one`,
+				);
+				return;
+			}
+			goTo(tree.path);
+		};
+
 		const blame = (): void => {
 			const {path} = dim.current();
 			if (path === undefined) {
@@ -1182,6 +1371,8 @@ export function git(source: Source): Plugin {
 
 				revert,
 
+				worktree,
+
 				diffget: revert,
 
 				diffput,
@@ -1224,7 +1415,25 @@ export function git(source: Source): Plugin {
 				dp: diffput,
 				// On the line of a commit's page that names a file, that file
 				// as the commit left it.
-				"<CR>": follow,
+				"<CR>"() {
+					const path = treeHere();
+					if (path === undefined) {
+						return follow();
+					}
+					goTo(path);
+					return undefined;
+				},
+				// On the page of worktrees, the command to remove the one on
+				// the line, to be read and sent with Enter.
+				dd() {
+					const path = treeHere();
+					if (path === undefined) {
+						return false;
+					}
+					const tree = worktreeAt(path);
+					dim.feed(`:worktree remove ${tree?.branch ?? path}`);
+					return undefined;
+				},
 				gf: follow,
 				// q ends a review from its log, and closes a commit's pages:
 				// back to where they were asked for.
@@ -1263,7 +1472,10 @@ export function git(source: Source): Plugin {
 			folds,
 
 			marks: (buffer) =>
-				notes(buffer).summary?.marks ??
+				(notes(buffer).trees?.version === buffer.version
+					? notes(buffer).trees?.marks
+					: undefined) ??
+					notes(buffer).summary?.marks ??
 					(shown(buffer) ? inline(buffer).marks : undefined),
 
 			// A deleted line that shows in place needs no sign as well.

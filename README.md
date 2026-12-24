@@ -611,6 +611,16 @@ there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
 names. `:review` with no name compares with the same branch.
 
+`:worktree` lists the repository's worktrees in the pane: each one's branch,
+where it is, and how many files it has changed that aren't committed, with
+a `*` on the one Dim is in. Enter on one goes there, as `:cd` would, and
+`:worktree branch` does the same from anywhere. `:worktree add branch` makes
+a worktree for the branch beside the repository, named for both, and makes
+the branch if there isn't one; `:worktree add branch path` puts it where
+it's told. `dd` on a line fills in `:worktree remove` for it, to send with
+Enter. Removing is never forced: a worktree with work that isn't committed,
+or the one Dim is in, stays, and the branch stays either way.
+
 `:review of branch` reviews a branch that isn't the one in hand, and checks
 nothing out. If a worktree has the branch, as a coding agent's does, the
 review is held there: Dim's directory is that worktree until the review
