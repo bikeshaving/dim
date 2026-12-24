@@ -743,20 +743,13 @@ Dim has no scripting language: `:let` sets only `mapleader`, and `:if`,
 Options beyond vim's usual ones (`number`, `tabstop`, `wrap`, `ignorecase`,
 and so on): `textwidth` breaks lines as you type and sets the width `gq` and
 `gw` wrap to, `cursorline`, `colorcolumn` (marks text that reaches the
-column), `splitright`, `splitbelow`, `wrapscan`, `incsearch`, and four of
+column), `splitright`, `splitbelow`, `wrapscan`, `incsearch`, and three of
 Dim's own, all off to start with:
 
 - `autopairs` closes brackets and quotes as you type them.
 - `autocomplete` shows the completion menu while you type.
 - `undofile` keeps each file's history when you write it, so undo,
   `:earlier`, and `:diff 2h` reach back before this run.
-- `watch` watches the folder Dim is in, all the way down, and every other
-  worktree of its repository, for files changed by something else, like a
-  coding agent in another terminal or in a worktree of its own. A
-  file open in a buffer takes the change at once, as a step of undo. When
-  you haven't pressed a key for a moment, Dim shows the file, at what
-  changed; otherwise it only says so. Hidden folders like `.git`, and
-  `node_modules`, aren't watched.
 
 Dim remembers command and search history, recent files (`:oldfiles`),
 capital marks, and where the cursor was in each file, in
@@ -770,10 +763,23 @@ same lines since, Dim leaves it as it is and says so, and `:recover` puts
 the changes back in its place.
 
 When a file changes on disk while it's open, Dim takes in the new text as
-one change that `u` takes back. If you have unsaved changes on other lines,
+one change that `u` takes back. It comes in a stretch at a time, so your
+cursor and marks stay on their text and what's on the screen doesn't move,
+and what came in glows a moment and fades. If you have unsaved changes on other lines,
 yours stay and the file's come in around them. If both changed the same
 lines, or lines next to each other, Dim leaves the buffer alone and says
 so. Changes kept from a run that stopped are merged the same way.
+
+`:follow` opens a page beside the window you're in that follows whatever
+changes files outside Dim, like a coding agent, a formatter, or git: the
+folder Dim is in and every worktree of its repository are watched while
+it's up. It shows the file that last changed, at the change, which glows as
+it comes in; the first time a file changes, what's come in is all it has
+changed since it was staged. Nothing of yours moves for it, and it can't be
+edited. Move in it and it stops where it is, taking changes to that file
+only and saying how many others it's missed; `F` follows again, and Enter
+opens the file at that line in the window you were in. Close it to stop.
+Rows of files that change glow in the tree too.
 
 ## Plugins
 

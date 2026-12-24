@@ -3,6 +3,7 @@ import {test} from "node:test";
 
 import * as Commands from "../src/commands.ts";
 import {Editor, type Host} from "../src/editor.ts";
+import * as Follow from "../src/follow.ts";
 import * as Language from "../src/language.ts";
 import * as Plugging from "../src/plugging.ts";
 import {git as gitPlugin} from "../src/plugins/git.ts";
@@ -10,6 +11,7 @@ import * as Screen from "../src/screen.ts";
 import * as Sidebar from "../src/sidebar.ts";
 import {detectIndent} from "../src/text.ts";
 import * as Visual from "../src/visual.ts";
+import type {EditorWindow} from "../src/windows.ts";
 
 interface FakeHost extends Host {
 	files: Map<string, string>;
@@ -1234,37 +1236,83 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	assert.match(editor.ui.message?.text ?? "", /on lines you've changed too/);
 });
 
-test("with 'watch' on, a file changed outside Dim is shown at the change when nothing is being done here", () => {
-	const host = fakeHost({"a.txt": "one\ntwo\n", "b.txt": "x\ny\nz\n"});
+test("a file changed outside Dim comes in a stretch at a time: the cursor and the view stay on their text, and what came in glows", () => {
+	const lines = Array.from({length: 40}, (_, i) => `line ${i}`);
+	const host = fakeHost({"a.txt": `${lines.join("\n")}\n`});
 	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 12);
 	editor.open("a.txt");
-	editor.open("b.txt");
-	editor.feedKeys(":set watch<CR>:b a.txt<CR>");
-	assert.equal(editor.options.watch, true);
-	const at = (name: string): string => `${editor.cwd()}/${name}`;
-	// Keys came just now: the file takes the change, and it's only said.
-	editor.watched(at("b.txt"), "x\ny\nZED\n");
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.match(editor.ui.message?.text ?? "", /"b.txt" changed/);
-	// Nothing done for a while, it's shown, at what changed.
-	editor.keys.fedAt = 0;
-	editor.watched(at("b.txt"), "x\ny\nZED\nmore\n");
-	assert.equal(editor.buffer.filename, "b.txt");
-	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZED", "more"]);
-	assert.equal(editor.window.cursor.line, 3);
-	// Each change is a step of undo.
+	editor.feedKeys("20Gzt");
+	const top = editor.window.top;
+	// Two lines come in above, one changes below.
+	const next = ["new", "lines", ...lines];
+	next[32] = "changed";
+	editor.fileChanged("a.txt", `${next.join("\n")}\n`);
+	assert.deepEqual(editor.window.cursor, {line: 21, col: 0});
+	assert.equal(editor.window.top, top + 2);
+	assert.equal(editor.buffer.lines[21], "line 19");
+	assert.match(Follow.glow(editor.buffer, 0), /arrived/);
+	assert.match(Follow.glow(editor.buffer, 32), /arrived/);
+	assert.equal(Follow.glow(editor.buffer, 21), "");
+	// The glow stays on its line as the text is edited above it.
+	editor.feedKeys("ggOtop<Esc>");
+	assert.match(Follow.glow(editor.buffer, 33), /arrived/);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZED"]);
-	// Written as it is here, it isn't a change.
-	editor.feedKeys(":b a.txt<CR>");
-	editor.keys.fedAt = 0;
-	editor.watched(at("b.txt"), "x\ny\nZED\n");
+	// The change from outside is one step of undo.
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, lines);
+});
+
+test(":follow shows the file that changed outside Dim, at the change; moving in it stops it, F follows again, and Enter opens the file", () => {
+	const host = fakeHost({
+		"a.txt": "one\ntwo\n",
+		"b.txt": "x\ny\nz\n",
+		"c.txt": "c\n",
+	});
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 20);
+	editor.open("a.txt");
+	editor.feedKeys(":follow<CR>");
+	const page = editor.following!.page;
+	assert.equal(editor.layout.windows.length, 2);
+	// What's in hand stays in hand.
 	assert.equal(editor.buffer.filename, "a.txt");
-	// In insert mode, nothing moves.
-	editor.feedKeys("i");
-	editor.keys.fedAt = 0;
-	editor.watched(at("b.txt"), "changed\n");
+	const at = (name: string): string => `${editor.cwd()}/${name}`;
+	Follow.changed(editor, at("b.txt"), "x\ny\nZED\n", "x\ny\nz\n");
 	assert.equal(editor.buffer.filename, "a.txt");
+	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
+	assert.equal(page.page, "Follow b.txt");
+	assert.match(Follow.glow(page, 2), /arrived/);
+	const pane = (): EditorWindow =>
+		editor.layout.windows.find((window) => window.buffer === page)!;
+	assert.equal(pane().cursor.line, 2);
+	// The page can't be changed.
+	editor.feedKeys("<C-w>w");
+	assert.equal(editor.buffer, page);
+	editor.feedKeys("dd");
+	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
+	// Moved, it stops: it takes changes to its own file where it is, and
+	// says what it's missed of others.
+	editor.feedKeys("gg");
+	Follow.changed(editor, at("c.txt"), "C\n", "c\n");
+	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
+	assert.equal(page.page, "Follow b.txt, stopped, 1 change since: F to follow");
+	host.files.set("b.txt", "x\ny\nZED\nmore\n");
+	Follow.changed(editor, at("b.txt"), "x\ny\nZED\nmore\n", "x\ny\nZED\n");
+	assert.deepEqual(page.lines, ["x", "y", "ZED", "more"]);
+	assert.equal(pane().cursor.line, 0);
+	// F goes on, from the last to change.
+	editor.feedKeys("F");
+	assert.equal(page.page, "Follow b.txt");
+	assert.equal(pane().cursor.line, 3);
+	// Enter opens the file there, in the window before.
+	editor.feedKeys("<CR>");
+	assert.equal(editor.buffer.filename, "b.txt");
+	assert.equal(editor.window.cursor.line, 3);
+	assert.notEqual(editor.window, pane());
+	// Its window closed, it follows no more.
+	editor.feedKeys("<C-w>w:q<CR>");
+	assert.equal(Follow.active(editor), false);
 });
 
 test("a file changed on disk comes into a buffer with unsaved changes on other lines, as one step of undo", () => {

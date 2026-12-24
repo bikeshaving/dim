@@ -2,6 +2,7 @@ import type {TermDOM} from "@b9g/termdom";
 
 import {type Editor, isImagePath, type WindowRect} from "./editor.ts";
 import * as Folding from "./folding.ts";
+import * as Follow from "./follow.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import * as Language from "./language.ts";
 import type {Picker, PickerItem} from "./picker.ts";
@@ -44,6 +45,9 @@ const STYLE = `
 	.row.folded { font-weight: lighter; }
 	.row.bar { background-color: #1c2b41; color: #8b949e; }
 	.row.cursorline { background-color: #303030; }
+	/* What came in from outside Dim glows, and fades. */
+	.row.arrived { background-color: #5c4a12; }
+	.row.fading { background-color: transparent; transition: background-color 1.6s ease-out; }
 	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
@@ -206,6 +210,7 @@ const STYLE = `
 		.sign-delete, .sign-delete-above { color: #d70000; }
 		.row.ghost { background-color: #ffe4e4; }
 		.row.cursorline { background-color: #e4e4e4; }
+		.row.arrived { background-color: #ffe9a8; }
 		.row.bar { background-color: #ddf4ff; color: #57606a; }
 		::highlight(dim-column) { background-color: #ffd7d7; }
 		::highlight(dim-git-new) { color: #008700; }
@@ -1339,13 +1344,17 @@ export function mountView(
 			const count = pane === side ? Sidebar.treeCount(editor, line) : "";
 			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.window.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
+			const node = pane === side ? editor.sidebar.tree?.rows[line] : undefined;
 			setClass(
 				rowElement,
-				editor.options.cursorline &&
-				line === editor.window.cursor.line &&
-				pane.id === editor.layout.current
+				(editor.options.cursorline &&
+					line === editor.window.cursor.line &&
+					pane.id === editor.layout.current
 					? "row cursorline"
-					: "row",
+					: "row") +
+					(node?.kind === "node"
+						? Follow.fileGlow(editor, node.node.path)
+						: pane === side ? "" : Follow.glow(editor.buffer, line)),
 			);
 			let row = state?.key === key ? state.row : undefined;
 			if (!row) {

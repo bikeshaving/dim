@@ -9,6 +9,7 @@ import {ModuleGraph, moduleOutline, readsModules} from "./deps.ts";
 import {type Editor, parseKeys, type Range} from "./editor.ts";
 import * as Files from "./files.ts";
 import * as Folding from "./folding.ts";
+import * as Follow from "./follow.ts";
 import * as Insert from "./insert.ts";
 import * as Language from "./language.ts";
 import * as Objects from "./objects.ts";
@@ -86,6 +87,7 @@ export const COMMANDS: Array<[string, number]> = [
 	["later", 3],
 	["enew", 3],
 	["recover", 3],
+	["follow", 4],
 	["bwipeout", 2],
 	["bunload", 3],
 	["checktime", 6],
@@ -395,6 +397,10 @@ export const commands: Record<string, Command> = {
 
 	recover(editor) {
 		editor.recoverUnsaved();
+	},
+
+	follow(editor) {
+		Follow.start(editor);
 	},
 
 	bwipeout(editor, {arg, bang}) {

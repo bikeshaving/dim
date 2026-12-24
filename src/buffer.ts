@@ -129,6 +129,9 @@ export class Buffer {
 	// The file a page is a version of, by its whole path: what % stands
 	// for there.
 	of: string | undefined;
+	// Lines that came from outside Dim, which glow a while and fade: from
+	// a line, how many, and until when.
+	arrived: Array<{line: number; count: number; until: number}>;
 
 	constructor(number: number, cwd: () => string = () => "/") {
 		this.cwd = cwd;
@@ -160,6 +163,7 @@ export class Buffer {
 		this.joinUndo = false;
 		this.ext = undefined;
 		this.of = undefined;
+		this.arrived = [];
 		this.number = number;
 	}
 
@@ -435,6 +439,14 @@ export class Buffer {
 					name,
 					posAt(this.lines, movedOffset(edit, offsetAt(before, mark))),
 				);
+			}
+		}
+		for (const glow of this.arrived) {
+			if (glow.line < before.length) {
+				glow.line = posAt(
+					this.lines,
+					movedOffset(edit, offsetAt(before, {line: glow.line, col: 0})),
+				).line;
 			}
 		}
 		if (this.ext?.anchors.length) {

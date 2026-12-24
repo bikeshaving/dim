@@ -34,6 +34,7 @@ import {Buffer} from "./buffer.ts";
 import * as Commands from "./commands.ts";
 import {Editor, type Host} from "./editor.ts";
 import {Folds} from "./folds.ts";
+import * as Follow from "./follow.ts";
 import {Git} from "./git.ts";
 import {adopt, fillFields} from "./hot.ts";
 import * as Language from "./language.ts";
@@ -655,10 +656,10 @@ if (configError) {
 	editor.ui.message = {text: configError, error: true};
 }
 
-// With 'watch' on, the folder Dim is in is watched, all the way down, and
-// so is every other worktree of its repository, where an agent may be at
-// work: a file changed outside Dim is told to it at once. What's hidden,
-// like .git, and what's installed, in node_modules, aren't watched.
+// While :follow's page is up, the folder Dim is in is watched, all the way
+// down, and so is every other worktree of its repository, where an agent
+// may be at work: a file changed outside Dim is told to it at once. What's
+// hidden, like .git, and what's installed, in node_modules, aren't watched.
 const watching = new Map<string, () => void>();
 const WATCH_SKIP = /(^|[/\\])(\.[^/\\]*|node_modules)([/\\]|$)/;
 // Most files are written in a burst; they're read once it ends.
@@ -670,8 +671,14 @@ const WATCH_MOST = 4 * 1024 * 1024;
 const WORKTREES_EVERY = 3000;
 let worktrees: {at: number; cwd: string; paths: string[]} | undefined;
 
+// What each file that changed was, the last time it was read: what the
+// page shows came in. A file read for the first time came in from what's
+// staged of it.
+const known = new Map<string, string>();
+
 function watchedFolders(): string[] {
-	if (!editor.options.watch) {
+	if (!Follow.active(editor)) {
+		known.clear();
 		return [];
 	}
 	const cwd = editor.cwd();
@@ -691,27 +698,38 @@ function watchedFolders(): string[] {
 
 const changed = new Set<string>();
 let settle: ReturnType<typeof setTimeout> | undefined;
+let reading = Promise.resolve();
 
 function settled(): void {
 	settle = undefined;
-	for (const path of changed) {
-		try {
-			const info = statSync(path);
-			if (!info.isFile() || info.size > WATCH_MOST) {
+	const paths = [...changed];
+	changed.clear();
+	reading = reading.then(async () => {
+		for (const path of paths) {
+			let content: string;
+			try {
+				const info = statSync(path);
+				if (!info.isFile() || info.size > WATCH_MOST) {
+					continue;
+				}
+				content = readFileSync(path, "utf8");
+				seen.set(path, info.mtimeMs);
+			} catch (_err) {
+				// Gone again, or not to be read: there's nothing to show.
 				continue;
 			}
-			const content = readFileSync(path, "utf8");
 			if (content.includes("\0")) {
 				continue;
 			}
-			seen.set(path, info.mtimeMs);
-			editor.watched(path, content);
-		} catch (_err) {
-			// Gone again, or not to be read: there's nothing to show.
+			const before = known.get(path) ?? await git.base(path);
+			if (before === content) {
+				continue;
+			}
+			known.set(path, content);
+			Follow.changed(editor, path, content, before);
+			render();
 		}
-	}
-	changed.clear();
-	render();
+	});
 }
 
 function watchFolders(): void {
@@ -769,8 +787,12 @@ const watch = setInterval(() => {
 			seen.set(path, now);
 		} else if (seen.get(path) !== now) {
 			seen.set(path, now);
+			// While following, what's watched tells it, with what it was.
+			if (Follow.active(editor)) {
+				continue;
+			}
 			try {
-				editor.fileChanged(path, readFileSync(path, "utf8"));
+				Follow.changed(editor, path, readFileSync(path, "utf8"));
 				changed = true;
 			} catch (_err) {
 				// The file went away; the buffer keeps what it has.

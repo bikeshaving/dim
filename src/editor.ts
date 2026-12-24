@@ -62,6 +62,8 @@ import type {ExState} from "./commands.ts";
 import {mergeLines} from "./diff.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
+import * as Follow from "./follow.ts";
+import type {Following} from "./follow.ts";
 import type {SearchHit} from "./git.ts";
 import {imageCells, imageLinks, imageSize} from "./images.ts";
 import * as Insert from "./insert.ts";
@@ -246,25 +248,9 @@ export interface Options {
 	undofile: boolean;
 	colorcolumn: number;
 	autocomplete: boolean;
-	watch: boolean;
 }
 
 const SEARCH_DELAY = 40;
-
-// Puts the cursor on a line a file changed on, open and in view.
-function goToChange(editor: Editor, line: number): void {
-	editor.window.cursor = {line, col: 0};
-	editor.window.openFoldAtCursor = true;
-	Screen.clampCursor(editor);
-	Screen.fixView(editor);
-}
-
-// How long no key has come, in milliseconds, before a file that changes
-// with 'watch' on is shown.
-const WATCH_IDLE = 1500;
-// How many times a file just opened is looked at for what changed, in
-// that long.
-const WATCH_TRIES = 15;
 
 // The commands whose next key is a character to find or put, as it is.
 const LITERAL_NEXT = new Set(["f", "F", "t", "T", "r"]);
@@ -378,7 +364,6 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	cc: "colorcolumn",
 	autocomplete: "autocomplete",
 	ac: "autocomplete",
-	watch: "watch",
 };
 
 // Options other vims have that describe what Dim always does, or that have
@@ -1024,6 +1009,10 @@ export class Editor {
 	options: Options;
 	syntax: boolean;
 	sidebar: SidebarState;
+	// The page that follows what changes outside Dim, when it's up, and
+	// the files that changed, whose rows in the tree glow a while.
+	following: Following | undefined;
+	arrivals: Map<string, number>;
 	term: TerminalState;
 	language: LanguageState;
 
@@ -1188,7 +1177,6 @@ export class Editor {
 			undofile: false,
 			colorcolumn: 0,
 			autocomplete: false,
-			watch: false,
 		};
 		this.syntax = true;
 		this.ex = {
@@ -1201,6 +1189,8 @@ export class Editor {
 			lastDir: undefined,
 			listOf: undefined,
 		};
+		this.following = undefined;
+		this.arrivals = new Map();
 		this.sidebar = {
 			open: false,
 			findOpened: false,
@@ -2197,8 +2187,9 @@ export class Editor {
 		return true;
 	}
 
-	// A file changed outside Dim. A buffer takes the new text as one change,
-	// so u brings the old text back. One with changes unsaved takes what
+	// A file changed outside Dim. A buffer takes the new text as one step
+	// of undo, a stretch at a time, so what's on the screen stays where it
+	// was, and what came in glows. One with changes unsaved takes what
 	// changed on disk into its own, unless both changed the same lines.
 	fileChanged(path: string, content: string): void {
 		const name = isAbsolute(path) ? this.shownName(path) : path;
@@ -2228,99 +2219,21 @@ export class Editor {
 					);
 					return;
 				}
-				this.closeChange();
-				this.change();
-				this.buffer.lines = merge.lines;
-				this.closeChange();
+				Follow.take(this, merge.lines);
 				this.buffer.savedText = next.join("\n");
-				for (const window of Windows.allWindows(this)) {
-					if (window.buffer === this.buffer) {
-						window.cursor = {
-							...window.cursor,
-							line: merge.moved(window.cursor.line),
-						};
-					}
-				}
-				Screen.clampCursor(this);
 				this.info(
 					`"${name}" changed on disk: its changes are in with yours (u to undo)`,
 				);
 				return;
 			}
-			this.closeChange();
-			this.change();
-			this.buffer.lines = next;
-			this.closeChange();
+			Follow.take(this, next);
 			this.buffer.eol = eol;
 			this.buffer.savedVersion = this.buffer.version;
 			this.markSaved();
-			Screen.clampCursor(this);
-			this.info(`"${name}" changed on disk. Reloaded (u to undo)`);
+			this.info(`"${name}" changed on disk (u to undo)`);
 		});
 		Plugging.tell(this, "refresh");
 		Screen.fixView(this);
-	}
-
-	// A file in the folder changed outside Dim, with 'watch' on. The buffer
-	// that has it takes the change; and when nothing is being done here, the
-	// file is shown, at what changed, as one would look over an agent's
-	// shoulder. Whatever is being done isn't stopped: it's said instead.
-	watched(path: string, content: string): void {
-		const name = this.shownName(path);
-		// A file in a worktree beside this one is told by the shorter way.
-		const near = relative(this.cwd(), path);
-		const told = near.length < name.length ? near : name;
-		const buffer = this.bufferAt(name);
-		const before = buffer?.lines;
-		if (buffer) {
-			const {version} = buffer;
-			this.fileChanged(path, content);
-			if (buffer.version === version) {
-				return;
-			}
-		}
-		const busy =
-			this.mode !== "normal" ||
-			this.keys.pending.length > 0 ||
-			this.ui.picker !== undefined ||
-			Date.now() - this.keys.fedAt < WATCH_IDLE ||
-			(this.buffer !== buffer && this.buffer.modified && !this.options.hidden);
-		if (busy) {
-			if (this.buffer !== buffer) {
-				this.info(`"${told}" changed`);
-			}
-			return;
-		}
-		if (this.buffer !== buffer) {
-			this.open(name);
-		}
-		this.info(`"${told}" changed`);
-		if (before) {
-			// Where it changed: the first line not as it was.
-			const {lines} = this.buffer;
-			const line = lines.findIndex((text, index) => text !== before[index]);
-			goToChange(this, line === -1 ? lines.length - 1 : line);
-			return;
-		}
-		// A file that wasn't open goes to the first line a plugin marks as
-		// changed, once it has looked: unless a key comes first.
-		const shown = this.buffer;
-		const {fedAt} = this.keys;
-		let tries = WATCH_TRIES;
-		const look = (): void => {
-			if (this.buffer !== shown || this.keys.fedAt !== fedAt) {
-				return;
-			}
-			const line = shown.lines
-				.findIndex((_, index) => Plugging.sign(this, index) !== undefined);
-			if (line !== -1) {
-				goToChange(this, line);
-				this.host.redraw?.();
-			} else if (--tries > 0) {
-				setTimeout(look, WATCH_IDLE / WATCH_TRIES).unref?.();
-			}
-		};
-		look();
 	}
 
 	// The files open in buffers, for whoever watches them.
@@ -2375,6 +2288,11 @@ export class Editor {
 			Sidebar.treeKey(this, key);
 			Folding.settleFolds(this);
 			Screen.clampCursor(this);
+			return;
+		}
+		if (Follow.key(this, key)) {
+			Screen.clampCursor(this);
+			Screen.fixView(this);
 			return;
 		}
 		switch (this.mode) {
