@@ -884,3 +884,20 @@ test("the tree and its colours follow what other programs do to the files", asyn
 		rmSync(dir, {recursive: true, force: true});
 	}
 });
+
+test(":revert against the buffer's own history takes back the edits that made the change, and leaves the rest", () => {
+	const {editor} = gitEditor(
+		"one\ntwo\nthree\nfour\n",
+		"one\ntwo\nthree\nfour\n",
+	);
+	editor.feedKeys("A cat<Esc>bcwdog<Esc>3GccTHREE<Esc>:diff opened<CR>");
+	assert.deepEqual(editor.buffer.lines, ["one dog", "two", "THREE", "four"]);
+	editor.feedKeys("gg:revert<CR>");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "THREE", "four"]);
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, ["one dog", "two", "THREE", "four"]);
+	editor.feedKeys(":w<CR>:%s/o/0/g<CR>:diff saved<CR>gg:revert<CR>");
+	// The substitution changed lines further on too: only this change, of
+	// the first two lines, goes back.
+	assert.deepEqual(editor.buffer.lines, ["one dog", "two", "THREE", "f0ur"]);
+});

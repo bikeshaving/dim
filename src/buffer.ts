@@ -5,7 +5,12 @@
 import {isAbsolute, relative, resolve} from "node:path";
 
 import type {Edit} from "@b9g/revise/edit.js";
-import {EditableState} from "@b9g/revise/state.js";
+import {
+	EditableState,
+	type EditId,
+	type ReviewSpan,
+	type StateVersion,
+} from "@b9g/revise/state.js";
 
 import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
@@ -103,8 +108,12 @@ export class Buffer {
 	// from the text the buffer began with.
 	doc: EditableState;
 	editLog: LoggedEdit[];
-	// The text as last read from its file or written to it.
+	// The text as last read from its file or written to it, and the
+	// document's versions as the file opened and as it was last written,
+	// when they're known.
 	savedText: string;
+	openedVersion: StateVersion | undefined;
+	writtenVersion: StateVersion | undefined;
 	// The change being made: the lines and cursor it began from, and the
 	// edits grouped into one step of undo.
 	stepBase: string[] | undefined;
@@ -142,6 +151,8 @@ export class Buffer {
 		this.doc = new EditableState();
 		this.editLog = [];
 		this.savedText = "";
+		this.openedVersion = undefined;
+		this.writtenVersion = undefined;
 		this.stepCursor = {line: 0, col: 0};
 		this.groupBefore = 0;
 		this.groupVersions = new Map();
@@ -214,6 +225,8 @@ export class Buffer {
 		}
 		this.savedText = this.lines.join("\n");
 		this.doc = new EditableState({value: this.savedText});
+		this.openedVersion = this.doc.version;
+		this.writtenVersion = this.doc.version;
 		this.editLog = [];
 		this.stepBase = undefined;
 		this.group = undefined;
@@ -225,6 +238,8 @@ export class Buffer {
 	// history that goes back to the file.
 	restore(doc: EditableState): void {
 		this.doc = doc;
+		this.openedVersion = undefined;
+		this.writtenVersion = undefined;
 		this.lines = doc.value.split("\n");
 		this.version = ++versions;
 		this.revisionCounter = nextRevision();
@@ -338,6 +353,29 @@ export class Buffer {
 	applyEdit(edit: Edit): void {
 		this.doc.applyEdit(edit, {history: false});
 		this.took(edit);
+	}
+
+	// What changed since the file opened or was last written: the text
+	// then and now as one, in runs, each with the edits that made it. Text
+	// typed and taken out again is there too.
+	changes(since: "opened" | "written"): ReviewSpan[] {
+		return this.doc.review()
+			.compare(
+				since === "opened" ? this.openedVersion : this.writtenVersion,
+				undefined,
+				{gone: true},
+			);
+	}
+
+	// Takes back edits, whoever made them, as one step of undo.
+	revert(ids: EditId[]): Edit | undefined {
+		const edit = this.doc.revert(ids);
+		if (!edit) {
+			return undefined;
+		}
+		this.took(edit);
+		this.version = ++versions;
+		return edit;
 	}
 
 	// The lines take an edit the document has had.

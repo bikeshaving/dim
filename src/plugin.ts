@@ -15,6 +15,7 @@
 //     status: (buffer) => `${buffer.lines.length} lines`,
 //   });
 import type {Edit} from "@b9g/revise/edit.js";
+import type {EditId, ReviewSpan} from "@b9g/revise/state.js";
 
 // A row drawn between a buffer's lines. It's no part of the text, and the
 // cursor never rests on it.
@@ -127,6 +128,12 @@ export interface Buffer {
 	text(): string;
 	// Changes the text, as one step of undo.
 	apply(edit: Edit): void;
+	// What changed since the file opened or was last written: the text
+	// then and now as one, in runs, each with the edits that made it. Text
+	// typed and taken out again is there too.
+	changes(since: "opened" | "written"): ReviewSpan[];
+	// Takes back edits, whoever made them, as one step of undo.
+	revert(ids: EditId[]): void;
 	// Saves the text to the buffer's file.
 	write(): void;
 	// Every change since a version as one edit, or nothing when that's too

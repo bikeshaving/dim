@@ -25,6 +25,7 @@
 import {join} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
+import type {EditId} from "@b9g/revise/state.js";
 
 import {diffLines, diffWords, type Hunk, hunkPatch, signs} from "../diff.ts";
 import type {
@@ -846,8 +847,62 @@ export function git(source: Source): Plugin {
 			return {buffer, hunk, base: found.base};
 		};
 
+		// The edits since the file opened or was written that made a change,
+		// by where it is in the text now. Taking them back takes back the
+		// change and leaves alone whatever came after it, but an edit is
+		// taken back everywhere it changed the text: none are given when one
+		// of them changed something else too.
+		const editsAt = (
+			buffer: Buffer,
+			since: "opened" | "written",
+			hunk: Hunk,
+		): EditId[] => {
+			const from = hunk.newStart;
+			const to = hunk.newStart + Math.max(hunk.newCount, 1) - 1;
+			const inside = new Map<string, EditId>();
+			const outside = new Set<string>();
+			let line = 0;
+			for (const {text, change, by} of buffer.changes(since)) {
+				const start = line;
+				if (change !== "delete" && change !== "gone") {
+					line += text.split("\n").length - 1;
+				}
+				if (!change) {
+					continue;
+				}
+				for (const id of by) {
+					if (start <= to && line >= from) {
+						inside.set(id.join(), id);
+					}
+					if (start < from || line > to) {
+						outside.add(id.join());
+					}
+				}
+			}
+			return [...inside.keys()].some((key) => outside.has(key))
+				? []
+				: [...inside.values()];
+		};
+
 		const revert = (): void => {
 			const at = here();
+			const since = state.since ?? "git";
+			if (at && (since === "opened" || since === "saved")) {
+				const {buffer, hunk} = at;
+				const ids = editsAt(
+					buffer,
+					since === "saved" ? "written" : "opened",
+					hunk,
+				);
+				if (ids.length) {
+					buffer.revert(ids);
+					dim.go({
+						line: Math.min(hunk.newStart, buffer.lines.length - 1),
+						col: 0,
+					});
+					return;
+				}
+			}
 			if (at) {
 				const {buffer, hunk, base: from} = at;
 				const lines = [...buffer.lines];

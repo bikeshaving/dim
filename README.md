@@ -544,8 +544,11 @@ line numbers on. The branch shows on the line at the top of the pane.
 staged, `:diff saved` for the last save, `:diff opened` for the file as it
 was opened, and `:diff 5m` (or `30s`, `2h`) for the buffer that long ago.
 The gutter, `]c` and `:revert` follow the same comparison, so `:revert` on a
-change puts back what was there. `:diff off` goes back to gutter marks
-against what's staged.
+change puts back what was there. Against the last save or the file as
+opened, `:revert` takes back the edits that made the change and nothing
+else, so what was typed beside it since stays. Text typed and replaced in
+the same place goes too, so the old text doesn't come back. `:diff off`
+goes back to gutter marks against what's staged.
 
 `:show [commit]` shows what a commit changed. The pane shows what the commit
 says of itself and the files it touched, and the tree lists those files.

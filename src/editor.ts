@@ -47,7 +47,11 @@ import {
 } from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
-import {EditableState, type SavedState} from "@b9g/revise/state.js";
+import {
+	EditableState,
+	type EditId,
+	type SavedState,
+} from "@b9g/revise/state.js";
 
 import {Buffer, OPEN_ALL_LEVEL} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
@@ -1528,6 +1532,8 @@ export class Editor {
 				return;
 			}
 			this.buffer.doc = doc;
+			this.buffer.openedVersion = doc.version;
+			this.buffer.writtenVersion = doc.version;
 			this.buffer.editLog = saved.log.map(([time, parts]) => ({
 				time,
 				edit: new Edit(parts),
@@ -1734,6 +1740,7 @@ export class Editor {
 	markSaved(): void {
 		this.commitStep();
 		this.buffer.savedText = this.buffer.lines.join("\n");
+		this.buffer.writtenVersion = this.buffer.doc.version;
 		Plugging.tell(this, "saved");
 	}
 
@@ -2530,6 +2537,18 @@ export class Editor {
 				this.info("Already at oldest change");
 				return;
 			}
+			this.applied(edit);
+		}
+	}
+
+	// Takes back the edits that made a change, as a review rejects it.
+	revert(ids: EditId[]): void {
+		if (this.fixed) {
+			throw FIXED;
+		}
+		this.closeChange();
+		const edit = this.buffer.revert(ids);
+		if (edit) {
 			this.applied(edit);
 		}
 	}

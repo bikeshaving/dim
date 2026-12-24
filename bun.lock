@@ -5,7 +5,7 @@
     "": {
       "name": "dim",
       "dependencies": {
-        "@b9g/revise": "0.2.0-beta.2",
+        "@b9g/revise": "0.2.0-beta.4",
         "@b9g/termdom": "^0.2.8",
         "web-tree-sitter": "0.27.2",
       },
@@ -35,7 +35,7 @@
 
     "@b9g/libuild": ["@b9g/libuild@0.2.37", "", { "dependencies": { "@b9g/async-context": "^0.2.1", "c8": "^12.0.0", "commander": "^15.0.0", "esbuild": "^0.28.1", "expect": "^30.4.1", "glob": "^13.0.6", "pretty-format": "^30.4.1" }, "peerDependencies": { "playwright": "^1.40.0", "typescript": "^5.0.0 || ^6.0.0" }, "optionalPeers": ["playwright", "typescript"], "bin": { "libuild": "cli.js" } }, "sha512-EbqD6sW3ejBhAjW33ts5j5STZvqDC5vRsihTk1+LF2xpJy2ycC/Kz2HlmfriKS0dLbGOezulLMHOJmCd2hyUxQ=="],
 
-    "@b9g/revise": ["@b9g/revise@0.2.0-beta.2", "", {}, "sha512-4RGbGfdMyEOuy0fPHpptua8A5zX+jxejxBVJJtvIaSv8ZObPkSH7MNqiVVagsmnwosvcoqQQXM9ZRKzidICGdA=="],
+    "@b9g/revise": ["@b9g/revise@0.2.0-beta.4", "", {}, "sha512-70AJU9ZzHduX8fbJOF1pv2LS3MBpdiZrX6cqNE8EGRhXPRUAFgmcr56yYdP1DPY+9I/FhY+8PPYMBwB8ZJX0hg=="],
 
     "@b9g/termdom": ["@b9g/termdom@0.2.8", "", { "dependencies": { "css-tree": "3.2.1", "parse5": "8.1.0" }, "peerDependencies": { "node-pty": "^1.1.0" }, "optionalPeers": ["node-pty"] }, "sha512-7Qz9KOf9OW4bImtbNA+4Q+ESYRi8eG75OBBux2XDbjvYYYdTaT6+8K+VlkxMj3kQbkR6evcu5EYXPVDPaRYTDA=="],
 

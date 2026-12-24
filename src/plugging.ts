@@ -400,6 +400,14 @@ export function pluginBuffer(
 		},
 		text: () => record.lines.join("\n"),
 		since: (version) => on((editor) => editsSince(editor, version)),
+		changes: (since) => on((editor) => {
+			editor.closeChange();
+			return editor.buffer.changes(since);
+		}),
+		revert: (ids) => on((editor) => {
+			editor.revert(ids);
+			Screen.clampCursor(editor);
+		}),
 		at: (time) => on((editor) => {
 			const found = editor.buffer.editLog.findIndex(
 				(logged) => logged.time > time,
