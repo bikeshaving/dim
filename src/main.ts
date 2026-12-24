@@ -491,6 +491,12 @@ if (kept) {
 			}
 			Object.assign(moved, new Syntax());
 			moved.setFiletype(filetype);
+		} else if (moved instanceof Buffer) {
+			// Buffers and trees take the fields their classes have gained,
+			// as the editor does below.
+			fillFields(moved, new Buffer(moved.number));
+		} else if (moved instanceof FileTree) {
+			fillFields(moved, new FileTree(moved.root, moved.list));
 		}
 	}
 	fillFields(editor, new Editor(host));
