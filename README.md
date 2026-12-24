@@ -717,13 +717,19 @@ Dim has no scripting language: `:let` sets only `mapleader`, and `:if`,
 Options beyond vim's usual ones (`number`, `tabstop`, `wrap`, `ignorecase`,
 and so on): `textwidth` breaks lines as you type and sets the width `gq` and
 `gw` wrap to, `cursorline`, `colorcolumn` (marks text that reaches the
-column), `splitright`, `splitbelow`, `wrapscan`, `incsearch`, and three of
+column), `splitright`, `splitbelow`, `wrapscan`, `incsearch`, and four of
 Dim's own, all off to start with:
 
 - `autopairs` closes brackets and quotes as you type them.
 - `autocomplete` shows the completion menu while you type.
 - `undofile` keeps each file's history when you write it, so undo,
   `:earlier`, and `:diff 2h` reach back before this run.
+- `watch` watches the folder Dim is in, all the way down, for files
+  changed by something else, like a coding agent in another terminal. A
+  file open in a buffer takes the change at once, as a step of undo. When
+  you haven't pressed a key for a moment, Dim shows the file, at what
+  changed; otherwise it only says so. Hidden folders like `.git`, and
+  `node_modules`, aren't watched.
 
 Dim remembers command and search history, recent files (`:oldfiles`),
 capital marks, and where the cursor was in each file, in

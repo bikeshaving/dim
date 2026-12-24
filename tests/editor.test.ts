@@ -1234,6 +1234,39 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	assert.match(editor.ui.message?.text ?? "", /on lines you've changed too/);
 });
 
+test("with 'watch' on, a file changed outside Dim is shown at the change when nothing is being done here", () => {
+	const host = fakeHost({"a.txt": "one\ntwo\n", "b.txt": "x\ny\nz\n"});
+	const editor = new Editor(host);
+	editor.open("a.txt");
+	editor.open("b.txt");
+	editor.feedKeys(":set watch<CR>:b a.txt<CR>");
+	assert.equal(editor.options.watch, true);
+	const at = (name: string): string => `${editor.cwd()}/${name}`;
+	// Keys came just now: the file takes the change, and it's only said.
+	editor.watched(at("b.txt"), "x\ny\nZED\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+	assert.match(editor.ui.message?.text ?? "", /"b.txt" changed/);
+	// Nothing done for a while, it's shown, at what changed.
+	editor.keys.fedAt = 0;
+	editor.watched(at("b.txt"), "x\ny\nZED\nmore\n");
+	assert.equal(editor.buffer.filename, "b.txt");
+	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZED", "more"]);
+	assert.equal(editor.window.cursor.line, 3);
+	// Each change is a step of undo.
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZED"]);
+	// Written as it is here, it isn't a change.
+	editor.feedKeys(":b a.txt<CR>");
+	editor.keys.fedAt = 0;
+	editor.watched(at("b.txt"), "x\ny\nZED\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+	// In insert mode, nothing moves.
+	editor.feedKeys("i");
+	editor.keys.fedAt = 0;
+	editor.watched(at("b.txt"), "changed\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+});
+
 test("a file changed on disk comes into a buffer with unsaved changes on other lines, as one step of undo", () => {
 	const host = fakeHost({"a.txt": "one\ntwo\nthree\nfour\n"});
 	const editor = new Editor(host);

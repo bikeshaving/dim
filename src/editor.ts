@@ -246,9 +246,25 @@ export interface Options {
 	undofile: boolean;
 	colorcolumn: number;
 	autocomplete: boolean;
+	watch: boolean;
 }
 
 const SEARCH_DELAY = 40;
+
+// Puts the cursor on a line a file changed on, open and in view.
+function goToChange(editor: Editor, line: number): void {
+	editor.window.cursor = {line, col: 0};
+	editor.window.openFoldAtCursor = true;
+	Screen.clampCursor(editor);
+	Screen.fixView(editor);
+}
+
+// How long no key has come, in milliseconds, before a file that changes
+// with 'watch' on is shown.
+const WATCH_IDLE = 1500;
+// How many times a file just opened is looked at for what changed, in
+// that long.
+const WATCH_TRIES = 15;
 
 // The commands whose next key is a character to find or put, as it is.
 const LITERAL_NEXT = new Set(["f", "F", "t", "T", "r"]);
@@ -362,6 +378,7 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	cc: "colorcolumn",
 	autocomplete: "autocomplete",
 	ac: "autocomplete",
+	watch: "watch",
 };
 
 // Options other vims have that describe what Dim always does, or that have
@@ -1171,6 +1188,7 @@ export class Editor {
 			undofile: false,
 			colorcolumn: 0,
 			autocomplete: false,
+			watch: false,
 		};
 		this.syntax = true;
 		this.ex = {
@@ -2241,6 +2259,65 @@ export class Editor {
 		});
 		Plugging.tell(this, "refresh");
 		Screen.fixView(this);
+	}
+
+	// A file in the folder changed outside Dim, with 'watch' on. The buffer
+	// that has it takes the change; and when nothing is being done here, the
+	// file is shown, at what changed, as one would look over an agent's
+	// shoulder. Whatever is being done isn't stopped: it's said instead.
+	watched(path: string, content: string): void {
+		const name = this.shownName(path);
+		const buffer = this.bufferAt(name);
+		const before = buffer?.lines;
+		if (buffer) {
+			const {version} = buffer;
+			this.fileChanged(path, content);
+			if (buffer.version === version) {
+				return;
+			}
+		}
+		const busy =
+			this.mode !== "normal" ||
+			this.keys.pending.length > 0 ||
+			this.ui.picker !== undefined ||
+			Date.now() - this.keys.fedAt < WATCH_IDLE ||
+			(this.buffer !== buffer && this.buffer.modified && !this.options.hidden);
+		if (busy) {
+			if (this.buffer !== buffer) {
+				this.info(`"${name}" changed`);
+			}
+			return;
+		}
+		if (this.buffer !== buffer) {
+			this.open(name);
+		}
+		this.info(`"${name}" changed`);
+		if (before) {
+			// Where it changed: the first line not as it was.
+			const {lines} = this.buffer;
+			const line = lines.findIndex((text, index) => text !== before[index]);
+			goToChange(this, line === -1 ? lines.length - 1 : line);
+			return;
+		}
+		// A file that wasn't open goes to the first line a plugin marks as
+		// changed, once it has looked: unless a key comes first.
+		const shown = this.buffer;
+		const {fedAt} = this.keys;
+		let tries = WATCH_TRIES;
+		const look = (): void => {
+			if (this.buffer !== shown || this.keys.fedAt !== fedAt) {
+				return;
+			}
+			const line = shown.lines
+				.findIndex((_, index) => Plugging.sign(this, index) !== undefined);
+			if (line !== -1) {
+				goToChange(this, line);
+				this.host.redraw?.();
+			} else if (--tries > 0) {
+				setTimeout(look, WATCH_IDLE / WATCH_TRIES).unref?.();
+			}
+		};
+		look();
 	}
 
 	// The files open in buffers, for whoever watches them.

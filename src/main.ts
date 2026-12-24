@@ -9,6 +9,7 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
+	watch as watchFiles,
 	writeFileSync,
 } from "node:fs";
 import {readFile} from "node:fs/promises";
@@ -654,6 +655,72 @@ if (configError) {
 	editor.ui.message = {text: configError, error: true};
 }
 
+// With 'watch' on, the folder Dim is in is watched, all the way down, and
+// a file changed outside Dim is told to it at once. What's hidden, like
+// .git, and what's installed, in node_modules, aren't watched.
+let watching: {dir: string; close(): void} | undefined;
+const WATCH_SKIP = /(^|[/\\])(\.[^/\\]*|node_modules)([/\\]|$)/;
+// Most files are written in a burst; they're read once it ends.
+const WATCH_SETTLE = 100;
+// Bigger than this, a file isn't text anyone's watching being written.
+const WATCH_MOST = 4 * 1024 * 1024;
+
+function watchFolder(): void {
+	const dir = editor.cwd();
+	if (watching && (!editor.options.watch || watching.dir !== dir)) {
+		watching.close();
+		watching = undefined;
+	}
+	if (!editor.options.watch || watching) {
+		return;
+	}
+	const changed = new Set<string>();
+	let settle: ReturnType<typeof setTimeout> | undefined;
+	const settled = (): void => {
+		settle = undefined;
+		for (const path of changed) {
+			try {
+				const info = statSync(path);
+				if (!info.isFile() || info.size > WATCH_MOST) {
+					continue;
+				}
+				const content = readFileSync(path, "utf8");
+				if (content.includes("\0")) {
+					continue;
+				}
+				seen.set(path, info.mtimeMs);
+				editor.watched(path, content);
+			} catch (_err) {
+				// Gone again, or not to be read: there's nothing to show.
+			}
+		}
+		changed.clear();
+		render();
+	};
+	let watcher;
+	try {
+		watcher = watchFiles(dir, {recursive: true}, (_event, name) => {
+			if (!name || WATCH_SKIP.test(name)) {
+				return;
+			}
+			changed.add(join(dir, name));
+			clearTimeout(settle);
+			settle = setTimeout(settled, WATCH_SETTLE);
+		});
+	} catch (error) {
+		editor.options.watch = false;
+		editor.error(`Can't watch ${dir}: ${(error as Error).message}`);
+		return;
+	}
+	watcher.on("error", () => {});
+	const close = (): void => {
+		clearTimeout(settle);
+		watcher.close();
+	};
+	stop.signal.addEventListener("abort", close);
+	watching = {dir, close};
+}
+
 // How many seconds pass between one look at the tree's files and the next.
 const TREE_EVERY = 3;
 let ticks = 0;
@@ -661,6 +728,7 @@ let ticks = 0;
 // and is given no more than a fiftieth of the time.
 let rested = 0;
 const watch = setInterval(() => {
+	watchFolder();
 	// Nothing is looked for while keys are coming: a look would hold them up.
 	if (Date.now() - editor.keys.fedAt < 1000) {
 		return;
