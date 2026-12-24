@@ -129,6 +129,26 @@ export class Git {
 		);
 	}
 
+	// The repository's worktrees, the one in hand among them: where each
+	// is, and the branch it has out, if it has one.
+	worktrees(): Array<{path: string; branch?: string}> {
+		const root = this.root();
+		if (!root) {
+			return [];
+		}
+		let text: string;
+		try {
+			text = git(root, ["worktree", "list", "--porcelain"]);
+		} catch (_err) {
+			return [];
+		}
+		return text.split("\n\n").flatMap((each) => {
+			const path = /^worktree (.*)$/m.exec(each)?.[1];
+			const branch = /^branch refs\/heads\/(.*)$/m.exec(each)?.[1];
+			return path ? [{path, ...(branch ? {branch} : {})}] : [];
+		});
+	}
+
 	// A file's text as it is on disk.
 	read(path: string): string | undefined {
 		try {
@@ -218,21 +238,27 @@ export class Git {
 		let text: string;
 		try {
 			if (commit) {
-				const changed = (
-					await gitLater(root, [
+				// What the files are now, written down or not: a branch under
+				// review, an agent's say, is what it has so far.
+				const [changed, untracked] = await Promise.all([
+					gitLater(root, [
 						"diff",
 						"--name-status",
 						"--no-renames",
 						"-z",
 						commit,
-						"HEAD",
-					])
-				).split("\0");
-				for (let i = 0; i + 1 < changed.length; i += 2) {
+					]),
+					gitLater(root, ["ls-files", "--others", "--exclude-standard", "-z"]),
+				]);
+				const parts = changed.split("\0");
+				for (let i = 0; i + 1 < parts.length; i += 2) {
 					out.set(
-						join(root, changed[i + 1]),
-						changed[i] === "A" ? "??" : ` ${changed[i][0]}`,
+						join(root, parts[i + 1]),
+						parts[i] === "A" ? "??" : ` ${parts[i][0]}`,
 					);
+				}
+				for (const name of untracked.split("\0").filter(Boolean)) {
+					out.set(join(root, name), "??");
 				}
 				text = "";
 			} else {

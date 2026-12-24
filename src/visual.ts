@@ -221,7 +221,12 @@ export function parseVisual(editor: Editor, k: KeyReader): Parsed | null {
 	key = parsedCount.key;
 	const count = parsedCount.count;
 	const n = count ?? 1;
-	const keys = Plugging.boundKeys(editor, key, k);
+	const keys = Plugging.boundKeys(
+		editor,
+		key,
+		k,
+		(bound) => !!bound.over || !!bound.move,
+	);
 	if (keys.length > 1) {
 		key = keys.join("");
 	} else if (key === "g" || key === "z" || key === "[" || key === "]") {

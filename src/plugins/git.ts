@@ -4,8 +4,17 @@
 //                                     fold away what hasn't changed,
 //                                     compared with what's staged or with
 //                                     the buffer as it was
+//   :diff {branch}                    the same, compared with the file in
+//                                     the worktree that has the branch out,
+//                                     as it is there now, or with the
+//                                     branch's last commit
 //   :diffoff                          gutter marks against what's staged
 //                                     only, every line shown
+//   :diffget, do                      the change the cursor is on, as the
+//                                     other side has it
+//   :diffput, dp                      the change, put into the other side:
+//                                     staged, or written into the file in
+//                                     the other worktree
 //   :stage                            stage the change the cursor is on
 //   :revert                           put it back as it was
 //   :blame                            who last changed this line
@@ -24,7 +33,7 @@
 //   :git ...                          run git
 //
 //   ]c [c    the next and the last change
-import {join} from "node:path";
+import {join, relative} from "node:path";
 
 import {Edit} from "@b9g/revise/edit.js";
 import type {EditId} from "@b9g/revise/state.js";
@@ -61,13 +70,16 @@ export interface Source {
 	fork?(name?: string): {name: string; commit: string};
 	// A file's text as it is on disk.
 	read?(path: string): string | undefined;
+	// The repository's worktrees, and the branch each has out.
+	worktrees?(): Array<{path: string; branch?: string}>;
 }
 
 // The tree with nothing in it, which every repository has.
 const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-// What a buffer is compared with: git, or a point in its own history.
-type Since = "git" | "saved" | "opened" | number;
+// What a buffer is compared with: git, a point in its own history, or
+// another branch, in its worktree if one has it out.
+type Since = "git" | "saved" | "opened" | number | {branch: string};
 
 interface State {
 	branch?: string;
@@ -109,6 +121,13 @@ interface Notes {
 	// page of each file it names, by the line that names it.
 	summary?: {marks: Mark[]; files: Map<number, string | undefined>};
 	past?: {version: number; lines: string[] | undefined};
+	// The file as another branch has it.
+	other?: {
+		looked: number;
+		path: string | undefined;
+		branch: string;
+		lines: string[] | undefined;
+	};
 	diff?: Diff;
 }
 
@@ -186,6 +205,14 @@ const UNITS = {s: 1000, m: 60_000, h: 3_600_000};
 // What a new file is compared with.
 const NOTHING: string[] = [];
 
+// A file's text as lines, its last line break and any \r left out.
+function splitText(text: string | undefined): string[] | undefined {
+	const plain = text?.replaceAll("\r\n", "\n");
+	return plain === undefined
+		? undefined
+		: (plain.endsWith("\n") ? plain.slice(0, -1) : plain).split("\n");
+}
+
 export function git(source: Source): Plugin {
 	return (dim) => {
 		const state = dim.data as State;
@@ -257,12 +284,6 @@ export function git(source: Source): Plugin {
 			// Before git has first answered, it's looked 0 times: kept as
 			// undefined, every draw would ask again, and every answer draw.
 			if (had?.looked !== (state.looked ?? 0) || had?.path !== path) {
-				const split = (text: string | undefined): string[] | undefined => {
-					const plain = text?.replaceAll("\r\n", "\n");
-					return plain === undefined
-						? undefined
-						: (plain.endsWith("\n") ? plain.slice(0, -1) : plain).split("\n");
-				};
 				const text = path === undefined
 					? undefined
 					: source.base(path, state.review?.commit);
@@ -273,19 +294,90 @@ export function git(source: Source): Plugin {
 					path,
 					lines: text instanceof Promise
 						? had && had.path === path ? had.lines : undefined
-						: split(text),
+						: splitText(text),
 				};
 				data.staged = now;
 				if (text instanceof Promise) {
 					text.then((late) => {
 						if (notes(buffer).staged === now) {
-							now.lines = split(late);
+							now.lines = splitText(late);
 							dim.redraw();
 						}
 					}, () => {});
 				}
 			}
 			return data.staged?.lines;
+		};
+
+		// The repository's worktrees, read again each time git is.
+		let trees: {looked: number; list: Array<{path: string; branch?: string}>} |
+			undefined;
+		const worktrees = (): Array<{path: string; branch?: string}> => {
+			if (trees?.looked !== (state.looked ?? 0)) {
+				trees = {looked: state.looked ?? 0, list: source.worktrees?.() ?? []};
+			}
+			return trees.list;
+		};
+		// The worktree a file is in: the deepest that holds it, as one may be
+		// inside another.
+		const worktreeAt = (
+			path: string,
+		): {path: string; branch?: string} | undefined => worktrees()
+			.filter((tree) => !relative(tree.path, path).startsWith(".."))
+			.sort((a, b) => b.path.length - a.path.length)[0];
+		// The same file in the worktree that has a branch out.
+		const across = (path: string, branch: string): string | undefined => {
+			const here = worktreeAt(path);
+			const there = worktrees().find((tree) => tree.branch === branch);
+			return here && there
+				? join(there.path, relative(here.path, path))
+				: undefined;
+		};
+
+		// The file as another branch has it: as it is in the worktree that
+		// has the branch out, written down or not, or as the branch's last
+		// commit left it. A file the branch doesn't have is empty there.
+		const other = (buffer: Buffer, branch: string): string[] | undefined => {
+			const data = notes(buffer);
+			const {path} = buffer;
+			const had = data.other;
+			if (
+				had?.looked === (state.looked ?? 0) &&
+				had.path === path &&
+				had.branch === branch
+			) {
+				return had.lines;
+			}
+			const now: NonNullable<Notes["other"]> = {
+				looked: state.looked ?? 0,
+				path,
+				branch,
+				lines: had && had.path === path && had.branch === branch
+					? had.lines
+					: undefined,
+			};
+			data.other = now;
+			if (path === undefined) {
+				now.lines = undefined;
+				return undefined;
+			}
+			const file = across(path, branch);
+			if (file !== undefined) {
+				now.lines = splitText(source.read?.(file)) ?? NOTHING;
+				return now.lines;
+			}
+			const text = source.base(path, branch);
+			if (text instanceof Promise) {
+				text.then((late) => {
+					if (notes(buffer).other === now) {
+						now.lines = splitText(late) ?? NOTHING;
+						dim.redraw();
+					}
+				}, () => {});
+			} else {
+				now.lines = splitText(text) ?? NOTHING;
+			}
+			return now.lines;
 		};
 
 		// The lines a buffer is compared with. The text it had at a point in
@@ -298,6 +390,9 @@ export function git(source: Source): Plugin {
 			const since = state.since ?? "git";
 			if (since === "git") {
 				return staged(buffer);
+			}
+			if (typeof since === "object") {
+				return other(buffer, since.branch);
 			}
 			const data = notes(buffer);
 			const opened = data.opened ?? 0;
@@ -947,6 +1042,52 @@ export function git(source: Source): Plugin {
 			dim.say("Staged this change");
 		};
 
+		// Puts the change the cursor is on into the other side: what's
+		// staged, or the file in the worktree that has the branch out,
+		// written there for whatever works in it to see.
+		const diffput = (): void => {
+			const since = state.since ?? "git";
+			if (since === "git") {
+				stage();
+				return;
+			}
+			if (typeof since !== "object") {
+				dim.fail(
+					"Can't put a change into the file's past. :diff {branch} first",
+				);
+				return;
+			}
+			const at = here();
+			if (!at) {
+				return;
+			}
+			const {buffer, hunk, base: from} = at;
+			const file = buffer.path === undefined
+				? undefined
+				: across(buffer.path, since.branch);
+			if (file === undefined) {
+				dim.fail(`No worktree has ${since.branch} out to put the change in`);
+				return;
+			}
+			const there = dim.file(file);
+			if (there.text() !== from.join("\n")) {
+				dim.fail(
+					`${dim.cwd() === file ? file : relative(dim.cwd(), file)} has changes Dim hasn't written`,
+				);
+				return;
+			}
+			const lines = [...from];
+			lines.splice(
+				hunk.oldStart,
+				hunk.oldCount,
+				...buffer.lines.slice(hunk.newStart, hunk.newStart + hunk.newCount),
+			);
+			there.apply(Edit.diff(there.text(), lines.join("\n")));
+			there.write();
+			look();
+			dim.say(`Put this change in ${since.branch}`);
+		};
+
 		const blame = (): void => {
 			const {path} = dim.current();
 			if (path === undefined) {
@@ -994,9 +1135,15 @@ export function git(source: Source): Plugin {
 						state.since =
 							Date.now() -
 							Number(unit[1]) * UNITS[unit[2] as keyof typeof UNITS];
+					} else if (
+						/^\S+$/.test(arg) &&
+						(worktrees().some((tree) => tree.branch === arg) ||
+							said(["rev-parse", "--verify", "--quiet", `${arg}^{commit}`]))
+					) {
+						state.since = {branch: arg};
 					} else {
 						dim.fail(
-							"Use :diff, :diff saved, :diff opened or :diff 5m, and :diffoff",
+							"Use :diff, :diff saved, :diff opened, :diff 5m or :diff {branch}, and :diffoff",
 						);
 						return;
 					}
@@ -1009,6 +1156,10 @@ export function git(source: Source): Plugin {
 					const {since} = state;
 					const what = since === "git"
 						? state.review?.name ?? "staged"
+						: typeof since === "object"
+						? worktrees().some((tree) => tree.branch === since.branch)
+							? `${since.branch}, as its worktree has it`
+							: since.branch
 						: since === "saved"
 						? "last save"
 						: since === "opened" ? "file as opened" : `${arg} ago`;
@@ -1030,6 +1181,10 @@ export function git(source: Source): Plugin {
 				stage,
 
 				revert,
+
+				diffget: revert,
+
+				diffput,
 
 				blame,
 
@@ -1065,6 +1220,8 @@ export function git(source: Source): Plugin {
 			},
 
 			keys: {
+				do: revert,
+				dp: diffput,
 				// On the line of a commit's page that names a file, that file
 				// as the commit left it.
 				"<CR>": follow,
@@ -1125,17 +1282,28 @@ export function git(source: Source): Plugin {
 					return label;
 				}
 				const since = state.since ?? "git";
+				// A file in another worktree is on that worktree's branch.
+				const tree = buffer.path === undefined
+					? undefined
+					: worktreeAt(buffer.path);
+				const home = worktreeAt(dim.cwd());
+				const branch = tree && home && tree.path !== home.path
+					? tree.branch ?? "detached"
+					: state.branch;
 				if (since === "git") {
 					return state.review
-						? `${state.branch ?? "review"} since ${state.review.name}`
-						: state.branch;
+						? `${branch ?? "review"} since ${state.review.name}`
+						: branch;
+				}
+				if (typeof since === "object") {
+					return [branch, `vs ${since.branch}`].filter(Boolean).join(", ");
 				}
 				const when = since === "saved"
 					? "last save"
 					: since === "opened"
 					? "opened"
 					: new Date(since).toTimeString().slice(0, 5);
-				return [state.branch, `since ${when}`].filter(Boolean).join(", ");
+				return [branch, `since ${when}`].filter(Boolean).join(", ");
 			},
 
 			file(path) {

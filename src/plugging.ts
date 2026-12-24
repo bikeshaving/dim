@@ -215,17 +215,38 @@ export function held<T>(editor: Editor, run: () => T): T {
 
 // Reads on while the keys so far could be the start of one a plugin
 // binds.
-export function boundKeys(editor: Editor, key: string, k: KeyReader): string[] {
+// Reads keys while they may be some plugin's, of the kinds that can be
+// used here: after an operator, only a motion.
+export function boundKeys(
+	editor: Editor,
+	key: string,
+	k: KeyReader,
+	usable: (bound: Bound) => boolean = () => true,
+): string[] {
+	const start = k.i;
 	const keys = [key];
+	const bound = editor.plugins.bound.filter(usable);
+	const begins = (each: Bound, length: number): boolean =>
+		keys.slice(0, length).every((typed, i) => typed === each.keys[i]);
 	while (
 		!editor.keys.own &&
-		editor.plugins.bound.some(
-			(each) => each.keys.length > keys.length &&
-				keys.every((typed, i) => typed === each.keys[i]),
+		bound.some(
+			(each) => each.keys.length > keys.length && begins(each, keys.length),
 		)
 	) {
 		keys.push(k.next());
 	}
+	// The keys read ahead that no plugin's keys turned out to be are given
+	// back, to be read as Dim's own: d of do isn't d of d]c.
+	while (
+		keys.length > 1 &&
+		!bound.some(
+			(each) => each.keys.length === keys.length && begins(each, keys.length),
+		)
+	) {
+		keys.pop();
+	}
+	k.i = start + keys.length - 1;
 	return keys;
 }
 

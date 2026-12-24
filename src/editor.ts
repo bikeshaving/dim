@@ -2267,6 +2267,9 @@ export class Editor {
 	// shoulder. Whatever is being done isn't stopped: it's said instead.
 	watched(path: string, content: string): void {
 		const name = this.shownName(path);
+		// A file in a worktree beside this one is told by the shorter way.
+		const near = relative(this.cwd(), path);
+		const told = near.length < name.length ? near : name;
 		const buffer = this.bufferAt(name);
 		const before = buffer?.lines;
 		if (buffer) {
@@ -2284,14 +2287,14 @@ export class Editor {
 			(this.buffer !== buffer && this.buffer.modified && !this.options.hidden);
 		if (busy) {
 			if (this.buffer !== buffer) {
-				this.info(`"${name}" changed`);
+				this.info(`"${told}" changed`);
 			}
 			return;
 		}
 		if (this.buffer !== buffer) {
 			this.open(name);
 		}
-		this.info(`"${name}" changed`);
+		this.info(`"${told}" changed`);
 		if (before) {
 			// Where it changed: the first line not as it was.
 			const {lines} = this.buffer;

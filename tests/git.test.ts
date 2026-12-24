@@ -3,12 +3,13 @@ import {execFileSync} from "node:child_process";
 import {
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, resolve} from "node:path";
 import {test} from "node:test";
 
 import {diffLines, diffWords, hunkPatch, signs} from "../src/diff.ts";
@@ -70,8 +71,11 @@ test("Git reads the staged text, the branch and the status", async () => {
 			[...(await git.status())],
 			[[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]],
 		);
-		// Against a commit, only what's been committed since counts.
-		assert.deepEqual([...(await git.status("HEAD"))], []);
+		// Against a commit, what's changed since counts, written down or not.
+		assert.deepEqual(
+			[...(await git.status("HEAD"))],
+			[[join(dir, "a.txt"), " M"], [join(dir, "b.txt"), "??"]],
+		);
 		assert.match(
 			git.blame("a.txt", 0),
 			/^[0-9a-f]{8} Dim, \d{4}-\d\d-\d\d: first$/,
@@ -404,6 +408,60 @@ test("two versions of a line are compared by words, unless they share too little
 		undefined,
 	);
 	assert.equal(diffWords("", "anything"), undefined);
+});
+
+test(":diff {branch} compares with the file in the worktree that has the branch out, and do and dp take and give a change", () => {
+	const {dir, git, run} = repo();
+	const wt = `${dir}-agent`;
+	try {
+		run("worktree", "add", "-q", "-b", "agent", wt);
+		assert.deepEqual(git.worktrees(), [
+			{path: dir, branch: "main"},
+			{path: wt, branch: "agent"},
+		]);
+		// The agent's change isn't committed: it's there all the same.
+		writeFileSync(join(wt, "a.txt"), "ONE\ntwo\nthree\n");
+		const host: Host = {
+			read: (path) => readFileSync(resolve(dir, path), "utf8"),
+			write: (path, text) => writeFileSync(resolve(dir, path), text),
+			exists: () => true,
+			quit: () => {},
+			cwd: () => dir,
+		};
+		const editor = new Editor(host);
+		Screen.setSize(editor, 80, 23);
+		Plugging.plug(editor, {git: gitPlugin(git)});
+		editor.open("a.txt");
+		editor.feedKeys("G");
+		editor.feedKeys("A!<Esc>");
+		editor.feedKeys(":diff agent<CR>");
+		assert.match(
+			editor.ui.message?.text ?? "",
+			/2 changes vs agent, as its worktree has it/,
+		);
+		assert.match(Plugging.pluginStatus(editor), /vs agent$/);
+		// A file in the agent's worktree is on the agent's branch.
+		editor.feedKeys(`:w<CR>:e ${join(wt, "a.txt")}<CR>`);
+		assert.match(Plugging.pluginStatus(editor), /^agent/);
+		editor.feedKeys(":b1<CR>");
+		// do takes the agent's line.
+		editor.feedKeys("ggdo");
+		assert.deepEqual(editor.buffer.lines, ["ONE", "two", "three!"]);
+		// dp puts this one in the agent's file, and writes it there.
+		editor.feedKeys("3Gdp");
+		assert.equal(readFileSync(join(wt, "a.txt"), "utf8"), "ONE\ntwo\nthree!\n");
+		assert.match(editor.ui.message?.text ?? "", /Put this change in agent/);
+		// Against what's staged, dp stages, as :stage does; against the
+		// file's own past there's nothing to put it in.
+		editor.feedKeys(":diff saved<CR>dp");
+		assert.match(
+			editor.ui.message?.text ?? "",
+			/Can't put a change into the file's past/,
+		);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+		rmSync(wt, {recursive: true, force: true});
+	}
 });
 
 test("the main branch is the one the remote says it has, whatever either is called", () => {

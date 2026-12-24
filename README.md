@@ -551,6 +551,16 @@ else, so what was typed beside it since stays. Text typed and replaced in
 the same place goes too, so the old text doesn't come back. `:diffoff`
 goes back to gutter marks against what's staged.
 
+`:diff branch` compares with the same file as another branch has it. If a
+worktree has the branch out, as a coding agent's may, that's the file there
+as it is now, written down or not; otherwise it's the branch's last commit.
+Then, as in Vim, `:diffget` or `do` takes the change the cursor is on from
+the other side, and `:diffput` or `dp` puts yours there: into the file in
+the other worktree, which is written for whatever works there to see.
+Against what's staged, `dp` stages the change, as `:stage` does. A file
+open from another worktree says that worktree's branch at the top of the
+pane.
+
 `:show [commit]` shows what a commit changed. The pane shows what the commit
 says of itself and the files it touched, and the tree lists those files.
 Choosing one there, or `<CR>` or `gf` on the line of the pane that names it,
@@ -604,7 +614,8 @@ names. `:review` with no name compares with the same branch.
 `:review of branch` reviews a branch that isn't the one in hand, and checks
 nothing out. If a worktree has the branch, as a coding agent's does, the
 review is held there: Dim's directory is that worktree until the review
-ends, and the files are the ones in it, to change as well as read. If none
+ends, and the files are the ones in it, to change as well as read. What's
+listed is what the branch has changed so far, committed or not. If none
 has, the pane tells of the branch, its commits and the files it changed, and
 each file is a copy to read, as `:show` gives. `:review of branch other`
 compares with `other` in place of the main branch.
@@ -724,8 +735,9 @@ Dim's own, all off to start with:
 - `autocomplete` shows the completion menu while you type.
 - `undofile` keeps each file's history when you write it, so undo,
   `:earlier`, and `:diff 2h` reach back before this run.
-- `watch` watches the folder Dim is in, all the way down, for files
-  changed by something else, like a coding agent in another terminal. A
+- `watch` watches the folder Dim is in, all the way down, and every other
+  worktree of its repository, for files changed by something else, like a
+  coding agent in another terminal or in a worktree of its own. A
   file open in a buffer takes the change at once, as a step of undo. When
   you haven't pressed a key for a moment, Dim shows the file, at what
   changed; otherwise it only says so. Hidden folders like `.git`, and

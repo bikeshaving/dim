@@ -51,7 +51,7 @@ export function parseOperator(
 		? undefined
 		: (count ?? 1) * (parsedCount.count ?? 1);
 	const n = total ?? 1;
-	const keys = Plugging.boundKeys(editor, key, k);
+	const keys = Plugging.boundKeys(editor, key, k, (bound) => !!bound.move);
 	if (keys.length > 1) {
 		key = keys.join("");
 	} else if (key === "g" || key === "z" || key === "[" || key === "]") {
