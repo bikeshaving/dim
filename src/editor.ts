@@ -1405,6 +1405,41 @@ export class Editor {
 		this.keptUnsaved.delete(name);
 	}
 
+	// Puts the text kept unsaved for the file in hand in place of its own,
+	// as one change: what :recover does when the file has changed under
+	// them.
+	recoverUnsaved(): void {
+		const {filename} = this.buffer;
+		const name = typeof filename === "string"
+			? unsavedName(resolve(this.cwd(), filename))
+			: undefined;
+		const saved = name === undefined ? undefined : this.host.state?.load(name);
+		let text: string | undefined;
+		try {
+			text = saved === undefined
+				? undefined
+				: (JSON.parse(saved) as {text?: string}).text;
+		} catch (_err) {
+			text = undefined;
+		}
+		if (name === undefined || text === undefined) {
+			this.error(`No unsaved changes are kept for ${this.buffer.displayName}`);
+			return;
+		}
+		if (this.fixed) {
+			throw FIXED;
+		}
+		this.closeChange();
+		this.change();
+		this.buffer.lines = text.split("\n");
+		this.closeChange();
+		Screen.clampCursor(this);
+		this.keptUnsaved.set(name, text);
+		this.info(
+			`Put back the unsaved changes kept for "${filename}": u takes them out`,
+		);
+	}
+
 	// Takes up the changes kept for the file just opened, when it is as
 	// they began from and no running Dim has them: whether it did.
 	restoreUnsaved(path: string): boolean {
@@ -1442,7 +1477,7 @@ export class Editor {
 				);
 			if (kept.base !== disk && !merge) {
 				this.error(
-					`"${path}" changed on the lines of the changes Dim kept unsaved: they're still kept`,
+					`"${path}" changed since Dim kept unsaved changes to it: :recover puts them back`,
 				);
 				return false;
 			}
@@ -1460,8 +1495,8 @@ export class Editor {
 			this.keptUnsaved.set(name, doc.value);
 			this.info(
 				merge
-					? `"${path}" has the changes Dim hadn't saved when it stopped, with the file's own since: :e! gives them up`
-					: `"${path}" has the changes Dim hadn't saved when it stopped: :e! gives them up`,
+					? `Restored unsaved changes to "${path}", merged with the file's own since: :e! drops them`
+					: `Restored unsaved changes to "${path}" from when Dim stopped: :e! drops them`,
 			);
 			return true;
 		} catch (_err) {

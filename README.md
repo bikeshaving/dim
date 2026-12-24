@@ -731,7 +731,9 @@ capital marks, and where the cursor was in each file, in
 It also keeps what you haven't saved, a second after you stop typing and
 when it's killed or its terminal closes. The next time you open the file
 the changes are back, and `u` goes back to the file as saved. `:e!` gives
-them up, and so does quitting with `:q!`.
+them up, and so does quitting with `:q!`. If the file has changed on the
+same lines since, Dim leaves it as it is and says so, and `:recover` puts
+the changes back in its place.
 
 When a file changes on disk while it's open, Dim takes in the new text as
 one change that `u` takes back. If you have unsaved changes on other lines,

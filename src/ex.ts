@@ -85,6 +85,7 @@ export const COMMANDS: Array<[string, number]> = [
 	["earlier", 2],
 	["later", 3],
 	["enew", 3],
+	["recover", 3],
 	["bwipeout", 2],
 	["bunload", 3],
 	["checktime", 6],
@@ -390,6 +391,10 @@ export const commands: Record<string, Command> = {
 			return;
 		}
 		Buffers.useBuffer(editor, Buffers.blankBuffer(editor));
+	},
+
+	recover(editor) {
+		editor.recoverUnsaved();
 	},
 
 	bwipeout(editor, {arg, bang}) {

@@ -1686,7 +1686,7 @@ test("changes a Dim hadn't saved when it stopped come back with the file, and un
 	second.open("a.txt");
 	assert.deepEqual(second.buffer.lines, ["one", "wo", "threeend"]);
 	assert.equal(second.buffer.modified, true);
-	assert.match(second.ui.message?.text ?? "", /:e! gives them up/);
+	assert.match(second.ui.message?.text ?? "", /^Restored unsaved changes/);
 	second.feedKeys("<Esc>uu");
 	assert.deepEqual(second.buffer.lines, ["one", "two", "three"]);
 	second.feedKeys("<C-r><C-r>:w<CR>");
@@ -1709,12 +1709,16 @@ test("kept changes aren't taken up while their Dim runs, or once the file has ch
 	const later = keeping(kept, files, 3);
 	later.open("a.txt");
 	assert.deepEqual(later.buffer.lines, ["uno", "two", "three"]);
-	assert.match(later.ui.message?.text ?? "", /still kept/);
+	assert.match(later.ui.message?.text ?? "", /:recover puts them back/);
+	later.feedKeys(":recover<CR>");
+	assert.deepEqual(later.buffer.lines, ["ne", "two", "three"]);
+	later.feedKeys("u");
+	assert.deepEqual(later.buffer.lines, ["uno", "two", "three"]);
 	files.set("a.txt", "one\ntwo\nthree\nfour\n");
 	const merged = keeping(kept, files, 5);
 	merged.open("a.txt");
 	assert.deepEqual(merged.buffer.lines, ["ne", "two", "three", "four"]);
-	assert.match(merged.ui.message?.text ?? "", /with the file's own since/);
+	assert.match(merged.ui.message?.text ?? "", /merged with the file's own since/);
 	files.set("a.txt", "one\ntwo\nthree\n");
 	const again = keeping(kept, files, 4);
 	again.open("a.txt");
