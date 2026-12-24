@@ -730,6 +730,12 @@ when it's killed or its terminal closes. The next time you open the file
 the changes are back, and `u` goes back to the file as saved. `:e!` gives
 them up, and so does quitting with `:q!`.
 
+When a file changes on disk while it's open, Dim takes in the new text as
+one change that `u` takes back. If you have unsaved changes on other lines,
+yours stay and the file's come in around them. If both changed the same
+lines, or lines next to each other, Dim leaves the buffer alone and says
+so. Changes kept from a run that stopped are merged the same way.
+
 ## Plugins
 
 A plugin is a TypeScript or JavaScript file in `~/.config/dim/plugins`. Its

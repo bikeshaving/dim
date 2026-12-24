@@ -55,6 +55,7 @@ import * as CommandLine from "./cmdline.ts";
 import type {CommandLineState} from "./cmdline.ts";
 import * as Commands from "./commands.ts";
 import type {ExState} from "./commands.ts";
+import {mergeLines} from "./diff.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import type {SearchHit} from "./git.ts";
@@ -1425,9 +1426,19 @@ export class Editor {
 			) {
 				return false;
 			}
-			if (kept.base !== this.buffer.lines.join("\n")) {
+			// The file may have changed since: what changed is taken in, unless
+			// it's on lines they changed too.
+			const disk = this.buffer.lines.join("\n");
+			const merge = kept.base === disk
+				? undefined
+				: mergeLines(
+					kept.base.split("\n"),
+					kept.text.split("\n"),
+					this.buffer.lines,
+				);
+			if (kept.base !== disk && !merge) {
 				this.error(
-					`"${path}" changed since Dim kept its unsaved changes: they're still kept`,
+					`"${path}" changed on the lines of the changes Dim kept unsaved: they're still kept`,
 				);
 				return false;
 			}
@@ -1437,10 +1448,16 @@ export class Editor {
 				doc.checkpoint();
 				doc.applyEdit(Edit.diff(doc.value, kept.text));
 			}
+			if (merge) {
+				doc.checkpoint();
+				doc.applyEdit(Edit.diff(doc.value, merge.lines.join("\n")));
+			}
 			this.buffer.restore(doc);
-			this.keptUnsaved.set(name, kept.text);
+			this.keptUnsaved.set(name, doc.value);
 			this.info(
-				`"${path}" has the changes Dim hadn't saved when it stopped: :e! gives them up`,
+				merge
+					? `"${path}" has the changes Dim hadn't saved when it stopped, with the file's own since: :e! gives them up`
+					: `"${path}" has the changes Dim hadn't saved when it stopped: :e! gives them up`,
 			);
 			return true;
 		} catch (_err) {
@@ -2120,8 +2137,9 @@ export class Editor {
 		return true;
 	}
 
-	// A file changed outside Dim. A buffer with nothing unsaved takes the new
-	// text as one change, so u brings the old text back.
+	// A file changed outside Dim. A buffer takes the new text as one change,
+	// so u brings the old text back. One with changes unsaved takes what
+	// changed on disk into its own, unless both changed the same lines.
 	fileChanged(path: string, content: string): void {
 		const name = isAbsolute(path) ? this.shownName(path) : path;
 		const buffer = this.bufferAt(name);
@@ -2139,8 +2157,33 @@ export class Editor {
 				return;
 			}
 			if (this.buffer.modified) {
-				this.error(
-					`"${name}" changed on disk and has unsaved changes. :e! to reload, :w to overwrite`,
+				const merge = mergeLines(
+					this.buffer.savedText.split("\n"),
+					this.buffer.lines,
+					next,
+				);
+				if (!merge) {
+					this.error(
+						`"${name}" changed on disk on lines you've changed too. :e! to reload, :w to overwrite`,
+					);
+					return;
+				}
+				this.closeChange();
+				this.change();
+				this.buffer.lines = merge.lines;
+				this.closeChange();
+				this.buffer.savedText = next.join("\n");
+				for (const window of Windows.allWindows(this)) {
+					if (window.buffer === this.buffer) {
+						window.cursor = {
+							...window.cursor,
+							line: merge.moved(window.cursor.line),
+						};
+					}
+				}
+				Screen.clampCursor(this);
+				this.info(
+					`"${name}" changed on disk: its changes are in with yours (u to undo)`,
 				);
 				return;
 			}

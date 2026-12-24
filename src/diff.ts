@@ -9,6 +9,50 @@ export interface Hunk {
 
 const MAX_EDITS = 2000;
 
+// What changed from base to theirs, taken into mine, which has changes of
+// its own from base: the lines, and where each of mine went. Changes on
+// the same lines or ones next to each other are a conflict, and give
+// nothing.
+export function mergeLines(
+	base: string[],
+	mine: string[],
+	theirs: string[],
+): {lines: string[]; moved(line: number): number} | undefined {
+	const ours = diffLines(base, mine);
+	const other = diffLines(base, theirs);
+	const end = (hunk: Hunk): number => hunk.oldStart + hunk.oldCount;
+	if (other.some((hunk) =>
+		ours.some((that) =>
+			hunk.oldStart <= end(that) && that.oldStart <= end(hunk)))) {
+		return undefined;
+	}
+	// Where each of their changes falls among mine.
+	const placed = other.map((hunk) => ({
+		hunk,
+		at:
+			hunk.oldStart +
+			ours
+				.filter((that) => end(that) < hunk.oldStart)
+				.reduce((sum, that) => sum + that.newCount - that.oldCount, 0),
+	}));
+	const lines = [...mine];
+	for (const {hunk, at} of placed.toReversed()) {
+		lines.splice(
+			at,
+			hunk.oldCount,
+			...theirs.slice(hunk.newStart, hunk.newStart + hunk.newCount),
+		);
+	}
+	return {
+		lines,
+		moved: (line) =>
+			line +
+			placed
+				.filter(({hunk, at}) => at + hunk.oldCount <= line)
+				.reduce((sum, {hunk}) => sum + hunk.newCount - hunk.oldCount, 0),
+	};
+}
+
 export function diffLines(a: string[], b: string[]): Hunk[] {
 	let start = 0;
 	while (start < a.length && start < b.length && a[start] === b[start]) {

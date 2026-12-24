@@ -1231,10 +1231,37 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
 	editor.fileChanged("a.txt", "other\n");
 	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
-	assert.match(
-		editor.ui.message?.text ?? "",
-		/changed on disk and has unsaved changes/,
-	);
+	assert.match(editor.ui.message?.text ?? "", /on lines you've changed too/);
+});
+
+test("a file changed on disk comes into a buffer with unsaved changes on other lines, as one step of undo", () => {
+	const host = fakeHost({"a.txt": "one\ntwo\nthree\nfour\n"});
+	const editor = new Editor(host);
+	editor.open("a.txt");
+	editor.feedKeys("jjAX<Esc>");
+	editor.fileChanged("a.txt", "ONE\ntwo\nthree\nfour\nfive\n");
+	assert.deepEqual(editor.buffer.lines, [
+		"ONE",
+		"two",
+		"threeX",
+		"four",
+		"five",
+	]);
+	assert.deepEqual(editor.window.cursor, {line: 2, col: 5});
+	assert.equal(editor.buffer.modified, true);
+	assert.match(editor.ui.message?.text ?? "", /in with yours/);
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "threeX", "four"]);
+	editor.feedKeys("<C-r>");
+	editor.fileChanged("a.txt", "ONE\ntwo\nthree!\nfour\nfive\n");
+	assert.deepEqual(editor.buffer.lines, [
+		"ONE",
+		"two",
+		"threeX",
+		"four",
+		"five",
+	]);
+	assert.match(editor.ui.message?.text ?? "", /on lines you've changed too/);
 });
 
 test("<C-v> selects a block: delete, change, insert, append, yank and put", () => {
@@ -1670,25 +1697,30 @@ test("changes a Dim hadn't saved when it stopped come back with the file, and un
 
 test("kept changes aren't taken up while their Dim runs, or once the file has changed, and :e! and :q! give them up", () => {
 	const kept = new Map<string, string>();
-	const files = new Map([["a.txt", "one\n"]]);
+	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);
 	const first = keeping(kept, files, 1);
 	first.open("a.txt");
 	first.feedKeys("x");
 	first.keepUnsaved();
 	const beside = keeping(kept, files, 2, [1]);
 	beside.open("a.txt");
-	assert.deepEqual(beside.buffer.lines, ["one"]);
-	files.set("a.txt", "uno\n");
+	assert.deepEqual(beside.buffer.lines, ["one", "two", "three"]);
+	files.set("a.txt", "uno\ntwo\nthree\n");
 	const later = keeping(kept, files, 3);
 	later.open("a.txt");
-	assert.deepEqual(later.buffer.lines, ["uno"]);
+	assert.deepEqual(later.buffer.lines, ["uno", "two", "three"]);
 	assert.match(later.ui.message?.text ?? "", /still kept/);
-	files.set("a.txt", "one\n");
+	files.set("a.txt", "one\ntwo\nthree\nfour\n");
+	const merged = keeping(kept, files, 5);
+	merged.open("a.txt");
+	assert.deepEqual(merged.buffer.lines, ["ne", "two", "three", "four"]);
+	assert.match(merged.ui.message?.text ?? "", /with the file's own since/);
+	files.set("a.txt", "one\ntwo\nthree\n");
 	const again = keeping(kept, files, 4);
 	again.open("a.txt");
-	assert.deepEqual(again.buffer.lines, ["ne"]);
+	assert.deepEqual(again.buffer.lines, ["ne", "two", "three"]);
 	again.feedKeys(":e!<CR>");
-	assert.deepEqual(again.buffer.lines, ["one"]);
+	assert.deepEqual(again.buffer.lines, ["one", "two", "three"]);
 	assert.equal(unsaved(kept), 0);
 	again.feedKeys("x");
 	again.keepUnsaved();
