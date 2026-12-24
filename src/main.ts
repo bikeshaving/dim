@@ -24,22 +24,17 @@ import {
 	resolve,
 } from "node:path";
 
-import {EditableState} from "@b9g/revise/state.js";
 import {TermDOM} from "@b9g/termdom";
 
 import pkg from "../package.json" with {type: "json"};
 import help from "../README.md" with {type: "file"};
 import {Agent} from "./acp.ts";
-import {Buffer} from "./buffer.ts";
 import * as Commands from "./commands.ts";
 import {Editor, type Host} from "./editor.ts";
-import {Folds} from "./folds.ts";
 import * as Follow from "./follow.ts";
 import {Git} from "./git.ts";
-import {adopt, fillFields} from "./hot.ts";
 import * as Language from "./language.ts";
 import {type FileEdit, Lsp} from "./lsp.ts";
-import {Picker} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import type {Plugin} from "./plugin.ts";
 import {agent as agentPlugin} from "./plugins/agent.ts";
@@ -48,35 +43,7 @@ import {git as gitPlugin} from "./plugins/git.ts";
 import github from "./plugins/github.ts";
 import {log as logPlugin} from "./plugins/log.ts";
 import * as Sidebar from "./sidebar.ts";
-import {Syntax} from "./syntax.ts";
-import {FileTree} from "./tree.ts";
 import {mountView} from "./view.ts";
-
-// Under bun --hot this file runs again each time a source file changes.
-// What has to outlive that waits here for the next run to pick up.
-interface Kept {
-	term: TermDOM;
-	editor: Editor;
-	lsp: Lsp;
-	agents: Agent[];
-	git: Git;
-	seen: Map<string, number | undefined>;
-	stop: AbortController;
-	watch: ReturnType<typeof setInterval>;
-}
-const hot = globalThis as {dimKept?: Kept};
-const kept = hot.dimKept;
-// A reload loads Dim's own code again but not its packages. Code that needs
-// a Revise newer than the one this Dim started with stops here, before it
-// touches anything, and the code from before goes on running.
-if (kept && typeof EditableState.prototype.save !== "function") {
-	const text =
-		"Dim's new code needs a newer @b9g/revise than this Dim started with: " +
-		"write your files and start Dim again";
-	kept.editor.ui.message = {text, error: true};
-	throw new Error(text);
-}
-const stop = new AbortController();
 
 const MAX_COUNTED = 4 << 20;
 const lineCounts =
@@ -136,17 +103,16 @@ const IMAGE_TYPES: Record<string, string> = {
 	".bmp": "image/bmp",
 };
 
-const term =
-	kept?.term ?? new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
+const term = new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
 let render = (): void => {};
-const lsp = kept?.lsp ?? new Lsp();
-const agents: Agent[] = kept?.agents ?? [];
-const git = kept?.git ?? new Git(() => process.cwd());
+const lsp = new Lsp();
+const agents: Agent[] = [];
+const git = new Git(() => process.cwd());
 
 // When each open file was last seen to change, to tell when something else
 // writes one.
-const seen = kept?.seen ?? new Map<string, number | undefined>();
+const seen = new Map<string, number | undefined>();
 
 function modified(path: string): number | undefined {
 	try {
@@ -425,7 +391,7 @@ const host: Host = {
 		}
 	},
 };
-const editor = kept?.editor ?? new Editor(host);
+const editor = new Editor(host);
 
 // The config file is ex commands, one to a line; a line starting with " is a
 // comment.
@@ -468,54 +434,12 @@ for (const file of existsSync(pluginDir) ? readdirSync(pluginDir).sort() : []) {
 		pluginErrors.push(`${file}: ${(error as Error).message}`);
 	}
 }
-if (!kept) {
-	pluginErrors.push(...Plugging.plug(editor, plugins));
-}
+pluginErrors.push(...Plugging.plug(editor, plugins));
 const configError =
-	(!kept && existsSync(config) ? Commands.source(editor, config) : undefined) ??
+	(existsSync(config) ? Commands.source(editor, config) : undefined) ??
 	pluginErrors[0];
 
-if (kept) {
-	// The editor that is running takes on the code just loaded.
-	editor.host = host;
-	for (const moved of adopt(
-		[editor, lsp, git, ...agents],
-		[Editor, Buffer, FileTree, Picker, Syntax, Folds, Lsp, Git, Agent],
-	)) {
-		if (moved instanceof Syntax) {
-			// Its tree was made by the parsers loaded before, and may not be
-			// the shape the new code keeps: it starts over.
-			const {filetype} = moved;
-			for (const key of Object.keys(moved)) {
-				delete (moved as unknown as Record<string, unknown>)[key];
-			}
-			Object.assign(moved, new Syntax());
-			moved.setFiletype(filetype);
-		} else if (moved instanceof Buffer) {
-			// Buffers and trees take the fields their classes have gained,
-			// as the editor does below.
-			fillFields(moved, new Buffer(moved.number));
-		} else if (moved instanceof FileTree) {
-			fillFields(moved, new FileTree(moved.root, moved.list));
-		}
-	}
-	fillFields(editor, new Editor(host));
-	// A buffer made before buffers kept whole paths has its name as a
-	// field of its own, which hides the one worked out from the path.
-	for (const buffer of editor.buffers) {
-		if (Object.hasOwn(buffer, "filename")) {
-			const name = buffer.filename;
-			delete (buffer as {filename?: string}).filename;
-			buffer.cwd = () => editor.cwd();
-			buffer.filename = name;
-		}
-	}
-	fillFields(lsp, new Lsp());
-	pluginErrors.push(...Plugging.plug(editor, plugins));
-	editor.ui.message = pluginErrors[0]
-		? {text: pluginErrors[0], error: true}
-		: {text: "Reloaded", error: false};
-} else if (args[0] && isDirectory(args[0])) {
+if (args[0] && isDirectory(args[0])) {
 	Sidebar.openTree(editor, args[0], true);
 } else {
 	// The first file named is the one shown; the rest wait as buffers.
@@ -530,7 +454,7 @@ if (kept) {
 		}
 	}
 }
-for (const command of kept ? [] : commands) {
+for (const command of commands) {
 	Commands.ex(editor, command);
 }
 
@@ -618,23 +542,21 @@ function isDirectory(path: string): boolean {
 	}
 }
 
-if (!kept) {
-	process.on("exit", () => {
-		lsp.stop();
-		for (const agent of agents) {
-			agent.stop();
+process.on("exit", () => {
+	lsp.stop();
+	for (const agent of agents) {
+		agent.stop();
+	}
+});
+// Told to stop, or its terminal gone: what isn't saved is kept first.
+for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+	process.on(signal, () => {
+		try {
+			editor.keepUnsaved();
+		} finally {
+			process.exit(code);
 		}
 	});
-	// Told to stop, or its terminal gone: what isn't saved is kept first.
-	for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) {
-		process.on(signal, () => {
-			try {
-				editor.keepUnsaved();
-			} finally {
-				process.exit(code);
-			}
-		});
-	}
 }
 lsp.onDiagnostics = (path, items) => {
 	const current = editor.buffer.filename;
@@ -646,17 +568,13 @@ lsp.onDiagnostics = (path, items) => {
 	render();
 };
 
-term.window.addEventListener(
-	"beforeunload",
-	(event) => {
-		if (!quitting) {
-			event.preventDefault();
-			editor.feed("<C-c>");
-			render();
-		}
-	},
-	{signal: stop.signal},
-);
+term.window.addEventListener("beforeunload", (event) => {
+	if (!quitting) {
+		event.preventDefault();
+		editor.feed("<C-c>");
+		render();
+	}
+});
 
 if (configError) {
 	editor.ui.message = {text: configError, error: true};
@@ -768,7 +686,6 @@ function watchFolders(): void {
 		const close = (): void => {
 			watcher.close();
 		};
-		stop.signal.addEventListener("abort", close);
 		watching.set(dir, close);
 	}
 }
@@ -817,11 +734,6 @@ const watch = setInterval(() => {
 }, 1000);
 watch.unref();
 
-if (!kept) {
-	await term.attach();
-	await term.document.documentElement.requestFullscreen();
-}
-kept?.stop.abort();
-clearInterval(kept?.watch);
-render = mountView(term, editor, stop.signal);
-hot.dimKept = {term, editor, lsp, agents, git, seen, stop, watch};
+await term.attach();
+await term.document.documentElement.requestFullscreen();
+render = mountView(term, editor);

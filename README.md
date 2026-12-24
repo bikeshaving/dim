@@ -831,8 +831,8 @@ Everything under [Git](#git) is a plugin made of these, and so is `:check`.
 Dim asks for rows, signs, marks and status again only after the text
 changes, a command or key of a plugin's finishes, or the plugin calls
 `dim.redraw()`. So a plugin keeps what it knows as plain data, on
-`buffer.data` or `dim.data`, and answers from there; both are its own, and
-outlive a reload of its code. `buffer.anchor(line)` gives a line that stays
+`buffer.data` or `dim.data`, and answers from there; both are its own.
+`buffer.anchor(line)` gives a line that stays
 with its text as the buffer changes, and `buffer.since(version)` gives every
 change since then as one edit.
 
@@ -844,7 +844,6 @@ as a buffer with a name and no file, which only the plugin can change,
 `src/plugin.ts` has the types, and `src/plugins/check.ts` is the shortest
 plugin to read. A plugin runs inside Dim with everything Dim can do, so only
 install ones you'd run as programs. One that throws says so and is left out.
-Saving a plugin's file reloads it when Dim runs under `bun --hot`.
 
 The plugin interface is new, and may change before Dim 1.0.
 

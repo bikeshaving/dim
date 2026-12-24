@@ -224,7 +224,7 @@ export interface Dim {
 	// Draws again, asking every plugin for its rows and status afresh. Dim
 	// does this itself after a command, a change, an open or a save.
 	redraw(): void;
-	// The plugin's own notes, which outlive a reload of its code.
+	// The plugin's own notes.
 	data: Record<string, unknown>;
 }
 

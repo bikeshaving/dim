@@ -33,7 +33,7 @@
     "build": "libuild build",
     "compile": "libuild compile",
     "start": "bun bin/dim.ts",
-    "dev": "bun --hot --no-clear-screen src/main.ts",
+    "dev": "bun src/main.ts",
     "test": "libuild test 'tests/*.test.ts' -p node -p bun --timeout 180000 --concurrency 2",
     "grammars": "bun grammars/build.ts && bun scripts/grammars.ts",
     "typecheck": "tsc --noEmit",
