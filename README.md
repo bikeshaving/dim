@@ -641,13 +641,28 @@ These use GitHub's own program, `gh`, and its login.
 
 `:review 123`, or `:pr 123`, reviews pull request 123 against the branch it
 asks to join, as `:review of` would: in the worktree that has its branch, or
-as copies to read. Nothing is checked out. `:prs` lists the open pull
-requests in the pane, each with its author, branch, and whether it's a draft
-or approved, and `<CR>` on one does the same; `:prs words` searches them.
+as copies to read. Nothing is checked out. `:pr` alone reviews this branch's
+pull request, or, with a review in hand, goes back to its page. `:prs` lists
+the open pull requests in the pane, each with its author, branch, and
+whether it's a draft or approved, and `<CR>` on one does the same; `:prs
+words` searches them.
 
-`:threads` fetches the review threads of the branch's pull request. Each
-shows under the line it's on, and stays with that line as you edit; the tree
-lists them all, and the status line shows the pull request's number.
+The pull request's page shows in the pane: its title, who wants to merge
+what into what, its description, and what's been said on it since. Its
+review threads show under the lines they're on, and stay with those lines as
+you edit; the status line shows its number.
+
+`:comment` writes a comment on the line the cursor is on, in a page that
+opens beside, or `:comment text` writes it there and then. On a line with a
+thread it's a reply to that thread; over a selection, `:'<,'>comment`, it's
+on all those lines; on the pull request's page it's what your review says of
+itself. What you write shows under its line, marked "not sent", and
+`:comment` on that line again opens it to change. Nothing leaves Dim until
+`:pr submit` sends it all as one review, or `:pr submit approve` or `:pr
+submit changes` with your verdict. If GitHub refuses it, nothing is sent and
+what you wrote is kept.
+
+`:threads` lists the review threads in the tree, and fetches them again;
 `:threads all` includes resolved threads, and `:threads off` puts them away.
 
 ## Terminal

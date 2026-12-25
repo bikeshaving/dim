@@ -250,15 +250,54 @@ test("a plugin that throws says so once and is left out, and the rest carry on",
 	assert.equal(Plugging.pluginStatus(editor), "ok");
 });
 
-test("the github plugin lists pull requests and shows a review's threads under their lines", async () => {
-	const ran: string[] = [];
-	const threads = {
+// GitHub as gh answers for pull request 12, which has a description, a
+// conversation and two threads on a.txt, one resolved.
+function fakeGitHub(
+	ran: string[],
+	sent: Array<{query: string; variables: Record<string, unknown>}>,
+): Partial<Host> {
+	const pull = {
 		data: {
 			repository: {
 				pullRequest: {
+					id: "PR_12",
+					title: "Add two",
+					body: "Two comes after one.",
+					url: "https://github.com/o/r/pull/12",
+					state: "OPEN",
+					headRefOid: "head12",
+					headRefName: "two",
+					baseRefName: "main",
+					author: {login: "ada"},
+					comments: {
+						nodes: [
+							{
+								author: {login: "bo"},
+								body: "Nice.",
+								createdAt: "2026-11-21T09:00:00Z",
+							},
+						],
+					},
+					reviews: {
+						nodes: [
+							{
+								author: {login: "cy"},
+								body: "",
+								state: "APPROVED",
+								submittedAt: "2026-11-22T09:00:00Z",
+							},
+							{
+								author: {login: "bo"},
+								body: "",
+								state: "COMMENTED",
+								submittedAt: "2026-11-21T10:00:00Z",
+							},
+						],
+					},
 					reviewThreads: {
 						nodes: [
 							{
+								id: "T_1",
 								isResolved: false,
 								isOutdated: false,
 								path: "a.txt",
@@ -272,6 +311,7 @@ test("the github plugin lists pull requests and shows a review's threads under t
 								},
 							},
 							{
+								id: "T_2",
 								isResolved: true,
 								isOutdated: false,
 								path: "a.txt",
@@ -285,15 +325,23 @@ test("the github plugin lists pull requests and shows a review's threads under t
 			},
 		},
 	};
-	const editor = editorWith(
-		{github},
-		undefined,
-		{
-			async run(program, args) {
-				ran.push([program, ...args.slice(0, 2)].join(" "));
-				const output = program === "git"
-					? "/p\n"
-					: args[1] === "list"
+	return {
+		async run(program, args, input) {
+			ran.push([program, ...args.slice(0, 2)].join(" "));
+			if (input !== undefined) {
+				const asked = JSON.parse(input) as {
+					query: string;
+					variables: Record<string, unknown>;
+				};
+				sent.push(asked);
+				const output = asked.query.includes("addPullRequestReview(")
+					? {data: {addPullRequestReview: {pullRequestReview: {id: "R_1"}}}}
+					: {data: {}};
+				return {output: JSON.stringify(output), ok: true};
+			}
+			const output = program === "git"
+				? "/p\n"
+				: args[1] === "list"
 ? JSON.stringify([
 	{
 		number: 12,
@@ -305,14 +353,18 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		reviewDecision: "APPROVED",
 	},
 ])
-					: args[1] === "checkout"
-? ""
-					: args[1] === "view" ? "12\n" : JSON.stringify(threads);
-				return {output, ok: true};
-			},
-			list: () => [{name: "a.txt", directory: false}],
+				: args[1] === "view"
+? (args.includes("number") ? "12\n" : "main\ntwo\n")
+				: JSON.stringify(pull);
+			return {output, ok: true};
 		},
-	);
+		list: () => [{name: "a.txt", directory: false}],
+	};
+}
+
+test("the github plugin lists pull requests, shows one's page, and its threads under their lines", async () => {
+	const ran: string[] = [];
+	const editor = editorWith({github}, undefined, fakeGitHub(ran, []));
 	editor.feedKeys(":prs<CR>");
 	await settled();
 	assert.equal(editor.buffer.displayName, "[Pull requests]");
@@ -329,17 +381,32 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		"git worktree list",
 		"git fetch --quiet",
 		"git rev-parse FETCH_HEAD",
-	]);
-	editor.feedKeys("<C-o>");
-	assert.equal(editor.buffer.displayName, "a.txt");
-
-	editor.feedKeys(":threads<CR>");
-	await settled();
-	assert.deepEqual(ran, [
-		"gh pr view",
 		"git rev-parse --show-toplevel",
 		"gh api graphql",
 	]);
+	// A review that only left comments on lines says nothing of its own.
+	assert.equal(editor.buffer.page, "Pull request #12");
+	assert.deepEqual(editor.buffer.lines, [
+		"# Add two",
+		"",
+		"#12 · ada wants to merge two into main · open",
+		"https://github.com/o/r/pull/12",
+		"",
+		"Two comes after one.",
+		"",
+		"## Conversation",
+		"",
+		"**bo** commented · 2026-11-21",
+		"Nice.",
+		"",
+		"**cy** approved · 2026-11-22",
+		"",
+		"1 open thread, 1 resolved. :threads lists them",
+	]);
+	assert.equal(Plugging.pluginStatus(editor), "#12");
+
+	editor.feedKeys("<C-o><C-o>");
+	assert.equal(editor.buffer.displayName, "a.txt");
 	assert.deepEqual(shown(editor), [
 		"one",
 		"two",
@@ -349,7 +416,13 @@ test("the github plugin lists pull requests and shows a review's threads under t
 		"| │ It follows one.",
 		"three",
 	]);
-	assert.equal(Plugging.pluginStatus(editor), "#12");
+
+	editor.feedKeys(":threads<CR>");
+	await settled();
+	assert.deepEqual(ran.splice(0), [
+		"git rev-parse --show-toplevel",
+		"gh api graphql",
+	]);
 	assert.equal(editor.treeFocused, true);
 
 	editor.feedKeys(":threads all<CR>");
@@ -359,7 +432,124 @@ test("the github plugin lists pull requests and shows a review's threads under t
 	editor.feedKeys(":threads off<CR>");
 	await settled();
 	assert.deepEqual(shown(editor), ["one", "two", "three"]);
-	assert.equal(Plugging.pluginStatus(editor), "");
+});
+
+test(":comment writes comments and replies that are kept until :pr submit sends them as one review", async () => {
+	const ran: string[] = [];
+	const sent: Array<{query: string; variables: Record<string, unknown>}> = [];
+	const editor = editorWith({github}, undefined, fakeGitHub(ran, sent));
+	editor.feedKeys(":comment<CR>");
+	assert.equal(
+		editor.ui.message?.text,
+		"No pull request in hand. :pr 123 reviews one",
+	);
+	editor.feedKeys(":pr 12<CR>");
+	await settled();
+	editor.feedKeys("<C-o>");
+	assert.equal(editor.buffer.displayName, "a.txt");
+
+	// On a line with no thread it's a new one, written in a page beside.
+	editor.feedKeys("gg:comment<CR>");
+	assert.equal(editor.buffer.page, "Comment a.txt:1");
+	assert.equal(editor.layout.windows.length, 2);
+	editor.feedKeys("iOne is first.<Esc>");
+	editor.feedKeys("<C-w>p");
+	assert.equal(editor.buffer.displayName, "a.txt");
+	assert.deepEqual(shown(editor).slice(0, 3), [
+		"one",
+		"| │ you (not sent)",
+		"| │ One is first.",
+	]);
+	assert.equal(Plugging.pluginStatus(editor), "#12, 1 not sent");
+
+	// On a thread's line it's a reply, shown under the thread.
+	editor.feedKeys("j:comment Fair enough.<CR>");
+	assert.deepEqual(shown(editor).slice(3, 10), [
+		"two",
+		"| │ ada",
+		"| │ Why two?",
+		"| │ brian",
+		"| │ It follows one.",
+		"| │ you (not sent)",
+		"| │ Fair enough.",
+	]);
+
+	// Over lines it's on all of them.
+	editor.feedKeys(":2,3comment Both.<CR>");
+	assert.equal(shown(editor).at(-2), "| │ you (not sent, lines 2-3)");
+
+	// On the pull request's page it's what the review says.
+	editor.feedKeys(":pr<CR>");
+	assert.equal(editor.buffer.page, "Pull request #12");
+	editor.feedKeys(":comment Looks right.<CR>");
+	assert.equal(Plugging.pluginStatus(editor), "#12, 4 not sent");
+
+	editor.feedKeys(":pr submit maybe<CR>");
+	assert.equal(
+		editor.ui.message?.text,
+		"Use :pr submit, :pr submit approve or :pr submit changes",
+	);
+	ran.splice(0);
+	editor.feedKeys(":pr submit approve<CR>");
+	await settled();
+	assert.deepEqual(sent.map(({variables}) => variables), [
+		{
+			pr: "PR_12",
+			commit: "head12",
+			threads: [
+				{path: "a.txt", line: 1, side: "RIGHT", body: "One is first."},
+				{
+					path: "a.txt",
+					line: 3,
+					side: "RIGHT",
+					startLine: 2,
+					startSide: "RIGHT",
+					body: "Both.",
+				},
+			],
+		},
+		{review: "R_1", thread: "T_1", body: "Fair enough."},
+		{review: "R_1", event: "APPROVE", body: "Looks right."},
+	]);
+	assert.equal(editor.ui.message?.text, "Sent to #12: 3 comments, approved");
+	assert.equal(Plugging.pluginStatus(editor), "#12");
+});
+
+test("a review GitHub refuses is taken back, and what was written is kept", async () => {
+	const ran: string[] = [];
+	const sent: Array<{query: string; variables: Record<string, unknown>}> = [];
+	const host = fakeGitHub(ran, sent);
+	const editor = editorWith(
+		{github},
+		undefined,
+		{
+			async run(program, args, input) {
+				if (input?.includes("submitPullRequestReview(")) {
+					sent.push(
+						JSON.parse(input) as {
+							query: string;
+							variables: Record<string, unknown>;
+						},
+					);
+					return {
+						output: "GraphQL: Can not approve your own pull request\n",
+						ok: false,
+					};
+				}
+				return host.run!(program, args, input);
+			},
+		},
+	);
+	editor.feedKeys(":pr 12<CR>");
+	await settled();
+	editor.feedKeys("<C-o>gg:comment Hm.<CR>:pr submit approve<CR>");
+	await settled();
+	assert.ok(sent.at(-1)?.query.includes("deletePullRequestReview("));
+	assert.equal(
+		editor.ui.message?.text,
+		"GitHub didn't take the review: Can not approve your own pull request",
+	);
+	assert.equal(Plugging.pluginStatus(editor), "#12, 1 not sent");
 });
 
 test(":review with a number reviews that pull request without checking it out", async () => {
@@ -389,7 +579,13 @@ test(":review with a number reviews that pull request without checking it out", 
 			async run(program, args) {
 				ran.push([program, ...args.slice(0, 2)].join(" "));
 				return {
-					output: program === "gh" ? "main\ntopic\n" : "feed1234\n",
+					output: program === "gh"
+						? args[0] === "api"
+							? JSON.stringify({
+								data: {repository: {pullRequest: {reviewThreads: {nodes: []}}}},
+							})
+							: "main\ntopic\n"
+						: "feed1234\n",
 					ok: true,
 				};
 			},
@@ -405,9 +601,14 @@ test(":review with a number reviews that pull request without checking it out", 
 		"git worktree list",
 		"git fetch --quiet",
 		"git rev-parse FETCH_HEAD",
+		"git rev-parse --show-toplevel",
+		"gh api graphql",
 	]);
-	// No worktree has its branch: it's compared apart, as copies.
+	// No worktree has its branch: it's compared apart, as copies, and the
+	// pull request's page is shown over what the review tells of it.
 	assert.ok(asked.includes("merge-base origin/main"));
+	assert.equal(editor.buffer.page, "Pull request #12");
+	editor.feedKeys("<C-o>");
 	assert.equal(editor.buffer.page, "#12");
 	assert.equal(editor.buffer.lines[0], "review #12, since origin/main");
 });

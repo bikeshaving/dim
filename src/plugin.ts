@@ -191,6 +191,8 @@ export interface Dim {
 		// :e % goes to the file itself, at the line the cursor was on.
 		of?: string;
 		editable?: boolean;
+		// One shown beside takes the cursor, to be written in.
+		focus?: boolean;
 	}): Buffer;
 	// The buffer for a file, read from disk when none has it. It isn't shown.
 	file(path: string): Buffer;

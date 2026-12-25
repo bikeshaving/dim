@@ -570,6 +570,12 @@ export function dimFor(editor: Editor, name: string): Dim {
 			if (options?.beside) {
 				Buffers.withBuffer(editor, buffer, fill);
 				editor.showBeside(buffer);
+				const shown = editor.layout.windows.find(
+					(window) => window.buffer === buffer,
+				);
+				if (options.focus && shown) {
+					Windows.focusWindow(editor, shown.id);
+				}
 				return pluginBuffer(editor, buffer, name);
 			}
 			if (buffer !== editor.buffer) {
