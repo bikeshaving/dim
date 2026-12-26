@@ -1251,16 +1251,36 @@ test("a file changed outside Dim comes in a stretch at a time: the cursor and th
 	assert.deepEqual(editor.window.cursor, {line: 21, col: 0});
 	assert.equal(editor.window.top, top + 2);
 	assert.equal(editor.buffer.lines[21], "line 19");
-	assert.match(Follow.glow(editor.buffer, 0), /arrived/);
-	assert.match(Follow.glow(editor.buffer, 32), /arrived/);
+	assert.match(Follow.glow(editor.buffer, 0), /flash/);
+	assert.match(Follow.glow(editor.buffer, 32), /flash/);
 	assert.equal(Follow.glow(editor.buffer, 21), "");
 	// The glow stays on its line as the text is edited above it.
 	editor.feedKeys("ggOtop<Esc>");
-	assert.match(Follow.glow(editor.buffer, 33), /arrived/);
+	assert.match(Follow.glow(editor.buffer, 33), /flash/);
 	editor.feedKeys("u");
-	// The change from outside is one step of undo.
+	// The change from outside is one step of undo, and what undo changes
+	// glows a colour of its own.
 	editor.feedKeys("u");
 	assert.deepEqual(editor.buffer.lines, lines);
+	assert.equal(Follow.glow(editor.buffer, 0), " flash undone");
+	assert.equal(Follow.glow(editor.buffer, 30), " flash undone");
+	assert.equal(Follow.glow(editor.buffer, 10), "");
+});
+
+test("a stretch that changes glows down its rows a row at a time, settles, and fades", async () => {
+	const host = fakeHost({"a.txt": "a\n"});
+	const editor = new Editor(host);
+	editor.open("a.txt");
+	editor.fileChanged("a.txt", "a\nb\nc\nd\n");
+	// The first row flashes at once; the rows under it follow.
+	assert.equal(Follow.glow(editor.buffer, 1), " flash");
+	assert.equal(Follow.glow(editor.buffer, 3), "");
+	await new Promise((done) => setTimeout(done, 200));
+	assert.equal(Follow.glow(editor.buffer, 1), " arrived");
+	assert.equal(Follow.glow(editor.buffer, 3), " arrived");
+	await new Promise((done) => setTimeout(done, 450));
+	assert.equal(Follow.glow(editor.buffer, 1), " fading");
+	assert.equal(Follow.glow(editor.buffer, 0), "");
 });
 
 test(":follow shows the file that changed outside Dim, at the change; moving in it stops it, F follows again, and Enter opens the file", () => {
@@ -1282,7 +1302,7 @@ test(":follow shows the file that changed outside Dim, at the change; moving in 
 	assert.equal(editor.buffer.filename, "a.txt");
 	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
 	assert.equal(page.page, "Follow b.txt");
-	assert.match(Follow.glow(page, 2), /arrived/);
+	assert.match(Follow.glow(page, 2), /flash/);
 	const pane = (): EditorWindow =>
 		editor.layout.windows.find((window) => window.buffer === page)!;
 	assert.equal(pane().cursor.line, 2);

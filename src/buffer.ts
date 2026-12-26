@@ -14,6 +14,7 @@ import {
 
 import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
+import type {Glow} from "./follow.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
 import {
@@ -131,7 +132,7 @@ export class Buffer {
 	of: string | undefined;
 	// Lines that came from outside Dim, which glow a while and fade: from
 	// a line, how many, and until when.
-	arrived: Array<{line: number; count: number; until: number}>;
+	arrived: Glow[];
 
 	constructor(number: number, cwd: () => string = () => "/") {
 		this.cwd = cwd;

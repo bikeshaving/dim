@@ -18,11 +18,24 @@ import * as Screen from "./screen.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Windows from "./windows.ts";
 
-// What came from outside glows this long, in milliseconds, and then
-// fades for as long again and more.
-const HOLD = 400;
-const FADE = 1600;
+// What changed flashes, settles to a glow, and fades, in milliseconds;
+// down a stretch of lines it comes a row at a time, as a ripple.
+const FLASH = 120;
+const HOLD = 520;
+const FADE = 1400;
+const STAGGER = 18;
+const RIPPLE = 10;
+const LAST = RIPPLE * STAGGER + HOLD + FADE;
 const PAGE = "Follow";
+
+// Lines that glow: from outside Dim, or from going back and forth in
+// undo, which glows a colour of its own.
+export interface Glow {
+	line: number;
+	count: number;
+	at: number;
+	kind: "outside" | "undo";
+}
 
 export interface Following {
 	page: Buffer;
@@ -100,46 +113,82 @@ export function take(editor: Editor, target: string[]): Hunk[] {
 		}
 	}
 	Screen.clampCursor(editor);
-	const now = Date.now();
-	buffer.arrived = buffer.arrived.filter((glow) => glow.until > now);
-	for (const hunk of hunks) {
-		buffer.arrived.push({
-			line: Math.min(hunk.newStart, target.length - 1),
-			count: Math.max(1, hunk.newCount),
-			until: now + HOLD + FADE,
-		});
-	}
-	fading(editor);
+	glowAt(editor, buffer, hunks, "outside");
 	return hunks;
 }
 
-// What glows is drawn again when it starts to fade, and when it's done.
-function fading(editor: Editor): void {
+// The lines changes left glow.
+export function glowAt(
+	editor: Editor,
+	buffer: Buffer,
+	hunks: Hunk[],
+	kind: Glow["kind"],
+): void {
+	if (!hunks.length) {
+		return;
+	}
+	const at = Date.now();
+	buffer.arrived = buffer.arrived.filter((glow) => glow.at + LAST > at);
+	for (const hunk of hunks) {
+		buffer.arrived.push({
+			line: Math.max(0, Math.min(hunk.newStart, buffer.lines.length - 1)),
+			count: Math.max(1, hunk.newCount),
+			at,
+			kind,
+		});
+	}
+	const rows = Math.min(
+		RIPPLE,
+		Math.max(...hunks.map((hunk) => hunk.newCount)) - 1,
+	);
+	wake(editor, at, rows);
+}
+
+// What glows is drawn again each time a row of it changes how it's
+// drawn: as the ripple comes down, and as each row settles and fades.
+function wake(editor: Editor, at: number, rows: number): void {
 	const redraw = (): void => {
 		editor.host.redraw?.();
 	};
-	setTimeout(redraw, HOLD).unref?.();
-	setTimeout(redraw, HOLD + FADE).unref?.();
+	const times = new Set<number>();
+	for (let row = 0; row <= rows; row++) {
+		for (const after of [0, FLASH, HOLD]) {
+			times.add(row * STAGGER + after);
+		}
+	}
+	times.add(rows * STAGGER + HOLD + FADE);
+	for (const time of times) {
+		setTimeout(redraw, at + time - Date.now()).unref?.();
+	}
 }
 
-// The class a row is drawn with: it glows a while, then fades as the
-// view eases it back.
-function glowing(until: number | undefined): string {
-	const left = (until ?? 0) - Date.now();
-	return left <= 0 ? "" : left > FADE ? " arrived" : " fading";
+// The class a row is drawn with, so long after it began to glow: a
+// flash, the glow it settles to, and the fade the view eases it out by.
+function glowing(since: number): string {
+	return since < 0 || since >= HOLD + FADE
+		? ""
+		: since < FLASH ? " flash" : since < HOLD ? " arrived" : " fading";
 }
 
 // The class a line of a buffer is drawn with as it glows.
 export function glow(buffer: Buffer, line: number): string {
-	return glowing(
-		buffer.arrived.find((each) =>
-			line >= each.line && line < each.line + each.count)?.until,
-	);
+	const now = Date.now();
+	for (let i = buffer.arrived.length - 1; i >= 0; i--) {
+		const each = buffer.arrived[i];
+		if (line >= each.line && line < each.line + each.count) {
+			const drawn = glowing(
+				now - each.at - Math.min(line - each.line, RIPPLE) * STAGGER,
+			);
+			return drawn && each.kind === "undo" ? `${drawn} undone` : drawn;
+		}
+	}
+	return "";
 }
 
 // The class a file's row in the tree is drawn with as it glows.
 export function fileGlow(editor: Editor, path: string): string {
-	return glowing(editor.arrivals.get(path));
+	const at = editor.arrivals.get(path);
+	return at === undefined ? "" : glowing(Date.now() - at);
 }
 
 function shown(editor: Editor, following: Following): boolean {
@@ -262,8 +311,8 @@ export function changed(
 	text: string,
 	before?: string,
 ): void {
-	editor.arrivals.set(path, Date.now() + HOLD + FADE);
-	fading(editor);
+	editor.arrivals.set(path, Date.now());
+	wake(editor, Date.now(), 0);
 	editor.fileChanged(path, text);
 	if (!active(editor)) {
 		return;

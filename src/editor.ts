@@ -59,7 +59,7 @@ import * as CommandLine from "./cmdline.ts";
 import type {CommandLineState} from "./cmdline.ts";
 import * as Commands from "./commands.ts";
 import type {ExState} from "./commands.ts";
-import {mergeLines} from "./diff.ts";
+import {diffLines, mergeLines} from "./diff.ts";
 import type {FileChanges} from "./files.ts";
 import * as Folding from "./folding.ts";
 import * as Follow from "./follow.ts";
@@ -2564,14 +2564,30 @@ export class Editor {
 			throw FIXED;
 		}
 		this.closeChange();
-		for (let i = 0; i < count; i++) {
-			const edit = this.buffer.undo();
-			if (!edit) {
-				this.info("Already at oldest change");
-				return;
+		const before = this.buffer.lines.slice();
+		try {
+			for (let i = 0; i < count; i++) {
+				const edit = this.buffer.undo();
+				if (!edit) {
+					this.info("Already at oldest change");
+					return;
+				}
+				this.applied(edit);
 			}
-			this.applied(edit);
+		} finally {
+			this.undone(before);
 		}
+	}
+
+	// What going back or forth in undo changed glows, as what comes from
+	// outside does, in a colour of its own.
+	undone(before: string[]): void {
+		Follow.glowAt(
+			this,
+			this.buffer,
+			diffLines(before, this.buffer.lines),
+			"undo",
+		);
 	}
 
 	// Takes back the edits that made a change, as a review rejects it.
@@ -2591,13 +2607,18 @@ export class Editor {
 			throw FIXED;
 		}
 		this.closeChange();
-		for (let i = 0; i < count; i++) {
-			const edit = this.buffer.redo();
-			if (!edit) {
-				this.info("Already at newest change");
-				return;
+		const before = this.buffer.lines.slice();
+		try {
+			for (let i = 0; i < count; i++) {
+				const edit = this.buffer.redo();
+				if (!edit) {
+					this.info("Already at newest change");
+					return;
+				}
+				this.applied(edit);
 			}
-			this.applied(edit);
+		} finally {
+			this.undone(before);
 		}
 	}
 
