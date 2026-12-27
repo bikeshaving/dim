@@ -1120,10 +1120,13 @@ test(":review lists the files the branch changed, and they show their changes un
 		editor.ui.message?.text,
 		"Review vs main: 3 files changed. q to end",
 	);
-	assert.deepEqual(
-		tree.rows.flatMap((row) => (row.kind === "node" ? [row.node.name] : [])),
-		["a.txt", "b.txt"],
-	);
+	// A file the branch deleted is listed too, and says so.
+	assert.deepEqual(tree.rows.flatMap((row) =>
+		(row.kind === "node" ? [[row.node.name, row.node.detail]] : [])), [
+		["a.txt", undefined],
+		["b.txt", "new"],
+		["gone.txt", "deleted"],
+	]);
 
 	// A file is the file itself, compared with where the branch left the
 	// other: what didn't change is folded away, and what was deleted shows.

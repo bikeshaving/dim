@@ -706,13 +706,32 @@ export function git(source: Source): Plugin {
 		};
 
 		// A review's list stands in for the tree until the review is ended.
+		// Each file with what the branch changed in it, as a pull request
+		// shows it: lines added and taken out, or that it's new or gone.
 		const listReview = (): void => {
 			const fork = state.review;
+			const root = said(["rev-parse", "--show-toplevel"])?.trim();
+			const counts = new Map<string, string>();
+			const numstat = fork && root
+				? said(["diff", "--numstat", "--no-renames", fork.commit])
+				: undefined;
+			for (const line of (numstat ?? "").split("\n")) {
+				const [added, taken, path] = line.split("\t");
+				if (path && root) {
+					counts.set(
+						join(root, path),
+						added === "-" ? "binary" : `+${added} −${taken}`,
+					);
+				}
+			}
 			dim.list(
 				"review",
-				[...(state.status ?? [])]
-					.filter(([, code]) => !code.includes("D"))
-					.map(([path]) => ({path})),
+				[...(state.status ?? [])].map(([path, code]) => ({
+					path,
+					detail: code.includes("D")
+						? "deleted"
+						: code === "??" ? "new" : counts.get(resolve(path)),
+				})),
 				{
 					keep: true,
 					others: "unmodified",

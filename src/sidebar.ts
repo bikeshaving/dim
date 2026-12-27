@@ -232,16 +232,20 @@ export function treeMarks(
 	return marks;
 }
 
-// How many lines the file on a row of the tree has, to show at the
-// row's end.
+// What to show at the end of a file's row in the tree: what its list
+// says of it, as what a review's branch changed in it, or else how many
+// lines it has.
 export function treeCount(editor: Editor, line: number): string {
 	const row = editor.sidebar.tree?.rows[line];
-	const lines =
-		row?.kind === "node" &&
-		!row.node.directory &&
-		row.node.line === undefined
-			? editor.host.lineCount?.(row.node.path)
-			: undefined;
+	if (
+		row?.kind !== "node" || row.node.directory || row.node.line !== undefined
+	) {
+		return "";
+	}
+	if (row.node.detail) {
+		return row.node.detail;
+	}
+	const lines = editor.host.lineCount?.(row.node.path);
 	return lines === undefined ? "" : String(lines);
 }
 

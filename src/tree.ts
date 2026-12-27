@@ -414,9 +414,10 @@ export class FileTree {
 						faint: node.rest,
 					};
 				}
+				// A file's detail is at the row's end, where its length is.
 				const head = `${indent}  ${node.name}`;
 				return {
-					text: `${head}${folder}${detail}`,
+					text: `${head}${folder}`,
 					name: indent.length + 2,
 					kind: "",
 					faint: node.rest,
