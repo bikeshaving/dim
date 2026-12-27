@@ -216,8 +216,11 @@ export function treeMarks(
 		} else {
 			const tone = Plugging.fileTone(editor, row.node.path);
 			if (tone) {
-				marks.push([`git-${tone}`, info.name, end]);
+				marks.push([`git-${tone}`, info.name, info.folder ?? end]);
 			}
+		}
+		if (info.folder !== undefined) {
+			marks.push(["faint", info.folder, end]);
 		}
 		for (const at of row.node.positions ?? []) {
 			marks.push(["match", info.name + at, info.name + at + 1]);
