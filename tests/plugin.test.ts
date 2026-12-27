@@ -362,6 +362,31 @@ function fakeGitHub(
 	};
 }
 
+test(":cnext and :cprev go through a list of whole files, as a review's, as through lines", () => {
+	const editor = editorWith(
+		{
+			mine: (dim) => ({
+				commands: {
+					mine() {
+						dim.list("mine", [{path: "b.txt"}, {path: "c.txt"}], {keep: true});
+					},
+				},
+			}),
+		},
+		{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"},
+	);
+	editor.feedKeys(":mine<CR>:cnext<CR>");
+	assert.equal(editor.buffer.filename, "b.txt");
+	assert.equal(editor.treeFocused, false);
+	assert.equal(editor.ui.message?.text, "(1 of 2) b.txt");
+	editor.feedKeys(":cnext<CR>");
+	assert.equal(editor.buffer.filename, "c.txt");
+	editor.feedKeys(":cnext<CR>");
+	assert.equal(editor.ui.message?.text, "E553: No more items");
+	editor.feedKeys(":cprev<CR>");
+	assert.equal(editor.buffer.filename, "b.txt");
+});
+
 test("the github plugin lists pull requests, shows one's page, and its threads under their lines", async () => {
 	const ran: string[] = [];
 	const editor = editorWith({github}, undefined, fakeGitHub(ran, []));

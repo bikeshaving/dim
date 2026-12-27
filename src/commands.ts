@@ -579,9 +579,10 @@ export function listCommand(
 	const is = (full: string, min: number): boolean => parts[1].length >= min &&
 		full.startsWith(parts[1]);
 	const finder = editor.sidebar.tree?.finder;
+	// A list's places, lines or whole files, as a review's are.
 	const places = (finder?.matches ?? [])
 		.map((match) => match.item)
-		.filter((item) => item.path !== undefined && item.line !== undefined);
+		.filter((item) => item.path !== undefined);
 	if (editor.ex.listOf !== finder) {
 		editor.ex.listOf = finder;
 		editor.ex.listAt = -1;
@@ -645,7 +646,7 @@ export function listCommand(
 			if (
 				!editor.goTo(
 					editor.shownName(item.path!),
-					files ? 0 : Math.max(0, item.line! + (shift ?? 0)),
+					files ? 0 : Math.max(0, (item.line ?? 0) + (shift ?? 0)),
 					files ? 0 : (item.col ?? 0),
 				)
 			) {
@@ -711,11 +712,21 @@ export function listCommand(
 		return true;
 	}
 	const item = places[to];
+	const said = `(${to + 1} of ${places.length}) ${item.label.trim()}`;
+	// A whole file is opened as the tree opens it: as the page a list
+	// shows for it, if it has one.
+	if (item.line === undefined) {
+		Windows.focusPane(editor, "editor");
+		Sidebar.treeAction(editor, {type: "open", path: item.path!, stay: false});
+		editor.ex.listAt = to;
+		editor.info(said);
+		return true;
+	}
 	editor.setJump();
-	if (editor.goTo(editor.shownName(item.path!), item.line!, item.col ?? 0)) {
+	if (editor.goTo(editor.shownName(item.path!), item.line, item.col ?? 0)) {
 		editor.ex.listAt = to;
 		Windows.focusPane(editor, "editor");
-		editor.info(`(${to + 1} of ${places.length}) ${item.label.trim()}`);
+		editor.info(said);
 	}
 	return true;
 }
