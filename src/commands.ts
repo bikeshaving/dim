@@ -495,6 +495,10 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 		editor.dropUnsaved(path);
 	}
 	editor.open(path);
+	// Typed in the tree, the file opened is what the keys go to then.
+	if (editor.treeFocused) {
+		Windows.focusPane(editor, "editor");
+	}
 }
 
 export function changeDirectory(editor: Editor, arg: string): void {

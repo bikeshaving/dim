@@ -109,6 +109,17 @@ test(":bd removes a buffer and shows another, but not when it has unsaved change
 const shown = (dim: Editor): string[] => dim.sidebar.tree!.rows.flatMap((row) =>
 	(row.kind === "node" ? [dim.sidebar.tree!.rowText(row).text.trim()] : []));
 
+test(":e typed in the tree opens the file and the keys go to it", () => {
+	const {dim} = editor();
+	dim.feedKeys("gb");
+	assert.equal(dim.treeFocused, true);
+	dim.feedKeys(":e b.txt<CR>");
+	assert.equal(dim.buffer.filename, "b.txt");
+	assert.equal(dim.treeFocused, false);
+	// What's listed stays.
+	assert.equal(dim.sidebar.tree?.title, "buffers");
+});
+
 test("gb lists the open buffers in the tree, the current one last", () => {
 	const {dim} = editor();
 	dim.feedKeys(":e b.txt<CR>:e src/c.txt<CR>gb");
