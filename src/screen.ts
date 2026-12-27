@@ -301,12 +301,12 @@ export function wrapStarts(editor: Editor, line: number): number[] {
 		return [0];
 	}
 	const width = textWidth(editor);
-	const {tabstop} = editor.options;
+	const {tabstop, linebreak} = editor.options;
 	const lead = wrapLead(editor, line);
-	const key = `${width}\u0000${tabstop}\u0000${lead}\u0000${text}`;
+	const key = `${width}\u0000${tabstop}\u0000${lead}\u0000${linebreak}\u0000${text}`;
 	let starts = editor.screen.wrapCache.get(key);
 	if (!starts) {
-		starts = wrapText(text, width, tabstop, lead);
+		starts = wrapText(text, width, tabstop, lead, linebreak);
 		if (editor.screen.wrapCache.size > 4096) {
 			editor.screen.wrapCache.clear();
 		}

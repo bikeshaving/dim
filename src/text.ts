@@ -320,14 +320,15 @@ export function charWidth(
 	return isWide(code) ? 2 : 1;
 }
 
-// Where a line too wide for its rows breaks: at a blank where there is
-// one, rows after the first being lead columns narrower, as they start
-// that far in.
+// Where a line too wide for its rows breaks: at the window's edge, or
+// with words kept whole at a blank where there is one, rows after the
+// first being lead columns narrower, as they start that far in.
 export function wrapText(
 	text: string,
 	width: number,
 	tabstop: number,
 	lead = 0,
+	words = true,
 ): number[] {
 	const starts = [0];
 	let rowStart = 0;
@@ -354,6 +355,9 @@ export function wrapText(
 			breakAt = -1;
 		}
 		column += size;
+		if (!words) {
+			continue;
+		}
 		// A row isn't left with only the blanks it began with: a word too
 		// long for what's left of it is cut instead.
 		if (text[i] !== " " && text[i] !== "\t") {

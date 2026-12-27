@@ -402,7 +402,12 @@ test("tabs are listed over the panes, and the line goes with the last of them", 
 
 test("a long line wraps into rows, and with nowrap it's one", () => {
 	const view = mount("long.txt");
+	// A row is cut at the window's edge, as Vim's are, and with linebreak
+	// words are kept whole.
 	assert.match(view.screen()[1], /^ +1 word word/);
+	assert.doesNotMatch(view.screen()[2], /^ +word word/);
+	view.type(":set linebreak");
+	view.key("Enter");
 	assert.match(view.screen()[2], /^ +word word/);
 	const short = view.find("short");
 	assert.ok(short.y > 2);

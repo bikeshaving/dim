@@ -421,8 +421,9 @@ foldmethod=manual`. `:set fdm=syntax` goes back. `:set foldlevel=N`,
 
 ## Wrapping
 
-Long lines wrap at word boundaries, and a word wider than the window breaks
-wherever it has to. The rows a line wraps onto start at its indent: in
+Long lines wrap at the window's edge, as Vim's do; `:set linebreak` breaks
+them at blanks instead, and a word wider than the window breaks wherever it
+has to. The rows a line wraps onto start at its indent: in
 code one indent further, so they don't look like lines of their own, and
 in Markdown under a list item's text. `gj` and `gk` move by screen row. `:set nowrap` keeps
 each line on one row and scrolls sideways instead.

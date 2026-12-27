@@ -233,6 +233,9 @@ export interface Options {
 	foldenable: boolean;
 	foldlevel: number;
 	wrap: boolean;
+	// Whether a wrapped line breaks at a blank, where it's cut at the
+	// window's edge, as Vim's are, without it.
+	linebreak: boolean;
 	stickyscroll: boolean;
 	minimap: boolean;
 	images: boolean;
@@ -359,6 +362,8 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	foldlevel: "foldlevel",
 	fdl: "foldlevel",
 	wrap: "wrap",
+	linebreak: "linebreak",
+	lbr: "linebreak",
 	stickyscroll: "stickyscroll",
 	sticky: "stickyscroll",
 	minimap: "minimap",
@@ -438,8 +443,6 @@ export const INERT_OPTIONS = new Set([
 	"si",
 	"smarttab",
 	"sta",
-	"linebreak",
-	"lbr",
 	"showmatch",
 	"sm",
 	"background",
@@ -1184,6 +1187,7 @@ export class Editor {
 			foldenable: true,
 			foldlevel: OPEN_ALL_LEVEL,
 			wrap: true,
+			linebreak: false,
 			stickyscroll: true,
 			minimap: false,
 			images: true,

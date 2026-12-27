@@ -285,6 +285,8 @@ test("a word too long for a row is cut after its indent, not sent to the next ro
 	assert.deepEqual(wrapText("one two three four", 10, 2), [0, 8]);
 	// The indent isn't left on a row of its own.
 	assert.deepEqual(wrapText(`\t\t${"x".repeat(20)} yy`, 12, 2), [0, 10, 22]);
+	// Without words kept whole, a row is cut at the edge.
+	assert.deepEqual(wrapText("one two three four", 10, 2, 0, false), [0, 10]);
 });
 
 test("a wrapped line's rows start past its indent, in code a step further, and under a list item's text in writing", () => {
