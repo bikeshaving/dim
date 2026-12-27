@@ -1794,6 +1794,40 @@ function keeping(
 	return new Editor(host);
 }
 
+test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim --resume opens it all again", () => {
+	const kept = new Map<string, string>();
+	const files = new Map([["a.txt", "one\n"], ["b.txt", "two\n"]]);
+	const first = keeping(kept, files, 1);
+	const host = first.host as FakeHost;
+	let farewell: string | undefined;
+	host.quit = (said) => {
+		farewell = said;
+		host.quitCount++;
+	};
+	first.open("a.txt");
+	first.open("b.txt");
+	first.feedKeys("Axx<C-c>");
+	// The first cancels insert; the next says what another does.
+	first.feedKeys("<C-c>");
+	assert.equal(host.quitCount, 0);
+	assert.match(first.ui.message?.text ?? "", /Ctrl-C again quits/);
+	// Another key in between starts it over.
+	first.feedKeys("l<C-c>");
+	assert.equal(host.quitCount, 0);
+	first.feedKeys("<C-c>");
+	assert.equal(host.quitCount, 1);
+	assert.match(farewell ?? "", /dim --resume/);
+	assert.equal(unsaved(kept), 1);
+	const second = keeping(kept, files, 2);
+	second.resume();
+	assert.equal(second.buffer.filename, "b.txt");
+	assert.deepEqual(second.buffer.lines, ["twoxx"]);
+	assert.deepEqual(second.openFiles().sort(), ["a.txt", "b.txt"]);
+	const third = keeping(new Map(), files, 3);
+	third.resume();
+	assert.match(third.ui.message?.text ?? "", /Nothing to resume/);
+});
+
 test("changes a Dim hadn't saved when it stopped come back with the file, and undo goes back to it as saved", () => {
 	const kept = new Map<string, string>();
 	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);

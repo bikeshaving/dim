@@ -132,7 +132,8 @@ export interface Host {
 	read(path: string): string | undefined;
 	write(path: string, text: string): void;
 	exists(path: string): boolean;
-	quit(): void;
+	// Stops Dim, with something to say once the terminal is the shell's.
+	quit(farewell?: string): void;
 	copy?(text: string): void;
 	// What the system clipboard holds, when that can be read.
 	clipboard?(): string | undefined;
@@ -581,6 +582,14 @@ function oldHistory(
 // How long after the last key unsaved changes are kept.
 const KEEP_AFTER = 1000;
 
+// How long a second Ctrl-C has to come to stop Dim, in milliseconds.
+const QUIT_AGAIN = 2000;
+
+// Where what was open is kept for dim --resume in a directory.
+function resumeName(dir: string): string {
+	return `resume/${encodeURIComponent(dir)}`;
+}
+
 function unsavedName(path: string): string {
 	return `unsaved/${encodeURIComponent(path)}`;
 }
@@ -1028,6 +1037,9 @@ export class Editor {
 	// The unsaved text kept for each file, by its name in the state.
 	keptUnsaved: Map<string, string>;
 	keepTimer: ReturnType<typeof setTimeout> | undefined;
+	// When Ctrl-C was pressed with nothing to cancel: a second soon after
+	// it stops Dim.
+	quitArmed: number;
 	insert: InsertState;
 	command: CommandLineState;
 	ex: ExState;
@@ -1123,6 +1135,7 @@ export class Editor {
 		this.clipboard = {text: "unnamedplus", copied: undefined};
 		this.keptUnsaved = new Map();
 		this.keepTimer = undefined;
+		this.quitArmed = 0;
 		this.search = {
 			highlight: true,
 			lastFind: undefined,
@@ -1370,6 +1383,51 @@ export class Editor {
 			);
 		} catch (_err) {
 			// Nowhere to keep it; the session just isn't remembered.
+		}
+	}
+
+	// Ctrl-C twice: Dim stops, keeping what's unsaved, and dim --resume in
+	// the same directory opens again what was open.
+	leave(): void {
+		this.keepUnsaved();
+		const current = this.buffer.filename;
+		const files = [
+			...(typeof current === "string" ? [current] : []),
+			...this.openFiles().filter((name) => name !== current),
+		].map((name) => resolve(this.cwd(), name));
+		try {
+			this.host.state?.save(resumeName(this.cwd()), JSON.stringify({files}));
+		} catch (_err) {
+			// Nowhere to keep it; there's nothing to resume.
+		}
+		this.saveSession();
+		this.host.quit(
+			files.length
+				? "dim --resume opens these files again, with what's unsaved in them"
+				: undefined,
+		);
+	}
+
+	// dim --resume: what was open when Dim was last left with Ctrl-C in
+	// this directory is opened again, the file that was shown first.
+	resume(): void {
+		let kept: {files?: string[]} | null = null;
+		try {
+			kept = JSON.parse(
+				this.host.state?.load(resumeName(this.cwd())) ?? "null",
+			) as {files?: string[]} | null;
+		} catch (_err) {
+			// Kept wrong; there's nothing to resume.
+		}
+		const files = (kept ? kept.files ?? [] : [])
+			.map((path) => this.shownName(path))
+			.filter((name) => this.host.exists(name));
+		if (!files.length) {
+			this.error(`Nothing to resume in ${this.cwd()}`);
+			return;
+		}
+		for (const name of files.slice().reverse()) {
+			this.open(name);
 		}
 	}
 
@@ -2282,6 +2340,9 @@ export class Editor {
 
 	dispatch(key: string): void {
 		this.window.scrolled = false;
+		if (key !== "<C-c>") {
+			this.quitArmed = 0;
+		}
 		if (
 			this.ui.nested &&
 			this.buffer.untouched &&
@@ -3081,8 +3142,13 @@ export class Editor {
 	normalKey(key: string): void {
 		if (key === "<Esc>" || key === "<C-c>") {
 			if (this.keys.pending.length === 0 && key === "<C-c>") {
+				if (Date.now() - this.quitArmed < QUIT_AGAIN) {
+					this.leave();
+					return;
+				}
+				this.quitArmed = Date.now();
 				this.info(
-					"Type  :qa!  and press <Enter> to abandon all changes and exit Dim",
+					"Ctrl-C again quits, keeping what's unsaved: dim --resume opens it all again",
 				);
 			}
 			this.keys.pending = [];

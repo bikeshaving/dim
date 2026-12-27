@@ -790,6 +790,12 @@ them up, and so does quitting with `:q!`. If the file has changed on the
 same lines since, Dim leaves it as it is and says so, and `:recover` puts
 the changes back in its place.
 
+`<C-c>` twice in Normal mode, with nothing to cancel, quits and keeps what
+you haven't saved. The first says what the second does, and any other key
+in between, or two seconds going by, starts over. `dim --resume` in the
+same folder then opens the files that were open, the one you were in
+first, with their unsaved changes.
+
 When a file changes on disk while it's open, Dim takes in the new text,
 and `u` passes over it: undo and redo take back and make again only what
 you did in Dim, around what came in. It comes in a stretch at a time, so your

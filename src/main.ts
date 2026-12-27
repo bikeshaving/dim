@@ -87,7 +87,7 @@ for (let i = 0; i < given.length; i++) {
 }
 if (args[0] === "-h" || args[0] === "--help") {
 	process.stdout.write(
-		"usage: dim [+line | +/pattern | -c command] [file ...]\n",
+		"usage: dim [+line | +/pattern | -c command] [file ...]\n       dim --resume\n",
 	);
 	process.exit(0);
 }
@@ -119,6 +119,8 @@ const IMAGE_TYPES: Record<string, string> = {
 
 const term = new TermDOM({csp: "img-src data:", ptyEmbeds: "auto"});
 let quitting = false;
+// What's said as Dim stops, once the terminal is the shell's again.
+let farewell: string | undefined;
 let render = (): void => {};
 const lsp = new Lsp();
 const agents: Agent[] = [];
@@ -224,8 +226,9 @@ const host: Host = {
 	},
 	isDirectory,
 	cwd: () => process.cwd(),
-	quit() {
+	quit(said) {
 		quitting = true;
+		farewell = said;
 		lsp.stop();
 		term.window.close();
 	},
@@ -456,7 +459,9 @@ const configError =
 // What was asked for is opened, unless this is a Dim in a Dim's terminal,
 // when it waits until that's said to be what's wanted.
 function begin(): void {
-	if (args[0] && isDirectory(args[0])) {
+	if (args[0] === "--resume") {
+		editor.resume();
+	} else if (args[0] && isDirectory(args[0])) {
 		Sidebar.openTree(editor, args[0], true);
 	} else {
 		// The first file named is the one shown; the rest wait as buffers.
@@ -569,6 +574,9 @@ function isDirectory(path: string): boolean {
 }
 
 process.on("exit", () => {
+	if (farewell) {
+		process.stdout.write(`${farewell}\n`);
+	}
 	lsp.stop();
 	for (const agent of agents) {
 		agent.stop();
