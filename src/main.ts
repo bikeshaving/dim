@@ -23,6 +23,7 @@ import {
 	relative,
 	resolve,
 } from "node:path";
+import {format} from "node:util";
 
 import {TermDOM} from "@b9g/termdom";
 
@@ -737,3 +738,35 @@ watch.unref();
 await term.attach();
 await term.document.documentElement.requestFullscreen();
 render = mountView(term, editor);
+
+// The screen is the terminal stderr writes to. As in Vim, nothing's
+// written over what's drawn: what's written there while it's up, as the
+// runtime's warnings, is an error on the message line and in :messages.
+// Leaving, stderr is the terminal's again, and a crash is written as it
+// would be.
+const writeError = process.stderr.write.bind(process.stderr);
+process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+	told(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
+	const done = rest.find((each) => typeof each === "function");
+	(done as (() => void) | undefined)?.();
+	return true;
+}) as typeof process.stderr.write;
+console.error = console.warn = (...args: unknown[]): void => {
+	told(format(...args));
+};
+process.on("exit", () => {
+	process.stderr.write = writeError;
+});
+
+function told(text: string): void {
+	const lines = text.split("\n").filter((line) => line.trim());
+	if (!lines.length) {
+		return;
+	}
+	// Its first line says what it is; the rest is kept in :messages.
+	editor.error(lines[0]);
+	for (const line of lines.slice(1)) {
+		editor.logMessage(line);
+	}
+	render();
+}

@@ -158,7 +158,8 @@ function wake(editor: Editor, at: number, rows: number): void {
 	}
 	times.add(rows * STAGGER + HOLD + FADE);
 	for (const time of times) {
-		setTimeout(redraw, at + time - Date.now()).unref?.();
+		// A time already past is drawn now: a timer can't be set before now.
+		setTimeout(redraw, Math.max(0, at + time - Date.now())).unref?.();
 	}
 }
 
