@@ -109,6 +109,9 @@ interface State {
 	// so in a review and not otherwise.
 	shown?: boolean;
 	folded?: boolean;
+	// Whether the folds :diff gives next start shut, those opened before
+	// among them, as it was just turned on.
+	fresh?: boolean;
 	// Where the cursor was when a commit or a review was asked for: where
 	// q goes back to.
 	from?: {path: string; line: number; col: number};
@@ -944,7 +947,12 @@ export function git(source: Source): Plugin {
 			if (!folded(buffer) || !found.hunks.length) {
 				return undefined;
 			}
-			return (found.folds ??= unchanged(found.hunks, buffer.lines.length));
+			found.folds ??= unchanged(found.hunks, buffer.lines.length);
+			if (state.fresh) {
+				state.fresh = false;
+				return found.folds.map((fold) => ({...fold, open: false}));
+			}
+			return found.folds;
 		};
 
 		const hunkStart = (hunk: Hunk): number =>
@@ -1384,11 +1392,10 @@ export function git(source: Source): Plugin {
 						return;
 					}
 					// As in Vim, what hasn't changed is folded away: every stretch
-					// is shut, those opened before among them, and zR, zn or zi
-					// show it all.
-					state.shown = state.folded = true;
+					// is shut, those opened before among them, but for the lines
+					// around the cursor; zR, zn or zi show it all.
+					state.shown = state.folded = state.fresh = true;
 					dim.redraw();
-					dim.feed("zU");
 					const {since} = state;
 					const what = since === "git"
 						? state.review?.name ?? "staged"

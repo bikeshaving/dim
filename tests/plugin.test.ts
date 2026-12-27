@@ -1003,6 +1003,34 @@ test("asked for something, the log is what git lists for it, drawn as a graph wi
 	assert.deepEqual(editor.buffer.folds.list, []);
 });
 
+test(":diff leaves the cursor where it was, the lines around it open, and zU shuts them", () => {
+	const lines = Array.from({length: 200}, (_, i) => `line ${i}`);
+	const before = lines.map((line, i) => (i === 3 ? "as it was" : line));
+	const source = {
+		base: () => `${before.join("\n")}\n`,
+		branch: () => "feature",
+		status: () => new Map<string, string>(),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const editor = editorWith(
+		{git: gitPlugin(source)},
+		{"a.txt": `${lines.join("\n")}\n`},
+	);
+	editor.feedKeys("120Gzz");
+	const row = Screen.cursorRow(editor);
+	editor.feedKeys(":diff<CR>");
+	assert.equal(editor.window.cursor.line, 119);
+	assert.equal(editor.buffer.folds.closedAt(119), undefined);
+	assert.equal(Screen.cursorRow(editor), row);
+	// Ten lines on each side show, and the rest stays shut.
+	assert.ok(editor.buffer.folds.closedAt(108));
+	assert.ok(editor.buffer.folds.closedAt(130));
+	editor.feedKeys("zU");
+	assert.ok(editor.buffer.folds.closedAt(119));
+});
+
 test(":diff folds away what hasn't changed, and what's opened stays open as the text changes", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));

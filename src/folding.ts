@@ -227,10 +227,55 @@ function codeFolds(editor: Editor): Fold[] {
 		);
 }
 
+// How many lines of a fold are shown when no count says how many.
+const SHOWN = 20;
+
+// Opens the lines around one a plugin's fold shuts, as zJ and zK would
+// show them, and leaves the rest of the fold shut.
+function showAround(editor: Editor, line: number): void {
+	const {buffer} = editor;
+	const fold = buffer.folds.closedAt(line);
+	// The line a fold starts on is where the cursor would stay anyway.
+	if (
+		!fold?.given ||
+		fold.label !== undefined ||
+		fold.whole ||
+		line <= fold.from + kept(fold)
+	) {
+		return;
+	}
+	const half = SHOWN / 2;
+	const from = line - half - 1 - fold.from < 3 ? fold.from : line - half;
+	const to = fold.to - (line + half) < 3 ? fold.to : line + half;
+	const part = (start: number, end: number, closed: boolean): Fold => ({
+		...fold,
+		from: start,
+		to: end,
+		closed,
+	});
+	const {list} = buffer.folds;
+	list.splice(
+		list.indexOf(fold),
+		1,
+		...(from > fold.from ? [part(fold.from, from - 1, true)] : []),
+		part(from, to, false),
+		...(to < fold.to ? [part(to + 1, fold.to, true)] : []),
+	);
+	buffer.foldSplits = [
+		...(buffer.foldSplits ?? []),
+		...(from > fold.from ? [from] : []),
+		...(to < fold.to ? [to + 1] : []),
+	];
+	buffer.folds.rebuild();
+}
+
 export function computeFolds(editor: Editor): void {
 	const given = givenFolds(editor);
 	const had = editor.buffer.foldsGiven;
 	editor.buffer.foldsGiven = given;
+	// Where the cursor is on the screen, for it to stay there when a
+	// plugin first folds the text.
+	const row = given && !had ? Screen.cursorRow(editor) : undefined;
 	if (given) {
 		// A plugin's folds start shut unless they say otherwise. After
 		// that what was opened stays open: however the text or what it's
@@ -284,6 +329,19 @@ export function computeFolds(editor: Editor): void {
 			})),
 		]);
 		joinShut(editor.buffer);
+		if (row !== undefined) {
+			// What they'd shut where the cursor is stays open around it.
+			const {window} = editor;
+			showAround(editor, window.cursor.line);
+			window.top = Screen.topAbove(
+				editor,
+				window.cursor.line,
+				Screen.partAt(editor, window.cursor.line, window.cursor.col),
+				Math.max(0, row),
+				true,
+			);
+			window.skip = 0;
+		}
 		return;
 	}
 	if (had) {
@@ -346,9 +404,6 @@ export function joinShut(buffer: Buffer): void {
 	}
 	buffer.folds.rebuild();
 }
-
-// How many lines of a fold are shown when no count says how many.
-const SHOWN = 20;
 
 // Shows a part of a plugin's shut fold and leaves the rest shut: as many
 // lines as the count, or twenty, under its top or over its bottom.
