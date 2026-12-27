@@ -6,7 +6,7 @@
       "name": "dim",
       "dependencies": {
         "@b9g/revise": "0.2.0-beta.4",
-        "@b9g/termdom": "^0.2.8",
+        "@b9g/termdom": "^0.2.10",
         "web-tree-sitter": "0.27.2",
       },
       "devDependencies": {
@@ -37,7 +37,7 @@
 
     "@b9g/revise": ["@b9g/revise@0.2.0-beta.4", "", {}, "sha512-70AJU9ZzHduX8fbJOF1pv2LS3MBpdiZrX6cqNE8EGRhXPRUAFgmcr56yYdP1DPY+9I/FhY+8PPYMBwB8ZJX0hg=="],
 
-    "@b9g/termdom": ["@b9g/termdom@0.2.8", "", { "dependencies": { "css-tree": "3.2.1", "parse5": "8.1.0" }, "peerDependencies": { "node-pty": "^1.1.0" }, "optionalPeers": ["node-pty"] }, "sha512-7Qz9KOf9OW4bImtbNA+4Q+ESYRi8eG75OBBux2XDbjvYYYdTaT6+8K+VlkxMj3kQbkR6evcu5EYXPVDPaRYTDA=="],
+    "@b9g/termdom": ["@b9g/termdom@0.2.10", "", { "dependencies": { "css-tree": "3.2.1", "parse5": "8.1.0" }, "peerDependencies": { "node-pty": "^1.1.0 || >=1.2.0-beta.0 <2" }, "optionalPeers": ["node-pty"] }, "sha512-FPFXrf55lLuNF+VwVhTuzfjgCY9qA1fG0k2gybocWKz81z3ee8cst+cCORllspV9jUpiZw2DxIseOCIop37qaA=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.17", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.17", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA=="],
 
