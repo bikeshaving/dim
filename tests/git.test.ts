@@ -392,6 +392,47 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 	assert.deepEqual(editor.window.cursor, {line: 1, col: 6});
 });
 
+test(":grep text lists what it finds once, and the box narrows those lines as any list's", async () => {
+	const queries: string[] = [];
+	const host: Host = {
+		read: () => "a\n",
+		write: () => {},
+		exists: () => true,
+		quit: () => {},
+		search(query, done) {
+			queries.push(query);
+			setImmediate(() =>
+				done([
+					{path: "b.ts", line: 1, col: 6, text: "  const thing = 1"},
+					{path: "c.ts", line: 4, col: 0, text: "thing()"},
+				]));
+			return () => {};
+		},
+	};
+	const editor = new Editor(host);
+	Screen.setSize(editor, 80, 23);
+	editor.feedKeys(":grep thing<CR>");
+	await new Promise((done) => setTimeout(done, 50));
+	const tree = editor.sidebar.tree!;
+	assert.equal(tree.query, "");
+	assert.equal(tree.finder?.matches.length, 2);
+	// What was looked for is marked in each line.
+	assert.deepEqual(tree.finder?.matches.map((match) => match.positions), [
+		[9, 10, 11, 12, 13],
+		[3, 4, 5, 6, 7],
+	]);
+	// The box narrows the lines found, and nothing's looked for again.
+	editor.feedKeys("/const");
+	assert.deepEqual(tree.finder?.matches.map((match) => match.item.label), [
+		"2  const thing = 1",
+	]);
+	assert.deepEqual(queries, ["thing"]);
+	// Enter with nothing to choose leaves the box for the list.
+	editor.feedKeys("<C-u>zzz<CR>");
+	assert.equal(tree.typing, false);
+	assert.equal(editor.treeFocused, true);
+});
+
 test("two versions of a line are compared by words, unless they share too little", () => {
 	assert.deepEqual(
 		diffWords("const text = reg.text;", "const end = reg.text;"),

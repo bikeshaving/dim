@@ -240,8 +240,11 @@ in view.
 
 The box at the top of the tree only narrows what's shown. `/` moves into
 it, and what you type there filters the list as you type, by the text of a
-line or the name of its file; for files and `:grep` it is what's searched
-for. Backspace stops at the start of the box,
+line or the name of its file. `:grep text` lists the lines that hold the
+text, and the box narrows those; `:grep` with nothing after it, and the
+file finder, search for what's typed in the box as you type it. Enter
+opens the best match, or with nothing to open leaves the box. Backspace
+stops at the start of the box,
 and Esc or `<Tab>` leaves it for the list, as `<Tab>` in the list goes to it. Commands are typed in one place,
 the command line: `:grep text`, `:refs` for the word under the cursor or
 `:refs name` for a word in this file, `:symbols`, `:errors`, `:buffers`, and

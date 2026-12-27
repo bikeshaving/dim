@@ -252,6 +252,28 @@ export interface Options {
 
 const SEARCH_DELAY = 40;
 
+// A line a search found, as a list has it: its number, its text, and the
+// text looked for marked in it, as a search with a case in it does.
+function searchItem(hit: SearchHit, query?: string): PickerItem {
+	const prefix = `${hit.line + 1}  `;
+	const text = hit.text.trim();
+	const at = query === undefined
+		? -1
+		: /[A-Z]/.test(query)
+		? text.indexOf(query)
+		: text.toLowerCase().indexOf(query.toLowerCase());
+	return {
+		label: prefix + text,
+		matchFrom: prefix.length,
+		path: hit.path,
+		line: hit.line,
+		col: hit.col,
+		marked: at < 0
+			? undefined
+			: [...query!].map((_, index) => prefix.length + at + index),
+	};
+}
+
 // The commands whose next key is a character to find or put, as it is.
 const LITERAL_NEXT = new Set(["f", "F", "t", "T", "r"]);
 
@@ -1944,9 +1966,33 @@ export class Editor {
 		return fitted;
 	}
 
+	// A search for text: its lines listed, for the box to narrow as any
+	// list's. With nothing to look for, what's typed in the box is what's
+	// looked for, as it's typed.
 	openSearch(query: string): void {
 		if (!this.host.search) {
 			this.error("File search isn't available");
+			return;
+		}
+		if (query.trim()) {
+			const tree = Sidebar.showInTree(
+				this,
+				`:grep ${query}`,
+				[],
+				{keep: true, fixed: true},
+			);
+			const picker = tree?.finder;
+			clearTimeout(this.search.timer);
+			this.search.stop?.();
+			this.search.stop =
+				tree && this.host.search(query, (hits) => {
+					if (this.sidebar.tree === tree && tree.finder === picker) {
+						tree.setItems(
+							Sidebar.treeItems(this, hits.map((hit) => searchItem(hit, query))),
+						);
+						this.host.redraw?.();
+					}
+				});
 			return;
 		}
 		Sidebar.showInTree(
@@ -1982,19 +2028,7 @@ export class Editor {
 					return;
 				}
 				tree.setItems(
-					Sidebar.treeItems(
-						this,
-						hits.map((hit) => {
-							const prefix = `${hit.line + 1}  `;
-							return {
-								label: prefix + hit.text.trim(),
-								matchFrom: prefix.length,
-								path: hit.path,
-								line: hit.line,
-								col: hit.col,
-							};
-						}),
-					),
+					Sidebar.treeItems(this, hits.map((hit) => searchItem(hit))),
 				);
 				this.host.redraw?.();
 			});

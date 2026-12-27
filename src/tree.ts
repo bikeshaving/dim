@@ -650,7 +650,11 @@ export class FileTree {
 				this.stopFind();
 				return {type: "stop-find"};
 			case "<CR>":
+				// With nothing to choose, it leaves the box as Esc does.
 				action = this.activate(false);
+				if (!action) {
+					this.typing = false;
+				}
 				break;
 			case "<C-v>":
 				action = this.activate(false, "row");

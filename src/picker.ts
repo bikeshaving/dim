@@ -12,6 +12,9 @@ export interface PickerItem {
 	faint?: boolean;
 	// A folder to show it under when the tree doesn't hold it.
 	root?: string;
+	// What to show as matched while nothing narrows the list, as the
+	// text a search found.
+	marked?: number[];
 }
 
 export interface PickerMatch {
@@ -450,9 +453,9 @@ export class Picker {
 				matches.push({
 					item,
 					score,
-					positions: from
-						? match.positions.map((at) => at + from)
-						: match.positions,
+					positions: !query && item.marked
+						? item.marked
+						: from ? match.positions.map((at) => at + from) : match.positions,
 				});
 			} else if (this.live) {
 				matches.push({item, score: -Infinity, positions: []});
