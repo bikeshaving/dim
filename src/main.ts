@@ -95,22 +95,16 @@ if (args[0] === "-v" || args[0] === "--version") {
 	process.stdout.write(`dim ${version}\n`);
 	process.exit(0);
 }
-// A Dim in a Dim's terminal is one too many, as tmux has it: the outer
-// one is marked in what it runs, and an inner one won't start while it's
-// up.
+// A Dim in a Dim's terminal is hard to keep straight: the outer one is
+// marked in what it runs, and an inner one starts on a page that says so.
+let nested = false;
 const outer = Number(process.env.DIM);
 if (outer && outer !== process.pid) {
-	let running = true;
+	nested = true;
 	try {
 		process.kill(outer, 0);
 	} catch (err) {
-		running = (err as NodeJS.ErrnoException).code === "EPERM";
-	}
-	if (running) {
-		process.stderr.write(
-			"dim: already in a Dim's terminal; :e opens the file there, or unset DIM to start one anyway\n",
-		);
-		process.exit(1);
+		nested = (err as NodeJS.ErrnoException).code === "EPERM";
 	}
 }
 process.env.DIM = String(process.pid);
@@ -459,23 +453,35 @@ const configError =
 	(existsSync(config) ? Commands.source(editor, config) : undefined) ??
 	pluginErrors[0];
 
-if (args[0] && isDirectory(args[0])) {
-	Sidebar.openTree(editor, args[0], true);
-} else {
-	// The first file named is the one shown; the rest wait as buffers.
-	for (const path of args.slice().reverse()) {
-		// file:12 opens the file at that line, as compilers and grep print it.
-		const at = existsSync(path) ? null : /^(.+?):(\d+)(?::\d+)?:?$/.exec(path);
-		if (at && existsSync(at[1])) {
-			editor.open(at[1]);
-			Commands.ex(editor, at[2]);
-		} else {
-			editor.open(path);
+// What was asked for is opened, unless this is a Dim in a Dim's terminal,
+// when it waits until that's said to be what's wanted.
+function begin(): void {
+	if (args[0] && isDirectory(args[0])) {
+		Sidebar.openTree(editor, args[0], true);
+	} else {
+		// The first file named is the one shown; the rest wait as buffers.
+		for (const path of args.slice().reverse()) {
+			// file:12 opens the file at that line, as compilers and grep print it.
+			const at = existsSync(path)
+				? null
+				: /^(.+?):(\d+)(?::\d+)?:?$/.exec(path);
+			if (at && existsSync(at[1])) {
+				editor.open(at[1]);
+				Commands.ex(editor, at[2]);
+			} else {
+				editor.open(path);
+			}
 		}
 	}
+	for (const command of commands) {
+		Commands.ex(editor, command);
+	}
 }
-for (const command of commands) {
-	Commands.ex(editor, command);
+
+if (nested) {
+	editor.ui.nested = begin;
+} else {
+	begin();
 }
 
 function agentCommand(): string[] {

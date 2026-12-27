@@ -992,6 +992,8 @@ export interface Shown {
 	// rises from that line and not from the cursor.
 	listed?: string;
 	viewing: string | undefined;
+	// Starts this Dim, which is in another Dim's terminal, after all.
+	nested?: () => void;
 }
 
 export interface ClipboardState {
@@ -2280,6 +2282,25 @@ export class Editor {
 
 	dispatch(key: string): void {
 		this.window.scrolled = false;
+		if (
+			this.ui.nested &&
+			this.buffer.untouched &&
+			this.mode === "normal" &&
+			!this.ui.picker
+		) {
+			if (key === "<CR>") {
+				const begin = this.ui.nested;
+				this.ui.nested = undefined;
+				begin();
+				return;
+			}
+			if (key !== ":") {
+				this.info(
+					"Enter starts this Dim anyway, :q goes back to the one it's in",
+				);
+				return;
+			}
+		}
 		if (this.ui.viewing !== undefined) {
 			this.ui.viewing = undefined;
 			return;

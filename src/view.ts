@@ -339,6 +339,16 @@ const INTRO_KEYS = [
 	"type  :e file<Enter>    to open a file",
 	"type  :tree<Enter>      to browse files",
 ];
+// The page a Dim in a Dim's terminal starts on.
+const NESTED = [
+	"Hello. You are about to nest dim 🪆",
+	"",
+	"This will break your brain.",
+];
+const NESTED_KEYS = [
+	"type  :q<Enter>   to go back to the Dim you're in",
+	"type  <Enter>     to start this one anyway",
+];
 
 type Mark = [name: string, start: number, end: number];
 
@@ -483,15 +493,20 @@ export function mountView(
 	shownImage.className = "shown-image";
 	const coverName = element("span", "name");
 	const coverStatus = element("div", "status", coverName);
+	const introTitle = element(
+		"div",
+		"title",
+		document.createTextNode(INTRO.join("\n")),
+	);
+	const introKeys = element(
+		"div",
+		"",
+		document.createTextNode(INTRO_KEYS.join("\n")),
+	);
 	const introArea = element(
 		"div",
 		"intro-area",
-		element(
-			"div",
-			"intro",
-			element("div", "title", document.createTextNode(INTRO.join("\n"))),
-			element("div", "", document.createTextNode(INTRO_KEYS.join("\n"))),
-		),
+		element("div", "intro", introTitle, introKeys),
 	);
 	setStyle(introArea, "display", "none");
 	const windowArea = element(
@@ -1665,6 +1680,9 @@ export function mountView(
 	}
 
 	function renderIntro(): void {
+		const nested = editor.ui.nested !== undefined;
+		setText(introTitle, (nested ? NESTED : INTRO).join("\n"));
+		setText(introKeys, (nested ? NESTED_KEYS : INTRO_KEYS).join("\n"));
 		for (const row of pane.rowElements) {
 			pane.rowState.delete(row);
 			setMarks(row, undefined, []);

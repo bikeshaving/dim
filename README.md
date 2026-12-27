@@ -691,10 +691,10 @@ height, and `<C-w>=` puts it back to 40% of the screen. `<C-t>` in the file
 hides and shows the panel without stopping the program. When the program
 ends, its last screen stays until you press a key.
 
-Dim won't start inside its own terminal, as tmux won't: everything it runs
-has `DIM` set to its process id, and a `dim` typed there says so and stops,
-so you don't end up in a Dim within a Dim. Open the file with `:e`, or run
-`DIM= dim` to start one anyway.
+A `dim` typed in Dim's terminal starts on a page that says you're about to
+put a Dim inside a Dim, in place of the files you named: `:q` goes back to
+the one you're in, and `<Enter>` opens them anyway. Everything Dim runs has
+`DIM` set to its process id, which is how it knows.
 
 ## Shell commands
 
