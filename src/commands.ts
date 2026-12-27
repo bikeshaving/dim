@@ -434,6 +434,10 @@ export function write(editor: Editor, arg: string, bang: boolean): boolean {
 		return false;
 	}
 	const isNew = !editor.host.exists(path);
+	if (editor.buffer.readonly && path === editor.buffer.filename && !bang) {
+		editor.error("E45: 'readonly' option is set (add ! to override)");
+		return false;
+	}
 	if (arg && arg !== editor.buffer.filename && !bang && !isNew) {
 		editor.error("E13: File exists (add ! to override)");
 		return false;
@@ -500,6 +504,14 @@ export function edit(editor: Editor, arg: string, bang: boolean): void {
 		Windows.focusPane(editor, "editor");
 	}
 }
+
+// The options each buffer has of its own, by every name they go by.
+const BUFFER_OPTIONS: Record<string, "modifiable" | "readonly"> = {
+	modifiable: "modifiable",
+	ma: "modifiable",
+	readonly: "readonly",
+	ro: "readonly",
+};
 
 export function changeDirectory(editor: Editor, arg: string): void {
 	const {host} = editor;
@@ -932,6 +944,24 @@ export function set(editor: Editor, arg: string): void {
 	const shown: string[] = [];
 	for (const item of arg.split(/\s+/)) {
 		const match = /^(no|inv)?([a-z]+)(!|\?|&|[=:](.*))?$/.exec(item);
+		const own = match && BUFFER_OPTIONS[match[2]];
+		if (match && own) {
+			// The buffer's own, as in Vim: each file has its say.
+			const [, prefix, , suffix, value] = match;
+			if (value !== undefined) {
+				editor.error(`E474: Invalid argument: ${item}`);
+				return;
+			}
+			const current = editor.buffer[own];
+			if (suffix === "?") {
+				shown.push(current ? own : `no${own}`);
+			} else {
+				editor.buffer[own] = prefix === "inv" || suffix === "!"
+					? !current
+					: prefix !== "no";
+			}
+			continue;
+		}
 		const key = match && OPTION_NAMES[match[2]];
 		if (match && !key && INERT_OPTIONS.has(match[2])) {
 			continue;

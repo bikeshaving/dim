@@ -1824,7 +1824,11 @@ export function mountView(
 				? "status current"
 				: "status",
 		);
-		const name = `${editor.buffer.displayName}${editor.buffer.modified ? " [+]" : ""}`;
+		const {buffer} = editor;
+		// As Vim marks them: changed, can't be changed, read-only.
+		const name = `${buffer.displayName}${buffer.modified ? " [+]" : ""}${
+			buffer.modifiable ? "" : " [-]"
+		}${buffer.readonly ? " [RO]" : ""}`;
 		const width = pane.rect.width;
 		// On the tab line, the other tabs take room too.
 		const taken = merged

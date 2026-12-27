@@ -1221,6 +1221,35 @@ test("mappings turn keys into other keys, per mode", () => {
 	assert.deepEqual(edit("abc", ":nnoremap Q x<CR>dQ").buffer.lines, ["abc"]);
 });
 
+test(":set nomodifiable keeps a buffer from being changed, and :set readonly keeps :w from writing it without !", () => {
+	const host = fakeHost({"a.txt": "one\n", "b.txt": "two\n"});
+	host.writable = (path) => path !== "b.txt";
+	const editor = new Editor(host);
+	editor.open("a.txt");
+	editor.feedKeys(":set noma<CR>");
+	editor.feedKeys("ddix<Esc>");
+	assert.deepEqual(editor.buffer.lines, ["one"]);
+	assert.equal(editor.mode, "normal");
+	assert.match(
+		editor.ui.message?.text ?? "",
+		/E21: Cannot make changes, 'modifiable' is off/,
+	);
+	editor.feedKeys(":set ma?<CR>");
+	assert.equal(editor.ui.message?.text, "nomodifiable");
+	editor.feedKeys(":set ma<CR>:set ro<CR>dd:w<CR>");
+	assert.match(editor.ui.message?.text ?? "", /E45: 'readonly' option is set/);
+	assert.equal(host.files.get("a.txt"), "one\n");
+	editor.feedKeys(":w!<CR>");
+	assert.equal(host.files.get("a.txt"), "");
+	// Each buffer has its own; a file that can't be written opens read-only.
+	editor.open("b.txt");
+	assert.equal(editor.buffer.readonly, true);
+	assert.equal(editor.buffer.modifiable, true);
+	assert.match(editor.ui.message?.text ?? "", /\[readonly\]/);
+	editor.feedKeys(":set ro?<CR>");
+	assert.equal(editor.ui.message?.text, "readonly");
+});
+
 test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	const host = fakeHost({"a.txt": "one\ntwo\n"});
 	const editor = new Editor(host);

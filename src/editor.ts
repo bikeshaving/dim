@@ -133,6 +133,8 @@ export interface Host {
 	read(path: string): string | undefined;
 	write(path: string, text: string): void;
 	exists(path: string): boolean;
+	// Whether a file that's there can be written, when it can be told.
+	writable?(path: string): boolean;
 	// Stops Dim, with something to say once the terminal is the shell's.
 	quit(farewell?: string): void;
 	copy?(text: string): void;
@@ -1343,7 +1345,8 @@ export class Editor {
 
 	// A page is its plugin's to write, unless the plugin leaves it open.
 	get fixed(): boolean {
-		return this.buffer.page !== undefined && !this.buffer.editable;
+		return (this.buffer.page !== undefined && !this.buffer.editable) ||
+			!this.buffer.modifiable;
 	}
 
 	get windowCount(): number {
@@ -1975,8 +1978,12 @@ export class Editor {
 			this.info(`"${path}" [New]`);
 		} else {
 			this.load(content);
+			// As in Vim, a file that can't be written opens read-only.
+			this.buffer.readonly = this.host.writable
+				? !this.host.writable(path)
+				: false;
 			this.info(
-				`"${path}" ${this.buffer.lines.length}L, ${byteLength(content)}B`,
+				`"${path}" ${this.buffer.readonly ? "[readonly] " : ""}${this.buffer.lines.length}L, ${byteLength(content)}B`,
 			);
 		}
 		if (content !== undefined) {
@@ -2281,7 +2288,11 @@ export class Editor {
 				this.mode = "normal";
 				Screen.clampCursor(this);
 			}
-			this.error(`E21: [${this.buffer.page}] can't be changed`);
+			this.error(
+				this.buffer.modifiable
+					? `E21: [${this.buffer.page}] can't be changed`
+					: "E21: Cannot make changes, 'modifiable' is off",
+			);
 		}
 	}
 

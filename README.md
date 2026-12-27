@@ -779,6 +779,12 @@ Dim's own, all off to start with:
 - `undofile` keeps each file's history when you write it, so undo,
   `:earlier`, and `:diff 2h` reach back before this run.
 
+Each buffer has two of its own, as in vim. `:set nomodifiable` (`noma`)
+keeps it from being changed at all, marked `[-]`, and `:set readonly`
+(`ro`) lets you edit but keeps `:w` from writing over the file without `!`,
+marked `[RO]`. A file you can't write opens read-only, and `dim -R` opens
+files read-only and `dim -M` so they can't be changed.
+
 Dim remembers command and search history, recent files (`:oldfiles`),
 capital marks, and where the cursor was in each file, in
 `~/.local/state/dim` (or `$XDG_STATE_HOME/dim`).

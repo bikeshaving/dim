@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {
+	accessSync,
+	constants,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -76,8 +78,15 @@ const given = process.argv.slice(2);
 // +12, +/pattern and -c command run once the first file is open.
 const commands: string[] = [];
 const args: string[] = [];
+// -R opens the files read-only, and -M so they can't be changed, as Vim's do.
+let readonly = false;
+let unmodifiable = false;
 for (let i = 0; i < given.length; i++) {
-	if (given[i] === "-c" && given[i + 1] !== undefined) {
+	if (given[i] === "-R") {
+		readonly = true;
+	} else if (given[i] === "-M") {
+		unmodifiable = true;
+	} else if (given[i] === "-c" && given[i + 1] !== undefined) {
 		commands.push(given[++i]);
 	} else if (given[i].startsWith("+")) {
 		commands.push(given[i].slice(1) || "$");
@@ -87,7 +96,7 @@ for (let i = 0; i < given.length; i++) {
 }
 if (args[0] === "-h" || args[0] === "--help") {
 	process.stdout.write(
-		"usage: dim [+line | +/pattern | -c command] [file ...]\n       dim --resume [session]\n",
+		"usage: dim [-R] [-M] [+line | +/pattern | -c command] [file ...]\n       dim --resume [session]\n",
 	);
 	process.exit(0);
 }
@@ -168,6 +177,14 @@ const host: Host = {
 		seen.set(resolve(path), modified(path));
 	},
 	exists: existsSync,
+	writable(path) {
+		try {
+			accessSync(path, constants.W_OK);
+			return true;
+		} catch (_err) {
+			return false;
+		}
+	},
 	// The count a file had when last read, at once. A file not yet read,
 	// or changed since, is read in the background, and the tree is drawn
 	// again when its count is known: opening a folder never waits on the
@@ -476,6 +493,12 @@ function begin(): void {
 			} else {
 				editor.open(path);
 			}
+		}
+	}
+	for (const buffer of editor.buffers) {
+		if (buffer.filename !== undefined) {
+			buffer.readonly ||= readonly;
+			buffer.modifiable &&= !unmodifiable;
 		}
 	}
 	for (const command of commands) {

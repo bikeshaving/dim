@@ -77,6 +77,10 @@ export class Buffer {
 	tabular: boolean;
 	// A page whoever reads it may write in, as well as its plugin.
 	editable: boolean;
+	// Vim's 'modifiable' and 'readonly': whether the text can be changed,
+	// and whether :w needs a ! to write it over its file.
+	modifiable: boolean;
+	readonly: boolean;
 	// Where it was being read when its pane went on to another.
 	place: BufferPlace | undefined;
 	// The text, and how its file ends its lines.
@@ -138,6 +142,8 @@ export class Buffer {
 		this.cwd = cwd;
 		this.tabular = false;
 		this.editable = false;
+		this.modifiable = true;
+		this.readonly = false;
 		this.place = undefined;
 		this.lines = [""];
 		this.eol = true;
