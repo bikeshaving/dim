@@ -785,8 +785,9 @@ them up, and so does quitting with `:q!`. If the file has changed on the
 same lines since, Dim leaves it as it is and says so, and `:recover` puts
 the changes back in its place.
 
-When a file changes on disk while it's open, Dim takes in the new text as
-one change that `u` takes back. It comes in a stretch at a time, so your
+When a file changes on disk while it's open, Dim takes in the new text,
+and `u` passes over it: undo and redo take back and make again only what
+you did in Dim, around what came in. It comes in a stretch at a time, so your
 cursor and marks stay on their text and what's on the screen doesn't move,
 and what came in glows a moment. If you have unsaved changes on other lines,
 yours stay and the file's come in around them. If both changed the same
@@ -873,9 +874,9 @@ The plugin interface is new, and may change before Dim 1.0.
 ## Files changed by something else
 
 Dim checks its open files once a second. When one changes on disk and the
-buffer has nothing unsaved, the buffer takes the new text as a single
-change, so `u` brings back what was there. With unsaved changes it leaves
-the buffer alone and says so.
+buffer has nothing unsaved, the buffer takes the new text, which `u`
+doesn't take back. With unsaved changes on other lines the file's come in
+around yours; on the same lines it leaves the buffer alone and says so.
 
 ## Working on Dim
 

@@ -2225,9 +2225,9 @@ export class Editor {
 		return true;
 	}
 
-	// A file changed outside Dim. A buffer takes the new text as one step
-	// of undo, a stretch at a time, so what's on the screen stays where it
-	// was, and what came in glows. One with changes unsaved takes what
+	// A file changed outside Dim. A buffer takes the new text a stretch at
+	// a time, so what's on the screen stays where it was, and what came in
+	// glows. Undo passes over it, to take back only what was done here. One with changes unsaved takes what
 	// changed on disk into its own, unless both changed the same lines.
 	fileChanged(path: string, content: string): void {
 		const name = isAbsolute(path) ? this.shownName(path) : path;
@@ -2259,16 +2259,14 @@ export class Editor {
 				}
 				Follow.take(this, merge.lines);
 				this.buffer.savedText = next.join("\n");
-				this.info(
-					`"${name}" changed on disk: its changes are in with yours (u to undo)`,
-				);
+				this.info(`"${name}" changed on disk: its changes are in with yours`);
 				return;
 			}
 			Follow.take(this, next);
 			this.buffer.eol = eol;
 			this.buffer.savedVersion = this.buffer.version;
 			this.markSaved();
-			this.info(`"${name}" changed on disk (u to undo)`);
+			this.info(`"${name}" changed on disk`);
 		});
 		Plugging.tell(this, "refresh");
 		Screen.fixView(this);

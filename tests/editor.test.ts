@@ -1229,10 +1229,13 @@ test("a file changed on disk loads into a buffer with nothing unsaved", () => {
 	editor.fileChanged("a.txt", "one\n2\nthree\n");
 	assert.deepEqual(editor.buffer.lines, ["one", "2", "three"]);
 	assert.equal(editor.buffer.modified, false);
+	// Undo takes back only what was done in Dim.
 	editor.feedKeys("u");
-	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["one", "2", "three"]);
+	assert.match(editor.ui.message?.text ?? "", /oldest/i);
+	editor.feedKeys("Ax<Esc>");
 	editor.fileChanged("a.txt", "other\n");
-	assert.deepEqual(editor.buffer.lines, ["one", "two"]);
+	assert.deepEqual(editor.buffer.lines, ["onex", "2", "three"]);
 	assert.match(editor.ui.message?.text ?? "", /on lines you've changed too/);
 });
 
@@ -1257,13 +1260,13 @@ test("a file changed outside Dim comes in a stretch at a time: the cursor and th
 	// The glow stays on its line as the text is edited above it.
 	editor.feedKeys("ggOtop<Esc>");
 	assert.match(Follow.glow(editor.buffer, 33), /flash/);
+	// Undo takes back what was done in Dim, not the change from outside,
+	// and what it changes glows a colour of its own.
 	editor.feedKeys("u");
-	// The change from outside is one step of undo, and what undo changes
-	// glows a colour of its own.
-	editor.feedKeys("u");
-	assert.deepEqual(editor.buffer.lines, lines);
+	assert.deepEqual(editor.buffer.lines, next);
 	assert.equal(Follow.glow(editor.buffer, 0), " flash undone");
-	assert.equal(Follow.glow(editor.buffer, 30), " flash undone");
+	editor.feedKeys("u");
+	assert.deepEqual(editor.buffer.lines, next);
 	assert.equal(Follow.glow(editor.buffer, 10), "");
 });
 
@@ -1336,7 +1339,7 @@ test(":follow shows the file that changed outside Dim, at the change; moving in 
 	assert.equal(Follow.active(editor), false);
 });
 
-test("a file changed on disk comes into a buffer with unsaved changes on other lines, as one step of undo", () => {
+test("a file changed on disk comes into a buffer with unsaved changes on other lines, and undo takes back only those", () => {
 	const host = fakeHost({"a.txt": "one\ntwo\nthree\nfour\n"});
 	const editor = new Editor(host);
 	editor.open("a.txt");
@@ -1353,8 +1356,23 @@ test("a file changed on disk comes into a buffer with unsaved changes on other l
 	assert.equal(editor.buffer.modified, true);
 	assert.match(editor.ui.message?.text ?? "", /in with yours/);
 	editor.feedKeys("u");
-	assert.deepEqual(editor.buffer.lines, ["one", "two", "threeX", "four"]);
+	assert.deepEqual(editor.buffer.lines, [
+		"ONE",
+		"two",
+		"three",
+		"four",
+		"five",
+	]);
+	assert.equal(editor.buffer.modified, false);
 	editor.feedKeys("<C-r>");
+	assert.deepEqual(editor.buffer.lines, [
+		"ONE",
+		"two",
+		"threeX",
+		"four",
+		"five",
+	]);
+	assert.equal(editor.buffer.modified, true);
 	editor.fileChanged("a.txt", "ONE\ntwo\nthree!\nfour\nfive\n");
 	assert.deepEqual(editor.buffer.lines, [
 		"ONE",

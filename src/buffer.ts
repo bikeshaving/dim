@@ -333,10 +333,11 @@ export class Buffer {
 		}
 		const original = this.doc.redoStep;
 		this.took(inverse);
-		this.version =
-			(original === undefined
+		this.version = this.cameTo(
+			original === undefined
 				? undefined
-				: this.groupVersions.get(original)?.before) ?? ++versions;
+				: this.groupVersions.get(original)?.before,
+		);
 		return inverse;
 	}
 
@@ -348,16 +349,29 @@ export class Buffer {
 		}
 		const step = this.doc.undoStep;
 		this.took(edit);
-		this.version =
-			(step === undefined ? undefined : this.groupVersions.get(step)?.after) ??
-			++versions;
+		this.version = this.cameTo(
+			step === undefined ? undefined : this.groupVersions.get(step)?.after,
+		);
 		return edit;
 	}
 
-	// Changes the text by an edit, outside any step of undo.
+	// Changes the text by an edit from outside, as a file's own changes on
+	// disk: undo passes over it, and takes back only what was done here.
 	applyEdit(edit: Edit): void {
 		this.doc.applyEdit(edit, {history: false});
 		this.took(edit);
+		this.version = ++versions;
+		// The text undo comes back to now has the edit in it, so it isn't
+		// any version the buffer has had.
+		this.groupVersions.clear();
+	}
+
+	// The version undo or redo came to, unless the text is as it was
+	// saved, when it's the saved one.
+	cameTo(version: number | undefined): number {
+		return this.doc.value === this.savedText
+			? this.savedVersion
+			: version ?? ++versions;
 	}
 
 	// What changed since the file opened or was last written: the text

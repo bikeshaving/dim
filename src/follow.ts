@@ -16,6 +16,7 @@ import {diffLines, type Hunk} from "./diff.ts";
 import type {Editor} from "./editor.ts";
 import * as Screen from "./screen.ts";
 import {detectFiletype} from "./syntax.ts";
+import {lineEdit} from "./text.ts";
 import * as Windows from "./windows.ts";
 
 // What changed flashes and settles to a glow, in milliseconds, then is
@@ -73,9 +74,9 @@ function split(text: string): string[] {
 	return (plain.endsWith("\n") ? plain.slice(0, -1) : plain).split("\n");
 }
 
-// The buffer in hand takes lines from outside, a stretch at a time, as
-// one step of undo. Every window on it keeps its view, and what came in
-// glows.
+// The buffer in hand takes lines from outside, a stretch at a time, out
+// of the way of undo, which takes back only what was done in Dim. Every
+// window on it keeps its view, and what came in glows.
 export function take(editor: Editor, target: string[]): Hunk[] {
 	const {buffer} = editor;
 	const hunks = diffLines(buffer.lines, target);
@@ -86,21 +87,20 @@ export function take(editor: Editor, target: string[]): Hunk[] {
 	editor.plugins.writing = true;
 	try {
 		editor.closeChange();
-		editor.change();
-		const lines = buffer.lines.slice();
 		let delta = 0;
 		for (const hunk of hunks) {
+			const lines = buffer.lines.slice();
 			lines.splice(
 				hunk.oldStart + delta,
 				hunk.oldCount,
 				...target.slice(hunk.newStart, hunk.newStart + hunk.newCount),
 			);
 			delta += hunk.newCount - hunk.oldCount;
-			buffer.lines = lines.slice();
-			buffer.commitStep();
-			buffer.change(editor.window.cursor);
+			const edit = lineEdit(buffer.lines, lines);
+			if (edit) {
+				buffer.applyEdit(edit);
+			}
 		}
-		editor.closeChange();
 	} finally {
 		editor.plugins.writing = writing;
 	}
