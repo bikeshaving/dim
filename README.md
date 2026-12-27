@@ -790,11 +790,14 @@ them up, and so does quitting with `:q!`. If the file has changed on the
 same lines since, Dim leaves it as it is and says so, and `:recover` puts
 the changes back in its place.
 
-`<C-c>` twice in Normal mode, with nothing to cancel, quits and keeps what
-you haven't saved. The first says what the second does, and any other key
-in between, or two seconds going by, starts over. `dim --resume` in the
-same folder then opens the files that were open, the one you were in
-first, with their unsaved changes.
+Sessions can be put down and picked up again. Quitting prints how to come
+back, `Resume this session with: dim --resume 1a2b3c4d`, and that opens the
+files that were open, the one you were in first, in the folder they were
+open from. `dim --resume` with no name picks up the last session in the
+folder you're in, and a session resumed keeps its name. `<C-c>` twice in
+Normal mode, with nothing to cancel, quits and keeps what you haven't
+saved, to come back to: the first says what the second does, and any other
+key in between, or two seconds going by, starts over.
 
 When a file changes on disk while it's open, Dim takes in the new text,
 and `u` passes over it: undo and redo take back and make again only what

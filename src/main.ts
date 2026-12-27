@@ -87,7 +87,7 @@ for (let i = 0; i < given.length; i++) {
 }
 if (args[0] === "-h" || args[0] === "--help") {
 	process.stdout.write(
-		"usage: dim [+line | +/pattern | -c command] [file ...]\n       dim --resume\n",
+		"usage: dim [+line | +/pattern | -c command] [file ...]\n       dim --resume [session]\n",
 	);
 	process.exit(0);
 }
@@ -460,7 +460,7 @@ const configError =
 // when it waits until that's said to be what's wanted.
 function begin(): void {
 	if (args[0] === "--resume") {
-		editor.resume();
+		editor.resume(args[1]);
 	} else if (args[0] && isDirectory(args[0])) {
 		Sidebar.openTree(editor, args[0], true);
 	} else {

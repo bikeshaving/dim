@@ -1794,7 +1794,7 @@ function keeping(
 	return new Editor(host);
 }
 
-test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim --resume opens it all again", () => {
+test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim --resume with the session it names opens it all again", () => {
 	const kept = new Map<string, string>();
 	const files = new Map([["a.txt", "one\n"], ["b.txt", "two\n"]]);
 	const first = keeping(kept, files, 1);
@@ -1816,16 +1816,30 @@ test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim
 	assert.equal(host.quitCount, 0);
 	first.feedKeys("<C-c>");
 	assert.equal(host.quitCount, 1);
-	assert.match(farewell ?? "", /dim --resume/);
+	const id = /dim --resume (\w+)$/.exec(farewell ?? "")?.[1];
+	assert.ok(id);
 	assert.equal(unsaved(kept), 1);
 	const second = keeping(kept, files, 2);
-	second.resume();
+	second.resume(id);
 	assert.equal(second.buffer.filename, "b.txt");
 	assert.deepEqual(second.buffer.lines, ["twoxx"]);
 	assert.deepEqual(second.openFiles().sort(), ["a.txt", "b.txt"]);
-	const third = keeping(new Map(), files, 3);
+	// It keeps its name, :q says so too, and the last one here is resumed
+	// with none.
+	farewell = undefined;
+	second.host.quit = (said) => {
+		farewell = said;
+	};
+	second.feedKeys(":w<CR>:bd<CR>:q<CR>");
+	assert.match(farewell ?? "", new RegExp(`dim --resume ${id}$`));
+	const third = keeping(kept, files, 3);
 	third.resume();
-	assert.match(third.ui.message?.text ?? "", /Nothing to resume/);
+	assert.deepEqual(third.openFiles(), ["a.txt"]);
+	const fourth = keeping(new Map(), files, 4);
+	fourth.resume();
+	assert.match(fourth.ui.message?.text ?? "", /Nothing to resume/);
+	fourth.resume("nope");
+	assert.match(fourth.ui.message?.text ?? "", /No session "nope"/);
 });
 
 test("changes a Dim hadn't saved when it stopped come back with the file, and undo goes back to it as saved", () => {

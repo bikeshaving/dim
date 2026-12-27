@@ -36,6 +36,7 @@
 //   plugging.ts    where plugins meet the editor
 //   plugin.ts      what a plugin is, and what it's given
 //   text.ts        words, characters, columns: questions about text alone
+import {randomUUID} from "node:crypto";
 import {
 	basename,
 	dirname,
@@ -585,9 +586,14 @@ const KEEP_AFTER = 1000;
 // How long a second Ctrl-C has to come to stop Dim, in milliseconds.
 const QUIT_AGAIN = 2000;
 
-// Where what was open is kept for dim --resume in a directory.
-function resumeName(dir: string): string {
-	return `resume/${encodeURIComponent(dir)}`;
+// Where a session is kept for dim --resume, by its name, and the name of
+// the last one in a directory.
+function resumeName(id: string): string {
+	return `resume/${id}`;
+}
+
+function latestName(dir: string): string {
+	return `resume/latest/${encodeURIComponent(dir)}`;
 }
 
 function unsavedName(path: string): string {
@@ -1040,6 +1046,8 @@ export class Editor {
 	// When Ctrl-C was pressed with nothing to cancel: a second soon after
 	// it stops Dim.
 	quitArmed: number;
+	// The name this session is kept by for dim --resume, once it has one.
+	sessionId: string | undefined;
 	insert: InsertState;
 	command: CommandLineState;
 	ex: ExState;
@@ -1136,6 +1144,7 @@ export class Editor {
 		this.keptUnsaved = new Map();
 		this.keepTimer = undefined;
 		this.quitArmed = 0;
+		this.sessionId = undefined;
 		this.search = {
 			highlight: true,
 			lastFind: undefined,
@@ -1386,48 +1395,76 @@ export class Editor {
 		}
 	}
 
-	// Ctrl-C twice: Dim stops, keeping what's unsaved, and dim --resume in
-	// the same directory opens again what was open.
+	// Ctrl-C twice: Dim stops, keeping what's unsaved.
 	leave(): void {
 		this.keepUnsaved();
+		this.saveSession();
+		this.host.quit(this.keepOpen());
+	}
+
+	// What's open is kept under the session's name, for dim --resume to
+	// open again: what to say as Dim stops, when there's anything.
+	keepOpen(): string | undefined {
+		const {state} = this.host;
 		const current = this.buffer.filename;
 		const files = [
 			...(typeof current === "string" ? [current] : []),
 			...this.openFiles().filter((name) => name !== current),
 		].map((name) => resolve(this.cwd(), name));
+		if (!state || !files.length) {
+			return undefined;
+		}
+		this.sessionId ??= randomUUID().slice(0, 8);
 		try {
-			this.host.state?.save(resumeName(this.cwd()), JSON.stringify({files}));
+			state.save(
+				resumeName(this.sessionId),
+				JSON.stringify({cwd: this.cwd(), files}),
+			);
+			state.save(latestName(this.cwd()), this.sessionId);
 		} catch (_err) {
 			// Nowhere to keep it; there's nothing to resume.
+			return undefined;
 		}
-		this.saveSession();
-		this.host.quit(
-			files.length
-				? "dim --resume opens these files again, with what's unsaved in them"
-				: undefined,
-		);
+		return `Resume this session with:\ndim --resume ${this.sessionId}`;
 	}
 
-	// dim --resume: what was open when Dim was last left with Ctrl-C in
-	// this directory is opened again, the file that was shown first.
-	resume(): void {
-		let kept: {files?: string[]} | null = null;
+	// dim --resume: the files a session had open are opened again, in its
+	// directory, the one shown first. With no name, it's the last session
+	// in this directory.
+	resume(id?: string): void {
+		const {state} = this.host;
+		const name = id ?? state?.load(latestName(this.cwd()));
+		let kept: {cwd?: string; files?: string[]} | null = null;
 		try {
 			kept = JSON.parse(
-				this.host.state?.load(resumeName(this.cwd())) ?? "null",
-			) as {files?: string[]} | null;
+				(name === undefined ? undefined : state?.load(resumeName(name))) ??
+					"null",
+			) as {cwd?: string; files?: string[]} | null;
 		} catch (_err) {
 			// Kept wrong; there's nothing to resume.
 		}
-		const files = (kept ? kept.files ?? [] : [])
-			.map((path) => this.shownName(path))
-			.filter((name) => this.host.exists(name));
-		if (!files.length) {
-			this.error(`Nothing to resume in ${this.cwd()}`);
+		if (!kept || name === undefined) {
+			this.error(
+				id === undefined
+					? `Nothing to resume in ${this.cwd()}`
+					: `No session "${id}" to resume`,
+			);
 			return;
 		}
-		for (const name of files.slice().reverse()) {
-			this.open(name);
+		if (kept.cwd && kept.cwd !== this.cwd() && this.host.chdir) {
+			try {
+				this.host.chdir(kept.cwd);
+			} catch (_err) {
+				this.error(`E344: Can't find directory "${kept.cwd}"`);
+				return;
+			}
+		}
+		this.sessionId = name;
+		const files = (kept.files ?? [])
+			.map((path) => this.shownName(path))
+			.filter((shown) => this.host.exists(shown));
+		for (const shown of files.slice().reverse()) {
+			this.open(shown);
 		}
 	}
 
@@ -1438,7 +1475,7 @@ export class Editor {
 			this.host.state?.remove(name);
 		}
 		this.keptUnsaved.clear();
-		this.host.quit();
+		this.host.quit(this.keepOpen());
 	}
 
 	// Changes not yet saved are kept beside the session a moment after
@@ -3147,9 +3184,7 @@ export class Editor {
 					return;
 				}
 				this.quitArmed = Date.now();
-				this.info(
-					"Ctrl-C again quits, keeping what's unsaved: dim --resume opens it all again",
-				);
+				this.info("Ctrl-C again quits, keeping what's unsaved");
 			}
 			this.keys.pending = [];
 			if (this.insert.once) {
