@@ -326,8 +326,12 @@ export class Picker {
 	matches: PickerMatch[];
 	tree: boolean;
 	rows: PickerRow[];
+	// Whether lines that hold what's typed as it's typed are all that
+	// show, when there are any: a list's are, a finder's of paths aren't.
+	exact: boolean;
 
 	constructor(title: string, items: PickerItem[], tree = false) {
+		this.exact = false;
 		this.live = false;
 		this.query = "";
 		this.cursor = 0;
@@ -459,6 +463,19 @@ export class Picker {
 				});
 			} else if (this.live) {
 				matches.push({item, score: -Infinity, positions: []});
+			}
+		}
+		if (query && this.exact && !this.live) {
+			const words = query.split(/\s+/);
+			const cased = /[A-Z]/.test(query);
+			const holds = ({item}: PickerMatch): boolean => {
+				const text = item.group ? `${item.group} ${item.label}` : item.label;
+				const seen = cased ? text : text.toLowerCase();
+				return words.every((word) => seen.includes(word));
+			};
+			const held = matches.filter(holds);
+			if (held.length) {
+				matches.splice(0, matches.length, ...held);
 			}
 		}
 		if (query) {

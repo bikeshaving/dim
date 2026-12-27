@@ -125,3 +125,26 @@ test("each word uses its own letters", () => {
 	picker.insert("internal painter");
 	assert.equal(picker.current?.label, "src/internal/painter.ts");
 });
+
+test("a list shows only the lines that hold what's typed, when any do; a finder of paths is fuzzy", () => {
+	const listed = [
+		"src/tree.ts",
+		"tests/editor.test.ts",
+		"tests/buffers.test.ts",
+	]
+		.map((path) => ({label: path, path}));
+	const list = new Picker("review", listed, true);
+	list.exact = true;
+	list.setQuery("tre");
+	assert.deepEqual(list.matches.map((match) => match.item.label), [
+		"src/tree.ts",
+	]);
+	// With nothing that holds it, what matches loosely shows.
+	list.setQuery("edts");
+	assert.deepEqual(list.matches.map((match) => match.item.label), [
+		"tests/editor.test.ts",
+	]);
+	const finder = new Picker("files", listed, true);
+	finder.setQuery("tre");
+	assert.ok(finder.matches.length > 1);
+});

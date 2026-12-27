@@ -496,6 +496,7 @@ export class FileTree {
 		this.finder = new Picker(name, [], true);
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
+		this.finder.exact = !this.browse;
 		this.keep = options.keep === true;
 		this.fixed = options.fixed === true;
 		this.name = name;
