@@ -362,6 +362,24 @@ function fakeGitHub(
 	};
 }
 
+test(":b goes to a page by its name, as a review's log, when no file has it", () => {
+	const editor = editorWith({
+		mine: (dim) => ({
+			commands: {
+				mine() {
+					dim.page("Log", "one\ntwo");
+				},
+			},
+		}),
+	});
+	editor.feedKeys(":mine<CR>:e a.txt<CR>");
+	assert.equal(editor.buffer.filename, "a.txt");
+	editor.feedKeys(":b Log<CR>");
+	assert.equal(editor.buffer.page, "Log");
+	editor.feedKeys(":b a.txt<CR>:b Lo<CR>");
+	assert.equal(editor.buffer.page, "Log");
+});
+
 test(":cnext and :cprev go through a list of whole files, as a review's, as through lines", () => {
 	const editor = editorWith(
 		{

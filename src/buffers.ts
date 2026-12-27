@@ -117,9 +117,16 @@ export function findBuffer(editor: Editor, arg: string): Buffer | undefined {
 		(buffer) => typeof buffer.filename === "string",
 	);
 	const exact = named.filter((buffer) => buffer.path === full);
+	// A page, as a review's log, goes by its name when no file has it.
+	const pages = editor.buffers.filter((buffer) => buffer.page !== undefined);
+	const page = pages.filter((buffer) => buffer.page === arg);
+	const files = named.filter((buffer) =>
+		(buffer.filename as string).includes(arg));
 	const matches = exact.length
 		? exact
-		: named.filter((buffer) => (buffer.filename as string).includes(arg));
+		: files.length
+		? files
+		: page.length ? page : pages.filter((buffer) => buffer.page!.includes(arg));
 	if (matches.length > 1) {
 		editor.error(`E93: More than one match for ${arg}`);
 		return undefined;
