@@ -74,6 +74,9 @@ export interface FindOptions {
 	closed?: () => void;
 	// False for a list no command typed again would make.
 	again?: boolean;
+	// The files there are, for what's typed in the box to find those the
+	// list leaves out.
+	spare?: () => PickerItem[];
 }
 
 export type TreeRow =
@@ -488,6 +491,9 @@ export class FileTree {
 		this.finder.live = options.live === true;
 		this.browse = options.browse === true;
 		this.finder.exact = !this.browse;
+		this.finder.spare = this.browse || options.outline
+			? undefined
+			: options.spare;
 		this.keep = options.keep === true;
 		this.fixed = options.fixed === true;
 		this.name = name;
@@ -642,8 +648,11 @@ export class FileTree {
 				this.stopFind();
 				return {type: "stop-find"};
 			case "<CR>":
-				// With nothing to choose, it leaves the box as Esc does.
-				action = this.activate(false);
+				// In a list it leaves the box for what it found, as Vim's
+				// search does, and Enter there opens; the finder opens.
+				if (this.browse) {
+					action = this.activate(false);
+				}
 				if (!action) {
 					this.typing = false;
 				}

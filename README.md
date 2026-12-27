@@ -239,10 +239,12 @@ editing stays in view.
 
 The box at the top of the tree only narrows what's shown. `/` moves into
 it, and what you type there filters the list as you type, by the text of a
-line or the name of its file. `:grep text` lists the lines that hold the
-text, and the box narrows those; `:grep` with nothing after it, and the
-file finder, search for what's typed in the box as you type it. Enter
-opens the best match, or with nothing to open leaves the box. Backspace
+line or the name of its file, and finds the files the list leaves out
+by their paths too, as a review's unmodified ones. `:grep text` lists the
+lines that hold the text, and the box narrows those; `:grep` with nothing
+after it, and the file finder, search for what's typed in the box as you
+type it. Enter leaves the box for the list, on the best match, and Enter
+there opens it; in the file finder Enter opens the best match. Backspace
 stops at the start of the box,
 and Esc or `<Tab>` leaves it for the list, as `<Tab>` in the list goes to it. Commands are typed in one place,
 the command line: `:grep text`, `:refs` for the word under the cursor or

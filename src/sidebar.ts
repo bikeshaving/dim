@@ -710,7 +710,18 @@ export function showInTree(
 	if (!wasOpen) {
 		editor.sidebar.findOpened = true;
 	}
-	tree.startFind(command, treeItems(editor, items), options);
+	const {listFiles} = editor.host;
+	tree.startFind(command, treeItems(editor, items), {
+		spare:
+			listFiles &&
+			(() =>
+				listFiles().map((path) => ({
+					label: path,
+					path: resolve(editor.cwd(), path),
+					faint: true,
+				}))),
+		...options,
+	});
 	return tree;
 }
 

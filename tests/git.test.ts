@@ -387,7 +387,7 @@ test("<C-s> searches as you type, shows lines under their files, and picks one",
 		"2  const thing = 1",
 	);
 	assert.deepEqual(editor.sidebar.tree!.selected()?.positions, [9, 10, 11]);
-	editor.feedKeys("<CR>");
+	editor.feedKeys("<CR><CR>");
 	assert.equal(editor.buffer.filename, "b.ts");
 	assert.deepEqual(editor.window.cursor, {line: 1, col: 6});
 });

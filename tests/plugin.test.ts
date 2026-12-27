@@ -380,6 +380,42 @@ test(":b goes to a page by its name, as a review's log, when no file has it", ()
 	assert.equal(editor.buffer.page, "Log");
 });
 
+test("a list's box finds the files the list leaves out, by what's in their paths", () => {
+	const files = {
+		"a.txt": "a\n",
+		"b.txt": "b\n",
+		"lsp.ts": "x\n",
+		"other.ts": "y\n",
+	};
+	const editor = editorWith(
+		{
+			mine: (dim) => ({
+				commands: {
+					mine() {
+						dim.list("mine", [{path: "a.txt"}, {path: "b.txt"}], {keep: true});
+					},
+				},
+			}),
+		},
+		files,
+		{listFiles: () => Object.keys(files)},
+	);
+	editor.feedKeys(":mine<CR>");
+	const finder = editor.sidebar.tree!.finder!;
+	// With nothing typed, the list is as it was given.
+	assert.deepEqual(finder.matches.map((match) => match.item.path), [
+		"/p/a.txt",
+		"/p/b.txt",
+	]);
+	editor.feedKeys("/lsp");
+	assert.deepEqual(finder.matches.map((match) => match.item.path), [
+		"/p/lsp.ts",
+	]);
+	// Enter leaves the box for what it found, and Enter there opens it.
+	editor.feedKeys("<CR><CR>");
+	assert.equal(editor.buffer.filename, "lsp.ts");
+});
+
 test(":cnext and :cprev go through a list of whole files, as a review's, as through lines", () => {
 	const editor = editorWith(
 		{

@@ -329,8 +329,12 @@ export class Picker {
 	// Whether lines that hold what's typed as it's typed are all that
 	// show, when there are any: a list's are, a finder's of paths aren't.
 	exact: boolean;
+	// The files a list leaves out, found too when what's typed is in their
+	// paths: got when first asked for, and kept.
+	spare: (() => PickerItem[]) | PickerItem[] | undefined;
 
 	constructor(title: string, items: PickerItem[], tree = false) {
+		this.spare = undefined;
 		this.exact = false;
 		this.live = false;
 		this.query = "";
@@ -463,6 +467,24 @@ export class Picker {
 				});
 			} else if (this.live) {
 				matches.push({item, score: -Infinity, positions: []});
+			}
+		}
+		if (query && this.spare) {
+			if (typeof this.spare === "function") {
+				this.spare = this.spare();
+			}
+			const listed = new Set(this.items.map((item) => item.path));
+			const words = query.split(/\s+/);
+			const cased = /[A-Z]/.test(query);
+			for (const item of this.spare) {
+				const seen = cased ? item.label : item.label.toLowerCase();
+				const match =
+					!listed.has(item.path) &&
+					words.every((word) => seen.includes(word)) &&
+					matchWords(query, item.label);
+				if (match) {
+					matches.push({item, score: match.score, positions: match.positions});
+				}
 			}
 		}
 		if (query && this.exact && !this.live) {
