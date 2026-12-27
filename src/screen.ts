@@ -13,6 +13,12 @@ import {
 	wrapText,
 } from "./text.ts";
 
+// Files of writing, whose wrapped rows start where the line does.
+const PROSE = new Set(["", "markdown", "text"]);
+
+// The fewest columns a wrapped row is left, however far in it starts.
+const MIN_WRAPPED = 20;
+
 export interface ScreenState {
 	wrapCache: Map<string, number[]>;
 	goal: {line: number; col: number; offset: number} | undefined;
@@ -266,6 +272,25 @@ export function lastTop(editor: Editor): number {
 	);
 }
 
+// The rows a line wraps onto past its first start in as far as it's
+// indented, and in code one step further, in writing under a list item's
+// text, so the line's shape holds and
+// what's carried over doesn't look like a line of its own. A row keeps
+// twenty columns at least.
+export function wrapLead(editor: Editor, line: number): number {
+	const text = editor.buffer.lines[line] ?? "";
+	const {tabstop, shiftwidth} = editor.options;
+	const prose = PROSE.has(editor.buffer.filetype ?? "");
+	// In writing, an item of a list hangs under its text, past its mark.
+	const opening =
+		(prose ? /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/ : /^[ \t]*/)
+			.exec(text)?.[0] ?? /^[ \t]*/.exec(text)![0];
+	const lead =
+		displayCol(text, opening.length, tabstop) +
+		(prose ? 0 : shiftwidth || tabstop);
+	return Math.max(0, Math.min(lead, textWidth(editor) - MIN_WRAPPED));
+}
+
 export function wrapStarts(editor: Editor, line: number): number[] {
 	const text = editor.buffer.lines[line];
 	if (
@@ -277,10 +302,11 @@ export function wrapStarts(editor: Editor, line: number): number[] {
 	}
 	const width = textWidth(editor);
 	const {tabstop} = editor.options;
-	const key = `${width}\u0000${tabstop}\u0000${text}`;
+	const lead = wrapLead(editor, line);
+	const key = `${width}\u0000${tabstop}\u0000${lead}\u0000${text}`;
 	let starts = editor.screen.wrapCache.get(key);
 	if (!starts) {
-		starts = wrapText(text, width, tabstop);
+		starts = wrapText(text, width, tabstop, lead);
 		if (editor.screen.wrapCache.size > 4096) {
 			editor.screen.wrapCache.clear();
 		}
@@ -482,10 +508,13 @@ export function screenStep(
 	let part = partAt(editor, line, p.col);
 	const here = editor.buffer.lines[line];
 	const goal = editor.screen.goal;
+	// Where the cursor is across the row, the lead a wrapped row starts
+	// with counted, so it goes straight up and down as it's shown.
 	const offset = goal && goal.line === p.line && goal.col === p.col
 		? goal.offset
 		: displayCol(here, p.col, tabstop) -
-			displayCol(here, wrapStarts(editor, line)[part], tabstop);
+			displayCol(here, wrapStarts(editor, line)[part], tabstop) +
+			(part > 0 ? wrapLead(editor, line) : 0);
 	let moved = false;
 	for (let i = 0; i < count; i++) {
 		if (sign > 0) {
@@ -519,9 +548,10 @@ export function screenStep(
 	const end = part + 1 < starts.length
 		? starts[part + 1] - 1
 		: Math.max(0, text.length - 1);
+	const across = offset - (part > 0 ? wrapLead(editor, line) : 0);
 	const col = Math.max(
 		starts[part],
-		Math.min(end, colFromDisplay(text, base + offset, tabstop)),
+		Math.min(end, colFromDisplay(text, base + Math.max(0, across), tabstop)),
 	);
 	editor.screen.goal = {line, col, offset};
 	return {line, col};

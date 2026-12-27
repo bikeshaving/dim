@@ -1349,7 +1349,7 @@ export function mountView(
 			const last = at.to >= source.length;
 			// A file's row in the tree ends with how many lines it has.
 			const count = pane === side ? Sidebar.treeCount(editor, line) : "";
-			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.window.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${source}`;
+			const key = `${line}\u0000${at.from}\u0000${at.to}\u0000${label?.text ?? ""}\u0000${label?.className ?? ""}\u0000${label?.signClass ?? ""}\u0000${editor.window.left}\u0000${width}\u0000${tabstop}\u0000${editor.options.list}\u0000${editor.wraps}\u0000${count}\u0000${wrapped ? Screen.wrapLead(editor, line) : 0}\u0000${source}`;
 			const state = pane.rowState.get(rowElement);
 			const node = pane === side ? editor.sidebar.tree?.rows[line] : undefined;
 			setClass(
@@ -1372,13 +1372,15 @@ export function mountView(
 				}
 				const start = whole.offsets[at.from] ?? 0;
 				const end = last ? whole.out.length : whole.offsets[at.to];
+				// A wrapped row starts as far in as the line's rows do.
+				const lead = wrapped ? " ".repeat(Screen.wrapLead(editor, line)) : "";
 				const offsets = whole
 					.offsets.slice(at.from, at.to + 1)
-					.map((offset) => offset - start);
+					.map((offset) => offset - start + lead.length);
 				row = fillRow(
 					rowElement,
 					label,
-					whole.out.slice(start, end),
+					lead + whole.out.slice(start, end),
 					offsets,
 					whole.columns,
 					count ? undefined : state?.row,
@@ -1632,13 +1634,16 @@ export function mountView(
 		const start = at && at.line <= editor.buffer.last
 			? displayCol(editor.buffer.lines[line], at.from, editor.options.tabstop)
 			: 0;
+		// On a wrapped row, the lead it starts with is before its text, and
+		// a click in it is at the text's start.
+		const lead = at && at.from > 0 ? Screen.wrapLead(editor, line) : 0;
 		const column =
 			x -
 			Math.floor(box.left) -
 			Screen.gutterWidth(editor) +
-			editor.window.left +
-			start;
-		return {line, column: Math.max(0, column)};
+			editor.window.left -
+			lead;
+		return {line, column: start + Math.max(0, column)};
 	}
 
 	function shiftRows(screen: ScreenRow[]): void {

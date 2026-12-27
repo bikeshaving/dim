@@ -320,10 +320,14 @@ export function charWidth(
 	return isWide(code) ? 2 : 1;
 }
 
+// Where a line too wide for its rows breaks: at a blank where there is
+// one, rows after the first being lead columns narrower, as they start
+// that far in.
 export function wrapText(
 	text: string,
 	width: number,
 	tabstop: number,
+	lead = 0,
 ): number[] {
 	const starts = [0];
 	let rowStart = 0;
@@ -336,7 +340,8 @@ export function wrapText(
 		const size = charWidth(text, i, column, tabstop);
 		while (
 			size > 0 &&
-			column + size > rowStart + width &&
+			column + size >
+				rowStart + (starts.length > 1 ? Math.max(1, width - lead) : width) &&
 			i > starts[starts.length - 1]
 		) {
 			if (breakAt > starts[starts.length - 1]) {

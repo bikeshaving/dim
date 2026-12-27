@@ -286,3 +286,30 @@ test("a word too long for a row is cut after its indent, not sent to the next ro
 	// The indent isn't left on a row of its own.
 	assert.deepEqual(wrapText(`\t\t${"x".repeat(20)} yy`, 12, 2), [0, 10, 22]);
 });
+
+test("a wrapped line's rows start past its indent, in code a step further, and under a list item's text in writing", () => {
+	const files: Record<string, string> = {
+		"x.ts": `    call(${"a, ".repeat(20)}end);\n`,
+		"n.md": `- ${"word ".repeat(12)}\nplain ${"word ".repeat(12)}\n`,
+	};
+	const editor = new Editor({
+		...host,
+		read: (path) => files[path],
+		exists: (path) => path in files,
+	});
+	Screen.setSize(editor, 44, 10);
+	editor.open("x.ts");
+	const width = Screen.textWidth(editor);
+	// Four columns of indent, and four for the step, as the file indents.
+	assert.equal(Screen.wrapLead(editor, 0), 8);
+	const starts = Screen.wrapStarts(editor, 0);
+	assert.ok(starts.length > 1);
+	assert.ok(starts[2] - starts[1] <= width - 8);
+	// gk goes straight up from the wrapped row, its lead counted.
+	editor.window.cursor = {line: 0, col: starts[1] + 1};
+	editor.feedKeys("gk");
+	assert.equal(editor.window.cursor.col, 9);
+	editor.open("n.md");
+	assert.equal(Screen.wrapLead(editor, 0), 2);
+	assert.equal(Screen.wrapLead(editor, 1), 0);
+});
