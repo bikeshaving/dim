@@ -567,7 +567,7 @@ test(":worktree lists the worktrees, goes to one, and adds and removes them", ()
 	}
 });
 
-test(":changes lists what's changed in every worktree, another's files named with its folder", async () => {
+test(":changes lists what's changed in every worktree, each other one under its own folder", async () => {
 	const {dir, git, run} = repo();
 	const wt = `${dir}-agent`;
 	try {
@@ -593,11 +593,16 @@ test(":changes lists what's changed in every worktree, another's files named wit
 		await new Promise((done) => setTimeout(done, 300));
 		const tree = editor.sidebar.tree!;
 		const names = tree.rows.map((row) => tree.rowText(row).text.trim());
-		// Each file on a row of its own, its folder after it.
-		assert.deepEqual(names.slice(2), [`new.ts  ${basename(wt)}/src`, "a.txt"]);
+		assert.deepEqual(names.slice(2), [
+			`▾ ${basename(wt)}/`,
+			"▾ src/",
+			"new.ts",
+			"… 1 unmodified",
+			"a.txt",
+		]);
 		assert.equal(Plugging.fileTone(editor, join(wt, "src", "new.ts")), "new");
 		assert.equal(Plugging.fileTone(editor, join(dir, "a.txt")), "changed");
-		tree.cursor = names.indexOf(`new.ts  ${basename(wt)}/src`);
+		tree.cursor = names.indexOf("new.ts");
 		editor.feedKeys("<CR>");
 		assert.equal(editor.buffer.path, join(wt, "src", "new.ts"));
 	} finally {

@@ -27,9 +27,6 @@ export interface TreeNode {
 	// The row that stands for all a folder has that its list leaves out.
 	more?: boolean;
 	faint?: boolean;
-	// The folder a file is in, shown after its name, for a list that
-	// isn't drawn as a tree.
-	folder?: string;
 }
 
 // A list with its own shape, as :deps makes: each row finds the rows
@@ -116,8 +113,6 @@ export interface RowText {
 	name: number;
 	kind: string;
 	faint?: boolean;
-	// Where the folder after a file's name starts.
-	folder?: number;
 }
 
 const HELP = [
@@ -383,14 +378,11 @@ export class FileTree {
 						kind: node.kind ?? "",
 					};
 				}
-				const folder = node.folder ? `  ${node.folder}` : "";
 				if (node.group) {
-					const head = `${indent}${this.closed.has(node.path) ? "▸" : "▾"} ${node.name}`;
 					return {
-						text: `${head}${folder}`,
+						text: `${indent}${this.closed.has(node.path) ? "▸" : "▾"} ${node.name}`,
 						name: indent.length + 2,
 						kind: "",
-						folder: folder ? head.length : undefined,
 					};
 				}
 				if (node.line !== undefined) {
@@ -415,13 +407,11 @@ export class FileTree {
 					};
 				}
 				// A file's detail is at the row's end, where its length is.
-				const head = `${indent}  ${node.name}`;
 				return {
-					text: `${head}${folder}`,
+					text: `${indent}  ${node.name}`,
 					name: indent.length + 2,
 					kind: "",
 					faint: node.rest,
-					folder: folder ? head.length : undefined,
 				};
 			}
 		}
@@ -794,12 +784,7 @@ export class FileTree {
 		if (this.outline) {
 			this.outlined(this.outline, this.outline.id, 0, rows);
 		} else if (this.finding) {
-			// Only finding a file in the tree is drawn as the tree.
-			if (this.browse) {
-				this.found(rows);
-			} else {
-				this.flat(rows);
-			}
+			this.found(rows);
 			// What's under a file or folder that's shut is left out.
 			let under: number | undefined;
 			const shown = rows.filter((row) => {
@@ -944,78 +929,6 @@ export class FileTree {
 		}
 		for (const child of below) {
 			this.outlined(child, `${key}\u0000${child.id}`, depth + 1, rows);
-		}
-	}
-
-	// A list as a list, as a search's results are: a row for each file,
-	// named with the folder it's in after it, and its places under it.
-	flat(rows: TreeRow[]): void {
-		const finder = this.finder!;
-		// A path as a name, the folder after, and the places matched in
-		// the name.
-		const named = (path: string, positions: number[] = []) => {
-			const cut = path.lastIndexOf("/");
-			return {
-				name: path.slice(cut + 1),
-				folder: cut < 0 ? undefined : path.slice(0, cut),
-				positions: positions.filter((at) => at > cut).map((at) => at - cut - 1),
-			};
-		};
-		for (let index = 0; index < finder.rows.length;) {
-			const row = finder.rows[index++];
-			const match = finder.matches[row.best];
-			if (row.file) {
-				rows.push({
-					kind: "node",
-					node: {
-						path: match.item.path ?? join(this.root, row.path),
-						directory: false,
-						depth: 0,
-						group: true,
-						...named(row.path),
-					},
-				});
-				while (
-					index < finder.rows.length && finder.rows[index].depth > row.depth
-				) {
-					const below = finder.rows[index++];
-					const place = finder.matches[below.match!];
-					rows.push({
-						kind: "node",
-						node: {
-							path: place.item.path ?? join(this.root, below.path),
-							name: below.name,
-							directory: false,
-							depth: 1,
-							positions: place.positions
-								.filter((at) => at >= below.from)
-								.map((at) => at - below.from),
-							line: place.item.line,
-							col: place.item.col,
-							detail: place.item.detail,
-							faint: place.item.faint,
-						},
-					});
-				}
-				continue;
-			}
-			if (row.match === undefined) {
-				continue;
-			}
-			const {item} = match;
-			rows.push({
-				kind: "node",
-				node: {
-					path: item.path ?? join(this.root, row.path),
-					directory: false,
-					depth: 0,
-					line: item.line,
-					col: item.col,
-					detail: item.detail,
-					faint: item.faint,
-					...named(row.path, match.positions),
-				},
-			});
 		}
 	}
 

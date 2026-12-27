@@ -825,7 +825,7 @@ test("a list in the tree follows the root up and down", async () => {
 	editor.feedKeys("gr");
 	await new Promise((done) => setImmediate(done));
 	const before = shown(editor);
-	assert.deepEqual(before, ["▾ a.ts  src", "2  two", "▾ b.ts", "1  one"]);
+	assert.deepEqual(before, ["▾ src/", "▾ a.ts", "2  two", "▾ b.ts", "1  one"]);
 	editor.sidebar.tree!.setRoot("/src");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "2  two"]);
 	editor.feedKeys("-");
