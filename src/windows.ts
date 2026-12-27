@@ -57,6 +57,9 @@ export interface EditorWindow {
 	}>;
 	lastVisual: {mode: Mode; anchor: Pos; cursor: Pos} | undefined;
 	openFoldAtCursor: boolean;
+	// Where a jump left the cursor, while it's there: folds that come
+	// later, as a plugin's do once it has read git, open there too.
+	jumped?: {buffer: Buffer; line: number};
 	alternate: number | undefined;
 }
 

@@ -996,6 +996,39 @@ test(":diff folds away what hasn't changed, and what's opened stays open as the 
 	assert.equal(editor.buffer.folds.hasClosed, false);
 });
 
+test("a jump into what :diff folds away opens the fold, though the folds come after the file opens", async () => {
+	const lines = Array.from({length: 40}, (_, i) => `line ${i}`);
+	const before = lines.map((line, i) => (i === 2 ? "as it was" : line));
+	const source = {
+		// git answers late, as it does for a file just opened.
+		base: async () => `${before.join("\n")}\n`,
+		branch: () => "feature",
+		status: () => new Map<string, string>(),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const text = `${lines.join("\n")}\n`;
+	const editor = editorWith(
+		{git: gitPlugin(source)},
+		{"a.txt": "a\n", "b.txt": text},
+	);
+	editor.feedKeys(":diff<CR>");
+	// As a definition is gone to: the file opens at the line.
+	editor.goTo("b.txt", 30, 0);
+	Folding.settleFolds(editor);
+	await settled();
+	await settled();
+	Folding.settleFolds(editor);
+	assert.ok(editor.buffer.folds.list.length > 0);
+	assert.equal(editor.window.cursor.line, 30);
+	assert.equal(editor.buffer.folds.closedAt(30), undefined);
+	// Shut again, as zU shuts every stretch, it stays shut.
+	editor.feedKeys("zU");
+	Folding.settleFolds(editor);
+	assert.ok(editor.buffer.folds.closedAt(editor.window.cursor.line));
+});
+
 test(":review lists the files the branch changed, and they show their changes until the list goes", () => {
 	const lines = Array.from({length: 30}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 15 ? "as it was" : line));

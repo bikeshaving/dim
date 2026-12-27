@@ -426,24 +426,38 @@ export function syncFolds(editor: Editor): void {
 }
 
 // Takes the folds a plugin gives, if they aren't the ones it gave last.
-export function refold(editor: Editor): void {
+// Says whether it took new ones.
+export function refold(editor: Editor): boolean {
 	if (
-		editor.buffer.foldmethod !== "manual" &&
-		givenFolds(editor) !== editor.buffer.foldsGiven
+		editor.buffer.foldmethod === "manual" ||
+		givenFolds(editor) === editor.buffer.foldsGiven
 	) {
-		if (editor.buffer.foldLines) {
-			computeFolds(editor);
-		} else {
-			ensureFolds(editor);
-		}
+		return false;
 	}
+	if (editor.buffer.foldLines) {
+		computeFolds(editor);
+	} else {
+		ensureFolds(editor);
+	}
+	return true;
 }
 
 export function settleFolds(editor: Editor): void {
 	syncFolds(editor);
-	refold(editor);
+	const {window} = editor;
+	if (window.openFoldAtCursor) {
+		window.jumped = {buffer: editor.buffer, line: window.cursor.line};
+	} else if (
+		window.jumped &&
+		(window.jumped.buffer !== editor.buffer ||
+			window.jumped.line !== window.cursor.line)
+	) {
+		window.jumped = undefined;
+	}
+	// Folds that come after a jump open where it went, as its own would.
+	const late = refold(editor) && window.jumped !== undefined;
 	const insert = editor.mode === "insert" || editor.mode === "replace";
-	if (insert || editor.window.openFoldAtCursor) {
+	if (insert || window.openFoldAtCursor || late) {
 		if (editor.buffer.folds.closedAt(editor.window.cursor.line)) {
 			enterFold(editor.window);
 			openChain(editor.buffer, editor.window.cursor.line);
