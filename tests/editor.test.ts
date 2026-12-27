@@ -1842,6 +1842,42 @@ test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim
 	assert.match(fourth.ui.message?.text ?? "", /No session "nope"/);
 });
 
+test("a session resumed has its tabs and panes back, each on its file where it was", () => {
+	const kept = new Map<string, string>();
+	const lines = Array.from({length: 50}, (_, i) => `line ${i}`).join("\n");
+	const files = new Map([
+		["a.txt", `${lines}\n`],
+		["b.txt", "b\n"],
+		["c.txt", "c\n"],
+	]);
+	const first = keeping(kept, files, 1);
+	let farewell: string | undefined;
+	first.host.quit = (said) => {
+		farewell = said;
+	};
+	first.open("a.txt");
+	first.feedKeys("30G:vsplit b.txt<CR>:tabnew c.txt<CR>gT");
+	first.feedKeys(":qa<CR>");
+	const id = /dim --resume (\w+)$/.exec(farewell ?? "")?.[1];
+	assert.ok(id);
+	const second = keeping(kept, files, 2);
+	second.resume(id);
+	assert.equal(second.layout.tabs.length, 2);
+	assert.equal(second.layout.tabIndex, 0);
+	assert.deepEqual(
+		second.layout.windows.map((window) => window.buffer.filename).sort(),
+		["a.txt", "b.txt"],
+	);
+	assert.equal(second.buffer.filename, "b.txt");
+	assert.equal(
+		second.layout.windows.find((window) => window.buffer.filename === "a.txt")
+			?.cursor.line,
+		29,
+	);
+	second.feedKeys("gt");
+	assert.equal(second.buffer.filename, "c.txt");
+});
+
 test("changes a Dim hadn't saved when it stopped come back with the file, and undo goes back to it as saved", () => {
 	const kept = new Map<string, string>();
 	const files = new Map([["a.txt", "one\ntwo\nthree\n"]]);

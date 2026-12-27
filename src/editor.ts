@@ -592,6 +592,39 @@ function resumeName(id: string): string {
 	return `resume/${id}`;
 }
 
+// A pane of a session as it's kept: the file it showed, and where.
+interface KeptWindow {
+	id: number;
+	file: string | undefined;
+	line: number;
+	col: number;
+	top: number;
+}
+
+interface KeptTab {
+	layout: Layout;
+	windows: KeptWindow[];
+	current: number;
+}
+
+interface KeptSession {
+	cwd?: string;
+	files?: string[];
+	tabs?: KeptTab[];
+	tab?: number;
+}
+
+// A layout with its windows' numbers changed.
+function renumbered(layout: Layout, ids: Map<number, number>): Layout {
+	return "window" in layout
+		? {window: ids.get(layout.window) ?? layout.window}
+		: {
+			...layout,
+			children: layout.children.map((child) =>
+				renumbered(child, ids)),
+		};
+}
+
 function latestName(dir: string): string {
 	return `resume/latest/${encodeURIComponent(dir)}`;
 }
@@ -1263,7 +1296,10 @@ export class Editor {
 		this.files = {undo: [], redo: [], trashed: 0, steps: undefined};
 		this.host = host;
 		try {
-			const saved = JSON.parse(this.host.state?.load("session") ?? "null") as {
+			// What's remembered from run to run, once kept as "session".
+			const kept =
+				this.host.state?.load("history") ?? this.host.state?.load("session");
+			const saved = JSON.parse(kept ?? "null") as {
 				history?: Record<string, string[]>;
 				recent?: string[];
 				places?: Array<[string, number, number]>;
@@ -1372,7 +1408,7 @@ export class Editor {
 		}
 		try {
 			state.save(
-				"session",
+				"history",
 				JSON.stringify({
 					history: {
 						":": this.command.history[":"].slice(-200),
@@ -1415,10 +1451,29 @@ export class Editor {
 			return undefined;
 		}
 		this.sessionId ??= randomUUID().slice(0, 8);
+		Tabs.stashTab(this);
+		const tabs: KeptTab[] = this.layout.tabs.map((tab) => ({
+			layout: tab.layout,
+			current: tab.current,
+			windows: tab.windows.map((window) => ({
+				id: window.id,
+				file: typeof window.buffer.filename === "string"
+					? resolve(this.cwd(), window.buffer.filename)
+					: undefined,
+				line: window.cursor.line,
+				col: window.cursor.col,
+				top: window.top,
+			})),
+		}));
 		try {
 			state.save(
 				resumeName(this.sessionId),
-				JSON.stringify({cwd: this.cwd(), files}),
+				JSON.stringify({
+					cwd: this.cwd(),
+					files,
+					tabs,
+					tab: this.layout.tabIndex,
+				}),
 			);
 			state.save(latestName(this.cwd()), this.sessionId);
 		} catch (_err) {
@@ -1434,12 +1489,13 @@ export class Editor {
 	resume(id?: string): void {
 		const {state} = this.host;
 		const name = id ?? state?.load(latestName(this.cwd()));
-		let kept: {cwd?: string; files?: string[]} | null = null;
+		let kept: {cwd?: string; files?: string[]; tabs?: KeptTab[]; tab?: number} |
+			null = null;
 		try {
 			kept = JSON.parse(
 				(name === undefined ? undefined : state?.load(resumeName(name))) ??
 					"null",
-			) as {cwd?: string; files?: string[]} | null;
+			) as KeptSession | null;
 		} catch (_err) {
 			// Kept wrong; there's nothing to resume.
 		}
@@ -1466,6 +1522,57 @@ export class Editor {
 		for (const shown of files.slice().reverse()) {
 			this.open(shown);
 		}
+		if (kept.tabs && kept.tabs.length) {
+			this.layOut(kept.tabs, kept.tab ?? 0);
+		}
+	}
+
+	// The tabs and panes of a session resumed, each pane on its file
+	// where it was, or on nothing when the file's gone.
+	layOut(tabs: KeptTab[], index: number): void {
+		const from = this.window;
+		this.layout.tabs = tabs.map((tab) => {
+			const ids = new Map<number, number>();
+			const windows = tab.windows.map((kept): EditorWindow => {
+				const id = ++this.layout.counter;
+				ids.set(kept.id, id);
+				const shown = kept.file === undefined
+					? undefined
+					: this.shownName(kept.file);
+				const buffer =
+					(shown === undefined ? undefined : this.bufferAt(shown)) ??
+					Buffers.blankBuffer(this);
+				const line = Math.max(0, Math.min(kept.line, buffer.last));
+				const cursor = {line, col: Math.max(0, kept.col)};
+				return {
+					...from,
+					id,
+					buffer,
+					cursor,
+					anchor: {...cursor},
+					top: Math.max(0, Math.min(kept.top, line)),
+					left: 0,
+					jumps: [],
+					jumpIndex: 0,
+					expanded: [],
+					lastVisual: undefined,
+					alternate: undefined,
+				};
+			});
+			const current = ids.get(tab.current) ?? windows[0].id;
+			return {
+				windows,
+				layout: renumbered(tab.layout, ids),
+				current,
+				previous: {focus: "editor", window: current},
+			};
+		});
+		Tabs.loadTab(
+			this,
+			Math.max(0, Math.min(index, this.layout.tabs.length - 1)),
+		);
+		Screen.clampCursor(this);
+		Screen.fixView(this);
 	}
 
 	exit(): void {

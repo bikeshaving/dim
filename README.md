@@ -791,9 +791,9 @@ same lines since, Dim leaves it as it is and says so, and `:recover` puts
 the changes back in its place.
 
 Sessions can be put down and picked up again. Quitting prints how to come
-back, `Resume this session with: dim --resume 1a2b3c4d`, and that opens the
-files that were open, the one you were in first, in the folder they were
-open from. `dim --resume` with no name picks up the last session in the
+back, `Resume this session with: dim --resume 1a2b3c4d`, and that opens it
+as it was, in the folder it was in: its tabs and panes, each on its file
+with the cursor where it was, and the other files that were open. `dim --resume` with no name picks up the last session in the
 folder you're in, and a session resumed keeps its name. `<C-c>` twice in
 Normal mode, with nothing to cancel, quits and keeps what you haven't
 saved, to come back to: the first says what the second does, and any other
