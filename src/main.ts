@@ -95,6 +95,25 @@ if (args[0] === "-v" || args[0] === "--version") {
 	process.stdout.write(`dim ${version}\n`);
 	process.exit(0);
 }
+// A Dim in a Dim's terminal is one too many, as tmux has it: the outer
+// one is marked in what it runs, and an inner one won't start while it's
+// up.
+const outer = Number(process.env.DIM);
+if (outer && outer !== process.pid) {
+	let running = true;
+	try {
+		process.kill(outer, 0);
+	} catch (err) {
+		running = (err as NodeJS.ErrnoException).code === "EPERM";
+	}
+	if (running) {
+		process.stderr.write(
+			"dim: already in a Dim's terminal; :e opens the file there, or unset DIM to start one anyway\n",
+		);
+		process.exit(1);
+	}
+}
+process.env.DIM = String(process.pid);
 
 const IMAGE_TYPES: Record<string, string> = {
 	".png": "image/png",
