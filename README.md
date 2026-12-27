@@ -177,9 +177,11 @@ in HTML, and fenced code in Markdown, are highlighted as what they are.
 
 ### Starting Dim
 
-`dim file`, `dim +12 file`, `dim +/pattern file`, `dim file:12`, and `dim -c
-command file` work as in vim, and several files open as buffers. `dim
-somedir` opens the file tree.
+`dim file`, `dim +12 file`, `dim +/pattern file`, `dim file:12`, `dim -c
+command file`, `dim -R` (read-only) and `dim -M` (can't be changed) work as
+in vim, and several files open as buffers. `dim somedir` opens the file
+tree. Quitting prints `dim --resume <id>`, which opens the session again as
+it was; see [config and mappings](#config-and-mappings).
 
 ## Finding files
 
