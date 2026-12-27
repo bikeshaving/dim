@@ -788,7 +788,7 @@ the changes back in its place.
 When a file changes on disk while it's open, Dim takes in the new text as
 one change that `u` takes back. It comes in a stretch at a time, so your
 cursor and marks stay on their text and what's on the screen doesn't move,
-and what came in glows a moment and fades. If you have unsaved changes on other lines,
+and what came in glows a moment. If you have unsaved changes on other lines,
 yours stay and the file's come in around them. If both changed the same
 lines, or lines next to each other, Dim leaves the buffer alone and says
 so. Changes kept from a run that stopped are merged the same way.

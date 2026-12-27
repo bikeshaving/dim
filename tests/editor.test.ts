@@ -1267,7 +1267,7 @@ test("a file changed outside Dim comes in a stretch at a time: the cursor and th
 	assert.equal(Follow.glow(editor.buffer, 10), "");
 });
 
-test("a stretch that changes glows down its rows a row at a time, settles, and fades", async () => {
+test("a stretch that changes glows down its rows a row at a time, settles, and goes", async () => {
 	const host = fakeHost({"a.txt": "a\n"});
 	const editor = new Editor(host);
 	editor.open("a.txt");
@@ -1278,8 +1278,9 @@ test("a stretch that changes glows down its rows a row at a time, settles, and f
 	await new Promise((done) => setTimeout(done, 200));
 	assert.equal(Follow.glow(editor.buffer, 1), " arrived");
 	assert.equal(Follow.glow(editor.buffer, 3), " arrived");
-	await new Promise((done) => setTimeout(done, 450));
-	assert.equal(Follow.glow(editor.buffer, 1), " fading");
+	// Then it's drawn as before at once, with no fade through black.
+	await new Promise((done) => setTimeout(done, 300));
+	assert.equal(Follow.glow(editor.buffer, 1), "");
 	assert.equal(Follow.glow(editor.buffer, 0), "");
 });
 

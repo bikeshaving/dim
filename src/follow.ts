@@ -18,14 +18,15 @@ import * as Screen from "./screen.ts";
 import {detectFiletype} from "./syntax.ts";
 import * as Windows from "./windows.ts";
 
-// What changed flashes, settles to a glow, and fades, in milliseconds;
-// down a stretch of lines it comes a row at a time, as a ripple.
+// What changed flashes and settles to a glow, in milliseconds, then is
+// drawn as before at once: a terminal's cell can't be part see-through,
+// so a fade would go through black where the terminal is.
+// Down a stretch of lines it comes a row at a time, as a ripple.
 const FLASH = 120;
-const HOLD = 520;
-const FADE = 1400;
+const HOLD = 400;
 const STAGGER = 18;
 const RIPPLE = 10;
-const LAST = RIPPLE * STAGGER + HOLD + FADE;
+const LAST = RIPPLE * STAGGER + HOLD;
 const PAGE = "Follow";
 
 // Lines that glow: from outside Dim, or from going back and forth in
@@ -145,7 +146,7 @@ export function glowAt(
 }
 
 // What glows is drawn again each time a row of it changes how it's
-// drawn: as the ripple comes down, and as each row settles and fades.
+// drawn: as the ripple comes down, and as each row settles and goes.
 function wake(editor: Editor, at: number, rows: number): void {
 	const redraw = (): void => {
 		editor.host.redraw?.();
@@ -156,7 +157,6 @@ function wake(editor: Editor, at: number, rows: number): void {
 			times.add(row * STAGGER + after);
 		}
 	}
-	times.add(rows * STAGGER + HOLD + FADE);
 	for (const time of times) {
 		// A time already past is drawn now: a timer can't be set before now.
 		setTimeout(redraw, Math.max(0, at + time - Date.now())).unref?.();
@@ -164,11 +164,11 @@ function wake(editor: Editor, at: number, rows: number): void {
 }
 
 // The class a row is drawn with, so long after it began to glow: a
-// flash, the glow it settles to, and the fade the view eases it out by.
+// flash, then the glow it settles to.
 function glowing(since: number): string {
-	return since < 0 || since >= HOLD + FADE
+	return since < 0 || since >= HOLD
 		? ""
-		: since < FLASH ? " flash" : since < HOLD ? " arrived" : " fading";
+		: since < FLASH ? " flash" : " arrived";
 }
 
 // The class a line of a buffer is drawn with as it glows.

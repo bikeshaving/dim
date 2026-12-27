@@ -48,10 +48,9 @@ const STYLE = `
 	/* What came in from outside Dim flashes, settles to a glow, and fades;
 	   what undo and redo changed does the same in blue. */
 	.row.flash { background-color: #a8821c; }
-	.row.arrived { background-color: #5c4a12; transition: background-color 0.35s ease-out; }
+	.row.arrived { background-color: #5c4a12; transition: background-color 0.15s ease-out; }
 	.row.undone.flash { background-color: #3f73b8; }
 	.row.undone.arrived { background-color: #1d3557; }
-	.row.fading { background-color: transparent; transition: background-color 1.4s ease-in-out; }
 	::highlight(dim-column) { background-color: #5f0000; }
 	.count { font-weight: lighter; color: #808080; }
 	.eob { color: #5f87ff; }
