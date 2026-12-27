@@ -261,8 +261,8 @@ export interface Plugged {
 	// The rows to draw between a buffer's lines. Asked again only after
 	// the text changes or a redraw is called for, so it needn't be quick.
 	rows?(buffer: Buffer): Between[] | undefined;
-	// Stretches of lines to fold away. They stand in for the folds the
-	// code's shape gives, and are asked for as rows are.
+	// Stretches of lines to fold away. The folds the code's shape gives
+	// stay where they don't cross them. They're asked for as rows are.
 	folds?(buffer: Buffer): Folded[] | undefined;
 	// What the gutter shows beside each line, and parts of lines to show
 	// as a syntax group. Both are asked as rows are.

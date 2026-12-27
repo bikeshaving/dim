@@ -1146,6 +1146,53 @@ test(":review lists the files the branch changed, and they show their changes un
 	assert.equal(tree.cursor, 3);
 });
 
+test("under :diff the code's own folds still fold, and zJ and zK show twenty lines whatever the code's shape", () => {
+	// JSON, whose blocks end a line after they start or nowhere near.
+	const inner = Array.from(
+		{length: 30},
+		(_, i) => `    {\n      "n": ${i},\n      "a": 1,\n      "b": 2\n    },`,
+	);
+	const lines = [
+		"{",
+		'  "items": [',
+		...inner.join("\n").split("\n"),
+		"  ]",
+		"}",
+	];
+	const before = lines.filter((_, i) => i !== 80);
+	const source = {
+		base: () => `${before.join("\n")}\n`,
+		branch: () => "feature",
+		status: () => new Map<string, string>(),
+		stage: () => undefined,
+		blame: () => "",
+		run: () => ({output: "", ok: true}),
+	};
+	const editor = editorWith(
+		{git: gitPlugin(source)},
+		{"a.json": `${lines.join("\n")}\n`},
+	);
+	const shut = (): Array<[number, number]> =>
+		editor
+			.buffer.folds.list.filter((fold) => fold.given && fold.closed)
+			.map((fold) => [fold.from, fold.to]);
+	editor.feedKeys(":diff<CR>");
+	assert.deepEqual(shut(), [[0, 76], [83, 153]]);
+	// zc folds the block the cursor is in, among the lines the diff shows.
+	editor.feedKeys("80Gzc");
+	assert.ok(editor.buffer.folds.closedAt(79));
+	assert.equal(editor.buffer.folds.closedAt(79)?.given, undefined);
+	editor.feedKeys("zo");
+	// zJ shows twenty lines, not to wherever the block it's in ends.
+	editor.feedKeys("ggzJ");
+	assert.deepEqual(shut(), [[20, 76], [83, 153]]);
+	editor.feedKeys("zJ");
+	assert.deepEqual(shut(), [[40, 76], [83, 153]]);
+	// zU shuts every stretch again, whole, wherever the cursor is.
+	editor.feedKeys("10GzU");
+	assert.deepEqual(shut(), [[0, 76], [83, 153]]);
+});
+
 test("zJ and zK show a part of a review's fold, and leave the rest shut", () => {
 	const lines = Array.from({length: 100}, (_, i) => `line ${i}`);
 	const before = lines.map((line, i) => (i === 50 ? "as it was" : line));
@@ -1174,7 +1221,7 @@ test("zJ and zK show a part of a review's fold, and leave the rest shut", () => 
 	assert.deepEqual(shut(), [[0, 46], [58, 99]]);
 	editor.feedKeys("10zK");
 	assert.deepEqual(shut(), [[0, 36], [58, 99]]);
-	// With no count and no code to go by, twenty lines.
+	// With no count, twenty lines.
 	editor.feedKeys("zJ");
 	assert.deepEqual(shut(), [[0, 36], [78, 99]]);
 	// What's shown stays shown through a change to the text.

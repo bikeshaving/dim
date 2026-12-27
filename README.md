@@ -589,12 +589,12 @@ the class and function the next change is in, like `⋯ 83 lines  class Folds
 › closedAt(line: number)`. Enter, `zo` or `l` on a bar opens it, and `zR`
 opens them all. Once opened, a stretch stays open: `zc` and `zM` don't fold
 it again. `zU` or `:diff` does, for every stretch at once. `zJ` and
-`zK` open part of a bar and leave the rest folded: `zJ` shows more below the
-lines above the bar, to the end of the block they're in, and `zK` shows more
-above the lines below it, back to where their block starts. With a count
-they show that many lines, as `200zJ` does, and with no block to go by they
-show twenty. Off a bar, `zJ` works on the next bar down and `zK` on the last
-one up. Staging is off during a review.
+`zK` open part of a bar and leave the rest folded: `zJ` shows twenty more
+lines below the lines above the bar, and `zK` twenty more above the lines
+below it, or as many as a count says, as `200zJ` does. Off a bar, `zJ`
+works on the next bar down and `zK` on the last one up. The code's own folds
+still work among what's shown: `zc` folds the block the cursor is in.
+Staging is off during a review.
 
 The review lasts until you end it: `q` in its list, `q` on its log, or
 `:review off`. Then every file is as it was before. Until then the review's
@@ -826,8 +826,8 @@ That is all a plugin can add:
 - `rows(buffer)`: rows to draw above or below lines, which are no part of
   the text. Deleted lines in `:diff` are drawn this way, and so are review
   threads.
-- `folds(buffer)`: stretches of lines to fold away, in place of the folds
-  the code's shape gives. A review folds what hasn't changed this way.
+- `folds(buffer)`: stretches of lines to fold away, beside the folds the
+  code's shape gives. A review folds what hasn't changed this way.
 - `signs(buffer)` and `marks(buffer)`: what the gutter shows beside lines,
   and parts of lines to show as a syntax group.
 - `status(buffer)`: a word or two for the status line.
