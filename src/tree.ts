@@ -705,6 +705,11 @@ export class FileTree {
 				}
 			}
 		}
+		// Blanks narrow nothing: leaving the box with only those clears it.
+		if (!this.typing && this.query && !this.query.trim()) {
+			this.setQuery("");
+			this.rebuild();
+		}
 		this.fixView();
 		return action;
 	}

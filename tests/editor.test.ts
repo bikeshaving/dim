@@ -893,6 +893,14 @@ test("the tree's box narrows its list, and the lists there were are made again",
 	editor.feedKeys("/a.ts<Esc>");
 	assert.deepEqual(shown(editor), ["▾ a.ts", "1  one"]);
 	editor.feedKeys("/<C-u><Esc>");
+	// Blanks narrow nothing, and leaving the box with only those clears it.
+	const all = shown(editor);
+	editor.feedKeys("/   ");
+	assert.deepEqual(shown(editor), all);
+	editor.feedKeys("<CR>");
+	assert.equal(tree.query, "");
+	assert.equal(tree.typing, false);
+	assert.deepEqual(shown(editor), all);
 	// Hiding the tree loses nothing.
 	editor.feedKeys("/b<Esc><C-n>");
 	assert.equal(editor.sidebar.open, false);
