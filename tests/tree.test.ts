@@ -170,13 +170,15 @@ test("a list with files outside the folder the tree shows shows where Dim is", (
 	editor.feedKeys(":e src<CR>");
 	assert.equal(editor.sidebar.tree!.root, "/p/src");
 	Sidebar.showInTree(editor, "mine", [
-		{path: "README.md"},
-		{path: "src/main.ts"},
+		{label: "README.md", path: "README.md"},
+		{label: "src/main.ts", path: "src/main.ts"},
 	]);
 	assert.equal(editor.sidebar.tree!.root, "/p");
 	// One that's all in the folder leaves it be.
 	editor.feedKeys(":e src<CR>");
-	Sidebar.showInTree(editor, "mine", [{path: "src/main.ts"}]);
+	Sidebar.showInTree(editor, "mine", [
+		{label: "src/main.ts", path: "src/main.ts"},
+	]);
 	assert.equal(editor.sidebar.tree!.root, "/p/src");
 });
 

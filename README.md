@@ -624,7 +624,7 @@ there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
 names. `:review` with no name compares with the same branch.
 
-`:worktree` lists the repository's worktrees in the pane: each one's branch,
+`:worktrees`, or `:worktree` alone, lists the repository's worktrees in the pane: each one's branch,
 where it is, and how many files it has changed that aren't committed, with
 a `*` on the one Dim is in. Enter on one goes there, as `:cd` would, and
 `:worktree branch` does the same from anywhere. `:worktree add branch` makes

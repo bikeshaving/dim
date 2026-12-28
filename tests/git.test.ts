@@ -506,7 +506,7 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 	}
 });
 
-test(":worktree lists the worktrees, goes to one, and adds and removes them", () => {
+test(":worktrees lists the worktrees, goes to one, and adds and removes them", () => {
 	const {dir, run} = repo();
 	const beside = `${dir}-feat`;
 	let cwd = dir;
@@ -531,7 +531,7 @@ test(":worktree lists the worktrees, goes to one, and adds and removes them", ()
 			/^Made feat at \.\.\/.*-feat: :worktree feat to go there$/,
 		);
 		assert.match(run("branch", "--list", "feat"), /feat/);
-		editor.feedKeys(":worktree<CR>");
+		editor.feedKeys(":worktrees<CR>");
 		assert.equal(editor.buffer.page, "Worktrees");
 		assert.equal(editor.buffer.lines.length, 2);
 		assert.match(editor.buffer.lines[0], /^\* main +\. +clean$/);

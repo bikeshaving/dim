@@ -31,9 +31,9 @@
 //   :show [commit]                    what a commit changed: what it says
 //                                     of itself, and its files in the
 //                                     tree, each as the commit left it
-//   :worktree                         the repository's worktrees, in the
+//   :worktrees                        the repository's worktrees, in the
 //                                     pane: Enter goes to one, dd asks to
-//                                     remove it
+//                                     remove it. :worktree alone too
 //   :worktree {branch}                goes to the worktree that has the
 //                                     branch out
 //   :worktree add {branch} [path]     a worktree for the branch, beside
@@ -1426,6 +1426,8 @@ export function git(source: Source): Plugin {
 				revert,
 
 				worktree,
+
+				worktrees: () => listTrees(),
 
 				diffget: revert,
 
