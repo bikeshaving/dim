@@ -754,6 +754,10 @@ test("the log is an outline told from the branch in hand, with every other branc
 		// Asked for from the log, it's read where the log was.
 		assert.equal(editor.layout.focus, "editor");
 		assert.equal(editor.sidebar.tree?.name, "show");
+		// Each file says what it gained and lost, as a review's do.
+		assert.deepEqual(editor.sidebar.tree?.listed.map((item) => item.detail), [
+			"new",
+		]);
 		// Chosen from the line that names it is the file, every line of it new.
 		editor.feedKeys("Gk<CR>");
 		assert.equal(editor.buffer.displayName, `[${short}:m.txt]`);
@@ -896,6 +900,7 @@ test("on a commit's page of a file, % is the file, and :e % opens it where the c
 		"rev-parse --short abc1234def": "abc1234\n",
 		"rev-parse --show-toplevel": "/p\n",
 		"show --name-status --no-renames --format= abc1234def": "M\ta.ts\n",
+		"show --numstat --no-renames --format= abc1234def": "2\t1\ta.ts\n",
 		"show --stat=200 --stat-graph-width=40 --no-renames --format=fuller abc1234def": "commit abc1234def\n",
 		"show abc1234def:a.ts": "one\ntwo\nold three\n",
 	};
@@ -920,7 +925,11 @@ test("on a commit's page of a file, % is the file, and :e % opens it where the c
 	const editor = new Editor(host);
 	Screen.setSize(editor, 80, 23);
 	Plugging.plug(editor, {git: gitPlugin(git)});
-	editor.feedKeys(":show<CR><CR>jj");
+	editor.feedKeys(":show<CR>");
+	assert.deepEqual(editor.sidebar.tree?.listed.map((item) => item.detail), [
+		"+2 −1",
+	]);
+	editor.feedKeys("<CR>jj");
 	assert.equal(editor.buffer.page, "abc1234:a.ts");
 	assert.deepEqual(editor.window.cursor, {line: 2, col: 0});
 	editor.feedKeys(":e %<CR>");

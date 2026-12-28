@@ -575,7 +575,8 @@ open from another worktree says that worktree's branch at the top of the
 pane.
 
 `:show [commit]` shows what a commit changed. The pane shows what the commit
-says of itself and the files it touched, and the tree lists those files.
+says of itself and the files it touched, and the tree lists those files,
+each with how many lines it gained and lost.
 Choosing one there, or `<CR>` or `gf` on the line of the pane that names it,
 shows it as the commit left it, compared with the file as the commit found
 it, with deleted lines in place and what didn't change folded away. The

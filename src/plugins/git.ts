@@ -587,7 +587,19 @@ export function git(source: Source): Plugin {
 			if (!state.review) {
 				leave();
 			}
-			const places: Array<{path: string; page: string}> = [];
+			// What each file gained and lost, as a review lists it.
+			const counts = new Map<string, string>();
+			for (const line of (said(
+				parent
+					? ["diff", "--numstat", "--no-renames", parent, commit]
+					: ["show", "--numstat", "--no-renames", "--format=", commit],
+			) ?? "").split("\n")) {
+				const [added, taken, path] = line.split("\t");
+				if (path) {
+					counts.set(path, added === "-" ? "binary" : `+${added} −${taken}`);
+				}
+			}
+			const places: Array<{path: string; page: string; detail?: string}> = [];
 			for (const [code, path] of listed.slice(0, FILES)) {
 				const text = code === "D"
 					? undefined
@@ -610,7 +622,11 @@ export function git(source: Source): Plugin {
 					? []
 					: before.replace(/\n$/, "").split("\n");
 				if (root) {
-					places.push({path: join(root, path), page: title});
+					places.push({
+						path: join(root, path),
+						page: title,
+						detail: code === "A" ? "new" : counts.get(path),
+					});
 				}
 			}
 			const summary = dim.page(short, about.replace(/\n+$/, ""), {line: 0});
