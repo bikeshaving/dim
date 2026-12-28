@@ -12,12 +12,23 @@ import type {ScreenRow} from "./text.ts";
 // How long a motion takes, in milliseconds.
 export const MOTION_TIME = 150;
 
+// How stiff the spring the view moves on is, per millisecond. It's
+// critically damped, so it comes to rest without going past: a half page
+// in about 110ms, two pages in about 170.
+const SPRING = 7 / MOTION_TIME;
+
 // A fold opening or shutting: the line its bar is on, its last line, and
 // when it started.
 interface Turning {
 	marker: number;
 	to: number;
 	open: boolean;
+	at: number;
+}
+
+interface Shift {
+	from: number;
+	speed: number;
 	at: number;
 }
 
@@ -30,8 +41,9 @@ export interface Motion {
 	revision: number;
 	// Each shut fold, as from, to and the line of its bar.
 	closed: Array<[number, number, number]>;
-	// How many rows from where it's going the view started, and when.
-	shift: {from: number; at: number} | undefined;
+	// How many rows from where it's going the view was, how fast it was
+	// moving, in rows a millisecond, and when.
+	shift: Shift | undefined;
 	turning: Turning[];
 }
 
@@ -39,10 +51,28 @@ function ease(time: number): number {
 	return 1 - (1 - Math.min(1, Math.max(0, time))) ** 3;
 }
 
-function offset(shift: Motion["shift"], now: number): number {
-	return shift
-		? Math.round(shift.from * (1 - ease((now - shift.at) / MOTION_TIME)))
-		: 0;
+// Where the view is on its spring, and how fast it's going. A key
+// pressed while it moves takes it on from there at the same speed, so
+// pressed again and again it goes on smoothly, never setting off afresh.
+function spring(
+	shift: Shift | undefined,
+	now: number,
+): {by: number; speed: number} {
+	if (!shift) {
+		return {by: 0, speed: 0};
+	}
+	const time = now - shift.at;
+	const lean = shift.speed + SPRING * shift.from;
+	const decay = Math.exp(-SPRING * time);
+	const by = (shift.from + lean * time) * decay;
+	return {by, speed: (lean - SPRING * (shift.from + lean * time)) * decay};
+}
+
+// Whether the view has come to rest: less than half a row out, and too
+// slow to go another.
+function still(shift: Shift, now: number): boolean {
+	const {by, speed} = spring(shift, now);
+	return Math.abs(by) < 0.5 && Math.abs(speed) * 16 < 0.5;
 }
 
 // The top of the view a number of rows from another.
@@ -91,7 +121,7 @@ export function frame(
 	const turning = same
 		? last.turning.filter((each) => now - each.at < MOTION_TIME)
 		: [];
-	let shift = same && last.shift && now - last.shift.at < MOTION_TIME
+	let shift = same && last.shift && !still(last.shift, now)
 		? last.shift
 		: undefined;
 	if (same) {
@@ -119,11 +149,12 @@ export function frame(
 				: Screen.rowsBetween(editor, last.top, window.top) -
 					last.skip +
 					window.skip;
-			const from = Math.max(-far, Math.min(far, offset(shift, now) - rows));
-			shift = Math.abs(from) > 1 ? {from, at: now} : undefined;
+			const {by, speed} = spring(shift, now);
+			const from = Math.max(-far, Math.min(far, by - rows));
+			shift = shift || Math.abs(from) > 1 ? {from, speed, at: now} : undefined;
 		}
 	}
-	const by = offset(shift, now);
+	const by = Math.round(spring(shift, now).by);
 	const start = by
 		? shifted(editor, window.top, window.skip, by)
 		: {top: window.top, skip: window.skip};
