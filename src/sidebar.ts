@@ -2,7 +2,7 @@
 // their own, the keys that are the tree's there, and what the tree asks of
 // the editor in turn. The tree itself, which knows nothing of the editor,
 // is in tree.ts.
-import {basename, resolve} from "node:path";
+import {basename, isAbsolute, relative, resolve} from "node:path";
 
 import {Buffer} from "./buffer.ts";
 import * as Buffers from "./buffers.ts";
@@ -710,8 +710,21 @@ export function showInTree(
 	if (!wasOpen) {
 		editor.sidebar.findOpened = true;
 	}
+	const listed = treeItems(editor, items);
+	// A list's files outside the folder the tree shows would be left out:
+	// the tree shows where Dim is, if that holds them.
+	const cwd = editor.cwd();
+	const within = (dir: string, path: string): boolean => {
+		const rel = relative(dir, path);
+		return !rel.startsWith("..") && !isAbsolute(rel);
+	};
+	const outside = listed.filter((item) =>
+		item.root === undefined && !within(tree.root, item.path!));
+	if (outside.length && outside.every((item) => within(cwd, item.path!))) {
+		tree.setRoot(cwd);
+	}
 	const {listFiles} = editor.host;
-	tree.startFind(command, treeItems(editor, items), {
+	tree.startFind(command, listed, {
 		spare:
 			listFiles &&
 			(() =>

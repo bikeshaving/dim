@@ -165,6 +165,21 @@ test("C, u, - and the up row change the root", () => {
 	assert.equal(editor.sidebar.tree!.root, "/");
 });
 
+test("a list with files outside the folder the tree shows shows where Dim is", () => {
+	const editor = new Editor(host());
+	editor.feedKeys(":e src<CR>");
+	assert.equal(editor.sidebar.tree!.root, "/p/src");
+	Sidebar.showInTree(editor, "mine", [
+		{path: "README.md"},
+		{path: "src/main.ts"},
+	]);
+	assert.equal(editor.sidebar.tree!.root, "/p");
+	// One that's all in the folder leaves it be.
+	editor.feedKeys(":e src<CR>");
+	Sidebar.showInTree(editor, "mine", [{path: "src/main.ts"}]);
+	assert.equal(editor.sidebar.tree!.root, "/p/src");
+});
+
 test("p, K and J move around the tree", () => {
 	const editor = new Editor(host());
 	editor.feedKeys(":tree<CR>ojJ");

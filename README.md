@@ -211,6 +211,9 @@ was found stays, the tree's own keys move through it, and `/` goes back to
 the box. A second Esc puts the tree back as it was, and closes it if the
 search opened it. `<C-l>` goes to your file and keeps the search, and
 `<C-w>h` comes back. After you open a file, the tree shows it in place.
+A list with files outside the folder the tree shows, such as a `:grep`
+from the project or a review, moves the tree up to Dim's directory, so
+none of them is left out.
 
 `:deps [file]` shows what a JavaScript or TypeScript file imports, and
 `:dependents [file]` shows the files that import it; with no file, they ask
