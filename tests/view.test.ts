@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {TermDOM} from "@b9g/termdom";
 
 import {Editor, type Host} from "../src/editor.ts";
+import {MOTION_TIME} from "../src/motion.ts";
 import type {Entry} from "../src/tree.ts";
 import {mountView} from "../src/view.ts";
 
@@ -124,6 +125,8 @@ function mount(
 	});
 	const ops: string[] = [];
 	const editor = new Editor(host(ops));
+	// Each screen is read as it ends up, not as it's on the way there.
+	editor.options.animate = false;
 	if (file !== null) {
 		editor.open(file);
 	}
@@ -440,6 +443,27 @@ test("lines folded away are one row that says how many", () => {
 	view.type("zo");
 	assert.match(view.screen()[3], /^ +3 line 3 of/);
 	assert.match(view.screen()[4], /^ +4 line 4 of/);
+});
+
+test("a jump and a fold are drawn moving, and end where they were going", async () => {
+	const view = mount();
+	view.editor.options.animate = true;
+	const settle = (): Promise<void> =>
+		new Promise((done) => setTimeout(done, MOTION_TIME + 50));
+	view.type("G");
+	// It sets off from where it was.
+	assert.throws(() => view.find("line 60 of"));
+	view.find("line 5 of");
+	await settle();
+	view.find("line 60 of");
+	view.type("ggjzf9j");
+	await settle();
+	view.type("zo");
+	// Opening, it shows the first of what it holds, and the rest after.
+	assert.match(view.screen()[3], /^ *3 line 3 of/);
+	assert.doesNotMatch(view.screen()[11], /^ *11 line 11 of/);
+	await settle();
+	assert.match(view.screen()[11], /^ *11 line 11 of/);
 });
 
 test("the tree's cursor row is underlined, and only that row", () => {

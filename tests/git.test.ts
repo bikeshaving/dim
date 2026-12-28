@@ -590,7 +590,10 @@ test(":changes lists what's changed in every worktree, each other one under its 
 		Screen.setSize(editor, 60, 30);
 		Plugging.plug(editor, {git: gitPlugin(git)});
 		editor.feedKeys(":changes<CR>");
-		await new Promise((done) => setTimeout(done, 300));
+		// git is asked in the background: the list comes when it answers.
+		for (let waited = 0; !editor.sidebar.tree && waited < 5000; waited += 50) {
+			await new Promise((done) => setTimeout(done, 50));
+		}
 		const tree = editor.sidebar.tree!;
 		const names = tree.rows.map((row) => tree.rowText(row).text.trim());
 		assert.deepEqual(names.slice(2), [

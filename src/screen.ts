@@ -362,12 +362,33 @@ export function cursorRow(editor: Editor): number {
 	) - editor.window.skip + rowIn(editor, line, col);
 }
 
-export function screenRows(editor: Editor): ScreenRow[] {
+// Lines drawn in place of one, and the line drawn after them: how a fold
+// is drawn while it opens or shuts.
+export type Reshape = (line: number) => {lines: number[]; next: number} |
+	undefined;
+
+export function screenRows(
+	editor: Editor,
+	top = editor.window.top,
+	skip = editor.window.skip,
+	reshape?: Reshape,
+): ScreenRow[] {
 	const rows: ScreenRow[] = [];
 	const height = Math.max(1, editor.window.height);
-	let line = editor.window.top;
-	let part = editor.window.skip;
+	let line = top;
+	let part = skip;
+	// Lines a reshape gave, still to draw, and the line to go on from.
+	let queued: number[] = [];
+	let after: number | undefined;
+	let fresh = true;
 	while (rows.length < height) {
+		const shaped = fresh && reshape && line <= editor.buffer.last
+			? reshape(line)
+			: undefined;
+		if (shaped && shaped.lines.length) {
+			[line, ...queued] = shaped.lines;
+			after = shaped.next;
+		}
 		if (line > editor.buffer.last) {
 			rows.push({line, part: 0, from: 0, to: 0});
 			line++;
@@ -395,7 +416,15 @@ export function screenRows(editor: Editor): ScreenRow[] {
 			}
 		}
 		part = 0;
-		line = Folding.nextRow(editor.buffer, line);
+		fresh = !queued.length;
+		if (queued.length) {
+			line = queued.shift()!;
+		} else if (after !== undefined) {
+			line = after;
+			after = undefined;
+		} else {
+			line = Folding.nextRow(editor.buffer, line);
+		}
 	}
 	return rows;
 }

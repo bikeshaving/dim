@@ -255,6 +255,9 @@ export interface Options {
 	undofile: boolean;
 	colorcolumn: number;
 	autocomplete: boolean;
+	// Whether folds opening and shutting, and the view jumping, are drawn
+	// moving.
+	animate: boolean;
 }
 
 const SEARCH_DELAY = 40;
@@ -384,6 +387,7 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	is: "incsearch",
 	cursorline: "cursorline",
 	cul: "cursorline",
+	animate: "animate",
 	splitright: "splitright",
 	spr: "splitright",
 	splitbelow: "splitbelow",
@@ -1262,6 +1266,7 @@ export class Editor {
 			undofile: false,
 			colorcolumn: 0,
 			autocomplete: false,
+			animate: true,
 		};
 		this.syntax = true;
 		this.ex = {

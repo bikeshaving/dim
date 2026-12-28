@@ -784,6 +784,12 @@ Dim's own, all off to start with:
 - `undofile` keeps each file's history when you write it, so undo,
   `:earlier`, and `:diff 2h` reach back before this run.
 
+And one that's on: `animate` draws folds opening and shutting, and the view
+jumping, over a moment, where they'd change in a blink. Only the picture
+moves: a key pressed meanwhile acts on where things are going, and the
+motion turns toward wherever that key took it. `:set noanimate` turns it
+off.
+
 Each buffer has two of its own, as in vim. `:set nomodifiable` (`noma`)
 keeps it from being changed at all, marked `[-]`, and `:set readonly`
 (`ro`) lets you edit but keeps `:w` from writing over the file without `!`,

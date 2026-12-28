@@ -5,6 +5,7 @@ import * as Folding from "./folding.ts";
 import * as Follow from "./follow.ts";
 import {hintPrefix, HINTS} from "./hints.ts";
 import * as Language from "./language.ts";
+import * as Motion from "./motion.ts";
 import type {Picker, PickerItem} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
 import * as Screen from "./screen.ts";
@@ -17,6 +18,8 @@ import * as Windows from "./windows.ts";
 
 const TREE_WIDTH = 31;
 const HINT_DELAY = 400;
+// How often what moves is drawn, in milliseconds.
+const FRAME = 16;
 const PICKER_WIDTH = 60;
 const TERMINAL_SHARE = 0.4;
 const MAP_WIDTH = 10;
@@ -748,6 +751,10 @@ export function mountView(
 	}
 
 	const panes = new Map<number, Pane>();
+	// What each pane last drew, and what's moving in it.
+	const motions = new WeakMap<Pane, Motion.Motion>();
+	let moving = false;
+	let frameTimer: ReturnType<typeof setTimeout> | undefined;
 	pane = makePane(editor.layout.current);
 	// The tree's rows are drawn as a pane's are, though it's no window of
 	// the layout: the rows are all it has of a pane.
@@ -1195,8 +1202,16 @@ export function mountView(
 	function renderBuffer(): void {
 		const elements = pane.rowElements;
 		const gutter = Screen.gutterWidth(editor);
-		const top = editor.window.top;
-		const screen = Screen.screenRows(editor);
+		// The tree's rows are never drawn moving.
+		const drawn = pane === side
+			? undefined
+			: Motion.frame(editor, motions.get(pane), Date.now());
+		const screen = drawn ? drawn.rows : Screen.screenRows(editor);
+		if (drawn) {
+			motions.set(pane, drawn.motion);
+			moving ||= drawn.moving;
+		}
+		const top = screen[0]?.line ?? editor.window.top;
 		pane.screen = screen;
 		const bottom = Math.min(
 			editor.buffer.last,
@@ -2476,6 +2491,7 @@ export function mountView(
 	}
 
 	function render(): void {
+		moving = false;
 		const placed = layout();
 		const current = pane;
 		caret = undefined;
@@ -2537,6 +2553,13 @@ export function mountView(
 				host.focus();
 			}
 			document.getSelection()?.collapse(target.node, target.offset);
+		}
+		// While something moves, it's drawn again a frame later.
+		if (moving && !frameTimer) {
+			frameTimer = setTimeout(() => {
+				frameTimer = undefined;
+				render();
+			}, FRAME);
 		}
 		const name = editor.buffer.displayName;
 		const title = `${name}${editor.buffer.modified ? " +" : ""} - DIM`;
