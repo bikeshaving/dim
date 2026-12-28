@@ -1170,7 +1170,7 @@ test(":review lists the files the branch changed, and they show their changes un
 		editor
 			.buffer.folds.list.filter((fold) => fold.closed)
 			.map((fold) => [fold.from, fold.to]);
-	editor.feedKeys(":review nowhere<CR>");
+	editor.feedKeys(":review nowhere..<CR>");
 	assert.equal(editor.ui.message?.text, "Can't compare with nowhere");
 	assert.deepEqual(closed(), []);
 	assert.equal(Plugging.pluginStatus(editor), "feature");

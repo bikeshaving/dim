@@ -20,14 +20,14 @@
 //   :blame                            who last changed this line
 //   :changes                          the changed files, in the tree,
 //                                     every worktree's
-//   :review [branch]                  what this branch changes since it
-//                                     left another, as a pull request
-//                                     shows it: its commits, and its
-//                                     changed files in the tree. q on
-//                                     either ends it
-//   :review of branch [other]         the same for a branch that isn't
-//                                     the one in hand: in the worktree
-//                                     that has it, or as copies to read
+//   :review [base..][branch]          what a branch changes since it
+//                                     left base, the main branch unless
+//                                     named, as a pull request shows it:
+//                                     its commits, and its changed files
+//                                     in the tree. q on either ends it.
+//                                     Another branch than this one is
+//                                     reviewed in the worktree that has
+//                                     it, or as copies to read
 //   :show [commit]                    what a commit changed: what it says
 //                                     of itself, and its files in the
 //                                     tree, each as the commit left it
@@ -886,9 +886,16 @@ export function git(source: Source): Plugin {
 				dim.list("review", []);
 				return;
 			}
-			const other = /^of\s+(\S+)(?:\s+(\S+))?(?:\s+(\S+))?$/.exec(arg);
-			if (other) {
-				const [, name, against, called] = other;
+			// As git writes it: base..branch, either left out. A third word
+			// is what the review is called, as a pull request's number.
+			const given = /^(?:(\S*?)\.{2,3})?(\S*)(?:\s+(\S+))?$/.exec(arg);
+			if (!given) {
+				dim.fail(`Not a branch to review: ${arg}`);
+				return;
+			}
+			const [, against, name, called] = given;
+			const base = against || undefined;
+			if (name && name !== "HEAD") {
 				const there = held(name);
 				const here = dim.cwd();
 				// A worktree that has the branch is where it's reviewed, its
@@ -900,14 +907,14 @@ export function git(source: Source): Plugin {
 					dim.run(`cd ${there}`);
 					if (dim.cwd() !== here) {
 						state.home = here;
-						review(against ?? "");
+						review(base ? `${base}..` : "");
 						return;
 					}
 				} else if (there) {
-					review(against ?? "");
+					review(base ? `${base}..` : "");
 					return;
 				}
-				apart(name, against, called ?? name);
+				apart(name, base, called ?? name);
 				return;
 			}
 			if (!source.fork) {
@@ -916,7 +923,7 @@ export function git(source: Source): Plugin {
 			}
 			let fork: {name: string; commit: string};
 			try {
-				fork = source.fork(arg || undefined);
+				fork = source.fork(base);
 			} catch (error) {
 				goHome();
 				dim.fail((error as Error).message);

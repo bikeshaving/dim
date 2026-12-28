@@ -100,6 +100,8 @@ test("a branch is compared with where it left another", async () => {
 		run("add", ".");
 		run("commit", "-q", "-m", "on main");
 		run("checkout", "-q", "feature");
+		// A worktree inside this one is another's files, not new ones here.
+		run("worktree", "add", "-q", join(dir, "inside"), "-b", "other");
 		writeFileSync(join(dir, "d.txt"), "untracked\n");
 		assert.deepEqual([...(await git.status())], [[join(dir, "d.txt"), "??"]]);
 		assert.equal(await git.base("a.txt"), "one\n2\nthree\n");
@@ -112,6 +114,11 @@ test("a branch is compared with where it left another", async () => {
 			"one\ntwo\nthree\n",
 		);
 		assert.equal(git.fork("main").commit, fork.commit);
+		assert.deepEqual([...(await git.status(fork.commit))].sort(), [
+			[join(dir, "a.txt"), " M"],
+			[join(dir, "b.txt"), "??"],
+			[join(dir, "d.txt"), "??"],
+		]);
 		assert.throws(() => git.fork("nowhere"), /Can't compare with nowhere/);
 		assert.equal(git.read("d.txt"), "untracked\n");
 		assert.equal(git.read("none.txt"), undefined);

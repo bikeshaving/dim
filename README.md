@@ -587,9 +587,11 @@ at the line you were reading. `q` on any of them closes the commit and goes
 back to where you were. A file the commit deleted is named on the first page
 and not listed. With no name it shows the commit you're on.
 
-`:review [branch]` starts a review of what your branch changes since it left
-another one: a pull request, as its reviewer sees it. With no name it
-compares with the remote's main branch. The pane shows the branch's commits
+`:review [base..][branch]` starts a review of what a branch changes since it
+left another one: a pull request, as its reviewer sees it. It's written as
+`git log` takes it: `:review` is your branch, `:review feature` is
+`feature`, and either is compared with the remote's main branch unless a
+base is named, as `:review release..feature` or `:review release..`. The pane shows the branch's commits
 (Enter on one shows it), and the tree lists the files the branch changed.
 
 Choosing a file opens the file itself, which you can edit as always. While
@@ -623,7 +625,7 @@ The main branch isn't assumed to be `origin/main`. It's the branch the
 remote says is its main one, on the remote your branch follows or any other
 there is; failing that a branch there called what `init.defaultBranch` says,
 `main` or `master`; and with no remote, a local branch of one of those
-names. `:review` with no name compares with the same branch.
+names. A review with no base compares with the same branch.
 
 `:worktrees`, or `:worktree` alone, lists the repository's worktrees in the pane: each one's branch,
 where it is, and how many files it has changed that aren't committed, with
@@ -640,21 +642,19 @@ other worktree's files are under a folder of its own at the top of the
 list, named for its directory, and its files are coloured in the tree as
 this one's are.
 
-`:review of branch` reviews a branch that isn't the one in hand, and checks
-nothing out. If a worktree has the branch, as a coding agent's does, the
+Reviewing a branch that isn't the one in hand checks nothing out. If a worktree has the branch, as a coding agent's does, the
 review is held there: Dim's directory is that worktree until the review
 ends, and the files are the ones in it, to change as well as read. What's
 listed is what the branch has changed so far, committed or not. If none
 has, the pane tells of the branch, its commits and the files it changed, and
-each file is a copy to read, as `:show` gives. `:review of branch other`
-compares with `other` in place of the main branch.
+each file is a copy to read, as `:show` gives.
 
 ## GitHub
 
 These use GitHub's own program, `gh`, and its login.
 
 `:review 123`, or `:pr 123`, reviews pull request 123 against the branch it
-asks to join, as `:review of` would: in the worktree that has its branch, or
+asks to join, as `:review base..branch` would: in the worktree that has its branch, or
 as copies to read. Nothing is checked out. `:pr` alone reviews this branch's
 pull request, or, with a review in hand, goes back to its page. `:prs` lists
 the open pull requests in the pane, each with its author, branch, and

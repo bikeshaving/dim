@@ -619,7 +619,7 @@ export default (dim: Dim): Plugged => {
 						.split("\n")
 						.includes(`branch refs/heads/${head}`);
 				if (held) {
-					dim.run(`review of ${head} ${from}`);
+					dim.run(`review ${from}..${head}`);
 				} else {
 					await dim.exec("git", [
 						"fetch",
@@ -629,7 +629,7 @@ export default (dim: Dim): Plugged => {
 					]);
 					const tip =
 						(await dim.exec("git", ["rev-parse", "FETCH_HEAD"])).trim();
-					dim.run(`review of ${tip} ${from} #${number}`);
+					dim.run(`review ${from}..${tip} #${number}`);
 				}
 				const loaded = await load(Number(number));
 				take(loaded);

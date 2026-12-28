@@ -259,6 +259,11 @@ export class Git {
 					);
 				}
 				for (const name of untracked.split("\0").filter(Boolean)) {
+					// A folder is another repository, as a worktree inside
+					// this one: its files aren't this one's.
+					if (name.endsWith("/")) {
+						continue;
+					}
 					out.set(join(root, name), "??");
 				}
 				text = "";
@@ -283,6 +288,9 @@ export class Git {
 				continue;
 			}
 			const code = entry.slice(0, 2);
+			if (code === "??" && entry.endsWith("/")) {
+				continue;
+			}
 			out.set(join(root, entry.slice(3)), code);
 			if (code[0] === "R" || code[0] === "C") {
 				i++;
