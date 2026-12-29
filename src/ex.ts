@@ -87,6 +87,7 @@ export const COMMANDS: Array<[string, number]> = [
 	["later", 3],
 	["enew", 3],
 	["recover", 3],
+	["followoff", 7],
 	["follow", 4],
 	["bwipeout", 2],
 	["bunload", 3],
@@ -401,6 +402,10 @@ export const commands: Record<string, Command> = {
 
 	follow(editor) {
 		Follow.start(editor);
+	},
+
+	followoff(editor) {
+		Follow.stop(editor);
 	},
 
 	bwipeout(editor, {arg, bang}) {

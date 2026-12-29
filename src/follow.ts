@@ -7,7 +7,8 @@
 //
 // :follow makes the window in hand follow, as following someone does in
 // a shared editor: the file that changed opens in it, at what changed.
-// Moving in it stops following, and it stays where it was moved to.
+// It follows until :followoff, or until the window closes. Nothing takes
+// it elsewhere while it's being typed in.
 
 import type {Buffer} from "./buffer.ts";
 import {diffLines, type Hunk} from "./diff.ts";
@@ -39,15 +40,6 @@ export interface Glow {
 export interface Following {
 	// The window that follows.
 	window: number;
-	// Where following left it, and its buffer's revision: once it's
-	// elsewhere, or changed, it was moved, and following has stopped.
-	left: {
-		buffer: Buffer;
-		revision: number;
-		line: number;
-		col: number;
-		top: number;
-	};
 }
 
 // Where a line of the old text is in the new.
@@ -197,33 +189,10 @@ function followed(
 		.find((window) => window.id === following.window);
 }
 
-function leave(following: Following, window: EditorWindow): void {
-	following.left = {
-		buffer: window.buffer,
-		revision: window.buffer.revisionCounter,
-		line: window.cursor.line,
-		col: window.cursor.col,
-		top: window.top,
-	};
-}
-
-// Whether it's still following: its window is open, and hasn't been
-// moved since following left it.
+// Whether it's still following: its window is open.
 export function active(editor: Editor): boolean {
 	const {following} = editor;
-	if (!following) {
-		return false;
-	}
-	const window = followed(editor, following);
-	const {left} = following;
-	if (
-		!window ||
-		window.buffer !== left.buffer ||
-		window.buffer.revisionCounter !== left.revision ||
-		window.cursor.line !== left.line ||
-		window.cursor.col !== left.col ||
-		window.top !== left.top
-	) {
+	if (following && !followed(editor, following)) {
 		editor.following = undefined;
 	}
 	return editor.following !== undefined;
@@ -236,12 +205,20 @@ export function follows(editor: Editor, id: number): boolean {
 
 // :follow makes the window in hand follow.
 export function start(editor: Editor): void {
-	const following = {window: editor.layout.current} as Following;
-	leave(following, editor.window);
-	editor.following = following;
+	editor.following = {window: editor.layout.current};
 	editor.info(
-		"Following what changes outside Dim in this window. Moving in it stops it",
+		"Following what changes outside Dim in this window. :followoff to stop",
 	);
+}
+
+// :followoff stops it.
+export function stop(editor: Editor): void {
+	if (!active(editor)) {
+		editor.error("Not following");
+		return;
+	}
+	editor.following = undefined;
+	editor.info("Not following");
 }
 
 // The window following goes to a file, at what changed in it from the
@@ -254,7 +231,8 @@ function show(
 	text: string,
 ): void {
 	const window = followed(editor, following);
-	if (!window) {
+	// What's being typed isn't taken from under the keys.
+	if (!window || editor.mode !== "normal" || editor.keys.pending.length) {
 		return;
 	}
 	Windows.withWindow(editor, window.id, () => {
@@ -263,8 +241,7 @@ function show(
 			const name = editor.shownName(path);
 			const fresh = !editor.bufferAt(name);
 			if (!editor.goTo(name, 0, 0)) {
-				// It can't leave what it has: it's said why, and stops.
-				editor.following = undefined;
+				// It can't leave what it has unsaved: it's said why.
 				return;
 			}
 			// Opened afresh, it has the change already: it glows as if it
@@ -288,7 +265,6 @@ function show(
 			editor.window.top = Math.max(0, first - Math.floor(height / 3));
 		}
 		Screen.fixView(editor);
-		leave(following, editor.window);
 	});
 }
 
@@ -303,7 +279,6 @@ export function changed(
 ): void {
 	editor.arrivals.set(path, Date.now());
 	wake(editor, Date.now(), 0);
-	// Asked first: a buffer taking the change moves its windows with it.
 	const following = active(editor) ? editor.following : undefined;
 	const open = editor.bufferAt(editor.shownName(path));
 	// What was there, as the buffer had it or else as it was.

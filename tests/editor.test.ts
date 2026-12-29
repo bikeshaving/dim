@@ -1323,7 +1323,7 @@ test("a stretch that changes glows down its rows a row at a time, settles, and g
 	assert.equal(Follow.glow(editor.buffer, 0), "");
 });
 
-test(":follow makes the window in hand go to each file that changed outside Dim, at the change, until it's moved", () => {
+test(":follow makes the window in hand go to each file that changed outside Dim, at the change, until :followoff", () => {
 	const host = fakeHost({
 		"a.txt": "one\ntwo\n",
 		"b.txt": "x\ny\nz\n",
@@ -1343,25 +1343,29 @@ test(":follow makes the window in hand go to each file that changed outside Dim,
 	assert.equal(editor.window.cursor.line, 2);
 	assert.match(Follow.glow(editor.buffer, 2), /flash/);
 	assert.equal(Follow.glow(editor.buffer, 0), "");
-	// It's a file like any, to change.
-	editor.feedKeys("Aa<Esc>");
-	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZEDa"]);
-	// That moved it: it follows no more, and stays where it is.
-	host.files.set("c.txt", "C\n");
-	Follow.changed(editor, at("c.txt"), "C\n", "c\n");
-	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(Follow.active(editor), false);
-	// Asked again, it follows again; a file that's open goes in and is
-	// gone to.
-	editor.feedKeys(":follow<CR>");
+	// Moved, it goes on following; a file that's open takes the change
+	// and is gone to.
+	editor.feedKeys("gg");
 	host.files.set("a.txt", "one\ntwo\nthree\n");
 	Follow.changed(editor, at("a.txt"), "one\ntwo\nthree\n");
 	assert.equal(editor.buffer.filename, "a.txt");
 	assert.deepEqual(editor.buffer.lines, ["one", "two", "three"]);
 	assert.equal(editor.window.cursor.line, 2);
-	assert.equal(Follow.active(editor), true);
+	// What's being typed isn't taken from under the keys.
+	editor.feedKeys("Ax");
+	host.files.set("c.txt", "C\n");
+	Follow.changed(editor, at("c.txt"), "C\n", "c\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+	editor.feedKeys("<Esc>:w<CR>");
+	// :followoff stops it.
+	editor.feedKeys(":followoff<CR>");
+	assert.equal(Follow.active(editor), false);
+	Follow.changed(editor, at("b.txt"), "x\n", "x\ny\nZED\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+	editor.feedKeys(":followoff<CR>");
+	assert.equal(editor.ui.message?.text, "Not following");
 	// Its window closed, it follows no more.
-	editor.feedKeys("<C-w>v");
+	editor.feedKeys(":follow<CR><C-w>v");
 	const other = editor.layout.current;
 	editor.feedKeys("<C-w>w:q<CR>");
 	assert.equal(editor.layout.current, other);

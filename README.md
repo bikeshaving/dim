@@ -834,9 +834,10 @@ are watched, all but what git ignores, like a build's output. When a file
 changes, it opens in that window, at the change, which glows as it comes
 in; the first time a file changes, what's come in is all it has changed
 since it was staged. It's the file itself, to read or change. The status
-line says `[following]` while it is. Moving in the window, or changing
-what's in it, stops following, and it stays where you've taken it;
-`:follow` again goes on. Rows of files that change glow in the tree too.
+line says `[following]` while it is. Move and edit in it as you like: it
+goes on following until `:followoff`, or until the window closes. While
+you're typing, in Insert mode or on the command line, it waits rather than
+take the window from under you. Rows of files that change glow in the tree too.
 
 ## Plugins
 
