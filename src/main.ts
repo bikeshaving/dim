@@ -640,7 +640,8 @@ if (configError) {
 // While :follow's page is up, the folder Dim is in is watched, all the way
 // down, and so is every other worktree of its repository, where an agent
 // may be at work: a file changed outside Dim is told to it at once. What's
-// hidden, like .git, and what's installed, in node_modules, aren't watched.
+// hidden, like .git, and what's installed, in node_modules, aren't watched,
+// and what git ignores isn't followed.
 const watching = new Map<string, () => void>();
 const WATCH_SKIP = /(^|[/\\])(\.[^/\\]*|node_modules)([/\\]|$)/;
 // Most files are written in a burst; they're read once it ends.
@@ -686,7 +687,12 @@ function settled(): void {
 	const paths = [...changed];
 	changed.clear();
 	reading = reading.then(async () => {
+		// What git ignores, like what a build writes, isn't followed.
+		const ignored = await git.ignored(paths);
 		for (const path of paths) {
+			if (ignored.has(path)) {
+				continue;
+			}
 			let content: string;
 			try {
 				const info = statSync(path);

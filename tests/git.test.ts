@@ -131,6 +131,28 @@ test("a branch is compared with where it left another", async () => {
 	}
 });
 
+test("git says which files it ignores, and a tracked one isn't", async () => {
+	const {dir, git, run} = repo();
+	try {
+		writeFileSync(join(dir, ".gitignore"), "dist/\n*.log\n");
+		writeFileSync(join(dir, "kept.log"), "tracked\n");
+		run("add", "-f", "kept.log");
+		run("commit", "-q", "-m", "log");
+		mkdirSync(join(dir, "dist"));
+		writeFileSync(join(dir, "dist", "out.js"), "built\n");
+		writeFileSync(join(dir, "new.log"), "log\n");
+		const paths = ["dist/out.js", "new.log", "kept.log", "a.txt"]
+			.map((name) => join(dir, name));
+		assert.deepEqual([...(await git.ignored(paths))].sort(), [
+			join(dir, "dist", "out.js"),
+			join(dir, "new.log"),
+		]);
+		assert.deepEqual([...(await git.ignored([join(dir, "a.txt")]))], []);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
+});
+
 test("staging one change leaves the others unstaged", async () => {
 	const {dir, git, run} = repo();
 	try {

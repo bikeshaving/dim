@@ -5,7 +5,7 @@ import {
 	spawn,
 } from "node:child_process";
 import {readFileSync} from "node:fs";
-import {dirname, join, relative, resolve} from "node:path";
+import {basename, dirname, join, relative, resolve} from "node:path";
 
 export interface SearchHit {
 	path: string;
@@ -35,6 +35,10 @@ function git(cwd: string, args: string[], input?: string): string {
 		timeout: 10000,
 	});
 }
+
+// How many paths git is asked about in one go, to keep within what a
+// command line can hold.
+const IGNORED_AT_ONCE = 500;
 
 // The same, without waiting: for what's asked whenever a file is opened
 // or saved, which mustn't hold up the keys.
@@ -91,6 +95,37 @@ export class Git {
 		const full = resolve(this.cwd(), path);
 		const root = this.root(dirname(full));
 		return root ? {root, name: relative(root, full)} : undefined;
+	}
+
+	// Which of these files git ignores. A file that's tracked isn't, as
+	// git has it, whatever .gitignore says.
+	async ignored(paths: string[]): Promise<Set<string>> {
+		const out = new Set<string>();
+		// Asked from each file's own folder, by name: a path git would
+		// spell another way, through a link, isn't outside the repository.
+		const byFolder = new Map<string, string[]>();
+		for (const path of paths) {
+			const folder = dirname(path);
+			byFolder.set(folder, [...(byFolder.get(folder) ?? []), basename(path)]);
+		}
+		for (const [folder, names] of byFolder) {
+			for (let at = 0; at < names.length; at += IGNORED_AT_ONCE) {
+				const some = names.slice(at, at + IGNORED_AT_ONCE);
+				const said = await new Promise<string>((done) => {
+					execFile(
+						"git",
+						["check-ignore", "--", ...some],
+						{cwd: folder, encoding: "utf8", env: quiet(), timeout: 10000},
+						// None ignored is a failure to git, and so is no git.
+						(_error, output) => done(output ?? ""),
+					);
+				});
+				for (const name of said.split("\n").filter(Boolean)) {
+					out.add(join(folder, name));
+				}
+			}
+		}
+		return out;
 	}
 
 	// A file's text as staged, or as a commit has it.
