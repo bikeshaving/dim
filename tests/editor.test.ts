@@ -11,7 +11,6 @@ import * as Screen from "../src/screen.ts";
 import * as Sidebar from "../src/sidebar.ts";
 import {detectIndent} from "../src/text.ts";
 import * as Visual from "../src/visual.ts";
-import type {EditorWindow} from "../src/windows.ts";
 
 interface FakeHost extends Host {
 	files: Map<string, string>;
@@ -1324,7 +1323,7 @@ test("a stretch that changes glows down its rows a row at a time, settles, and g
 	assert.equal(Follow.glow(editor.buffer, 0), "");
 });
 
-test(":follow shows the file that changed outside Dim, at the change; moving in it stops it, F follows again, and Enter opens the file", () => {
+test(":follow makes the window in hand go to each file that changed outside Dim, at the change, until it's moved", () => {
 	const host = fakeHost({
 		"a.txt": "one\ntwo\n",
 		"b.txt": "x\ny\nz\n",
@@ -1334,45 +1333,38 @@ test(":follow shows the file that changed outside Dim, at the change; moving in 
 	Screen.setSize(editor, 80, 20);
 	editor.open("a.txt");
 	editor.feedKeys(":follow<CR>");
-	const page = editor.following!.page;
-	assert.equal(editor.layout.windows.length, 2);
-	// What's in hand stays in hand.
-	assert.equal(editor.buffer.filename, "a.txt");
+	assert.equal(editor.layout.windows.length, 1);
+	assert.equal(Follow.follows(editor, editor.layout.current), true);
 	const at = (name: string): string => `${editor.cwd()}/${name}`;
+	// A file that isn't open opens, at the change, which glows.
+	host.files.set("b.txt", "x\ny\nZED\n");
 	Follow.changed(editor, at("b.txt"), "x\ny\nZED\n", "x\ny\nz\n");
-	assert.equal(editor.buffer.filename, "a.txt");
-	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
-	assert.equal(page.page, "Follow b.txt");
-	assert.match(Follow.glow(page, 2), /flash/);
-	const pane = (): EditorWindow =>
-		editor.layout.windows.find((window) => window.buffer === page)!;
-	assert.equal(pane().cursor.line, 2);
-	// The page can't be changed.
-	editor.feedKeys("<C-w>w");
-	assert.equal(editor.buffer, page);
-	editor.feedKeys("dd");
-	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
-	// Moved, it stops: it takes changes to its own file where it is, and
-	// says what it's missed of others.
-	editor.feedKeys("gg");
-	Follow.changed(editor, at("c.txt"), "C\n", "c\n");
-	assert.deepEqual(page.lines, ["x", "y", "ZED"]);
-	assert.equal(page.page, "Follow b.txt, stopped, 1 change since: F to follow");
-	host.files.set("b.txt", "x\ny\nZED\nmore\n");
-	Follow.changed(editor, at("b.txt"), "x\ny\nZED\nmore\n", "x\ny\nZED\n");
-	assert.deepEqual(page.lines, ["x", "y", "ZED", "more"]);
-	assert.equal(pane().cursor.line, 0);
-	// F goes on, from the last to change.
-	editor.feedKeys("F");
-	assert.equal(page.page, "Follow b.txt");
-	assert.equal(pane().cursor.line, 3);
-	// Enter opens the file there, in the window before.
-	editor.feedKeys("<CR>");
 	assert.equal(editor.buffer.filename, "b.txt");
-	assert.equal(editor.window.cursor.line, 3);
-	assert.notEqual(editor.window, pane());
+	assert.equal(editor.window.cursor.line, 2);
+	assert.match(Follow.glow(editor.buffer, 2), /flash/);
+	assert.equal(Follow.glow(editor.buffer, 0), "");
+	// It's a file like any, to change.
+	editor.feedKeys("Aa<Esc>");
+	assert.deepEqual(editor.buffer.lines, ["x", "y", "ZEDa"]);
+	// That moved it: it follows no more, and stays where it is.
+	host.files.set("c.txt", "C\n");
+	Follow.changed(editor, at("c.txt"), "C\n", "c\n");
+	assert.equal(editor.buffer.filename, "b.txt");
+	assert.equal(Follow.active(editor), false);
+	// Asked again, it follows again; a file that's open goes in and is
+	// gone to.
+	editor.feedKeys(":follow<CR>");
+	host.files.set("a.txt", "one\ntwo\nthree\n");
+	Follow.changed(editor, at("a.txt"), "one\ntwo\nthree\n");
+	assert.equal(editor.buffer.filename, "a.txt");
+	assert.deepEqual(editor.buffer.lines, ["one", "two", "three"]);
+	assert.equal(editor.window.cursor.line, 2);
+	assert.equal(Follow.active(editor), true);
 	// Its window closed, it follows no more.
+	editor.feedKeys("<C-w>v");
+	const other = editor.layout.current;
 	editor.feedKeys("<C-w>w:q<CR>");
+	assert.equal(editor.layout.current, other);
 	assert.equal(Follow.active(editor), false);
 });
 

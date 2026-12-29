@@ -1843,7 +1843,9 @@ export function mountView(
 		// As Vim marks them: changed, can't be changed, read-only.
 		const name = `${buffer.displayName}${buffer.modified ? " [+]" : ""}${
 			buffer.modifiable ? "" : " [-]"
-		}${buffer.readonly ? " [RO]" : ""}`;
+		}${buffer.readonly ? " [RO]" : ""}${
+			Follow.follows(editor, pane.id) ? " [following]" : ""
+		}`;
 		const width = pane.rect.width;
 		// On the tab line, the other tabs take room too.
 		const taken = merged

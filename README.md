@@ -826,16 +826,16 @@ yours stay and the file's come in around them. If both changed the same
 lines, or lines next to each other, Dim leaves the buffer alone and says
 so. Changes kept from a run that stopped are merged the same way.
 
-`:follow` opens a page beside the window you're in that follows whatever
-changes files outside Dim, like a coding agent, a formatter, or git: the
-folder Dim is in and every worktree of its repository are watched while
-it's up, all but what git ignores, like a build's output. It shows the file that last changed, at the change, which glows as
-it comes in; the first time a file changes, what's come in is all it has
-changed since it was staged. Nothing of yours moves for it, and it can't be
-edited. Move in it and it stops where it is, taking changes to that file
-only and saying how many others it's missed; `F` follows again, and Enter
-opens the file at that line in the window you were in. Close it to stop.
-Rows of files that change glow in the tree too.
+`:follow` makes the window you're in follow whatever changes files outside
+Dim, like a coding agent, a formatter, or git, as following someone does in
+a shared editor: the folder Dim is in and every worktree of its repository
+are watched, all but what git ignores, like a build's output. When a file
+changes, it opens in that window, at the change, which glows as it comes
+in; the first time a file changes, what's come in is all it has changed
+since it was staged. It's the file itself, to read or change. The status
+line says `[following]` while it is. Moving in the window, or changing
+what's in it, stops following, and it stays where you've taken it;
+`:follow` again goes on. Rows of files that change glow in the tree too.
 
 ## Plugins
 

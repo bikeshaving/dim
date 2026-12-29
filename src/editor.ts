@@ -1095,7 +1095,7 @@ export class Editor {
 	options: Options;
 	syntax: boolean;
 	sidebar: SidebarState;
-	// The page that follows what changes outside Dim, when it's up, and
+	// The window that follows what changes outside Dim, while one does, and
 	// the files that changed, whose rows in the tree glow a while.
 	following: Following | undefined;
 	arrivals: Map<string, number>;
@@ -2566,11 +2566,6 @@ export class Editor {
 			Sidebar.treeKey(this, key);
 			Folding.settleFolds(this);
 			Screen.clampCursor(this);
-			return;
-		}
-		if (Follow.key(this, key)) {
-			Screen.clampCursor(this);
-			Screen.fixView(this);
 			return;
 		}
 		switch (this.mode) {
