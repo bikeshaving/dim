@@ -180,8 +180,8 @@ in HTML, and fenced code in Markdown, are highlighted as what they are.
 `dim file`, `dim +12 file`, `dim +/pattern file`, `dim file:12`, `dim -c
 command file`, `dim -R` (read-only) and `dim -M` (can't be changed) work as
 in vim, and several files open as buffers. `dim somedir` opens the file
-tree. Quitting prints `dim --resume <id>`, which opens the session again as
-it was; see [config and mappings](#config-and-mappings).
+tree. Quitting with files open prints `dim --resume <id>`, which opens the
+session again as it was; see [config and mappings](#config-and-mappings).
 
 ## Finding files
 
@@ -812,7 +812,8 @@ Sessions can be put down and picked up again. Quitting prints how to come
 back, `Resume this session with: dim --resume 1a2b3c4d`, and that opens it
 as it was, in the folder it was in: its tabs and panes, each on its file
 with the cursor where it was, and the other files that were open. `dim --resume` with no name picks up the last session in the
-folder you're in, and a session resumed keeps its name. `<C-c>` twice in
+folder you're in, and a session resumed keeps its name. `:q` closing the
+last file there is lets the session go: there's nothing to come back to. `<C-c>` twice in
 Normal mode, with nothing to cancel, quits and keeps what you haven't
 saved, to come back to: the first says what the second does, and any other
 key in between, or two seconds going by, starts over.

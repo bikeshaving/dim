@@ -1583,14 +1583,31 @@ export class Editor {
 		Screen.fixView(this);
 	}
 
-	exit(): void {
+	// Dim stops. Unless it's to be kept, the session is let go, and isn't
+	// the one dim --resume picks up.
+	exit(keep = true): void {
 		this.saveSession();
 		// What's still unsaved was given up, by :q! or :qa!.
 		for (const name of this.keptUnsaved.keys()) {
 			this.host.state?.remove(name);
 		}
 		this.keptUnsaved.clear();
-		this.host.quit(this.keepOpen());
+		if (!keep) {
+			this.forget();
+		}
+		this.host.quit(keep ? this.keepOpen() : undefined);
+	}
+
+	forget(): void {
+		const {state} = this.host;
+		if (!state || this.sessionId === undefined) {
+			return;
+		}
+		state.remove(resumeName(this.sessionId));
+		const latest = latestName(this.cwd());
+		if (state.load(latest) === this.sessionId) {
+			state.remove(latest);
+		}
 	}
 
 	// Changes not yet saved are kept beside the session a moment after
@@ -1920,7 +1937,8 @@ export class Editor {
 			);
 			return;
 		}
-		this.exit();
+		// Closing the last file there was, there's nothing to come back to.
+		this.exit(this.openFiles().some((name) => name !== this.buffer.filename));
 	}
 
 	writeAll(bang: boolean): boolean {

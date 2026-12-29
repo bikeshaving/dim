@@ -1853,17 +1853,29 @@ test("Ctrl-C twice with nothing to cancel quits, keeping what's unsaved, and dim
 	assert.equal(second.buffer.filename, "b.txt");
 	assert.deepEqual(second.buffer.lines, ["twoxx"]);
 	assert.deepEqual(second.openFiles().sort(), ["a.txt", "b.txt"]);
-	// It keeps its name, :q says so too, and the last one here is resumed
+	// It keeps its name, :qa says so too, and the last one here is resumed
 	// with none.
 	farewell = undefined;
 	second.host.quit = (said) => {
 		farewell = said;
 	};
-	second.feedKeys(":w<CR>:bd<CR>:q<CR>");
+	second.feedKeys(":w<CR>:bd<CR>:qa<CR>");
 	assert.match(farewell ?? "", new RegExp(`dim --resume ${id}$`));
 	const third = keeping(kept, files, 3);
 	third.resume();
 	assert.deepEqual(third.openFiles(), ["a.txt"]);
+	// :q closing the last file there is lets the session go.
+	farewell = "";
+	third.host.quit = (said) => {
+		farewell = said;
+	};
+	third.feedKeys(":q<CR>");
+	assert.equal(farewell, undefined);
+	const gone = keeping(kept, files, 5);
+	gone.resume();
+	assert.match(gone.ui.message?.text ?? "", /Nothing to resume/);
+	gone.resume(id);
+	assert.match(gone.ui.message?.text ?? "", new RegExp(`No session "${id}"`));
 	const fourth = keeping(new Map(), files, 4);
 	fourth.resume();
 	assert.match(fourth.ui.message?.text ?? "", /Nothing to resume/);
