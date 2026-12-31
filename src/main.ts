@@ -25,7 +25,7 @@ import {
 	relative,
 	resolve,
 } from "node:path";
-import {format} from "node:util";
+import {format, parseArgs} from "node:util";
 
 import {TermDOM} from "@b9g/termdom";
 
@@ -74,36 +74,92 @@ try {
 	// There's no trash yet.
 }
 const {version} = pkg;
-const given = process.argv.slice(2);
-// +12, +/pattern and -c command run once the first file is open.
-const commands: string[] = [];
-const args: string[] = [];
-// -R opens the files read-only, and -M so they can't be changed, as Vim's do.
-let readonly = false;
-let unmodifiable = false;
-for (let i = 0; i < given.length; i++) {
-	if (given[i] === "-R") {
-		readonly = true;
-	} else if (given[i] === "-M") {
-		unmodifiable = true;
-	} else if (given[i] === "-c" && given[i + 1] !== undefined) {
-		commands.push(given[++i]);
-	} else if (given[i].startsWith("+")) {
-		commands.push(given[i].slice(1) || "$");
-	} else {
-		args.push(given[i]);
-	}
+const OPTIONS = {
+	R: {type: "boolean"},
+	M: {type: "boolean"},
+	c: {type: "string", multiple: true},
+	resume: {type: "boolean"},
+	help: {type: "boolean", short: "h"},
+	version: {type: "boolean", short: "v"},
+} as const;
+const USAGE =
+	"usage: dim [-R] [-M] [+line | +/pattern | -c command] [--] [file ...]\n       dim --resume [session]\n";
+
+// What was asked for on the command line.
+interface Given {
+	help: boolean;
+	version: boolean;
+	resume: boolean;
+	// -R opens the files read-only, and -M so they can't be changed, as
+	// Vim's do.
+	readonly: boolean;
+	unmodifiable: boolean;
+	// +12, +/pattern and -c command, run once the first file is open, in
+	// the order they're given.
+	commands: string[];
+	files: string[];
 }
-if (args[0] === "-h" || args[0] === "--help") {
-	process.stdout.write(
-		"usage: dim [-R] [-M] [+line | +/pattern | -c command] [file ...]\n       dim --resume [session]\n",
-	);
+
+// What isn't an option of Dim's is said, not opened as a file. After --,
+// everything is a file.
+function parseGiven(argv: string[]): Given {
+	let parsed;
+	try {
+		parsed = parseArgs({
+			args: argv,
+			options: OPTIONS,
+			allowPositionals: true,
+			tokens: true,
+		});
+	} catch (error) {
+		const {code, message} = error as Error & {code?: string};
+		const named = /'([^' ]+)/.exec(message)?.[1] ?? "";
+		const why = code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
+			? `unknown option ${named}`
+			: code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE"
+				? "-c needs a command"
+				: message;
+		process.stderr.write(`dim: ${why}\n${USAGE}`);
+		process.exit(2);
+	}
+	const {values, tokens} = parsed;
+	const commands: string[] = [];
+	const files: string[] = [];
+	let ended = false;
+	for (const token of tokens) {
+		if (token.kind === "option-terminator") {
+			ended = true;
+		} else if (token.kind === "option" && token.name === "c") {
+			commands.push(token.value ?? "");
+		} else if (token.kind === "positional") {
+			if (!ended && token.value.startsWith("+")) {
+				commands.push(token.value.slice(1) || "$");
+			} else {
+				files.push(token.value);
+			}
+		}
+	}
+	return {
+		help: values.help === true,
+		version: values.version === true,
+		resume: values.resume === true,
+		readonly: values.R === true,
+		unmodifiable: values.M === true,
+		commands,
+		files,
+	};
+}
+
+const given = parseGiven(process.argv.slice(2));
+if (given.help) {
+	process.stdout.write(USAGE);
 	process.exit(0);
 }
-if (args[0] === "-v" || args[0] === "--version") {
+if (given.version) {
 	process.stdout.write(`dim ${version}\n`);
 	process.exit(0);
 }
+const {commands, files: args, readonly, unmodifiable} = given;
 // A Dim in a Dim's terminal is hard to keep straight: the outer one is
 // marked in what it runs, and an inner one starts on a page that says so.
 let nested = false;
@@ -476,8 +532,8 @@ const configError =
 // What was asked for is opened, unless this is a Dim in a Dim's terminal,
 // when it waits until that's said to be what's wanted.
 function begin(): void {
-	if (args[0] === "--resume") {
-		editor.resume(args[1]);
+	if (given.resume) {
+		editor.resume(args[0]);
 	} else if (args[0] && isDirectory(args[0])) {
 		Sidebar.openTree(editor, args[0], true);
 	} else {
