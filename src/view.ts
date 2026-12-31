@@ -2723,9 +2723,17 @@ export function mountView(
 		if (treePane.contains(event.target as Node)) {
 			Sidebar.scrollTree(editor, lines);
 		} else if (target) {
-			Windows.withWindow(editor, target.id, () =>
-				Screen.scrollLines(editor, lines),
-			);
+			Windows.withWindow(editor, target.id, () => {
+				Screen.scrollLines(editor, lines);
+				// The wheel turns in steps of its own, and each step drawn
+				// on the spring would trail behind it: it scrolls as it's
+				// turned.
+				const motion = motions.get(target);
+				if (motion) {
+					const {top, skip} = editor.window;
+					motions.set(target, {...motion, top, skip, shift: undefined});
+				}
+			});
 		}
 		render();
 	});

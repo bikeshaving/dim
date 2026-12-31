@@ -466,6 +466,16 @@ test("a jump and a fold are drawn moving, and end where they were going", async 
 	assert.match(view.screen()[11], /^ *11 line 11 of/);
 });
 
+test("the wheel scrolls as it's turned, not drawn moving", () => {
+	const view = mount();
+	view.editor.options.animate = true;
+	view.screen();
+	view.wheel(10, 10, 1);
+	assert.match(view.screen()[1], /^ *4 line 4 of/);
+	view.wheel(10, 10, 1);
+	assert.match(view.screen()[1], /^ *7 line 7 of/);
+});
+
 test("the tree's cursor row is underlined, and only that row", () => {
 	const view = withTree("README.md");
 	const {x, y} = view.find("notes.txt");
