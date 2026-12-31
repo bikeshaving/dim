@@ -789,9 +789,10 @@ Dim's own, all off to start with:
 
 And one that's on: `animate` draws folds opening and shutting, and the view
 jumping, over a moment, where they'd change in a blink. Only the picture
-moves: a key pressed meanwhile acts on where things are going, and the
-motion turns toward wherever that key took it, at the speed it was going,
-so `<C-d>` held down scrolls smoothly. `:set noanimate` turns it off.
+moves: a key pressed meanwhile acts on where things are going. Pressed
+again before the view comes to rest, as a key held down repeats, it goes
+straight there, so moving fast is never slowed by drawing the way; the
+wheel scrolls as it's turned. `:set noanimate` turns it off.
 
 Each buffer has two of its own, as in vim. `:set nomodifiable` (`noma`)
 keeps it from being changed at all, marked `[-]`, and `:set readonly`

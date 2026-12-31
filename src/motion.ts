@@ -28,7 +28,6 @@ interface Turning {
 
 interface Shift {
 	from: number;
-	speed: number;
 	at: number;
 }
 
@@ -41,9 +40,10 @@ export interface Motion {
 	revision: number;
 	// Each shut fold, as from, to and the line of its bar.
 	closed: Array<[number, number, number]>;
-	// How many rows from where it's going the view was, how fast it was
-	// moving, in rows a millisecond, and when.
+	// How many rows from where it's going the view set off, and when.
 	shift: Shift | undefined;
+	// When the view last moved, drawn moving or not.
+	moved: number;
 	turning: Turning[];
 }
 
@@ -51,9 +51,8 @@ function ease(time: number): number {
 	return 1 - (1 - Math.min(1, Math.max(0, time))) ** 3;
 }
 
-// Where the view is on its spring, and how fast it's going. A key
-// pressed while it moves takes it on from there at the same speed, so
-// pressed again and again it goes on smoothly, never setting off afresh.
+// Where the view is on its spring, set off from rest, and how fast it's
+// going.
 function spring(
 	shift: Shift | undefined,
 	now: number,
@@ -61,11 +60,12 @@ function spring(
 	if (!shift) {
 		return {by: 0, speed: 0};
 	}
-	const time = now - shift.at;
-	const lean = shift.speed + SPRING * shift.from;
-	const decay = Math.exp(-SPRING * time);
-	const by = (shift.from + lean * time) * decay;
-	return {by, speed: (lean - SPRING * (shift.from + lean * time)) * decay};
+	const time = SPRING * (now - shift.at);
+	const decay = Math.exp(-time);
+	return {
+		by: shift.from * (1 + time) * decay,
+		speed: -SPRING * shift.from * time * decay,
+	};
 }
 
 // Whether the view has come to rest: less than half a row out, and too
@@ -124,6 +124,7 @@ export function frame(
 	let shift = same && last.shift && !still(last.shift, now)
 		? last.shift
 		: undefined;
+	let moved = same ? last.moved : -Infinity;
 	if (same) {
 		const key = ([from, to]: [number, number, number]): string =>
 			`${from}:${to}`;
@@ -149,9 +150,14 @@ export function frame(
 				: Screen.rowsBetween(editor, last.top, window.top) -
 					last.skip +
 					window.skip;
-			const {by, speed} = spring(shift, now);
-			const from = Math.max(-far, Math.min(far, by - rows));
-			shift = shift || Math.abs(from) > 1 ? {from, speed, at: now} : undefined;
+			// A key pressed again soon after, as one held down repeats,
+			// takes it straight there: drawn on the way, each press would
+			// cost frames that keys are waiting on. Once the keys stop,
+			// the next sets off again.
+			const from = Math.max(-far, Math.min(far, -rows));
+			const again = shift !== undefined || now - moved < MOTION_TIME;
+			shift = !again && Math.abs(from) > 1 ? {from, at: now} : undefined;
+			moved = now;
 		}
 	}
 	const by = Math.round(spring(shift, now).by);
@@ -202,6 +208,7 @@ export function frame(
 			revision: buffer.revisionCounter,
 			closed,
 			shift,
+			moved,
 			turning,
 		},
 		moving: shift !== undefined || turning.length > 0,

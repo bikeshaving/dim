@@ -466,6 +466,29 @@ test("a jump and a fold are drawn moving, and end where they were going", async 
 	assert.match(view.screen()[11], /^ *11 line 11 of/);
 });
 
+test("a key pressed again soon after goes straight there, as one held down repeats", async () => {
+	const view = mount();
+	view.editor.options.animate = true;
+	const settle = (): Promise<void> =>
+		new Promise((done) => setTimeout(done, MOTION_TIME + 50));
+	const at = (): RegExp =>
+		new RegExp(
+			`^ *${view.editor.window.top + 1} line ${view.editor.window.top + 1} of`,
+		);
+	view.screen();
+	view.key("d", {ctrlKey: true});
+	assert.doesNotMatch(view.screen()[1], at());
+	view.key("d", {ctrlKey: true});
+	assert.match(view.screen()[1], at());
+	view.key("d", {ctrlKey: true});
+	assert.match(view.screen()[1], at());
+	await settle();
+	view.key("u", {ctrlKey: true});
+	assert.doesNotMatch(view.screen()[1], at());
+	await settle();
+	assert.match(view.screen()[1], at());
+});
+
 test("the wheel scrolls as it's turned, not drawn moving", () => {
 	const view = mount();
 	view.editor.options.animate = true;
