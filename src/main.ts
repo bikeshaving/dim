@@ -888,3 +888,32 @@ function told(text: string): void {
 	}
 	render();
 }
+
+// An error Dim lets escape, from a timer, a program it ran, a promise or
+// a handler, is said like any other, the rest of it in :messages, and Dim
+// goes on, as Vim does. Where it ended Dim, it was written over what was
+// drawn, or kept until Dim stopped.
+process.on("uncaughtException", escaped);
+process.on("unhandledRejection", escaped);
+term.window.addEventListener("error", (event) => {
+	event.preventDefault();
+	escaped(event.error ?? event.message);
+});
+
+function escaped(error: unknown): void {
+	const text = error instanceof Error
+		? error.stack ?? `${error.name}: ${error.message}`
+		: String(error);
+	try {
+		told(text);
+	} catch (_err) {
+		// Saying it failed as well, so Dim can't go on: what isn't saved is
+		// kept, and the error is written once the terminal is the shell's.
+		try {
+			editor.keepUnsaved();
+		} finally {
+			farewell = text;
+			process.exit(1);
+		}
+	}
+}

@@ -824,6 +824,12 @@ Normal mode, with nothing to cancel, quits and keeps what you haven't
 saved, to come back to: the first says what the second does, and any other
 key in between, or two seconds going by, starts over.
 
+A bug in Dim or a plugin that gets away from what catches it doesn't end
+Dim: its first line is an error on the message line, with the rest of it
+in `:messages`, and you go on editing. Only if even saying it fails does
+Dim stop, keeping what you haven't saved, and write the error once the
+terminal is the shell's again.
+
 When a file changes on disk while it's open, Dim takes in the new text,
 and `u` passes over it: undo and redo take back and make again only what
 you did in Dim, around what came in. It comes in a stretch at a time, so your

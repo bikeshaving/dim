@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {test} from "node:test";
 import {fileURLToPath} from "node:url";
 
@@ -29,4 +38,51 @@ test("what isn't one of Dim's options is said, not opened as a file", () => {
 	const help = dim("--help");
 	assert.equal(help.status, 0);
 	assert.match(help.out, /^usage: dim /);
+});
+
+test("an error Dim lets escape is said and kept in :messages, and Dim goes on", () => {
+	const dir = mkdtempSync(join(tmpdir(), "dim-main-"));
+	try {
+		mkdirSync(join(dir, "config/dim/plugins"), {recursive: true});
+		writeFileSync(join(dir, "a.txt"), "hi\n");
+		writeFileSync(
+			join(dir, "config/dim/plugins/loose.ts"),
+			`import {writeFileSync} from "node:fs";
+export default (dim) => {
+	setTimeout(() => {
+		throw new Error("thrown from a timer");
+	}, 100);
+	setTimeout(() => {
+		void Promise.reject(new Error("rejected"));
+	}, 200);
+	setTimeout(() => {
+		writeFileSync("said.txt", dim.run("messages")?.text ?? "");
+		dim.run("qa!");
+	}, 800);
+	return {};
+};
+`,
+		);
+		const {status, stderr} = spawnSync(
+			"bun",
+			[MAIN, "a.txt"],
+			{
+				cwd: dir,
+				encoding: "utf8",
+				env: {
+					...process.env,
+					XDG_CONFIG_HOME: join(dir, "config"),
+					XDG_STATE_HOME: join(dir, "state"),
+				},
+				stdio: ["ignore", "pipe", "pipe"],
+				timeout: 20000,
+			},
+		);
+		assert.equal(status, 0, stderr);
+		const said = readFileSync(join(dir, "said.txt"), "utf8");
+		assert.match(said, /thrown from a timer/);
+		assert.match(said, /rejected/);
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
 });
