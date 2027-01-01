@@ -514,7 +514,9 @@ or nothing at all:
   the cursor is on that line. The line number isn't coloured for them: red
   and green there mean deleted and added, and the cursor's line number is
   bold. `]d` and `[d` go to
-  the next and previous one, and `g!` lists them all.
+  the next and previous one, and `g!` lists them all. As the file changes,
+  in Dim or outside it, an error moves with its text; one whose text is
+  changed goes until the server says again.
 
 ## Completion
 

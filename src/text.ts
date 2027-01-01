@@ -40,6 +40,29 @@ export function movedOffset(edit: Edit, offset: number): number {
 	return offset + shift;
 }
 
+// Whether an edit changes the text between two places: takes any of it
+// away, or puts something in the middle. An empty stretch is changed when
+// what's just after it goes.
+export function editTouches(edit: Edit, from: number, to: number): boolean {
+	const end = Math.max(to, from + 1);
+	for (const operation of edit.operations()) {
+		if (operation.start >= end) {
+			return false;
+		}
+		if (operation.type === "delete" && operation.end > from) {
+			return true;
+		}
+		if (
+			operation.type === "insert" &&
+			operation.start > from &&
+			operation.start < to
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function posAt(lines: string[], offset: number): Pos {
 	let line = 0;
 	while (line < lines.length - 1 && offset > lines[line].length) {

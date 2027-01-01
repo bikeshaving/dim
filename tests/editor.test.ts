@@ -969,6 +969,24 @@ test("an error stays on its text as the file is changed, outside Dim or in it, u
 	assert.deepEqual(at(), []);
 });
 
+test("an error whose text is changed goes, rather than landing on letters the new text happens to share", () => {
+	const {editor} = lspEditor(
+		{"a.ts": "\tlet lane = fn(1);\nkept;\n"},
+		async () => [],
+	);
+	Language.setDiagnostics(editor, "a.ts", [
+		{line: 0, col: 5, endLine: 0, endCol: 9, severity: "error", message: "x"},
+		{line: 0, col: 12, endLine: 0, endCol: 17, severity: "error", message: "y"},
+		{line: 1, col: 0, endLine: 1, endCol: 4, severity: "error", message: "z"},
+	]);
+	const at = (): number[][] => editor.fileDiagnostics.map((note) =>
+		[note.line, note.col, note.endLine, note.endCol]);
+	editor.fileChanged("a.ts", "\tthis.clean = false;\nkept;\n");
+	assert.deepEqual(at(), [[1, 0, 1, 4]]);
+	editor.feedKeys("2Gcwgone<Esc>");
+	assert.deepEqual(at(), []);
+});
+
 test("g! lists errors from every file", () => {
 	const {editor} = lspEditor({"a.ts": "one\n"}, async () => []);
 	Language.setDiagnostics(editor, "a.ts", [

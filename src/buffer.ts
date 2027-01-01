@@ -19,6 +19,7 @@ import type {Diagnostic} from "./lsp.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
 import {
+	editTouches,
 	lineEdit,
 	type LoggedEdit,
 	movedOffset,
@@ -476,20 +477,18 @@ export class Buffer {
 			}
 		}
 		if (this.notes?.length) {
-			const moved = (line: number, col: number): Pos =>
-				posAt(this.lines, movedOffset(edit, offsetAt(before, {line, col})));
-			// One whose text is gone goes with it.
+			// One whose text is changed goes: what it said was of the text
+			// before, and the server says again of the new.
 			const gone = new Set<Diagnostic>();
 			for (const note of this.notes) {
-				const start = moved(note.line, note.col);
-				const end = moved(note.endLine, note.endCol);
-				if (
-					start.line === end.line &&
-					start.col === end.col &&
-					(note.line !== note.endLine || note.col !== note.endCol)
-				) {
+				const from = offsetAt(before, {line: note.line, col: note.col});
+				const to = offsetAt(before, {line: note.endLine, col: note.endCol});
+				if (editTouches(edit, from, to)) {
 					gone.add(note);
+					continue;
 				}
+				const start = posAt(this.lines, movedOffset(edit, from));
+				const end = posAt(this.lines, movedOffset(edit, to));
 				note.line = start.line;
 				note.col = start.col;
 				note.endLine = end.line;
