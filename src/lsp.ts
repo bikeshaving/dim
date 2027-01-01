@@ -1032,9 +1032,16 @@ export class Lsp {
 		const timer = setTimeout(() => {
 			this.updateTimers.delete(path);
 			const server = this.serverFor(path);
-			if (server) {
+			if (!server) {
+				return;
+			}
+			// With no server installed for it, the change has no one to hear
+			// it, as when the file was opened.
+			try {
 				this.clientFor(path, server)
 					.update(path, server.languageId(extname(path).toLowerCase()), text());
+			} catch (_err) {
+				return;
 			}
 		}, UPDATE_DELAY);
 		timer.unref();

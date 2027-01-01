@@ -105,6 +105,37 @@ test("sends edits while running and passes on diagnostics", async (t) => {
 	]);
 });
 
+test("a change to a file with no server to hear it is let go", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "dim-lsp-"));
+	const lsp = new Lsp({
+		".x": {
+			commands: [[process.execPath, SERVER]],
+			markers: [],
+			languageId: () => "x",
+		},
+		".y": {
+			commands: [[join(dir, "not-installed")]],
+			markers: [],
+			languageId: () => "y",
+		},
+	});
+	t.after(() => {
+		lsp.stop();
+		rmSync(dir, {recursive: true, force: true});
+	});
+	const failed: unknown[] = [];
+	const caught = (error: unknown): void => {
+		failed.push(error);
+	};
+	process.on("uncaughtException", caught);
+	t.after(() => process.off("uncaughtException", caught));
+	await lsp.hover(join(dir, "a.x"), "a", 0, 0);
+	lsp.update(join(dir, "b.y"), () => "b");
+	await new Promise((done) => setTimeout(done, 500));
+	assert.deepEqual(failed, []);
+	assert.equal(await lsp.hover(join(dir, "a.x"), "a", 0, 0), "**bold** docs");
+});
+
 test("asks for declarations, type definitions, and implementations", async (t) => {
 	const {lsp, file} = start(t);
 	assert.equal(
