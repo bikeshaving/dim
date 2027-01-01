@@ -1841,7 +1841,9 @@ export function mountView(
 		);
 		const {buffer} = editor;
 		// As Vim marks them: changed, can't be changed, read-only.
-		const name = `${buffer.displayName}${buffer.modified ? " [+]" : ""}${
+		const name = `${Plugging.pluginName(editor) || buffer.displayName}${
+			buffer.modified ? " [+]" : ""
+		}${
 			buffer.modifiable ? "" : " [-]"
 		}${buffer.readonly ? " [RO]" : ""}${
 			Follow.follows(editor, pane.id) ? " [following]" : ""
@@ -1860,7 +1862,7 @@ export function mountView(
 				0,
 			)
 			: name.length;
-		const ruler = width >= taken + RULER_WIDTH || width >= 2 * RULER_WIDTH
+		const ruler = width > taken + RULER_WIDTH || width >= 2 * RULER_WIDTH
 			? RULER_WIDTH
 			: 0;
 		// What plugins have to say about the buffer, its branch among it.
@@ -1878,7 +1880,8 @@ export function mountView(
 			setText(tabPercent, info.percent);
 			return;
 		}
-		const room = Math.max(1, width - ruler);
+		// It stops a space short of the ruler.
+		const room = Math.max(1, width - (ruler ? ruler + 1 : 0));
 		setText(
 			pane.name,
 			name.length > room ? `<${name.slice(name.length - room + 1)}` : name,

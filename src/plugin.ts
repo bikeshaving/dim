@@ -270,6 +270,8 @@ export interface Plugged {
 	marks?(buffer: Buffer): Mark[] | undefined;
 	// A word or two for the buffer's status line.
 	status?(buffer: Buffer): string | undefined;
+	// What the status line calls the buffer, where it'd be its path.
+	name?(buffer: Buffer): string | undefined;
 	// Every note there is, by the whole path of the file it's on. They
 	// show beside what a language server reports, and :errors lists them.
 	notes?(): Map<string, Note[]> | undefined;

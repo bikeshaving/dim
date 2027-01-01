@@ -511,9 +511,15 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 			/2 changes vs agent, as its worktree has it/,
 		);
 		assert.match(Plugging.pluginStatus(editor), /vs agent$/);
-		// A file in the agent's worktree is on the agent's branch.
+		assert.equal(Plugging.pluginName(editor), "");
+		// A file in the agent's worktree is on the agent's branch, and it's
+		// called by where it is in that worktree.
 		editor.feedKeys(`:w<CR>:e ${join(wt, "a.txt")}<CR>`);
 		assert.match(Plugging.pluginStatus(editor), /^agent/);
+		assert.equal(
+			Plugging.pluginName(editor),
+			`a.txt [worktree ${basename(wt)}]`,
+		);
 		editor.feedKeys(":b1<CR>");
 		// do takes the agent's line.
 		editor.feedKeys("ggdo");

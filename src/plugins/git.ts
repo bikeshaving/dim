@@ -1565,6 +1565,18 @@ export function git(source: Source): Plugin {
 					: all;
 			},
 
+			// A file in another worktree is called by where it is in that
+			// worktree, and which one it is.
+			name(buffer) {
+				const tree = buffer.path === undefined
+					? undefined
+					: worktreeAt(buffer.path);
+				const home = worktreeAt(dim.cwd());
+				return tree && home && tree.path !== home.path
+					? `${relative(tree.path, buffer.path!)} [worktree ${basename(tree.path)}]`
+					: undefined;
+			},
+
 			// The branch, and what the buffer is compared with when that isn't
 			// what's staged.
 			status(buffer) {

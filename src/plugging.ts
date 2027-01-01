@@ -274,7 +274,7 @@ export function answer<T>(editor: Editor, what: string, value: T): T {
 // Every plugin's answer to one question about the buffer in hand.
 export function gather<T>(
 	editor: Editor,
-	what: "rows" | "folds" | "signs" | "marks" | "status",
+	what: "rows" | "folds" | "signs" | "marks" | "status" | "name",
 ): T[] {
 	const record = editor.buffer;
 	const all: T[] = [];
@@ -362,6 +362,15 @@ export function pluginStatus(editor: Editor): string {
 	}
 	return answered<string>(editor, "status") ??
 		answer(editor, "status", gather<string>(editor, "status").join("  "));
+}
+
+// What a plugin calls the buffer in hand, if one does.
+export function pluginName(editor: Editor): string {
+	if (!editor.plugins.plugged.some(({plugged}) => plugged.name)) {
+		return "";
+	}
+	return answered<string>(editor, "name") ??
+		answer(editor, "name", gather<string>(editor, "name")[0] ?? "");
 }
 
 export function extra(buffer: Buffer): Ext {

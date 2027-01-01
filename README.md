@@ -573,8 +573,9 @@ Then, as in Vim, `:diffget` or `do` takes the change the cursor is on from
 the other side, and `:diffput` or `dp` puts yours there: into the file in
 the other worktree, which is written for whatever works there to see.
 Against what's staged, `dp` stages the change, as `:stage` does. A file
-open from another worktree says that worktree's branch at the top of the
-pane.
+open from another worktree is called by where it is in that worktree, and
+which one: `src/layout.ts [worktree small]`, with that worktree's branch at
+the top of the pane.
 
 `:show [commit]` shows what a commit changed. The pane shows what the commit
 says of itself and the files it touched, and the tree lists those files,
@@ -877,6 +878,8 @@ That is all a plugin can add:
 - `signs(buffer)` and `marks(buffer)`: what the gutter shows beside lines,
   and parts of lines to show as a syntax group.
 - `status(buffer)`: a word or two for the status line.
+- `name(buffer)`: what the status line calls the buffer, in place of its
+  path.
 - `notes()`: things to say about places in files, as a compiler would. They
   show as a language server's errors and warnings do, and `:errors` lists
   them.
