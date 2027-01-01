@@ -946,15 +946,21 @@ test("]d and [d go through errors and wrap", () => {
 	assert.equal(editor.fileDiagnostics.length, 0);
 });
 
-test("an error stays on its text as the file is changed, outside Dim or in it, until it's gone", () => {
+test("an error stays on its text as the file is changed, outside Dim or in it, until it's gone, and the server hears of the change", () => {
 	const {editor} = lspEditor({"a.ts": "one\ntwo\nthree\n"}, async () => []);
 	Language.setDiagnostics(editor, "a.ts", [
 		{line: 2, col: 1, endLine: 2, endCol: 3, severity: "error", message: "x"},
 	]);
 	const at = (): number[][] => editor.fileDiagnostics.map((note) =>
 		[note.line, note.col, note.endLine, note.endCol]);
+	const told: string[] = [];
+	editor.host.textChanged = (path, text) => {
+		told.push(`${path}: ${text()}`);
+	};
 	editor.fileChanged("a.ts", "zero\none\ntwo\nthree\n");
 	assert.deepEqual(at(), [[3, 1, 3, 3]]);
+	// The server hears of it, or what it says next is of the old text.
+	assert.deepEqual(told, ["a.ts: zero\none\ntwo\nthree"]);
 	editor.feedKeys("4GIab<Esc>");
 	assert.deepEqual(at(), [[3, 3, 3, 5]]);
 	editor.feedKeys("u");
