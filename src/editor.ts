@@ -246,6 +246,9 @@ export interface Options {
 	hidden: boolean;
 	textwidth: number;
 	timeoutlen: number;
+	// How long, in milliseconds, a plugin has to answer before it's stopped
+	// and left out; 0 waits for it.
+	redrawtime: number;
 	wrapscan: boolean;
 	incsearch: boolean;
 	cursorline: boolean;
@@ -381,6 +384,8 @@ export const OPTION_NAMES: Record<string, keyof Options> = {
 	tw: "textwidth",
 	timeoutlen: "timeoutlen",
 	tm: "timeoutlen",
+	redrawtime: "redrawtime",
+	rdt: "redrawtime",
 	wrapscan: "wrapscan",
 	ws: "wrapscan",
 	incsearch: "incsearch",
@@ -1257,6 +1262,7 @@ export class Editor {
 			hidden: true,
 			textwidth: 0,
 			timeoutlen: 1000,
+			redrawtime: 2000,
 			wrapscan: true,
 			incsearch: true,
 			cursorline: false,

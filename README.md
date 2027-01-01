@@ -909,7 +909,11 @@ as a buffer with a name and no file, which only the plugin can change,
 `exec(program, args)` for running something without holding Dim up.
 `src/plugin.ts` has the types, and `src/plugins/check.ts` is the shortest
 plugin to read. A plugin runs inside Dim with everything Dim can do, so only
-install ones you'd run as programs. One that throws says so and is left out.
+install ones you'd run as programs. One that throws says so and is left out,
+and so is one that takes more than two seconds to answer or hear of a
+change, as one stuck in a loop would (`:set redrawtime=5000` changes how
+long, in milliseconds; 0 waits forever). A command or key isn't stopped,
+since one stopped halfway would leave the text half changed.
 
 The plugin interface is new, and may change before Dim 1.0.
 

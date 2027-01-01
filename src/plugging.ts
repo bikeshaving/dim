@@ -3,6 +3,7 @@
 // the buffers a plugin is given to work with. What a plugin is, is in
 // plugin.ts.
 import {resolve} from "node:path";
+import {Script} from "node:vm";
 
 import {Edit} from "@b9g/revise/edit.js";
 
@@ -101,21 +102,38 @@ export function plug(
 }
 
 // A plugin that throws says so, and isn't asked that question again.
+// What a plugin is asked runs through here, so that one stuck in a loop
+// is stopped, where it would hang Dim. The script runs in Dim's own
+// context, so what goes in and comes out is untouched.
+const TIMED = new Script("globalThis[Symbol.for('dim.timed')]()");
+
 export function ask<T>(
 	editor: Editor,
 	name: string,
 	what: Exclude<keyof Plugged, "commands" | "keys" | "motions"> | undefined,
 	run: () => T,
 ): T | undefined {
+	// Commands and keys change the text, and one stopped halfway would
+	// leave it half changed, so only what answers or hears is timed.
+	const limit = what === undefined ? 0 : editor.options.redrawtime;
 	try {
-		return run();
+		if (limit <= 0) {
+			return run();
+		}
+		(globalThis as Record<symbol, unknown>)[Symbol.for("dim.timed")] = run;
+		return TIMED.runInThisContext({timeout: limit}) as T;
 	} catch (error) {
 		const from = editor.plugins.plugged.find((each) => each.name === name);
 		if (from && what) {
 			delete from.plugged[what];
 		}
+		const stuck =
+			(error as {code?: string} | undefined)?.code ===
+			"ERR_SCRIPT_EXECUTION_TIMEOUT";
 		editor.error(
-			`${name}: ${error instanceof Error ? error.message : String(error)}`,
+			stuck
+				? `${name}: ${what} took more than ${limit}ms ('redrawtime'), so it's left out`
+				: `${name}: ${error instanceof Error ? error.message : String(error)}`,
 		);
 		return undefined;
 	}

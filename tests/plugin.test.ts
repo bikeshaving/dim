@@ -250,6 +250,34 @@ test("a plugin that throws says so once and is left out, and the rest carry on",
 	assert.equal(Plugging.pluginStatus(editor), "ok");
 });
 
+test("a plugin stuck answering is stopped after 'redrawtime', says so, and is left out", () => {
+	let asked = 0;
+	const plugins: Record<string, Plugin> = {
+		stuck: () => ({
+			rows() {
+				asked++;
+				for (;;) {
+					// Never done.
+				}
+			},
+		}),
+		fine: () => ({rows: () => [{line: 0, below: [{text: "fine"}]}]}),
+	};
+	const editor = editorWith({});
+	editor.feedKeys(":set rdt=100<CR>");
+	Plugging.plug(editor, plugins);
+	const began = Date.now();
+	assert.deepEqual(shown(editor), ["one", "| fine", "two", "three"]);
+	assert.ok(Date.now() - began < 2000);
+	assert.equal(
+		editor.ui.message?.text,
+		"stuck: rows took more than 100ms ('redrawtime'), so it's left out",
+	);
+	editor.feedKeys("x");
+	shown(editor);
+	assert.equal(asked, 1);
+});
+
 // GitHub as gh answers for pull request 12, which has a description, a
 // conversation and two threads on a.txt, one resolved.
 function fakeGitHub(
