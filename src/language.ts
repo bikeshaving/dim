@@ -400,6 +400,10 @@ export function setDiagnostics(
 	} else {
 		editor.language.diagnostics.delete(path);
 	}
+	const buffer = editor.bufferAt(path);
+	if (buffer) {
+		buffer.notes = items.length ? items : undefined;
+	}
 }
 
 export function lineDiagnostics(editor: Editor, line: number): Diagnostic[] {

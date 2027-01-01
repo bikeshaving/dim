@@ -1378,6 +1378,10 @@ export class Editor {
 		const reported =
 			(filename !== undefined && this.language.diagnostics.get(filename)) ||
 			NO_NOTES;
+		// What's said of the file stays on its text as it's edited.
+		if (reported !== NO_NOTES) {
+			this.buffer.notes = reported;
+		}
 		if (
 			filename === undefined ||
 			!this.plugins.plugged.some(({plugged}) => plugged.notes)

@@ -15,6 +15,7 @@ import {
 import type {Range} from "./editor.ts";
 import {Folds} from "./folds.ts";
 import type {Glow} from "./follow.ts";
+import type {Diagnostic} from "./lsp.ts";
 import type {Anchor, Folded} from "./plugin.ts";
 import {Syntax} from "./syntax.ts";
 import {
@@ -137,6 +138,9 @@ export class Buffer {
 	// Lines that came from outside Dim, which glow a while and fade: from
 	// a line, how many, and until when.
 	arrived: Glow[];
+	// What the language server last said of it, which stays on its text
+	// as the text is edited until it says again.
+	notes: Diagnostic[] | undefined;
 
 	constructor(number: number, cwd: () => string = () => "/") {
 		this.cwd = cwd;
@@ -171,6 +175,7 @@ export class Buffer {
 		this.ext = undefined;
 		this.of = undefined;
 		this.arrived = [];
+		this.notes = undefined;
 		this.number = number;
 	}
 
@@ -468,6 +473,31 @@ export class Buffer {
 					this.lines,
 					movedOffset(edit, offsetAt(before, {line: glow.line, col: 0})),
 				).line;
+			}
+		}
+		if (this.notes?.length) {
+			const moved = (line: number, col: number): Pos =>
+				posAt(this.lines, movedOffset(edit, offsetAt(before, {line, col})));
+			// One whose text is gone goes with it.
+			const gone = new Set<Diagnostic>();
+			for (const note of this.notes) {
+				const start = moved(note.line, note.col);
+				const end = moved(note.endLine, note.endCol);
+				if (
+					start.line === end.line &&
+					start.col === end.col &&
+					(note.line !== note.endLine || note.col !== note.endCol)
+				) {
+					gone.add(note);
+				}
+				note.line = start.line;
+				note.col = start.col;
+				note.endLine = end.line;
+				note.endCol = end.col;
+			}
+			if (gone.size) {
+				const kept = this.notes.filter((note) => !gone.has(note));
+				this.notes.splice(0, this.notes.length, ...kept);
 			}
 		}
 		if (this.ext?.anchors.length) {
