@@ -1573,7 +1573,9 @@ export function git(source: Source): Plugin {
 					: worktreeAt(buffer.path);
 				const home = worktreeAt(dim.cwd());
 				return tree && home && tree.path !== home.path
-					? `${relative(tree.path, buffer.path!)} [worktree ${basename(tree.path)}]`
+					? `${relative(tree.path, buffer.path!)} [worktree ${
+						tree.branch ?? basename(tree.path)
+					}]`
 					: undefined;
 			},
 
@@ -1585,13 +1587,13 @@ export function git(source: Source): Plugin {
 					return label;
 				}
 				const since = state.since ?? "git";
-				// A file in another worktree is on that worktree's branch.
+				// A file in another worktree says its branch in its name.
 				const tree = buffer.path === undefined
 					? undefined
 					: worktreeAt(buffer.path);
 				const home = worktreeAt(dim.cwd());
 				const branch = tree && home && tree.path !== home.path
-					? tree.branch ?? "detached"
+					? undefined
 					: state.branch;
 				if (since === "git") {
 					return state.review

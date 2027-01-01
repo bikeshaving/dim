@@ -574,8 +574,8 @@ the other side, and `:diffput` or `dp` puts yours there: into the file in
 the other worktree, which is written for whatever works there to see.
 Against what's staged, `dp` stages the change, as `:stage` does. A file
 open from another worktree is called by where it is in that worktree, and
-which one: `src/layout.ts [worktree small]`, with that worktree's branch at
-the top of the pane.
+that worktree's branch: `src/layout.ts [worktree perf/layout]`, or its
+folder's name when it has no branch out.
 
 `:show [commit]` shows what a commit changed. The pane shows what the commit
 says of itself and the files it touched, and the tree lists those files,

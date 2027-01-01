@@ -490,6 +490,7 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 			{path: dir, branch: "main"},
 			{path: wt, branch: "agent"},
 		]);
+		run("worktree", "add", "-q", "--detach", `${dir}-loose`);
 		// The agent's change isn't committed: it's there all the same.
 		writeFileSync(join(wt, "a.txt"), "ONE\ntwo\nthree\n");
 		const host: Host = {
@@ -512,13 +513,16 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 		);
 		assert.match(Plugging.pluginStatus(editor), /vs agent$/);
 		assert.equal(Plugging.pluginName(editor), "");
-		// A file in the agent's worktree is on the agent's branch, and it's
-		// called by where it is in that worktree.
+		// A file in the agent's worktree is called by where it is in that
+		// worktree, and its branch, which the status doesn't say again.
 		editor.feedKeys(`:w<CR>:e ${join(wt, "a.txt")}<CR>`);
-		assert.match(Plugging.pluginStatus(editor), /^agent/);
+		assert.equal(Plugging.pluginName(editor), "a.txt [worktree agent]");
+		assert.equal(Plugging.pluginStatus(editor), "vs agent");
+		// One with no branch out is called by its folder.
+		editor.feedKeys(`:e ${join(`${dir}-loose`, "a.txt")}<CR>`);
 		assert.equal(
 			Plugging.pluginName(editor),
-			`a.txt [worktree ${basename(wt)}]`,
+			`a.txt [worktree ${basename(dir)}-loose]`,
 		);
 		editor.feedKeys(":b1<CR>");
 		// do takes the agent's line.
@@ -538,6 +542,7 @@ test(":diff {branch} compares with the file in the worktree that has the branch 
 	} finally {
 		rmSync(dir, {recursive: true, force: true});
 		rmSync(wt, {recursive: true, force: true});
+		rmSync(`${dir}-loose`, {recursive: true, force: true});
 	}
 });
 
@@ -677,7 +682,8 @@ test("the log is an outline told from the branch in hand, with every other branc
 	const commit = (file: string, subject: string): void => {
 		writeFileSync(join(dir, file), `${subject}\n`);
 		run("add", file);
-		run("commit", "-q", "--date=2026-11-24T12:00:00", "-m", subject);
+		// A year gone, so the date is drawn the same whenever this runs.
+		run("commit", "-q", "--date=2025-11-24T12:00:00", "-m", subject);
 	};
 	try {
 		// Two commits on work, one on a branch built on it, one on a branch
@@ -709,17 +715,17 @@ test("the log is an outline told from the branch in hand, with every other branc
 			page(),
 			[
 				"▾ work      2 ahead of main, 1 behind",
-				"    Nov 24  Work two",
-				"    Nov 24  Work one",
+				"     25-11  Work two",
+				"     25-11  Work one",
 				"",
 				"▾ main      1 commit work doesn't have",
-				"    Nov 24  Main moves",
+				"     25-11  Main moves",
 				"  ▾ earlier   the main branch's history",
 				"      Nov 24  first",
 				"▾ aside     1 ahead of main, 1 behind",
-				"    Nov 24  Aside",
+				"     25-11  Aside",
 				"▾ upon      1 ahead of work",
-				"    Nov 24  Upon work",
+				"     25-11  Upon work",
 			].map((line) =>
 				line.replace(
 					"Nov 24  first",
