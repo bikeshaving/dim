@@ -17,6 +17,7 @@ const ROWS = 24;
 const FILES: Record<string, string> = {
 	"/p/README.md": "# Hi\n",
 	"/p/long.txt": `${"word ".repeat(40)}\nshort\n`,
+	"/p/long.ts": `${"word ".repeat(40)}\nshort\n`,
 	"/p/notes.txt":
 		Array.from({length: 60}, (_, index) => `line ${index + 1} of the notes`)
 			.join("\n") + "\n",
@@ -403,8 +404,30 @@ test("tabs are listed over the panes, and the line goes with the last of them", 
 	assert.match(view.screen()[1], /^ +1 line 1 of/);
 });
 
-test("a long line wraps into rows, and with nowrap it's one", () => {
+test("writing wraps at blanks, code at the edge till :set linebreak, and :set says for the buffer", () => {
 	const view = mount("long.txt");
+	// A page's words are kept whole.
+	assert.match(view.screen()[2], /^ +word word/);
+	view.type(":set linebreak?");
+	view.key("Enter");
+	assert.ok(view.screen().includes("linebreak"));
+	view.type(":set nolinebreak");
+	view.key("Enter");
+	assert.doesNotMatch(view.screen()[2], /^ +word word/);
+	// Code goes by the option, and :set lbr in it says for code after.
+	view.type(":e long.ts");
+	view.key("Enter");
+	assert.doesNotMatch(view.screen()[2], /^ +word word/);
+	view.type(":set lbr");
+	view.key("Enter");
+	assert.match(view.screen()[2], /^ +word word/);
+	view.type(":e long.txt");
+	view.key("Enter");
+	assert.doesNotMatch(view.screen()[2], /^ +word word/);
+});
+
+test("a long line wraps into rows, and with nowrap it's one", () => {
+	const view = mount("long.ts");
 	// A row is cut at the window's edge, as Vim's are, and with linebreak
 	// words are kept whole.
 	assert.match(view.screen()[1], /^ +1 word word/);

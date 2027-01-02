@@ -49,6 +49,10 @@ test("an error Dim lets escape is said and kept in :messages, and Dim goes on", 
 			join(dir, "config/dim/plugins/loose.ts"),
 			`import {writeFileSync} from "node:fs";
 export default (dim) => {
+	// Before the screen is up, and after.
+	queueMicrotask(() => {
+		throw new Error("thrown as it starts");
+	});
 	setTimeout(() => {
 		throw new Error("thrown from a timer");
 	}, 100);
@@ -80,6 +84,7 @@ export default (dim) => {
 		);
 		assert.equal(status, 0, stderr);
 		const said = readFileSync(join(dir, "said.txt"), "utf8");
+		assert.match(said, /thrown as it starts/);
 		assert.match(said, /thrown from a timer/);
 		assert.match(said, /rejected/);
 	} finally {

@@ -27,6 +27,7 @@ import * as Objects from "./objects.ts";
 import * as Operators from "./operators.ts";
 import type {Picker} from "./picker.ts";
 import * as Plugging from "./plugging.ts";
+import * as Screen from "./screen.ts";
 import * as Sidebar from "./sidebar.ts";
 import * as Substitute from "./substitute.ts";
 import {FILETYPES} from "./syntax.ts";
@@ -977,12 +978,17 @@ export function set(editor: Editor, arg: string): void {
 				editor.error(`E474: Invalid argument: ${item}`);
 				return;
 			}
+			// 'linebreak' is the buffer's as well: the one showing goes as
+			// it's told, whether writing or code, and code opened after.
+			const now = key === "linebreak" ? Screen.breaksAtBlanks(editor) : current;
 			if (suffix === "?") {
-				shown.push(current ? key : `no${key}`);
-			} else if (prefix === "inv" || suffix === "!") {
-				(editor.options[key] as boolean) = !current;
-			} else {
-				(editor.options[key] as boolean) = prefix !== "no";
+				shown.push(now ? key : `no${key}`);
+				continue;
+			}
+			const set = prefix === "inv" || suffix === "!" ? !now : prefix !== "no";
+			(editor.options[key] as boolean) = set;
+			if (key === "linebreak") {
+				editor.buffer.linebreak = set;
 			}
 		} else {
 			if (prefix) {

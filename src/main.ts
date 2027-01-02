@@ -491,6 +491,49 @@ const configDir = join(
 );
 const config = join(configDir, "init");
 
+function told(text: string): void {
+	const lines = text.split("\n").filter((line) => line.trim());
+	if (!lines.length) {
+		return;
+	}
+	// Its first line says what it is; the rest is kept in :messages.
+	editor.error(lines[0]);
+	for (const line of lines.slice(1)) {
+		editor.logMessage(line);
+	}
+	render();
+}
+
+// An error Dim lets escape, from a timer, a program it ran, a promise or
+// a handler, is said like any other, the rest of it in :messages, and Dim
+// goes on, as Vim does. Where it ended Dim, it was written over what was
+// drawn, or kept until Dim stopped. It's heard from before plugins start,
+// so one thrown while the screen is still coming up is said once it's up.
+process.on("uncaughtException", escaped);
+process.on("unhandledRejection", escaped);
+term.window.addEventListener("error", (event) => {
+	event.preventDefault();
+	escaped(event.error ?? event.message);
+});
+
+function escaped(error: unknown): void {
+	const text = error instanceof Error
+		? error.stack ?? `${error.name}: ${error.message}`
+		: String(error);
+	try {
+		told(text);
+	} catch (_err) {
+		// Saying it failed as well, so Dim can't go on: what isn't saved is
+		// kept, and the error is written once the terminal is the shell's.
+		try {
+			editor.keepUnsaved();
+		} finally {
+			farewell = text;
+			process.exit(1);
+		}
+	}
+}
+
 // Plugins are Dim's own, then each file in the config's plugins folder,
 // under the file's name.
 const plugins: Record<string, Plugin> = {
@@ -875,45 +918,3 @@ console.error = console.warn = (...args: unknown[]): void => {
 process.on("exit", () => {
 	process.stderr.write = writeError;
 });
-
-function told(text: string): void {
-	const lines = text.split("\n").filter((line) => line.trim());
-	if (!lines.length) {
-		return;
-	}
-	// Its first line says what it is; the rest is kept in :messages.
-	editor.error(lines[0]);
-	for (const line of lines.slice(1)) {
-		editor.logMessage(line);
-	}
-	render();
-}
-
-// An error Dim lets escape, from a timer, a program it ran, a promise or
-// a handler, is said like any other, the rest of it in :messages, and Dim
-// goes on, as Vim does. Where it ended Dim, it was written over what was
-// drawn, or kept until Dim stopped.
-process.on("uncaughtException", escaped);
-process.on("unhandledRejection", escaped);
-term.window.addEventListener("error", (event) => {
-	event.preventDefault();
-	escaped(event.error ?? event.message);
-});
-
-function escaped(error: unknown): void {
-	const text = error instanceof Error
-		? error.stack ?? `${error.name}: ${error.message}`
-		: String(error);
-	try {
-		told(text);
-	} catch (_err) {
-		// Saying it failed as well, so Dim can't go on: what isn't saved is
-		// kept, and the error is written once the terminal is the shell's.
-		try {
-			editor.keepUnsaved();
-		} finally {
-			farewell = text;
-			process.exit(1);
-		}
-	}
-}

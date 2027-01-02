@@ -291,6 +291,14 @@ export function wrapLead(editor: Editor, line: number): number {
 	return Math.max(0, Math.min(lead, textWidth(editor) - MIN_WRAPPED));
 }
 
+// Whether wrapped lines break at blanks: in writing they do, as a page's
+// words are kept whole, and in code as 'linebreak' says, unless :set has
+// said for the buffer.
+export function breaksAtBlanks(editor: Editor): boolean {
+	return editor.buffer.linebreak ??
+		(PROSE.has(editor.buffer.filetype ?? "") || editor.options.linebreak);
+}
+
 export function wrapStarts(editor: Editor, line: number): number[] {
 	const text = editor.buffer.lines[line];
 	if (
@@ -301,7 +309,8 @@ export function wrapStarts(editor: Editor, line: number): number[] {
 		return [0];
 	}
 	const width = textWidth(editor);
-	const {tabstop, linebreak} = editor.options;
+	const {tabstop} = editor.options;
+	const linebreak = breaksAtBlanks(editor);
 	const lead = wrapLead(editor, line);
 	const key = `${width}\u0000${tabstop}\u0000${lead}\u0000${linebreak}\u0000${text}`;
 	let starts = editor.screen.wrapCache.get(key);

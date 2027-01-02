@@ -83,6 +83,9 @@ export class Buffer {
 	// and whether :w needs a ! to write it over its file.
 	modifiable: boolean;
 	readonly: boolean;
+	// Whether its wrapped lines break at blanks, once :set has said for it:
+	// till then writing does and code goes by 'linebreak'.
+	linebreak: boolean | undefined;
 	// Where it was being read when its pane went on to another.
 	place: BufferPlace | undefined;
 	// The text, and how its file ends its lines.
@@ -149,6 +152,7 @@ export class Buffer {
 		this.editable = false;
 		this.modifiable = true;
 		this.readonly = false;
+		this.linebreak = undefined;
 		this.place = undefined;
 		this.lines = [""];
 		this.eol = true;
