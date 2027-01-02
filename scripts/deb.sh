@@ -4,7 +4,10 @@
 #
 # Each package is the one binary, at /usr/bin/dim. Its only dependency is
 # glibc, at the newest version the binary asks for, so apt refuses it where
-# it couldn't run rather than letting it fail at start.
+# it couldn't run rather than letting it fail at start. It recommends the
+# repository's keyring package, so a change of signing key reaches those who
+# installed from apt through an upgrade; only recommends, since a .deb
+# installed from a GitHub release has no repository to get it from.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -32,6 +35,7 @@ Section: editors
 Priority: optional
 Architecture: $arch
 Depends: libc6 (>= $glibc)
+Recommends: bikeshaving-archive-keyring
 Maintainer: Brian Kim <brian@bikeshaving.org>
 Homepage: https://github.com/bikeshaving/dim
 Description: $DESCRIPTION
