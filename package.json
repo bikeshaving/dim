@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@b9g/revise": "0.2.0-beta.4",
-    "@b9g/termdom": "^0.2.10",
+    "@b9g/termdom": "^0.2.11",
     "web-tree-sitter": "0.27.2"
   },
   "devDependencies": {

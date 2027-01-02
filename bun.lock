@@ -6,7 +6,7 @@
       "name": "dim",
       "dependencies": {
         "@b9g/revise": "0.2.0-beta.4",
-        "@b9g/termdom": "^0.2.10",
+        "@b9g/termdom": "^0.2.11",
         "web-tree-sitter": "0.27.2",
       },
       "devDependencies": {
@@ -37,7 +37,7 @@
 
     "@b9g/revise": ["@b9g/revise@0.2.0-beta.4", "", {}, "sha512-70AJU9ZzHduX8fbJOF1pv2LS3MBpdiZrX6cqNE8EGRhXPRUAFgmcr56yYdP1DPY+9I/FhY+8PPYMBwB8ZJX0hg=="],
 
-    "@b9g/termdom": ["@b9g/termdom@0.2.10", "", { "dependencies": { "css-tree": "3.2.1", "parse5": "8.1.0" }, "peerDependencies": { "node-pty": "^1.1.0 || >=1.2.0-beta.0 <2" }, "optionalPeers": ["node-pty"] }, "sha512-FPFXrf55lLuNF+VwVhTuzfjgCY9qA1fG0k2gybocWKz81z3ee8cst+cCORllspV9jUpiZw2DxIseOCIop37qaA=="],
+    "@b9g/termdom": ["@b9g/termdom@0.2.11", "", { "dependencies": { "css-tree": "3.2.1", "parse5": "8.1.1" }, "peerDependencies": { "node-pty": "^1.1.0 || >=1.2.0-beta.0 <2" }, "optionalPeers": ["node-pty"] }, "sha512-Ukjc1OVDiMcOI4bn13JskBL/Sg0MfRhjm1p3/ZeUetF1D6RQ/NHUOneWi2tRsbU8uPOnLhK3ZfpEERwYCHGZXw=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.17", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.17", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA=="],
 
@@ -375,7 +375,7 @@
 
     "p-locate": ["p-locate@5.0.0", "", { "dependencies": { "p-limit": "^3.0.2" } }, "sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw=="],
 
-    "parse5": ["parse5@8.1.0", "", { "dependencies": { "entities": "^9.0.0" } }, "sha512-sq3qBFpee5jeocbFbO48VHlGr8sT7mbXS0vxlKN6sottBtJzrOG3998sr0llSZcQAGgfpdmEYAIZE0P9z0dE8w=="],
+    "parse5": ["parse5@8.1.1", "", { "dependencies": { "entities": "^9.0.0" } }, "sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w=="],
 
     "path-exists": ["path-exists@4.0.0", "", {}, "sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w=="],
 
